@@ -90,6 +90,12 @@ export function preCommit() {
   const cliPath = resolve(root, 'bin/cli.js');
   let status = 0;
   for (const workItemId of workItems) {
+    const verifier = spawnSync(process.execPath, ['--input-type=module', '-e', `import { verifyWorkItemMutations } from './dist/core/work-item-mutation-verification.js'; const report = await verifyWorkItemMutations(${JSON.stringify(root)}, ${JSON.stringify(workItemId)}); console.log(JSON.stringify(report)); process.exit(report.valid ? 0 : 1);`], { cwd: root, encoding: 'utf8' });
+    output(verifier.stdout, process.stdout);
+    output(verifier.stderr, process.stderr);
+    if (verifier.status !== 0) { console.error(`Task mutation receipt verification failed for ${workItemId}. Commit blocked.`); return 1; }
+  }
+  for (const workItemId of workItems) {
     const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
       cwd: root,
       encoding: 'utf8',
