@@ -24,10 +24,12 @@ describe('dynamic command discovery', () => {
       'cli/commands/task/linearize.command.ts',
       'cli/commands/task/list.command.ts',
       'cli/commands/task/next.command.ts',
+      'cli/commands/task/readiness.command.ts',
       'cli/commands/task/validate.command.ts',
       'cli/commands/work-item/collection-list.command.ts',
       'cli/commands/work-item/list.command.ts',
       'cli/commands/work-item/next.command.ts',
+      'cli/commands/work-item/readiness.command.ts',
       'cli/commands/work-item/start.command.ts',
       'cli/commands/work-item/validate.command.ts',
     ]);
