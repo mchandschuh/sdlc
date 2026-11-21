@@ -117,6 +117,40 @@ Task-specific lifecycle metadata uses the documented `x-sdlc-task-lifecycle`
 convention. New metadata keys require documentation of their location, shape,
 consumer, interpretation, and validation behavior before use.
 
+## Executable test trace markers
+
+The existing `sdlc-task-implementation/v1` contract includes the optional
+`testImplementations[].traceMarker` field. Do not add a new implementation-task
+schema version or change the task result structure solely for source traceability.
+
+For an executable test case, copy the canonical strategy test-case identifier into
+`traceMarker` and embed that exact value in the test source, preferably in the test
+name or an adjacent source comment:
+
+```typescript
+// SDLC-TEST-CASE: WI-0041-10000000_TC-TRACE-001
+it('WI-0041-10000000_TC-TRACE-001 maps requirements to tests', () => {
+  // test body
+});
+```
+
+The structured task entry remains unchanged:
+
+```yaml
+testImplementations:
+  - testCaseRef: '#test-case/WI-0041-10000000_TC-TRACE-001'
+    path: tests/work-item-traceability.test.ts
+    selector: mapsRequirementsToTests
+    traceMarker: WI-0041-10000000_TC-TRACE-001
+```
+
+Keep markers stable and unique unless the governing strategy explicitly groups
+multiple cases. A marker supports later JSON traceability reports locating the
+test implementation; it does not prove test execution, implementation
+correctness, or production-function coverage. Missing, duplicated, ambiguous,
+or stale markers are traceability findings rather than permission to invent
+evidence.
+
 ## Versioning
 
 Use a new major directory when an existing schema's meaning or compatibility
