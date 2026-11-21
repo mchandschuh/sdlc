@@ -78,6 +78,7 @@ async function createRepository(options: TestRepositoryOptions = {}): Promise<{ 
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'sdlc-hook-fixture', version: '0.7.2', type: 'module' }));
   await writeFile(join(scriptDirectory, 'install.mjs'), await readFile(installerSource));
   await writeFile(join(scriptDirectory, 'git_hooks.mjs'), await readFile(dispatcherSource));
+  await cp(distSource, join(root, 'dist'), { recursive: true });
   await writeFile(join(binDirectory, 'cli.js'), [
     '#!/usr/bin/env node',
     "import { appendFileSync } from 'node:fs';",

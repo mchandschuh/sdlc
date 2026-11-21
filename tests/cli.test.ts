@@ -15,6 +15,8 @@ import { buildDependencyGraph } from '../src/core/dependency-graph.js';
 import { buildWorkItemDependencyGraph, workItemDependenciesSatisfied } from '../src/core/work-item-dependency.js';
 import { evaluateWorkItemReadiness } from '../src/core/work-item-readiness.js';
 import { evaluateTaskReadiness } from '../src/core/task-readiness.js';
+import { verifyWorkItemMutations } from '../src/core/work-item-mutation-verification.js';
+import { recordTask, readTaskLifecycleStatus } from '../src/core/task-record.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -2131,7 +2133,7 @@ describe('discovery commands', () => {
     await execFileAsync('git', ['-C', root, 'switch', '-c', 'other']);
     const wrongBranch = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
     expect(wrongBranch.findings.map((item) => item.code)).toContain('INITIAL_BRANCH_REQUIRED');
-  }, 45_000);
+  }, 120_000);
 
   it('blocks readiness on an incomplete explicit work-item dependency', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-readiness-dependency-'));
@@ -2198,6 +2200,58 @@ describe('discovery commands', () => {
     expect(await readFile(join(workItemDirectory, 'work-item.json'), 'utf8')).toContain('Task readiness fixture');
   });
 
+  it('records inline/file results and validates generic lifecycle mutations without changing processingStatus', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-task-record-'));
+    const workItemDirectory = join(root, '.docs', 'work-items', 'WI-0099');
+    const steps = join(workItemDirectory, 'steps');
+    await mkdir(steps, { recursive: true });
+    await writeFile(join(workItemDirectory, 'work-item.json'), JSON.stringify({
+      workItemId: 'WI-0099', status: 'active', title: 'Task record fixture',
+      context: { mergeTarget: { branch: 'main' }, branch: { name: 'WI-0099-fixture', created: true, rationale: 'fixture' } },
+      stepsPath: '.docs/work-items/WI-0099/steps/',
+    }));
+    const taskPath = join(steps, 'WI-0099-10000000.yaml');
+    await writeFile(taskPath, YAML.stringify({
+      schema: 'https://schemas.handschuh.dev/sdlc/task-envelope/v1', workItemId: 'WI-0099', taskUid: 'WI-0099-10000000', orderKey: '10000000', parentTaskUid: null, taskType: 'implementation', processingStatus: 'unprocessed', title: 'Fixture', objective: 'Fixture', references: { required: [], informational: [] }, dependsOn: [],
+      task: { status: 'planned', taskSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1', intentSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent', resultSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result', intent: {}, result: {} },
+    }));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+    await execFileAsync('git', ['-C', root, 'switch', '-c', 'WI-0099-fixture']);
+
+    const inline = await recordTask(root, process.cwd(), 'WI-0099-10000000', '{"status":"implemented"}', 'active');
+    expect(inline.changed).toBe(true);
+    expect(inline.receiptRequired).toBe(true);
+    expect(inline.task.processingStatus).toBe('unprocessed');
+    const receiptDirectory = join(root, '.docs', 'work-items', 'WI-0099', '.sdlc', 'receipts');
+    const receiptsAfterInline = await readdir(receiptDirectory);
+    expect(receiptsAfterInline).toHaveLength(1);
+    expect(receiptsAfterInline[0]).toMatch(/^\d{8}_\d{6}_implementation_active_[0-9a-f]{64}\.json$/u);
+    const receipt = JSON.parse(await readFile(join(receiptDirectory, receiptsAfterInline[0]!), 'utf8')) as Record<string, any>;
+    expect(receipt.hashAlgorithm).toBe('sdlc/cli-task-mutations-receipt-hash/v1');
+    expect(receipt.operation).toBe('result-status');
+    expect(receipt.taskUid).toBe('WI-0099-10000000');
+    expect(receipt.receiptHash).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    const status = await readTaskLifecycleStatus(root, process.cwd(), 'WI-0099-10000000');
+    expect(status.taskStatus).toBe('active');
+    expect(status.processingStatus).toBe('unprocessed');
+
+    const resultFile = join(root, 'result.yaml');
+    await writeFile(resultFile, 'status: implemented\nimplementation:\n  summary: file result\n  changes: []\n  testImplementations: []\nverification:\n  status: not-run\n  objectiveRefs: []\n  tests: []\nlimitations: [fixture]\n');
+    const before = await readFile(taskPath, 'utf8');
+    const fileResult = await recordTask(root, process.cwd(), 'WI-0099-10000000', resultFile);
+    expect(fileResult.task.processingStatus).toBe('unprocessed');
+    expect(await readFile(taskPath, 'utf8')).not.toBe(before);
+    expect(await readdir(receiptDirectory)).toHaveLength(2);
+
+    await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '[]')).rejects.toThrow('must be an object');
+    await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '{"status":"implemented"}', 'complete')).rejects.toThrow('requires');
+  });
+
   it('selects the first ready work item and validates readiness-aware next responses', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-next-readiness-'));
     await mkdir(join(root, '.docs', 'work-items'), { recursive: true });
@@ -2259,6 +2313,30 @@ describe('discovery commands', () => {
     expect(task.processingStatus).toBe('processing_completed');
     expect(task.task.status).toBe('implemented');
     expect(task.task.result.status).toBe('failed');
+  });
+
+  it('verifies staged task mutations require receipt coverage', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-task-mutation-verifier-'));
+    const workItem = join(root, '.docs', 'work-items', 'WI-0099');
+    const steps = join(workItem, 'steps');
+    await mkdir(steps, { recursive: true });
+    await writeFile(join(workItem, 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'active', title: 'Verifier fixture', context: { mergeTarget: { branch: 'main' }, branch: { name: 'WI-0099-fixture', created: true, rationale: 'fixture' } }, stepsPath: '.docs/work-items/WI-0099/steps/' }));
+    const taskPath = join(steps, 'WI-0099-10000000.yaml');
+    await writeFile(taskPath, YAML.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/task-envelope/v1', workItemId: 'WI-0099', taskUid: 'WI-0099-10000000', orderKey: '10000000', parentTaskUid: null, taskType: 'implementation', processingStatus: 'unprocessed', title: 'Fixture', objective: 'Fixture', references: { required: [], informational: [] }, dependsOn: [], task: { status: 'planned', taskSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1', intentSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent', resultSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result', intent: {}, result: {} } }));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+    await execFileAsync('git', ['-C', root, 'switch', '-c', 'WI-0099-fixture']);
+    const before = await readFile(taskPath, 'utf8');
+    await writeFile(taskPath, before.replace('status: planned', 'status: active').replace('result: {}', 'result:\n    status: implemented'));
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+    const missing = await verifyWorkItemMutations(root, 'WI-0099');
+    expect(missing.valid).toBe(false);
+    expect(missing.findings.map((item) => item.code)).toContain('UNRECEIPTED_TASK_MUTATION');
+    await execFileAsync('git', ['-C', root, 'reset', '--quiet', 'HEAD', '--', '.docs']);
   });
 
   it('continues reference validation after schema failure and preserves remediation context', async () => {

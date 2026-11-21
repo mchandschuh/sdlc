@@ -4,7 +4,7 @@ taskUid: WI-0040-20000000
 orderKey: '20000000'
 parentTaskUid: WI-0040-11000000
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement generic task lifecycle and result/status mutations
 objective: Add the reusable x-sdlc-task-lifecycle component, task record result parsing, optional atomic status updates, and read/write task lifecycle status commands with readiness and schema validation.
 references:
@@ -45,7 +45,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -92,3 +92,65 @@ task:
       - Add task record result parsing from file or inline JSON/YAML and optional atomic status handling.
       - Add task lifecycle status read and update command behavior.
       - Add focused tests for all strategy cases linked to these objectives.
+  result:
+    status: implemented
+    implementation:
+      summary: Added metadata-driven task lifecycle policy loading, task lifecycle status reads, task record inline/file result parsing, optional atomic status validation, and focused mutation-boundary tests without receipt generation.
+      changes:
+        - id: WI-0040-20000000_CHANGE-001
+          type: production-code
+          summary: Added reusable task lifecycle policy loading, pointer-based result/status policy validation, and candidate transition checks driven by x-sdlc-task-lifecycle.
+          objectiveRefs: [WI-0040-20000000_OBJ-002]
+          paths: [src/core/task-lifecycle.ts]
+        - id: WI-0040-20000000_CHANGE-002
+          type: production-code
+          summary: Added task record result parsing from inline JSON/YAML or an existing file, optional atomic lifecycle status validation, task lifecycle reads, and task command routing.
+          objectiveRefs: [WI-0040-20000000_OBJ-001, WI-0040-20000000_OBJ-002]
+          paths: [src/core/task-record.ts, src/cli/commands/task/record.command.ts, src/cli/commands/task/lifecycle-status.command.ts]
+        - id: WI-0040-20000000_CHANGE-003
+          type: test-code
+          summary: Added disposable task record/lifecycle fixtures covering inline/file input, processingStatus independence, invalid objects, and invalid transitions; updated dynamic command discovery coverage.
+          objectiveRefs: [WI-0040-20000000_OBJ-001, WI-0040-20000000_OBJ-002]
+          paths: [tests/cli.test.ts, tests/command-discovery.test.ts]
+      testImplementations:
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RESULT-INLINE-JSON'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RESULT-FILE-YAML'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RESULT-REJECT-INVALID'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RESULT-COMBINED-STATUS'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-LIFECYCLE-READ'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-LIFECYCLE-METADATA'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-LIFECYCLE-REJECT'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+    limitations:
+      - Receipt generation, canonical receipt hashing, append-only receipt storage, work-item verification, and staged hook enforcement remain owned by later WI-0040 tasks.
+      - The mutation command currently writes candidate task bytes locally only as the pre-receipt implementation boundary; receipt-backed persistence is not claimed by this task.
+    verification:
+      status: passed
+      objectiveRefs: [WI-0040-20000000_OBJ-001, WI-0040-20000000_OBJ-002]
+      tests:
+        - id: WI-0040-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - '#test-case/WI-0040-10000000_TC-RESULT-INLINE-JSON'
+            - '#test-case/WI-0040-10000000_TC-RESULT-FILE-YAML'
+            - '#test-case/WI-0040-10000000_TC-RESULT-REJECT-INVALID'
+            - '#test-case/WI-0040-10000000_TC-RESULT-COMBINED-STATUS'
+            - '#test-case/WI-0040-10000000_TC-LIFECYCLE-READ'
+            - '#test-case/WI-0040-10000000_TC-LIFECYCLE-METADATA'
+            - '#test-case/WI-0040-10000000_TC-LIFECYCLE-REJECT'
+          command: yarn typecheck && yarn build && yarn test tests/command-discovery.test.ts tests/cli.test.ts --run -t 'records inline/file results|enumerates current command modules' && node ~/.cline/skills/sdlc/bin/dev.js schema validate
+          status: passed
+          result: Typecheck, build, focused result/lifecycle/command-discovery tests, and schema audit passed.

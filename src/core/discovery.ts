@@ -183,7 +183,7 @@ export async function enumerateWorkItemObjects(directory: string, root = directo
   const files: string[] = [];
   for (const entry of entries) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...await enumerateWorkItemObjects(path, root));
+    if (entry.isDirectory() && entry.name !== '.sdlc') files.push(...await enumerateWorkItemObjects(path, root));
     else if (entry.isFile() && SUPPORTED_WORK_ITEM_OBJECT_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) files.push(path);
   }
   return files.sort((left, right) => relative(root, left).localeCompare(relative(root, right), undefined, { numeric: true }));

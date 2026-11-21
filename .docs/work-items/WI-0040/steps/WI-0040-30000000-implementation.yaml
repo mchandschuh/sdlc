@@ -4,7 +4,7 @@ taskUid: WI-0040-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0040-21000000
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement task mutation receipts and canonical receipt hashes
 objective: Add the versioned task mutation receipt contract, atomic receipt generation, canonical task-data/reference-commit hashing, UTC timestamped receipt filenames, and append-only receipt storage under each work item.
 references:
@@ -40,7 +40,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -83,3 +83,57 @@ task:
       - Generate ISO 8601 UTC receipt timestamps and YYYYMMdd_hhmmss_task-type_status_hash filenames.
       - Persist receipts atomically and reject modification or deletion of historical receipts.
       - Link implementation tests to the completed strategy cases.
+  result:
+    status: implemented
+    implementation:
+      summary: Added the versioned task mutation receipt contract, canonical receipt hashing, reference-commit binding, UTC timestamped receipt filenames, atomic receipt persistence, and receipt-focused tests.
+      changes:
+        - id: WI-0040-30000000_CHANGE-001
+          type: schema
+          summary: Added the closed cli-task-mutation-receipt/v1 schema with task identity, operation, status, reference commit, task data, hashes, timestamp, and receipt hash fields.
+          objectiveRefs: [WI-0040-30000000_OBJ-001, WI-0040-30000000_OBJ-002]
+          paths: [schemas/sdlc-cli-task-mutation-receipt/v1/sdlc-cli-task-mutation-receipt.schema.json]
+        - id: WI-0040-30000000_CHANGE-002
+          type: production-code
+          summary: Added canonical sorted-key hashing, reference HEAD binding, UTC receipt filename generation, atomic receipt writes, and receipt-directory exclusion from task discovery.
+          objectiveRefs: [WI-0040-30000000_OBJ-001, WI-0040-30000000_OBJ-002]
+          paths: [src/core/task-record.ts, src/core/discovery.ts]
+        - id: WI-0040-30000000_CHANGE-003
+          type: test-code
+          summary: Added receipt existence, operation, task binding, filename, hash, append-only count, and mutation input fixture assertions.
+          objectiveRefs: [WI-0040-30000000_OBJ-001, WI-0040-30000000_OBJ-002]
+          paths: [tests/cli.test.ts]
+      testImplementations:
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RECEIPT-RESULT'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RECEIPT-STATUS'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RECEIPT-FILENAME'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RECEIPT-HASH'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+        - testCaseRef: '#test-case/WI-0040-10000000_TC-RESULT-COMBINED-STATUS'
+          path: tests/cli.test.ts
+          selector: records inline/file results and validates generic lifecycle mutations without changing processingStatus
+    verification:
+      status: passed
+      objectiveRefs: [WI-0040-30000000_OBJ-001, WI-0040-30000000_OBJ-002]
+      tests:
+        - id: WI-0040-30000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - '#test-case/WI-0040-10000000_TC-RECEIPT-RESULT'
+            - '#test-case/WI-0040-10000000_TC-RECEIPT-STATUS'
+            - '#test-case/WI-0040-10000000_TC-RECEIPT-FILENAME'
+            - '#test-case/WI-0040-10000000_TC-RECEIPT-HASH'
+            - '#test-case/WI-0040-10000000_TC-RESULT-COMBINED-STATUS'
+          command: yarn typecheck && yarn build && yarn test tests/command-discovery.test.ts tests/cli.test.ts --run -t 'records inline/file results|enumerates current command modules' && node ~/.cline/skills/sdlc/bin/dev.js schema validate
+          status: passed
+          result: Typecheck, build, receipt-focused mutation tests, command-discovery coverage, and schema audit passed.
+    limitations:
+      - Work-item receipt verification, staged index enforcement, missing/orphan/mismatch detection, and pre-commit integration remain owned by WI-0040-40000000.
+      - Receipts establish local record integrity and reference-commit binding only; they do not establish actor identity, hosted merge authority, completion eligibility, or production readiness.
