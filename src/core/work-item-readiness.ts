@@ -163,8 +163,15 @@ export async function evaluateWorkItemReadiness(
   }
   if (worktreeStatus.length > 0) addFinding(findings, 'DIRTY_WORKTREE', 'Worktree contains uncommitted changes; readiness is read-only and requires a clean worktree.');
 
-  const validation = await validateWorkItem(repositoryRoot, workItemId, undefined, schemaRoot);
-  mapValidationFindings(validation, findings);
+  const structurallyAddressable = typeof workItem.schema === 'string'
+    && /^https:\/\/schemas\.handschuh\.dev\/sdlc\/work-item\/v[1-9][0-9]*$/u.test(workItem.schema)
+    && workItem.context && typeof workItem.context === 'object';
+  if (structurallyAddressable) {
+    const validation = await validateWorkItem(repositoryRoot, workItemId, undefined, schemaRoot);
+    mapValidationFindings(validation, findings);
+  } else {
+    addFinding(findings, 'WORK_ITEM_SCHEMA_INVALID', `Work item ${workItemId} does not expose a valid schema and context declaration.`, `.docs/work-items/${workItemId}/work-item.json`);
+  }
   const stepsPath = typeof workItem.stepsPath === 'string' ? resolve(repositoryRoot, workItem.stepsPath) : '';
   if (!stepsPath || !(await access(stepsPath).then(() => true).catch(() => false))) addFinding(findings, 'PLANNING_PATH_MISSING', `Required task-planning path is not materialized: ${workItem.stepsPath ?? 'missing stepsPath'}.`);
   const taskDiscovery = await discoverTasks(repositoryRoot, workItemId);

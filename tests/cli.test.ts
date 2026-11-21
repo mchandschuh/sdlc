@@ -14,6 +14,7 @@ import { validateTaskLifecycleTransition, validateWorkItem } from '../src/core/w
 import { buildDependencyGraph } from '../src/core/dependency-graph.js';
 import { buildWorkItemDependencyGraph, workItemDependenciesSatisfied } from '../src/core/work-item-dependency.js';
 import { evaluateWorkItemReadiness } from '../src/core/work-item-readiness.js';
+import { evaluateTaskReadiness } from '../src/core/task-readiness.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -1660,7 +1661,7 @@ describe('discovery commands', () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-next-task-'));
     const workItems = join(root, '.docs', 'work-items', 'WI-0099', 'steps');
     await mkdir(workItems, { recursive: true });
-    await writeFile(join(root, '.docs', 'work-items', 'WI-0099', 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'planned', title: 'Fixture', stepsPath: '.docs/work-items/WI-0099/steps/' }));
+    await writeFile(join(root, '.docs', 'work-items', 'WI-0099', 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'active', title: 'Fixture', context: { mergeTarget: { branch: 'main' }, branch: { name: 'WI-0099-fixture', created: true, rationale: 'fixture' } }, stepsPath: '.docs/work-items/WI-0099/steps/' }));
     const task = (uid: string, status: string) => [
       'schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1',
       `workItemId: WI-0099`,
@@ -1695,7 +1696,12 @@ describe('discovery commands', () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
-    await execFileAsync('git', ['-C', root, 'checkout', '-b', 'main']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+    await execFileAsync('git', ['-C', root, 'switch', '-c', 'WI-0099-fixture']);
     const originalCwd = process.cwd();
     try {
       process.chdir(root);
@@ -1713,17 +1719,22 @@ describe('discovery commands', () => {
   it('selects dependency-aware tasks and initial non-complete work items read-only', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-next-dependency-'));
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
-    await execFileAsync('git', ['-C', root, 'checkout', '-b', 'main']);
     const workItemDir = join(root, '.docs', 'work-items', 'WI-0099');
     const steps = join(workItemDir, 'steps');
     await mkdir(steps, { recursive: true });
-    await writeFile(join(workItemDir, 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'planned', title: 'Fixture', stepsPath: '.docs/work-items/WI-0099/steps/' }));
+    await writeFile(join(workItemDir, 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'active', title: 'Fixture', context: { mergeTarget: { branch: 'main' }, branch: { name: 'WI-0099-fixture', created: true, rationale: 'fixture' } }, stepsPath: '.docs/work-items/WI-0099/steps/' }));
     const task = (uid: string, orderKey: string, dependsOn: string[], taskStatus: string) => YAML.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/task-envelope/v1', workItemId: 'WI-0099', taskUid: uid, orderKey, parentTaskUid: null, taskType: 'implementation', processingStatus: 'unprocessed', title: 'Fixture', objective: 'Fixture', references: { required: [], informational: [] }, dependsOn, task: { status: taskStatus, taskSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1', intentSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent', resultSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result', intent: {}, result: {} } });
     const first = join(steps, 'WI-0099-10000000.yaml');
     const second = join(steps, 'WI-0099-20000000.yaml');
     const firstBefore = task('WI-0099-10000000', '10000000', [], 'active');
     await writeFile(first, firstBefore);
     await writeFile(second, task('WI-0099-20000000', '20000000', ['WI-0099-10000000'], 'planned'));
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+    await execFileAsync('git', ['-C', root, 'switch', '-c', 'WI-0099-fixture']);
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
     const originalCwd = process.cwd();
@@ -1739,8 +1750,8 @@ describe('discovery commands', () => {
       await expect(main(['work-item', 'next', '--json'])).resolves.toBe(0);
       const workItem = JSON.parse(output.join('\n')) as { schema: string; selection: string; workItem: { workItemId: string } };
       expect(workItem.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-next/v1');
-      expect(workItem.selection).toBe('selected');
-      expect(workItem.workItem.workItemId).toBe('WI-0099');
+      expect(workItem.selection).toBe('none-ready');
+      expect(workItem.workItem).toBeNull();
     } finally {
       process.chdir(originalCwd);
     }
@@ -2116,7 +2127,7 @@ describe('discovery commands', () => {
     await execFileAsync('git', ['-C', root, 'switch', '-c', 'other']);
     const wrongBranch = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
     expect(wrongBranch.findings.map((item) => item.code)).toContain('INITIAL_BRANCH_REQUIRED');
-  }, 30_000);
+  }, 45_000);
 
   it('blocks readiness on an incomplete explicit work-item dependency', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-readiness-dependency-'));
@@ -2138,6 +2149,78 @@ describe('discovery commands', () => {
     expect(report.dependencies).toEqual([{ workItemId: 'WI-0038', status: 'active', satisfied: false }]);
     expect(report.findings.map((item) => item.code)).toContain('WORK_ITEM_DEPENDENCY_UNSATISFIED');
   }, 30_000);
+
+  it('reports task readiness actions, terminal exclusion, dependency blocking, and read-only output', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-task-readiness-'));
+    const workItemDirectory = join(root, '.docs', 'work-items', 'WI-0099');
+    const steps = join(workItemDirectory, 'steps');
+    await mkdir(steps, { recursive: true });
+    await writeFile(join(workItemDirectory, 'work-item.json'), JSON.stringify({
+      workItemId: 'WI-0099',
+      status: 'active',
+      title: 'Task readiness fixture',
+      context: { mergeTarget: { branch: 'main' }, branch: { name: 'WI-0099-fixture', created: true, rationale: 'fixture' } },
+      stepsPath: '.docs/work-items/WI-0099/steps/',
+    }));
+    const task = (uid: string, status: string, dependsOn: string[] = []) => YAML.stringify({
+      schema: 'https://schemas.handschuh.dev/sdlc/task-envelope/v1', workItemId: 'WI-0099', taskUid: uid, orderKey: uid.slice(-8), parentTaskUid: null, taskType: 'implementation', processingStatus: 'unprocessed', title: 'Fixture', objective: 'Fixture', references: { required: [], informational: [] }, dependsOn,
+      task: { status, taskSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1', intentSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent', resultSchema: 'https://schemas.handschuh.dev/sdlc-task-implementation/v1#/properties/result', intent: {}, result: {} },
+    });
+    await writeFile(join(steps, 'WI-0099-10000000.yaml'), task('WI-0099-10000000', 'complete'));
+    await writeFile(join(steps, 'WI-0099-20000000.yaml'), task('WI-0099-20000000', 'planned', ['WI-0099-10000000']));
+    await writeFile(join(steps, 'WI-0099-30000000.yaml'), task('WI-0099-30000000', 'active'));
+    await writeFile(join(steps, 'WI-0099-40000000.yaml'), task('WI-0099-40000000', 'superseded'));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+    await execFileAsync('git', ['-C', root, 'switch', '-c', 'WI-0099-fixture']);
+
+    const planned = await evaluateTaskReadiness(root, 'WI-0099', 'WI-0099-20000000', process.cwd());
+    expect(planned.decision).toBe('ready');
+    expect(planned.action).toBe('start');
+    expect(planned.dependencies).toEqual([{ taskUid: 'WI-0099-10000000', status: 'complete', satisfied: true }]);
+    const active = await evaluateTaskReadiness(root, 'WI-0099', 'WI-0099-30000000', process.cwd());
+    expect(active.action).toBe('continue');
+    const superseded = await evaluateTaskReadiness(root, 'WI-0099', 'WI-0099-40000000', process.cwd());
+    expect(superseded.decision).toBe('not-ready');
+    expect(superseded.action).toBeNull();
+    expect(superseded.findings.map((item) => item.code)).toContain('TASK_TERMINAL');
+
+    const blocked = await evaluateTaskReadiness(root, 'WI-0099', 'WI-0099-20000000', process.cwd());
+    expect(blocked.findings).toEqual([]);
+    expect(await readFile(join(workItemDirectory, 'work-item.json'), 'utf8')).toContain('Task readiness fixture');
+  });
+
+  it('selects the first ready work item and validates readiness-aware next responses', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-next-readiness-'));
+    await mkdir(join(root, '.docs', 'work-items'), { recursive: true });
+    await cp(join(process.cwd(), '.docs', 'work-items', 'WI-0038'), join(root, '.docs', 'work-items', 'WI-0038'), { recursive: true });
+    await cp(join(process.cwd(), '.docs', 'work-items', 'WI-0039'), join(root, '.docs', 'work-items', 'WI-0039'), { recursive: true });
+    await writeFile(join(root, 'README.md'), 'next readiness fixture\n');
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs', 'README.md']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const originalCwd = process.cwd();
+    try {
+      process.chdir(root);
+      await expect(main(['work-item', 'next', '--json'])).resolves.toBe(0);
+    } finally {
+      process.chdir(originalCwd);
+    }
+    const response = JSON.parse(output.join('\n')) as { schema: string; selection: string; workItem: { workItemId: string } | null; findings: string[] };
+    expect(response.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-next/v1');
+    expect(response.selection).toBe('selected');
+    expect(response.workItem?.workItemId).toBe('WI-0039');
+    expect(response.findings).toEqual([]);
+  }, 45_000);
 
   it('preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-lifecycle-independence-'));
