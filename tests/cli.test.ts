@@ -2099,6 +2099,10 @@ describe('discovery commands', () => {
   it('reports deterministic work-item readiness and preserves the inspected repository', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-readiness-'));
     await cp(join(process.cwd(), '.docs'), join(root, '.docs'), { recursive: true });
+    const readinessFixturePath = join(root, '.docs', 'work-items', 'WI-0039', 'work-item.json');
+    const readinessFixture = JSON.parse(await readFile(readinessFixturePath, 'utf8')) as Record<string, unknown>;
+    readinessFixture.status = 'planned';
+    await writeFile(readinessFixturePath, `${JSON.stringify(readinessFixture, null, 2)}\n`);
     await writeFile(join(root, 'README.md'), 'readiness fixture\n');
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     await execFileAsync('git', ['-C', root, 'config', 'user.email', 'readiness@example.test']);
@@ -2199,6 +2203,10 @@ describe('discovery commands', () => {
     await mkdir(join(root, '.docs', 'work-items'), { recursive: true });
     await cp(join(process.cwd(), '.docs', 'work-items', 'WI-0038'), join(root, '.docs', 'work-items', 'WI-0038'), { recursive: true });
     await cp(join(process.cwd(), '.docs', 'work-items', 'WI-0039'), join(root, '.docs', 'work-items', 'WI-0039'), { recursive: true });
+    const nextFixturePath = join(root, '.docs', 'work-items', 'WI-0039', 'work-item.json');
+    const nextFixture = JSON.parse(await readFile(nextFixturePath, 'utf8')) as Record<string, unknown>;
+    nextFixture.status = 'planned';
+    await writeFile(nextFixturePath, `${JSON.stringify(nextFixture, null, 2)}\n`);
     await writeFile(join(root, 'README.md'), 'next readiness fixture\n');
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
