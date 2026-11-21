@@ -133,6 +133,8 @@ For an executable test case, copy the canonical strategy test-case identifier in
 `traceMarker` and embed that exact value in the test source, preferably in the test
 name or an adjacent source comment:
 
+<!-- SDLC-TEST-CASE: WI-0041-10000000_TC-MARKER-DOCS -->
+
 ```typescript
 // SDLC-TEST-CASE: WI-0041-10000000_TC-TRACE-001
 it('WI-0041-10000000_TC-TRACE-001 maps requirements to tests', () => {

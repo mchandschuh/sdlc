@@ -29,10 +29,12 @@ describe('dynamic command discovery', () => {
       'cli/commands/task/record.command.ts',
       'cli/commands/task/validate.command.ts',
       'cli/commands/work-item/collection-list.command.ts',
+      'cli/commands/work-item/completeness.command.ts',
       'cli/commands/work-item/list.command.ts',
       'cli/commands/work-item/next.command.ts',
       'cli/commands/work-item/readiness.command.ts',
       'cli/commands/work-item/start.command.ts',
+      'cli/commands/work-item/traceability.command.ts',
       'cli/commands/work-item/validate.command.ts',
     ]);
   });
