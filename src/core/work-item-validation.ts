@@ -12,6 +12,7 @@ import { resolveReference, type TaskContext } from './reference-resolution.js';
 import { isTaskOwnedId, isTaskOwnedLocalId, taskOwnedId } from './identifier.js';
 import { validateBranchContext } from './branch-validation.js';
 import { buildDependencyGraph } from './dependency-graph.js';
+import { buildWorkItemDependencyGraph } from './work-item-dependency.js';
 
 export const WORK_ITEM_VALIDATION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-validation/v2';
 
@@ -473,6 +474,8 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
     const branchReport = await validateBranchContext(repositoryRoot, workItemObject as any);
     const branchPolicyApplies = workItemSchemaUri.endsWith('/work-item/v3') || workItemObject.workItemId === 'WI-0024';
     const branchFindings = branchReport.findings.map((finding) => `Branch policy: ${finding}`);
+    const workItemDependencyReport = selectedTaskUid ? { findings: [] } : await buildWorkItemDependencyGraph(repositoryRoot);
+    const workItemDependencyFindings = workItemDependencyReport.findings.map((item) => `[${item.code}] ${item.message}`);
     const versionFindings = workItemSchemaUri.endsWith('/work-item/v3') && !workItemObject.versionSuggestion
       ? ['Version policy: work-item/v3 requires versionSuggestion in every lifecycle state.']
       : [];
@@ -482,15 +485,16 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
       path: `.docs/work-items/${workItemId}/work-item.json`,
       ...workItemIdentity,
       objectType: 'work-item',
-      valid: workItemFindings.length === 0 && workItemReferenceFindings.every((finding) => finding.resolved) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0,
-      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings],
-      schemaFindings: [...workItemFindings, ...versionFindings],
+      valid: workItemFindings.length === 0 && workItemReferenceFindings.every((finding) => finding.resolved) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && workItemDependencyFindings.length === 0,
+      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...workItemDependencyFindings],
+      schemaFindings: [...workItemFindings, ...versionFindings, ...workItemDependencyFindings],
       referenceFindings: workItemReferenceFindings,
       remediation: [
         ...workItemFindings.map(() => remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)),
         ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => finding.remediation),
         ...(branchPolicyApplies ? branchFindings.map(() => `Switch to the declared merge target or context branch, or run sdlc work-item start --work-item ${workItemId} from the merge target.`) : []),
         ...versionFindings.map(() => `Add versionSuggestion with impact, rationale, and disclaimer to ${workItemRepositoryPath}, then rerun validation.`),
+        ...workItemDependencyFindings.map(() => 'Fix explicit work-item dependency findings, then rerun validation.'),
       ],
     });
     const taskReport = await discoverTasks(repositoryRoot, workItemId);

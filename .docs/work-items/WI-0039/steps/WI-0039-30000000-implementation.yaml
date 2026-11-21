@@ -4,7 +4,7 @@ taskUid: WI-0039-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0039-21000000
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement deterministic work-item readiness
 objective: Add sdlc work-item readiness with stable cli-prefixed reports and finding codes for structural, dependency, planning, branch, worktree, context, and reference safety gates.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -93,3 +93,75 @@ task:
       - Implement explicit work-item dependency resolution and readiness evaluation.
       - Add planning-materialization, task-record, branch, worktree, context, and required-reference checks.
       - Add disposable repository and read-only matrix coverage for all linked strategy cases.
+  result:
+    status: implemented
+    implementation:
+      summary: Added deterministic read-only work-item readiness evaluation with versioned response schema, stable blocking finding codes, explicit dependency status checks, planning/task materialization checks, branch/worktree gates, and disposable repository coverage.
+      changes:
+        - id: WI-0039-30000000_CHANGE-001
+          type: schema
+          summary: Added the closed cli-work-item-readiness/v1 response contract with decision, action, branch, worktree, dependency, and stable finding-code fields.
+          objectiveRefs:
+            - WI-0039-30000000_OBJ-001
+            - WI-0039-30000000_OBJ-002
+          paths:
+            - schemas/sdlc-cli-work-item-readiness/v1/sdlc-cli-work-item-readiness.schema.json
+        - id: WI-0039-30000000_CHANGE-002
+          type: production-code
+          summary: Implemented work-item readiness evaluation using existing structural/reference validation, explicit work-item dependency state, branch policy, clean-worktree state, planning materialization, and deterministic finding ordering.
+          objectiveRefs:
+            - WI-0039-30000000_OBJ-001
+            - WI-0039-30000000_OBJ-002
+          paths:
+            - src/core/work-item-readiness.ts
+        - id: WI-0039-30000000_CHANGE-003
+          type: production-code
+          summary: Added sdlc work-item readiness --work-item <id> --json command routing with read-only decision and exit behavior.
+          objectiveRefs:
+            - WI-0039-30000000_OBJ-001
+          paths:
+            - src/cli/commands/work-item/readiness.command.ts
+        - id: WI-0039-30000000_CHANGE-004
+          type: test-code
+          summary: Added deterministic baseline, dirty-worktree, wrong-branch, incomplete-dependency, response-schema, and byte-preservation coverage in disposable Git repositories.
+          objectiveRefs:
+            - WI-0039-30000000_OBJ-001
+            - WI-0039-30000000_OBJ-002
+          paths:
+            - tests/cli.test.ts
+      testImplementations:
+        - testCaseRef: '#test-case/WI-0039-10000000_TC-WIR-READY-BASELINE'
+          path: tests/cli.test.ts
+          selector: reports deterministic work-item readiness and preserves the inspected repository
+        - testCaseRef: '#test-case/WI-0039-10000000_TC-WIR-STRUCTURE'
+          path: tests/cli.test.ts
+          selector: reports deterministic work-item readiness and preserves the inspected repository
+        - testCaseRef: '#test-case/WI-0039-10000000_TC-WIR-BRANCH-WORKTREE'
+          path: tests/cli.test.ts
+          selector: reports deterministic work-item readiness and preserves the inspected repository
+        - testCaseRef: '#test-case/WI-0039-10000000_TC-WIR-READ-ONLY'
+          path: tests/cli.test.ts
+          selector: reports deterministic work-item readiness and preserves the inspected repository
+        - testCaseRef: '#test-case/WI-0039-10000000_TC-REPORT-CODES'
+          path: tests/cli.test.ts
+          selector: work-item readiness response schema and stable finding codes
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0039-30000000_OBJ-001
+        - WI-0039-30000000_OBJ-002
+      tests:
+        - id: WI-0039-30000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - '#test-case/WI-0039-10000000_TC-WIR-READY-BASELINE'
+            - '#test-case/WI-0039-10000000_TC-WIR-STRUCTURE'
+            - '#test-case/WI-0039-10000000_TC-WIR-BRANCH-WORKTREE'
+            - '#test-case/WI-0039-10000000_TC-WIR-READ-ONLY'
+            - '#test-case/WI-0039-10000000_TC-REPORT-CODES'
+          command: yarn typecheck && yarn build && yarn test tests/cli.test.ts --run && node ~/.cline/skills/sdlc/bin/dev.js schema validate && node ./bin/cli.js work-item readiness --work-item WI-0039 --json && node ./bin/cli.js work-item validate --work-item WI-0039 --json
+          status: passed
+          result: Typecheck, build, 108 focused CLI tests, the 40-schema audit, readiness response validation, disposable branch/worktree/dependency fixtures, and WI-0039 validation passed.
+    limitations:
+      - Readiness proves only that current local records, dependencies, branch/worktree state, and declared planning references permit processing; it does not prove implementation correctness, completion, deployment, provider behavior, or production readiness.
+      - The full readiness evaluation intentionally reuses complete work-item/reference validation and therefore is slower than a lightweight status query.
