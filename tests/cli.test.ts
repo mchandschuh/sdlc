@@ -13,6 +13,7 @@ import { discoverReferenceSchemas } from '../src/core/reference.js';
 import { validateTaskLifecycleTransition, validateWorkItem } from '../src/core/work-item-validation.js';
 import { buildDependencyGraph } from '../src/core/dependency-graph.js';
 import { buildWorkItemDependencyGraph, workItemDependenciesSatisfied } from '../src/core/work-item-dependency.js';
+import { evaluateWorkItemReadiness } from '../src/core/work-item-readiness.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -2083,6 +2084,60 @@ describe('discovery commands', () => {
     const missing = await buildWorkItemDependencyGraph(missingRoot);
     expect(missing.findings.map((item) => item.code)).toEqual(['MISSING_WORK_ITEM_DEPENDENCY']);
   });
+
+  it('reports deterministic work-item readiness and preserves the inspected repository', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-readiness-'));
+    await cp(join(process.cwd(), '.docs'), join(root, '.docs'), { recursive: true });
+    await writeFile(join(root, 'README.md'), 'readiness fixture\n');
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'readiness@example.test']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'Readiness Fixture']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs', 'README.md']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+
+    const workItemPath = join(root, '.docs', 'work-items', 'WI-0039', 'work-item.json');
+    const before = await readFile(workItemPath, 'utf8');
+    const ready = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
+    const repeated = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
+    expect(ready.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-readiness/v1');
+    expect(ready.decision).toBe('ready');
+    expect(ready.action).toBe('start');
+    expect(ready.findings).toEqual([]);
+    expect(repeated).toEqual(ready);
+    expect(await readFile(workItemPath, 'utf8')).toBe(before);
+
+    await writeFile(join(root, 'untracked.txt'), 'dirty\n');
+    const dirty = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
+    expect(dirty.decision).toBe('not-ready');
+    expect(dirty.action).toBeNull();
+    expect(dirty.findings.map((item) => item.code)).toContain('DIRTY_WORKTREE');
+
+    await execFileAsync('git', ['-C', root, 'switch', '-c', 'other']);
+    const wrongBranch = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
+    expect(wrongBranch.findings.map((item) => item.code)).toContain('INITIAL_BRANCH_REQUIRED');
+  }, 30_000);
+
+  it('blocks readiness on an incomplete explicit work-item dependency', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-readiness-dependency-'));
+    await cp(join(process.cwd(), '.docs'), join(root, '.docs'), { recursive: true });
+    await writeFile(join(root, 'README.md'), 'readiness dependency fixture\n');
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'readiness@example.test']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'Readiness Fixture']);
+    const dependencyPath = join(root, '.docs', 'work-items', 'WI-0038', 'work-item.json');
+    const dependency = JSON.parse(await readFile(dependencyPath, 'utf8')) as Record<string, unknown>;
+    dependency.status = 'active';
+    await writeFile(dependencyPath, `${JSON.stringify(dependency, null, 2)}\n`);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs', 'README.md']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+
+    const report = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
+    expect(report.decision).toBe('not-ready');
+    expect(report.dependencies).toEqual([{ workItemId: 'WI-0038', status: 'active', satisfied: false }]);
+    expect(report.findings.map((item) => item.code)).toContain('WORK_ITEM_DEPENDENCY_UNSATISFIED');
+  }, 30_000);
 
   it('preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-lifecycle-independence-'));
