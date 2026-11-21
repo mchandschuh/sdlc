@@ -15,6 +15,7 @@ import { buildDependencyGraph } from '../src/core/dependency-graph.js';
 import { buildWorkItemDependencyGraph, workItemDependenciesSatisfied } from '../src/core/work-item-dependency.js';
 import { evaluateWorkItemReadiness } from '../src/core/work-item-readiness.js';
 import { evaluateTaskReadiness } from '../src/core/task-readiness.js';
+import { recordTask, readTaskLifecycleStatus } from '../src/core/task-record.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -2196,6 +2197,48 @@ describe('discovery commands', () => {
     const blocked = await evaluateTaskReadiness(root, 'WI-0099', 'WI-0099-20000000', process.cwd());
     expect(blocked.findings).toEqual([]);
     expect(await readFile(join(workItemDirectory, 'work-item.json'), 'utf8')).toContain('Task readiness fixture');
+  });
+
+  it('records inline/file results and validates generic lifecycle mutations without changing processingStatus', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-task-record-'));
+    const workItemDirectory = join(root, '.docs', 'work-items', 'WI-0099');
+    const steps = join(workItemDirectory, 'steps');
+    await mkdir(steps, { recursive: true });
+    await writeFile(join(workItemDirectory, 'work-item.json'), JSON.stringify({
+      workItemId: 'WI-0099', status: 'active', title: 'Task record fixture',
+      context: { mergeTarget: { branch: 'main' }, branch: { name: 'WI-0099-fixture', created: true, rationale: 'fixture' } },
+      stepsPath: '.docs/work-items/WI-0099/steps/',
+    }));
+    const taskPath = join(steps, 'WI-0099-10000000.yaml');
+    await writeFile(taskPath, YAML.stringify({
+      schema: 'https://schemas.handschuh.dev/sdlc/task-envelope/v1', workItemId: 'WI-0099', taskUid: 'WI-0099-10000000', orderKey: '10000000', parentTaskUid: null, taskType: 'implementation', processingStatus: 'unprocessed', title: 'Fixture', objective: 'Fixture', references: { required: [], informational: [] }, dependsOn: [],
+      task: { status: 'planned', taskSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1', intentSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent', resultSchema: 'https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result', intent: {}, result: {} },
+    }));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await execFileAsync('git', ['-C', root, 'branch', '-M', 'main']);
+    await execFileAsync('git', ['-C', root, 'switch', '-c', 'WI-0099-fixture']);
+
+    const inline = await recordTask(root, process.cwd(), 'WI-0099-10000000', '{"status":"implemented"}', 'active');
+    expect(inline.changed).toBe(true);
+    expect(inline.receiptRequired).toBe(true);
+    expect(inline.task.processingStatus).toBe('unprocessed');
+    const status = await readTaskLifecycleStatus(root, process.cwd(), 'WI-0099-10000000');
+    expect(status.taskStatus).toBe('active');
+    expect(status.processingStatus).toBe('unprocessed');
+
+    const resultFile = join(root, 'result.yaml');
+    await writeFile(resultFile, 'status: implemented\nimplementation:\n  summary: file result\n  changes: []\n  testImplementations: []\nverification:\n  status: not-run\n  objectiveRefs: []\n  tests: []\nlimitations: [fixture]\n');
+    const before = await readFile(taskPath, 'utf8');
+    const fileResult = await recordTask(root, process.cwd(), 'WI-0099-10000000', resultFile);
+    expect(fileResult.task.processingStatus).toBe('unprocessed');
+    expect(await readFile(taskPath, 'utf8')).not.toBe(before);
+
+    await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '[]')).rejects.toThrow('must be an object');
+    await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '{"status":"implemented"}', 'complete')).rejects.toThrow('requires');
   });
 
   it('selects the first ready work item and validates readiness-aware next responses', async () => {
