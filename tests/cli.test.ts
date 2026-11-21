@@ -17,6 +17,7 @@ import { evaluateWorkItemReadiness } from '../src/core/work-item-readiness.js';
 import { evaluateTaskReadiness } from '../src/core/task-readiness.js';
 import { verifyWorkItemMutations } from '../src/core/work-item-mutation-verification.js';
 import { recordTask, readTaskLifecycleStatus } from '../src/core/task-record.js';
+import { sortTraceabilityGraph, traceabilityNodeId } from '../src/core/traceability-graph.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -2250,6 +2251,28 @@ describe('discovery commands', () => {
 
     await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '[]')).rejects.toThrow('must be an object');
     await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '{"status":"implemented"}', 'complete')).rejects.toThrow('requires');
+  });
+
+  // SDLC-TEST-CASE: WI-0041-10000000_TC-RESPONSES
+  it('WI-0041-10000000_TC-RESPONSES sorts traceability graph contracts deterministically', () => {
+    const graph = sortTraceabilityGraph({
+      schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-traceability/v1',
+      workItemId: 'WI-0041',
+      sourceRevision: '0123456789abcdef0123456789abcdef01234567',
+      valid: true,
+      nodes: [
+        { id: traceabilityNodeId('objective', 'OBJ-002'), kind: 'objective', coverageState: 'defined' },
+        { id: traceabilityNodeId('requirement', 'REQ-001'), kind: 'requirement', coverageState: 'defined' },
+      ],
+      edges: [{ from: 'objective:OBJ-002', to: 'requirement:REQ-001', kind: 'requires', ref: '#objective/OBJ-002' }],
+      coverage: [
+        { nodeId: 'objective:OBJ-002', state: 'defined' },
+        { nodeId: 'requirement:REQ-001', state: 'defined' },
+      ],
+      findings: [],
+    });
+    expect(graph.nodes.map((node) => node.id)).toEqual(['objective:OBJ-002', 'requirement:REQ-001']);
+    expect(JSON.stringify(graph)).toBe(JSON.stringify(sortTraceabilityGraph(graph)));
   });
 
   it('selects the first ready work item and validates readiness-aware next responses', async () => {
