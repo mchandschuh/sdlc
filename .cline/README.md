@@ -75,7 +75,7 @@ release enforcement, task-file conventions, or the agent's required process,
 update the SDLC agent skill at:
 
 ```text
-~/.cline/skills/sdlc/SKILL.md
+<sdlc-repo-path>/.cline/skills/sdlc/SKILL.md
 ```
 
 The skill must remain an operational guide, not a historical note. Keep its CLI
