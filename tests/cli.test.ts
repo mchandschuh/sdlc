@@ -18,6 +18,7 @@ import { evaluateTaskReadiness } from '../src/core/task-readiness.js';
 import { verifyWorkItemMutations } from '../src/core/work-item-mutation-verification.js';
 import { recordTask, readTaskLifecycleStatus } from '../src/core/task-record.js';
 import { sortTraceabilityGraph, traceabilityNodeId } from '../src/core/traceability-graph.js';
+import { evaluateWorkItemTraceability } from '../src/core/work-item-traceability.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -2273,6 +2274,14 @@ describe('discovery commands', () => {
     });
     expect(graph.nodes.map((node) => node.id)).toEqual(['objective:OBJ-002', 'requirement:REQ-001']);
     expect(JSON.stringify(graph)).toBe(JSON.stringify(sortTraceabilityGraph(graph)));
+  });
+
+  // SDLC-TEST-CASE: WI-0041-10000000_TC-GRAPH-EXPLICIT
+  it('WI-0041-10000000_TC-GRAPH-EXPLICIT reports explicit traceability graph JSON', async () => {
+    const trace = await evaluateWorkItemTraceability(process.cwd(), process.cwd(), 'WI-0041');
+    expect(trace.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-traceability/v1');
+    expect(trace.nodes.length).toBeGreaterThan(0);
+    expect(trace.edges.length).toBeGreaterThan(0);
   });
 
   it('selects the first ready work item and validates readiness-aware next responses', async () => {
