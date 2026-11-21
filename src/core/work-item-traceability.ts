@@ -126,7 +126,7 @@ async function buildGraph(repositoryRoot: string, workItemId: string, schemaRoot
       addEdge(edges, taskNode, executionNode, 'validates', typeof execution.command === 'string' ? execution.command : undefined);
     }
     for (const ref of [...(Array.isArray(intent?.inputs) ? intent.inputs : []), ...(Array.isArray(result?.executions) ? result.executions : [])].map((entry) => entry?.ref ?? entry?.procedureRef).filter((entry): entry is string => typeof entry === 'string')) {
-      if (ref === '#repository-state/HEAD') continue;
+      if (ref === '#repository-state/HEAD' || ref.startsWith('#procedure/')) continue;
       const resolved = await resolveReference(repositoryRoot, schemaRoot, ref, 1);
       if (!resolved.valid) findings.push(finding('TRACE_REFERENCE_UNRESOLVED', `${ref}: ${resolved.findings.join(' ')}`, [taskNode], task.path));
     }
