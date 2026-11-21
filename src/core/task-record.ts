@@ -1,9 +1,14 @@
-import { access, readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { DiscoveryError, discoverTasks, type TaskSummary } from './discovery.js';
 import { loadTaskLifecyclePolicy, setTaskLifecycleStatus, validateTaskLifecycleCandidate } from './task-lifecycle.js';
 import { validateWorkItem } from './work-item-validation.js';
+
+const execFileAsync = promisify(execFile);
 
 export interface TaskRecordReport {
   readonly schema: 'https://schemas.handschuh.dev/sdlc/cli-task-record/v1';
@@ -39,6 +44,56 @@ async function parseObjectInput(repositoryRoot: string, input: string): Promise<
   return value as Record<string, unknown>;
 }
 
+function canonicalize(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value as Record<string, unknown>).sort().map((key) => `${JSON.stringify(key)}:${canonicalize((value as Record<string, unknown>)[key])}`).join(',')}}`;
+  return JSON.stringify(value);
+}
+
+function sha256(value: string): string { return `sha256:${createHash('sha256').update(value, 'utf8').digest('hex')}`; }
+
+async function referenceCommit(repositoryRoot: string): Promise<string> {
+  const result = await execFileAsync('git', ['-C', repositoryRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  return result.stdout.trim();
+}
+
+function receiptFilename(timestamp: string, taskType: string, status: string, hash: string): string {
+  const date = new Date(timestamp);
+  const stamp = `${date.getUTCFullYear().toString().padStart(4, '0')}${(date.getUTCMonth() + 1).toString().padStart(2, '0')}${date.getUTCDate().toString().padStart(2, '0')}_${date.getUTCHours().toString().padStart(2, '0')}${date.getUTCMinutes().toString().padStart(2, '0')}${date.getUTCSeconds().toString().padStart(2, '0')}`;
+  return `${stamp}_${taskType}_${status}_${hash.slice('sha256:'.length)}.json`;
+}
+
+async function persistReceipt(repositoryRoot: string, workItemId: string, taskUid: string, taskPath: string, taskType: string, operation: 'result' | 'status' | 'result-status', statusBefore: string | null, candidate: Record<string, unknown>, serializedTask: string): Promise<void> {
+  const timestamp = new Date().toISOString();
+  const reference = await referenceCommit(repositoryRoot);
+  const taskData = (candidate.task ?? candidate) as Record<string, unknown>;
+  const receiptBase = {
+    schema: 'https://schemas.handschuh.dev/sdlc/cli-task-mutation-receipt/v1',
+    hashAlgorithm: 'sdlc/cli-task-mutations-receipt-hash/v1',
+    workItemId,
+    taskUid,
+    taskPath,
+    taskType,
+    operation,
+    changedPaths: operation === 'result' ? ['/task/result'] : operation === 'status' ? ['/task/status'] : ['/task/result', '/task/status'],
+    statusBefore,
+    statusAfter: String((taskData.status ?? '')),
+    referenceCommit: reference,
+    task: taskData,
+    taskFileSha256: sha256(serializedTask),
+    taskDataSha256: sha256(canonicalize(taskData)),
+    timestamp,
+  };
+  const receiptHash = sha256(canonicalize(receiptBase));
+  const receipt = { ...receiptBase, receiptHash };
+  const directory = resolve(repositoryRoot, `.docs/work-items/${workItemId}/.sdlc/receipts`);
+  await mkdir(directory, { recursive: true });
+  const path = resolve(directory, receiptFilename(timestamp, taskType, receipt.statusAfter, receiptHash));
+  const temporary = `${path}.tmp-${process.pid}`;
+  await writeFile(temporary, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
+  await rename(temporary, path);
+}
+
 export async function recordTask(
   repositoryRoot: string,
   schemaRoot: string,
@@ -58,9 +113,10 @@ export async function recordTask(
   if (requestedStatus !== undefined) setTaskLifecycleStatus(candidate.task, policy, requestedStatus);
   const findings = validateTaskLifecycleCandidate(policy, previousStatus, candidate.task as Record<string, unknown>);
   if (findings.length > 0) throw new DiscoveryError(findings.join(' '));
-  // This task deliberately performs the candidate write without receipt generation;
-  // WI-0040-30000000 owns receipt-backed persistence.
-  await writeFile(selected.path, selected.path.endsWith('.json') ? `${JSON.stringify(candidate, null, 2)}\n` : YAML.stringify(candidate));
+  const serialized = selected.path.endsWith('.json') ? `${JSON.stringify(candidate, null, 2)}\n` : YAML.stringify(candidate);
+  const operation = requestedStatus === undefined ? 'result' : 'result-status';
+  await writeFile(selected.path, serialized, 'utf8');
+  await persistReceipt(repositoryRoot, workItemId, taskUid, selected.summary.path, selected.summary.taskType, operation, previousStatus, candidate, serialized);
   return { schema: 'https://schemas.handschuh.dev/sdlc/cli-task-record/v1', workItemId, taskUid, changed: true, receiptRequired: true, task: candidate, findings: [] };
 }
 

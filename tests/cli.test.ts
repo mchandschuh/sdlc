@@ -2226,6 +2226,15 @@ describe('discovery commands', () => {
     expect(inline.changed).toBe(true);
     expect(inline.receiptRequired).toBe(true);
     expect(inline.task.processingStatus).toBe('unprocessed');
+    const receiptDirectory = join(root, '.docs', 'work-items', 'WI-0099', '.sdlc', 'receipts');
+    const receiptsAfterInline = await readdir(receiptDirectory);
+    expect(receiptsAfterInline).toHaveLength(1);
+    expect(receiptsAfterInline[0]).toMatch(/^\d{8}_\d{6}_implementation_active_[0-9a-f]{64}\.json$/u);
+    const receipt = JSON.parse(await readFile(join(receiptDirectory, receiptsAfterInline[0]!), 'utf8')) as Record<string, any>;
+    expect(receipt.hashAlgorithm).toBe('sdlc/cli-task-mutations-receipt-hash/v1');
+    expect(receipt.operation).toBe('result-status');
+    expect(receipt.taskUid).toBe('WI-0099-10000000');
+    expect(receipt.receiptHash).toMatch(/^sha256:[0-9a-f]{64}$/u);
     const status = await readTaskLifecycleStatus(root, process.cwd(), 'WI-0099-10000000');
     expect(status.taskStatus).toBe('active');
     expect(status.processingStatus).toBe('unprocessed');
@@ -2236,6 +2245,7 @@ describe('discovery commands', () => {
     const fileResult = await recordTask(root, process.cwd(), 'WI-0099-10000000', resultFile);
     expect(fileResult.task.processingStatus).toBe('unprocessed');
     expect(await readFile(taskPath, 'utf8')).not.toBe(before);
+    expect(await readdir(receiptDirectory)).toHaveLength(2);
 
     await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '[]')).rejects.toThrow('must be an object');
     await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '{"status":"implemented"}', 'complete')).rejects.toThrow('requires');
