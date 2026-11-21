@@ -55,9 +55,9 @@ Required metadata:
   be absent. The current contracts derive these paths from the top-level result
   fields in each task schema.
 - `transitions` maps each status to its allowed next statuses. A terminal status
-  has no normal outgoing transitions. `superseded` is a distinct resumable
-  category where supported and may retain the prior result without requiring a
-  new one.
+  has no normal outgoing transitions. `superseded`, where supported, is terminal
+  and may retain the prior result without requiring a new one; recovery requires
+  a new task or work item rather than resuming the superseded record.
 - Unknown `x-sdlc-*` metadata is invalid until documented here and covered by the
   schema-audit tests.
 

@@ -12,6 +12,7 @@ import { collectionDefinitions, collectionNamesForCommand, listCollection, listW
 import { discoverReferenceSchemas } from '../src/core/reference.js';
 import { validateTaskLifecycleTransition, validateWorkItem } from '../src/core/work-item-validation.js';
 import { buildDependencyGraph } from '../src/core/dependency-graph.js';
+import { buildWorkItemDependencyGraph, workItemDependenciesSatisfied } from '../src/core/work-item-dependency.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -1950,8 +1951,10 @@ describe('discovery commands', () => {
 
   it('covers the declared lifecycle vocabulary and result policy for every task type', async () => {
     const expectedTypes = ['decomposition', 'research', 'decision', 'design', 'implementation', 'test-strategy', 'validation', 'review', 'rework', 'delivery'];
+    const schemaRoot = join(process.cwd(), 'schemas');
     for (const type of expectedTypes) {
-      const path = join(process.cwd(), 'schemas', `sdlc-task-${type}`, 'v1', `sdlc-task-${type}.schema.json`);
+      const schemaPath = `sdlc-task-${type}/v1/sdlc-task-${type}.schema.json`;
+      const path = join(schemaRoot, schemaPath);
       const schema = JSON.parse(await readFile(path, 'utf8')) as {
         properties?: { status?: { enum?: string[] } };
         ['x-sdlc-task-lifecycle']?: {
@@ -1977,6 +1980,16 @@ describe('discovery commands', () => {
         expect(policy?.statuses?.[status]?.requiredResultPaths?.some((path) => policy?.statuses?.[status]?.allowedResultPaths?.includes(path) !== true), `${type}:${status}`).toBe(false);
         expect(policy?.statuses?.[status]?.forbiddenResultPaths?.some((path) => policy?.statuses?.[status]?.allowedResultPaths?.includes(path) || policy?.statuses?.[status]?.requiredResultPaths?.includes(path)), `${type}:${status}`).toBe(false);
         expect(policy?.transitions?.[status]?.includes(status), `${type}:${status}`).toBe(false);
+      }
+      const superseded = statuses.find((status) => status === 'superseded');
+      if (superseded) {
+        expect(policy?.statuses?.[superseded]?.kind, `${type}:superseded kind`).toBe('terminal');
+        expect(policy?.transitions?.[superseded], `${type}:superseded transitions`).toEqual([]);
+        const supersededResult = Object.fromEntries((policy.statuses[superseded]?.allowedResultPaths ?? []).map((path) => [path.slice('/result/'.length), null]));
+        const supersededPredecessor = statuses.find((status) => policy.transitions?.[status]?.includes(superseded));
+        expect(supersededPredecessor, `${type}:superseded predecessor`).toBeTruthy();
+        expect(validateTaskLifecycleTransition(schemaRoot, schemaPath, superseded, { status: 'planned', intent: {}, result: {} }), `${type}: superseded closure`).toEqual(expect.arrayContaining([expect.stringContaining('superseded -> planned')]));
+        expect(validateTaskLifecycleTransition(schemaRoot, schemaPath, supersededPredecessor!, { status: superseded, intent: {}, result: supersededResult }), `${type}: superseded result retention`).toEqual([]);
       }
     }
   });
@@ -2033,14 +2046,42 @@ describe('discovery commands', () => {
         expect.stringContaining('does not allow /result/unexpected'),
       ]));
 
-      const superseded = statuses.find((status) => policy.statuses[status].resultPresence === 'partial' && policy.transitions[status]?.includes('planned') && status !== 'deferred');
-      if (superseded) {
-        expect(validateTaskLifecycleTransition(schemaRoot, schemaPath, superseded, { status: 'planned', intent: {}, result: {} }), `${type}: superseded recovery`).toEqual([]);
-      }
       const forwardStatus = statuses.find((status) => policy.transitions[status]?.includes('complete') && status !== 'complete');
       expect(forwardStatus, `${type}: complete predecessor`).toBeTruthy();
       expect(validateTaskLifecycleTransition(schemaRoot, schemaPath, forwardStatus!, { status: 'complete', intent: {}, result: completeResult }), `${type}: complete edge`).toEqual([]);
     }
+  });
+
+  it('builds explicit work-item dependency findings and requires complete dependencies', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependencies-'));
+    const records = {
+      'WI-0100': { status: 'complete', dependsOn: [] },
+      'WI-0101': { status: 'active', dependsOn: ['WI-0100'] },
+      'WI-0102': { status: 'planned', dependsOn: ['WI-0101', 'WI-0101'] },
+      'WI-0103': { status: 'planned', dependsOn: ['WI-0104'] },
+      'WI-0104': { status: 'planned', dependsOn: ['WI-0103'] },
+    };
+    for (const [workItemId, record] of Object.entries(records)) {
+      const directory = join(root, '.docs', 'work-items', workItemId);
+      await mkdir(join(directory, 'steps'), { recursive: true });
+      await writeFile(join(directory, 'work-item.json'), JSON.stringify({ workItemId, title: workItemId, ...record, stepsPath: `.docs/work-items/${workItemId}/steps/` }));
+    }
+
+    const report = await buildWorkItemDependencyGraph(root);
+    expect(report.nodes.map((node) => node.workItemId)).toEqual(Object.keys(records));
+    expect(report.findings.map((item) => item.code)).toEqual([
+      'DUPLICATE_WORK_ITEM_DEPENDENCY',
+      'WORK_ITEM_DEPENDENCY_CYCLE',
+    ]);
+    expect(workItemDependenciesSatisfied(report.nodes[1]!, report.nodes)).toBe(true);
+    expect(workItemDependenciesSatisfied(report.nodes[2]!, report.nodes)).toBe(false);
+
+    const missingRoot = await mkdtemp(join(tmpdir(), 'sdlc-work-item-missing-dependency-'));
+    const missingDirectory = join(missingRoot, '.docs', 'work-items', 'WI-0110');
+    await mkdir(join(missingDirectory, 'steps'), { recursive: true });
+    await writeFile(join(missingDirectory, 'work-item.json'), JSON.stringify({ workItemId: 'WI-0110', status: 'planned', title: 'Missing dependency', dependsOn: ['WI-0199'], stepsPath: '.docs/work-items/WI-0110/steps/' }));
+    const missing = await buildWorkItemDependencyGraph(missingRoot);
+    expect(missing.findings.map((item) => item.code)).toEqual(['MISSING_WORK_ITEM_DEPENDENCY']);
   });
 
   it('preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses', async () => {

@@ -56,7 +56,8 @@ deferred
 ```
 
 Missing dependencies, self-dependencies, duplicate dependencies, and dependency
-cycles produce stable blocking findings.
+cycles produce stable blocking findings. Work-item dependency references are
+validated independently of task parentage and task `dependsOn` data.
 
 Historical work items without `dependsOn` remain valid and represent no explicit
 work-item dependencies.
