@@ -1,0 +1,91 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0040
+taskUid: WI-0040-40000000
+orderKey: '40000000'
+parentTaskUid: WI-0040-31000000
+taskType: implementation
+processingStatus: unprocessed
+title: Implement work-item receipt verification and pre-commit enforcement
+objective: Add read-only work-item mutation verification and enforce receipt coverage for staged task result/status changes in the repository pre-commit dispatcher while permitting valid pre-processing intent edits.
+references:
+  required:
+    - .docs/work-items/WI-0040/work-item.json
+    - .docs/work-items/WI-0040/phase-4-controlled-mutation-contract.md
+    - .docs/work-items/WI-0040/steps/WI-0040-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0040/steps/WI-0040-31000000-review.yaml
+    - scripts/git_hooks.mjs
+    - src/core/work-item-validation.ts
+    - src/core/discovery.ts
+    - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
+    - tests/git-hooks.test.ts
+    - tests/cli.test.ts
+  informational: [.docs/agentic-sandboxing-phases.md, .cline/README.md, README.md]
+dependsOn: [WI-0040-31000000]
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths: [.docs/work-items/WI-0040/steps/WI-0040-40000000-implementation.yaml, src/core/, src/cli/, scripts/git_hooks.mjs, tests/]
+  commitSubject: 'WI-0040: feat(hooks): enforce task mutation receipts'
+  commitBody:
+    requiredSections: [Why, What, How, Decisions, Validation, Evidence, Refs, Next]
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments: [typecheck]
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments: [build]
+      expectedExitCode: 0
+    - id: verifier-tests
+      executable: yarn
+      arguments: [test, tests/cli.test.ts, tests/git-hooks.test.ts, --run]
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Implement work-item task mutation verification and pre-commit receipt enforcement using the completed WI-0040 strategy.
+    changeTypes: [production-code, test-code, schema, documentation]
+    changeIntent: feature
+    inputs:
+      - id: WI-0040-40000000_INPUT-STRATEGY-001
+        kind: testStrategy
+        ref: WI-0040-10000000#result/R-001
+        purpose: Provide verifier, hook, intent-boundary, and read-only test cases.
+        required: true
+      - id: WI-0040-40000000_INPUT-REVIEW-001
+        kind: task
+        ref: WI-0040-31000000#result/R-001
+        purpose: Provide the reviewed receipt implementation gate.
+        required: true
+      - id: WI-0040-40000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0040#work-item.json#requirement/WI-0040_REQ_005
+        purpose: Define planning and receipt coverage boundaries.
+        required: true
+      - id: WI-0040-40000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0040#work-item.json#requirement/WI-0040_REQ_006
+        purpose: Define work-item verifier and pre-commit enforcement.
+        required: true
+    objectives:
+      - id: WI-0040-40000000_OBJ-001
+        statement: Work-item verification compares reference and candidate task projections and requires receipts for result/status changes while allowing valid pre-processing intent edits.
+        inputRefs: [WI-0040-40000000_INPUT-STRATEGY-001, WI-0040-40000000_INPUT-REQ-001]
+        testCaseRefs: ['#test-case/WI-0040-10000000_TC-INTENT-PLANNING', '#test-case/WI-0040-10000000_TC-INTENT-FROZEN', '#test-case/WI-0040-10000000_TC-VERIFY-MISSING', '#test-case/WI-0040-10000000_TC-VERIFY-MISMATCH']
+      - id: WI-0040-40000000_OBJ-002
+        statement: Pre-commit verifies HEAD and Git index task/receipt bytes before ordinary work-item validation and blocks invalid staged mutations.
+        inputRefs: [WI-0040-40000000_INPUT-STRATEGY-001, WI-0040-40000000_INPUT-REQ-002]
+        testCaseRefs: ['#test-case/WI-0040-10000000_TC-HOOK-STAGED', '#test-case/WI-0040-10000000_TC-READ-ONLY']
+    ownedPaths: [src/core/, src/cli/, scripts/git_hooks.mjs, tests/]
+    nonGoals:
+      - Do not add hosted merge enforcement, server-side authority, leases, dependency/linearization digests, derived completion, or production claims.
+    steps:
+      - Add a read-only work-item mutation verifier with stable finding codes.
+      - Compare HEAD/reference and index/candidate task and receipt bytes.
+      - Enforce missing, orphaned, stale, modified, deleted, and mismatched receipt findings.
+      - Invoke the verifier from pre-commit before ordinary work-item validation.
+      - Add disposable Git fixtures for valid and invalid staged mutation combinations.

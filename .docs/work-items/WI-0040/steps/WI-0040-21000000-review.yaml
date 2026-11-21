@@ -1,0 +1,79 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0040
+taskUid: WI-0040-21000000
+orderKey: '21000000'
+parentTaskUid: WI-0040-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review generic lifecycle and result/status mutation behavior
+objective: Independently review lifecycle metadata resolution, result parsing, optional status updates, atomic candidate validation, read-only lifecycle reads, and Phase 4 exclusions.
+references:
+  required:
+    - .docs/work-items/WI-0040/work-item.json
+    - .docs/work-items/WI-0040/phase-4-controlled-mutation-contract.md
+    - .docs/work-items/WI-0040/steps/WI-0040-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0040/steps/WI-0040-20000000-implementation.yaml
+    - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
+    - src/core/
+    - src/cli/
+    - tests/cli.test.ts
+  informational: [.cline/README.md, README.md]
+dependsOn: [WI-0040-20000000]
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths: [.docs/work-items/WI-0040/steps/WI-0040-21000000-review.yaml]
+  commitSubject: 'WI-0040: review(task): inspect lifecycle mutations'
+  commitBody:
+    requiredSections: [Why, What, How, Decisions, Validation, Evidence, Refs, Next]
+  validationProcedures:
+    - id: lifecycle-review-tests
+      executable: yarn
+      arguments: [test, tests/cli.test.ts, --run]
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the generic lifecycle component and task record/lifecycle status mutation behavior against WI-0040 strategy cases.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0040-20000000
+      result: {ref: WI-0040-20000000#result/R-001, sha256: null}
+    gateId: implementation-result
+    policyRef: {ref: repository-local-review-policy, sha256: null}
+    criteria:
+      - id: CRIT-001
+        statement: Result input accepts file or inline JSON/YAML, rejects invalid input, supports optional status atomically, and does not expose result-file.
+        purpose: Verify the agent-facing mutation input boundary.
+        required: true
+        evidenceRefs: [WI-0040-20000000#result/R-001, WI-0040-10000000#result/testCases/WI-0040-10000000_TC-RESULT-INLINE-JSON, WI-0040-10000000#result/testCases/WI-0040-10000000_TC-RESULT-COMBINED-STATUS]
+      - id: CRIT-002
+        statement: Lifecycle status behavior is generic, metadata-driven, and independent from processingStatus and result status.
+        purpose: Verify task-type lifecycle policy is not duplicated or inferred.
+        required: true
+        evidenceRefs: [WI-0040-20000000#result/R-001, WI-0040-10000000#result/testCases/WI-0040-10000000_TC-LIFECYCLE-METADATA, WI-0040-10000000#result/testCases/WI-0040-10000000_TC-LIFECYCLE-REJECT]
+      - id: CRIT-003
+        statement: The implementation does not add receipts, dependency/linearization digests, leases, or completion claims ahead of their scoped tasks.
+        purpose: Preserve the Phase 4 task boundary.
+        required: true
+        evidenceRefs: [WI-0040-20000000#result/R-001, WI-0040-10000000#result/testCases/WI-0040-10000000_TC-PHASE-BOUNDARY]
+    evidenceRequirements:
+      - id: EVID-001
+        kind: target-result
+        ref: WI-0040-20000000#result/R-001
+        purpose: Provide the implementation result under review.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve receipt generation, hook enforcement, completion, release, or production readiness.
+    context:
+      - id: CTX-001
+        kind: contract
+        ref: .docs/work-items/WI-0040/phase-4-controlled-mutation-contract.md
+        purpose: Apply the controlled mutation boundary.
+        required: true

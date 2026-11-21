@@ -1,0 +1,85 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0040
+taskUid: WI-0040-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0040-21000000
+taskType: implementation
+processingStatus: unprocessed
+title: Implement task mutation receipts and canonical receipt hashes
+objective: Add the versioned task mutation receipt contract, atomic receipt generation, canonical task-data/reference-commit hashing, UTC timestamped receipt filenames, and append-only receipt storage under each work item.
+references:
+  required:
+    - .docs/work-items/WI-0040/work-item.json
+    - .docs/work-items/WI-0040/phase-4-controlled-mutation-contract.md
+    - .docs/work-items/WI-0040/steps/WI-0040-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0040/steps/WI-0040-21000000-review.yaml
+    - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
+    - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+    - .cline/README.md
+    - tests/cli.test.ts
+  informational: [.docs/agentic-sandboxing-phases.md, README.md]
+dependsOn: [WI-0040-21000000]
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths: [.docs/work-items/WI-0040/steps/WI-0040-30000000-implementation.yaml, schemas/, src/core/, src/cli/, tests/]
+  commitSubject: 'WI-0040: feat(receipts): add task mutation receipts'
+  commitBody:
+    requiredSections: [Why, What, How, Decisions, Validation, Evidence, Refs, Next]
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments: [typecheck]
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments: [build]
+      expectedExitCode: 0
+    - id: receipt-tests
+      executable: yarn
+      arguments: [test, tests/cli.test.ts, --run]
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Implement receipt-backed task mutation persistence and canonical hashing using the completed WI-0040 strategy.
+    changeTypes: [production-code, test-code, schema, documentation]
+    changeIntent: feature
+    inputs:
+      - id: WI-0040-30000000_INPUT-STRATEGY-001
+        kind: testStrategy
+        ref: WI-0040-10000000#result/R-001
+        purpose: Provide receipt test cases and required fixtures.
+        required: true
+      - id: WI-0040-30000000_INPUT-REVIEW-001
+        kind: task
+        ref: WI-0040-21000000#result/R-001
+        purpose: Provide the reviewed mutation implementation gate.
+        required: true
+      - id: WI-0040-30000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0040#work-item.json#requirement/WI-0040_REQ_004
+        purpose: Define receipt location, content, hash, and filename requirements.
+        required: true
+    objectives:
+      - id: WI-0040-30000000_OBJ-001
+        statement: Result-only, status-only, and combined task mutations generate one schema-valid receipt with exact task and status bindings.
+        inputRefs: [WI-0040-30000000_INPUT-STRATEGY-001, WI-0040-30000000_INPUT-REQ-001]
+        testCaseRefs: ['#test-case/WI-0040-10000000_TC-RECEIPT-RESULT', '#test-case/WI-0040-10000000_TC-RECEIPT-STATUS']
+      - id: WI-0040-30000000_OBJ-002
+        statement: Receipt hashes use the approved algorithm identifier, canonical task data, reference commit, timestamp, and exact task-file binding without dependency or linearization digests.
+        inputRefs: [WI-0040-30000000_INPUT-STRATEGY-001, WI-0040-30000000_INPUT-REQ-001]
+        testCaseRefs: ['#test-case/WI-0040-10000000_TC-RECEIPT-FILENAME', '#test-case/WI-0040-10000000_TC-RECEIPT-HASH', '#test-case/WI-0040-10000000_TC-PHASE-BOUNDARY']
+    ownedPaths: [schemas/, src/core/, src/cli/, tests/]
+    nonGoals:
+      - Do not add dependency, dependency-result, graph, or linearization digests.
+      - Do not add hosted merge enforcement, leases, derived completion, or production claims.
+    steps:
+      - Add the versioned mutation receipt schema and representative fixtures.
+      - Implement canonical task-data and reference-commit receipt hashing using sdlc/cli-task-mutations-receipt-hash/v1.
+      - Generate ISO 8601 UTC receipt timestamps and YYYYMMdd_hhmmss_task-type_status_hash filenames.
+      - Persist receipts atomically and reject modification or deletion of historical receipts.
+      - Link implementation tests to the completed strategy cases.

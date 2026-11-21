@@ -1,0 +1,233 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0040",
+  "status": "planned",
+  "title": "Route task mutations through receipt-backed state changes",
+  "type": "feature",
+  "objective": "Implement Phase 4 of the agentic completeness improvement plan by routing task result and lifecycle-status changes through generic, schema-driven controlled mutations, producing receipt-backed task records, and enforcing receipt coverage for staged task mutations without reintroducing dependency or linearization digests.",
+  "repository": {
+    "root": "~/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "main"
+    },
+    "branch": {
+      "name": "WI-0040-receipt-backed-mutations",
+      "created": false,
+      "rationale": "The work item adds task mutation commands, lifecycle-policy handling, a receipt schema, staged mutation verification, and pre-commit enforcement, so implementation should be processed on a dedicated context branch after the planning record is accepted."
+    }
+  },
+  "baseline": "8d2894814237fbf58bbd7aedd103c361c13652fb",
+  "request": {
+    "source": "conversation",
+    "text": "Create the next completeness work item WI-0040 for Phase 4 controlled task and work-item mutation. Route task result and lifecycle status changes through receipt-backed mutations. `sdlc task record` must accept `--result` as either a JSON/YAML file path or an inline JSON/YAML object, with optional `--status` for an atomic result/status update; do not add `--result-file`. Add a generic per-task-type lifecycle component driven by `x-sdlc-task-lifecycle`. Keep task intent editable until processing begins, then require receipts for result and lifecycle-status changes. Persist receipts under `.docs/work-items/<work-item-id>/.sdlc/receipts/*.json`; include an ISO 8601 timestamp, task data and reference commit in the receipt hash, and use `YYYYMMdd_hhmmss_<task-type>_<status-at-end-of-receipt>_<receipt_hash>.json`. Add work-item receipt verification and pre-commit enforcement for staged task mutations. Use `sdlc/cli-task-mutations-receipt-hash/v1` as the receipt hash identifier. Do not add dependency or linearization digests, leases, hosted merge enforcement, derived completion eligibility, or production-readiness claims.",
+    "sha256": "6a57281fbfe7c4229d9282f597b1f7da450c55b01d33a16db5c8e0806adaf3b1"
+  },
+  "scope": [
+    {
+      "name": "result-input-contract",
+      "description": "Add sdlc task record --result with file-path or inline JSON/YAML object input and an optional --status for one atomic result/status mutation.",
+      "reason": "Agents need to submit structured results directly from scripts without first materializing a temporary result file."
+    },
+    {
+      "name": "generic-task-lifecycle",
+      "description": "Provide a reusable lifecycle-policy component that resolves and enforces x-sdlc-task-lifecycle metadata for every supported task type.",
+      "reason": "Lifecycle transitions and result presence rules must remain task-type-specific without duplicating status logic in commands."
+    },
+    {
+      "name": "receipt-backed-task-mutations",
+      "description": "Route result and lifecycle-status mutations through atomic candidate validation and append-only receipts stored below each work item.",
+      "reason": "The repository needs an auditable record of which task bytes and lifecycle transition were authorized."
+    },
+    {
+      "name": "planning-mutation-boundary",
+      "description": "Allow intent-only edits while a task remains genuinely unprocessed and planned, then require receipts for result or lifecycle-status changes once processing begins.",
+      "reason": "Planning must remain editable before execution without permitting unrecorded processing-state changes."
+    },
+    {
+      "name": "receipt-integrity-and-naming",
+      "description": "Hash task data together with the reference commit and ISO 8601 timestamp, and persist receipts using the sortable timestamp/task-type/status/hash filename format.",
+      "reason": "Receipt identity must be human-readable, chronologically sortable, and bound to the exact task mutation context."
+    },
+    {
+      "name": "staged-receipt-enforcement",
+      "description": "Verify receipt coverage and byte/hash correspondence for task mutations in a work item and enforce the verification at pre-commit.",
+      "reason": "A controlled mutation is incomplete if its matching receipt is absent, orphaned, stale, or inconsistent with the staged task object."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "dependency-and-linearization-digests",
+      "description": "Do not add dependency digests, dependency-result digests, graph digests, linearization digests, or replacement fields for those removed concepts.",
+      "reason": "Those digests are not required and must not be reintroduced through the receipt contract.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "leases-and-automatic-execution",
+      "description": "Do not add task leases, lease expiration, competing-agent ownership, or automatic task execution.",
+      "reason": "Lease ownership belongs to the sandboxing stream and is independent from receipt-backed mutation."
+        ,"forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hosted-merge-enforcement",
+      "description": "Do not add protected-branch authority, hosted merge manifests, server-side enforcement, or tamper-proof local security claims.",
+      "reason": "This work item adds local pre-commit defense in depth; authoritative merge enforcement is a later phase.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "derived-completion",
+      "description": "Do not derive work-item completion, completion eligibility, release eligibility, or production readiness from task mutations or receipts.",
+      "reason": "Phase 8 owns derived completion and release eligibility."
+        ,"forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-status-receipts",
+      "description": "Do not create a separate work-item-status receipt contract unless required by a later bounded extension; task receipts cover task result and lifecycle-status mutations.",
+      "reason": "The requested receipt filename is task-type-specific and the Phase 4 boundary is task mutation authority.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "provider-and-production-claims",
+      "description": "Do not claim provider behavior, deployment safety, business success, or production readiness.",
+      "reason": "Local mutation validation and hook evidence do not establish external or production behavior.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "dependsOn": [
+    "WI-0039"
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0040_REQ_001",
+        "name": "test-strategy-and-linkage",
+        "description": "The first task must define the complete mutation, lifecycle, receipt, verifier, and hook test matrix before implementation begins.",
+        "reason": "Every later mutation claim must link to an authoritative required test case.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0040_REQ_001_AC_001",
+            "description": "WI-0040-10000000 is complete with testCases, fixtures, coverage, minimumRequiredTestCaseRefs, and explicit evidence limitations without claiming executed evidence."
+          },
+          {
+            "id": "WI-0040_REQ_001_AC_002",
+            "description": "Every later implementation, review, validation, and delivery task references relevant WI-0040-10000000 test-case identifiers."
+          }
+        ]
+      },
+      {
+        "id": "WI-0040_REQ_002",
+        "name": "result-and-status-mutation",
+        "description": "sdlc task record must accept --result as a file path or inline JSON/YAML object and optionally update task lifecycle status in the same atomic mutation.",
+        "reason": "Agents need a direct structured submission path and must be able to record a result and lifecycle transition together.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0040_REQ_002_AC_001",
+            "description": "--result parses an existing JSON/YAML file or one inline JSON/YAML object, rejects invalid/non-object/multi-document input, and never exposes a --result-file option."
+          },
+          {
+            "id": "WI-0040_REQ_002_AC_002",
+            "description": "--status is optional, preserves the current task status when omitted, and when supplied validates and applies result/status changes atomically without changing envelope processingStatus."
+          }
+        ]
+      },
+      {
+        "id": "WI-0040_REQ_003",
+        "name": "generic-lifecycle-policy",
+        "description": "Task lifecycle status and result mutations must be validated by one generic component driven by each selected task schema's x-sdlc-task-lifecycle metadata.",
+        "reason": "The task type owns its statuses, transitions, result presence, and result path policy.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0040_REQ_003_AC_001",
+            "description": "The lifecycle component resolves statusProperty, resultProperty, initialStatuses, statuses, resultPresence, allowedResultPaths, requiredResultPaths, forbiddenResultPaths, and transitions without hard-coded task-type status logic."
+          },
+          {
+            "id": "WI-0040_REQ_003_AC_002",
+            "description": "sdlc task lifecycle status returns the current lifecycle status read-only when --status is omitted and enforces declared transitions and target result policy when --status is supplied."
+          }
+        ]
+      },
+      {
+        "id": "WI-0040_REQ_004",
+        "name": "receipt-integrity",
+        "description": "Every result or lifecycle-status mutation must produce a schema-valid receipt under the owning work-item receipt directory.",
+        "reason": "Task state changes need an append-only, independently verifiable audit record.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0040_REQ_004_AC_001",
+            "description": "Receipts are stored under .docs/work-items/<work-item-id>/.sdlc/receipts/*.json and contain task identity, operation, before/after status, changed semantic paths, reference commit, task data, ISO 8601 timestamp, task/file hashes, and the resulting receipt hash."
+          },
+          {
+            "id": "WI-0040_REQ_004_AC_002",
+            "description": "Receipt hashes use sdlc/cli-task-mutations-receipt-hash/v1 and hash task data together with the reference commit without adding dependency or linearization digests."
+          },
+          {
+            "id": "WI-0040_REQ_004_AC_003",
+            "description": "Receipt filenames use UTC YYYYMMdd_hhmmss_<task-type>_<status-at-end-of-receipt>_<receipt_hash>.json and the filename fields match the receipt body."
+          }
+        ]
+      },
+      {
+        "id": "WI-0040_REQ_005",
+        "name": "planning-and-receipt-boundary",
+        "description": "Intent remains editable only before task processing begins, while result and lifecycle-status changes require receipt coverage.",
+        "reason": "Planning needs an editable pre-processing state, but processing changes must not be untracked.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0040_REQ_005_AC_001",
+            "description": "Intent-only changes remain allowed without receipts when the task was and remains planned and has no prior mutation receipt."
+          },
+          {
+            "id": "WI-0040_REQ_005_AC_002",
+            "description": "A task result change, lifecycle-status change, or intent change after processing begins is rejected unless the applicable task mutation receipt verifies the candidate task."
+          }
+        ]
+      },
+      {
+        "id": "WI-0040_REQ_006",
+        "name": "work-item-verifier-and-hook",
+        "description": "A work-item verifier and pre-commit hook must detect unreceipted task result/status changes and receipt mismatches using the reference commit and staged task bytes.",
+        "reason": "Command-level receipt creation must be backed by a repository boundary that rejects direct task-file mutations.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0040_REQ_006_AC_001",
+            "description": "The verifier compares reference and candidate task projections, requires one receipt for an atomic result/status mutation, detects missing/orphan/modified/mismatched receipts, and reports stable finding codes."
+          },
+          {
+            "id": "WI-0040_REQ_006_AC_002",
+            "description": "Pre-commit invokes the verifier against HEAD and the Git index before existing work-item validation and blocks unreceipted task result/status changes while permitting valid pre-processing intent edits."
+          }
+        ]
+      },
+      {
+        "id": "WI-0040_REQ_007",
+        "name": "phase-boundary-and-release",
+        "description": "The work item must document the Phase 4 boundary and prepare a bounded pre-1.0 release without claiming completion eligibility or production readiness.",
+        "reason": "Receipt-backed mutation is a prerequisite for later merge and completion phases, not their implementation.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0040_REQ_007_AC_001",
+            "description": "The contract and task records explicitly exclude dependency/linearization digests, leases, hosted merge authority, derived completion, and production claims."
+          },
+          {
+            "id": "WI-0040_REQ_007_AC_002",
+            "description": "Validation and delivery tasks require schema audit, focused and complete tests, work-item validation, and primary-branch release handling consistent with repository policy."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0040/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds controlled task mutation commands, generic lifecycle-policy handling, receipt contracts, and local staged-task mutation enforcement to the pre-1.0 package.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if final mutation, receipt, or hook behavior changes compatibility beyond the planned additive contract."
+  }
+}
