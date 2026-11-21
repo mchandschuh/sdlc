@@ -17,6 +17,9 @@ import { evaluateWorkItemReadiness } from '../src/core/work-item-readiness.js';
 import { evaluateTaskReadiness } from '../src/core/task-readiness.js';
 import { verifyWorkItemMutations } from '../src/core/work-item-mutation-verification.js';
 import { recordTask, readTaskLifecycleStatus } from '../src/core/task-record.js';
+import { sortTraceabilityGraph, traceabilityNodeId } from '../src/core/traceability-graph.js';
+import { evaluateWorkItemTraceability } from '../src/core/work-item-traceability.js';
+import { findTraceMarkerFindings } from '../src/core/test-trace-markers.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 
@@ -2250,6 +2253,70 @@ describe('discovery commands', () => {
 
     await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '[]')).rejects.toThrow('must be an object');
     await expect(recordTask(root, process.cwd(), 'WI-0099-10000000', '{"status":"implemented"}', 'complete')).rejects.toThrow('requires');
+  });
+
+  // SDLC-TEST-CASE: WI-0041-10000000_TC-RESPONSES
+  it('WI-0041-10000000_TC-RESPONSES sorts traceability graph contracts deterministically', () => {
+    const graph = sortTraceabilityGraph({
+      schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-traceability/v1',
+      workItemId: 'WI-0041',
+      sourceRevision: '0123456789abcdef0123456789abcdef01234567',
+      valid: true,
+      nodes: [
+        { id: traceabilityNodeId('objective', 'OBJ-002'), kind: 'objective', coverageState: 'defined' },
+        { id: traceabilityNodeId('requirement', 'REQ-001'), kind: 'requirement', coverageState: 'defined' },
+      ],
+      edges: [{ from: 'objective:OBJ-002', to: 'requirement:REQ-001', kind: 'requires', ref: '#objective/OBJ-002' }],
+      coverage: [
+        { nodeId: 'objective:OBJ-002', state: 'defined' },
+        { nodeId: 'requirement:REQ-001', state: 'defined' },
+      ],
+      findings: [],
+    });
+    expect(graph.nodes.map((node) => node.id)).toEqual(['objective:OBJ-002', 'requirement:REQ-001']);
+    expect(JSON.stringify(graph)).toBe(JSON.stringify(sortTraceabilityGraph(graph)));
+  });
+
+  // SDLC-TEST-CASE: WI-0041-10000000_TC-GRAPH-EXPLICIT
+  it('WI-0041-10000000_TC-GRAPH-EXPLICIT reports explicit traceability graph JSON', async () => {
+    const trace = await evaluateWorkItemTraceability(process.cwd(), process.cwd(), 'WI-0041');
+    expect(trace.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-traceability/v1');
+    expect(trace.nodes.length).toBeGreaterThan(0);
+    expect(trace.edges.length).toBeGreaterThan(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0041-10000000_TC-MARKER-FOUND
+  it('WI-0041-10000000_TC-MARKER-FOUND correlates an executable source marker', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-trace-marker-'));
+    const sourcePath = join(root, 'marker.test.ts');
+    await writeFile(sourcePath, '// SDLC-TEST-CASE: WI-0041-10000000_TC-MARKER-FOUND\nit(\'marker\', () => {});\n');
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.email', 'sdlc-tests@example.invalid']);
+    await execFileAsync('git', ['-C', root, 'config', 'user.name', 'sdlc tests']);
+    await execFileAsync('git', ['-C', root, 'add', '--', 'marker.test.ts']);
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+    await expect(findTraceMarkerFindings(root, [{ testCaseId: 'WI-0041-10000000_TC-MARKER-FOUND', taskUid: 'WI-0041-40000000', path: 'marker.test.ts', selector: "it('marker'", traceMarker: 'WI-0041-10000000_TC-MARKER-FOUND' }])).resolves.toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0041-10000000_TC-MARKER-FINDINGS
+  it('WI-0041-10000000_TC-MARKER-FINDINGS reports missing and duplicate markers', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-trace-marker-findings-'));
+    await writeFile(join(root, 'marker.test.ts'), '// WI-0041-10000000_TC-MARKER-FINDINGS\n// WI-0041-10000000_TC-MARKER-FINDINGS\n');
+    const findings = await findTraceMarkerFindings(root, [
+      { testCaseId: 'WI-0041-10000000_TC-MARKER-FINDINGS', taskUid: 'WI-0041-40000000', path: 'marker.test.ts', traceMarker: 'WI-0041-10000000_TC-MARKER-FINDINGS' },
+      { testCaseId: 'WI-0041-10000000_TC-MARKER-FINDINGS-SECOND', taskUid: 'WI-0041-40000000', path: 'marker.test.ts', traceMarker: 'WI-0041-10000000_TC-MARKER-FINDINGS' },
+      { testCaseId: 'WI-0041-10000000_TC-MARKER-MISSING', taskUid: 'WI-0041-40000000', path: 'marker.test.ts' },
+    ]);
+    expect(findings.map((finding) => finding.code)).toEqual(expect.arrayContaining(['TRACE_TEST_MARKER_DUPLICATE', 'TRACE_TEST_MARKER_MISSING']));
+  });
+
+  // SDLC-TEST-CASE: WI-0041-10000000_TC-MARKER-FINDINGS
+  it('WI-0041-10000000_TC-MARKER-FINDINGS reports untracked marker sources', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-trace-marker-untracked-'));
+    await writeFile(join(root, 'marker.test.ts'), '// SDLC-TEST-CASE: WI-0041-10000000_TC-MARKER-UNTRACKED\n');
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    const findings = await findTraceMarkerFindings(root, [{ testCaseId: 'WI-0041-10000000_TC-MARKER-UNTRACKED', taskUid: 'WI-0041-40000000', path: 'marker.test.ts', traceMarker: 'WI-0041-10000000_TC-MARKER-UNTRACKED' }]);
+    expect(findings.map((finding) => finding.code)).toContain('TRACE_TEST_SOURCE_UNTRACKED');
   });
 
   it('selects the first ready work item and validates readiness-aware next responses', async () => {
