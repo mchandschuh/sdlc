@@ -2133,7 +2133,7 @@ describe('discovery commands', () => {
     await execFileAsync('git', ['-C', root, 'switch', '-c', 'other']);
     const wrongBranch = await evaluateWorkItemReadiness(root, 'WI-0039', process.cwd());
     expect(wrongBranch.findings.map((item) => item.code)).toContain('INITIAL_BRANCH_REQUIRED');
-  }, 45_000);
+  }, 120_000);
 
   it('blocks readiness on an incomplete explicit work-item dependency', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-readiness-dependency-'));

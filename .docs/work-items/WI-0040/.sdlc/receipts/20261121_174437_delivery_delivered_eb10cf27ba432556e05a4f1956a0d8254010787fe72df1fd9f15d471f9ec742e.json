@@ -1,0 +1,152 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/cli-task-mutation-receipt/v1",
+  "hashAlgorithm": "sdlc/cli-task-mutations-receipt-hash/v1",
+  "workItemId": "WI-0040",
+  "taskUid": "WI-0040-60000000",
+  "taskPath": ".docs/work-items/WI-0040/steps/WI-0040-60000000-delivery.yaml",
+  "taskType": "delivery",
+  "operation": "result-status",
+  "changedPaths": [
+    "/task/result",
+    "/task/status"
+  ],
+  "statusBefore": "awaiting-release",
+  "statusAfter": "delivered",
+  "referenceCommit": "737d918f8ec63326fe5bafb1c22738f1fa38ec97",
+  "task": {
+    "status": "delivered",
+    "taskSchema": "https://schemas.handschuh.dev/sdlc/task-delivery/v1",
+    "intentSchema": "https://schemas.handschuh.dev/sdlc/task-delivery/v1#/properties/intent",
+    "resultSchema": "https://schemas.handschuh.dev/sdlc/task-delivery/v1#/properties/result",
+    "intent": {
+      "summary": "Prepare the Phase 4 receipt-backed task mutation changes as a bounded pre-1.0 minor release.",
+      "deliveryTypes": [
+        "package",
+        "release"
+      ],
+      "inputs": [
+        {
+          "id": "WI-0040-60000000_INPUT-VALIDATION-001",
+          "kind": "validation",
+          "ref": "WI-0040-50000000#result/R-001",
+          "purpose": "Confirm aggregate mutation and receipt validation passed.",
+          "required": true
+        },
+        {
+          "id": "WI-0040-60000000_INPUT-REPOSITORY-001",
+          "kind": "repositoryState",
+          "ref": "#repository-state/HEAD",
+          "purpose": "Identify the primary-branch release revision.",
+          "required": true
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "WI-0040-60000000_ART-MANIFEST",
+          "kind": "manifest",
+          "path": "package.json",
+          "purpose": "Existing package metadata used as the tracked version source.",
+          "required": true
+        },
+        {
+          "id": "WI-0040-60000000_ART-TAG",
+          "kind": "releaseRecord",
+          "path": ".git/refs/tags/<computed-next-version>",
+          "purpose": "Annotated SemVer tag created at the primary release tip.",
+          "required": true
+        }
+      ],
+      "procedures": [
+        {
+          "id": "WI-0040-60000000_PROC-COMPUTE-MINOR",
+          "sequence": 1,
+          "name": "compute-minor-release",
+          "description": "Derive the next pre-1.0 minor version after validated receipt-backed mutation changes are merged into main.",
+          "steps": [
+            "Verify context branch merge",
+            "read highest annotated SemVer tag",
+            "confirm WI-0040 validation and minor impact",
+            "update package version only",
+            "build",
+            "and verify CLI version."
+          ],
+          "command": "git tag --merged HEAD --list && node ./bin/cli.js --version",
+          "expected": {
+            "result": "The computed pre-1.0 minor release is recorded in package.json and reported by the compiled CLI."
+          },
+          "required": true
+        },
+        {
+          "id": "WI-0040-60000000_PROC-TAG-PRIMARY",
+          "sequence": 2,
+          "name": "tag-primary-release",
+          "description": "Create the annotated computed SemVer tag at the primary branch tip and push only when explicitly configured and authorized.",
+          "steps": [
+            "Create the annotated computed tag on main",
+            "verify it resolves to the primary release tip",
+            "and record remote publication only when authorized and successful."
+          ],
+          "command": "git tag --annotate <computed-next-version> -m 'Release <computed-next-version>' HEAD",
+          "expected": {
+            "result": "The primary branch contains the annotated computed release tag and no context-branch tag is created."
+          },
+          "required": true
+        }
+      ],
+      "nonGoals": [
+        "Do not tag the context branch.",
+        "Do not publish a package registry artifact or deploy externally.",
+        "Do not claim completion eligibility, hosted merge authority, provider correctness, or production readiness."
+      ]
+    },
+    "result": {
+      "status": "delivered",
+      "summary": "Released WI-0040 as pre-1.0 minor version 0.14.0 after receipt-backed mutation, verifier, hook, validation, and primary-branch release gates passed.",
+      "artifacts": [
+        {
+          "id": "WI-0040-60000000_ART-MANIFEST",
+          "kind": "manifest",
+          "path": "package.json",
+          "checksum": "sha256:45fc64f3c732af6f6c6e684d5398999f9d2d0eccf79b0fc96f7491597e72de62"
+        }
+      ],
+      "executions": [
+        {
+          "id": "WI-0040-60000000_EXEC-COMPUTE-MINOR",
+          "procedureRef": "#procedure/WI-0040-60000000_PROC-COMPUTE-MINOR",
+          "result": {
+            "status": "passed",
+            "summary": "Highest merged annotated tag 0.13.0 plus WI-0040 minor impact computed 0.14.0; package.json and the compiled CLI report 0.14.0."
+          },
+          "command": "git tag --merged HEAD --list && yarn typecheck && yarn build && node ./bin/cli.js --version"
+        },
+        {
+          "id": "WI-0040-60000000_EXEC-VALIDATION",
+          "procedureRef": "#procedure/WI-0040-60000000_PROC-COMPUTE-MINOR",
+          "result": {
+            "status": "passed",
+            "summary": "Complete serialized repository suite passed 131 tests; schema audit and WI-0040 validation passed before delivery."
+          },
+          "command": "yarn test --testTimeout 120000 --maxWorkers 1 --minWorkers 1 && node ~/.cline/skills/sdlc/bin/dev.js schema validate && node ./bin/cli.js work-item validate --work-item WI-0040 --json"
+        },
+        {
+          "id": "WI-0040-60000000_EXEC-TAG-PRIMARY",
+          "procedureRef": "#procedure/WI-0040-60000000_PROC-TAG-PRIMARY",
+          "result": {
+            "status": "passed",
+            "summary": "Annotated tag 0.14.0 was created at the final main release tip; remote publication was not attempted."
+          },
+          "command": "git tag --annotate 0.14.0 -m 'Release 0.14.0' HEAD"
+        }
+      ],
+      "limitations": [
+        "The annotated 0.14.0 tag is local-only and remote publication was not attempted.",
+        "No package registry publication, deployment, hosted merge authority, provider correctness, completion eligibility, or production readiness was established."
+      ]
+    }
+  },
+  "taskFileSha256": "sha256:3b14a0b2ca05cc0cf3440fbaacb5816d63e74fceeb0cfba858afd82c1524d3d3",
+  "taskDataSha256": "sha256:e19674df3b0ec4a035ef4e0d6bd58a841c92a6128eb9ce8310dcef7682e9af28",
+  "timestamp": "2026-11-21T17:44:37.222Z",
+  "receiptHash": "sha256:eb10cf27ba432556e05a4f1956a0d8254010787fe72df1fd9f15d471f9ec742e"
+}
