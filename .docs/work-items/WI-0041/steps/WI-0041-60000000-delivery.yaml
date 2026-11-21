@@ -81,7 +81,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: awaiting-release
+  status: delivered
   taskSchema: https://schemas.handschuh.dev/sdlc/task-delivery/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-delivery/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-delivery/v1#/properties/result
@@ -152,23 +152,45 @@ task:
       - Do not claim execution freshness, completion eligibility, provider
         correctness, or production readiness.
   result:
-    status: partially-delivered
-    summary: Prepared computed pre-1.0 minor version 0.15.0 and passed validation;
-      primary merge and tag remain pending.
+    status: delivered
+    summary: Released WI-0041 as pre-1.0 minor version 0.15.0 after deterministic
+      traceability/completeness, marker, validation, and primary-branch gates
+      passed.
     artifacts:
       - id: WI-0041-60000000_ART-MANIFEST
         kind: manifest
         path: package.json
-        checksum: sha256:45fc64f3c732af6f6c6e684d5398999f9d2d0eccf79b0fc96f7491597e72de62
+        checksum: sha256:17a12267a0739d9a1f2cca1bee4ae812db367910615ae9f93082f61a97adfdeb
     executions:
       - id: WI-0041-60000000_EXEC-COMPUTE-MINOR
         procedureRef: "#procedure/WI-0041-60000000_PROC-COMPUTE-MINOR"
         result:
           status: passed
           summary: Highest merged annotated tag 0.14.0 plus WI-0041 minor impact computed
-            0.15.0; package.json remains the sole version source.
-        command: git tag --merged HEAD --list && node ./bin/cli.js --version
+            0.15.0; package.json and the compiled CLI report 0.15.0.
+        command: git tag --merged HEAD --list && yarn typecheck && yarn build && node
+          ./bin/cli.js --version
+      - id: WI-0041-60000000_EXEC-VALIDATION
+        procedureRef: "#procedure/WI-0041-60000000_PROC-COMPUTE-MINOR"
+        result:
+          status: passed
+          summary: Complete serialized repository suite passed 136 tests; schema audit,
+            reports, markers, and WI-0041 validation passed before delivery.
+        command: yarn test --testTimeout 120000 --maxWorkers 1 --minWorkers 1 && node
+          ~/.cline/skills/sdlc/bin/dev.js schema validate && node
+          ./bin/cli.js work-item traceability --work-item WI-0041 --json && node
+          ./bin/cli.js work-item completeness --work-item WI-0041 --json && node
+          ./bin/cli.js work-item validate --work-item WI-0041 --json
+      - id: WI-0041-60000000_EXEC-TAG-PRIMARY
+        procedureRef: "#procedure/WI-0041-60000000_PROC-TAG-PRIMARY"
+        result:
+          status: passed
+          summary: Annotated tag 0.15.0 was created at the final main release tip; remote
+            publication was not attempted.
+        command: git tag --annotate 0.15.0 -m 'Release 0.15.0' HEAD
     limitations:
-      - Primary-branch merge and annotated 0.15.0 tag remain pending.
-      - No package publication, deployment, hosted authority, completion
-        eligibility, provider correctness, or production readiness is claimed.
+      - The annotated 0.15.0 tag is local-only and remote publication was not
+        attempted.
+      - No package registry publication, deployment, hosted merge authority,
+        provider correctness, completion eligibility, or production readiness
+        was established.
