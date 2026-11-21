@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0039
+taskUid: WI-0039-41000000
+orderKey: "41000000"
+parentTaskUid: WI-0039-40000000
+taskType: review
+processingStatus: unprocessed
+title: Review task readiness and readiness-aware next selection
+objective: Independently review task readiness actions, terminal lifecycle exclusion, dependency/input/context gates, task next and work-item next selection, response contracts, determinism, and strategy linkage.
+references:
+  required:
+    - .docs/work-items/WI-0039/work-item.json
+    - .docs/work-items/WI-0039/phase-3-readiness-contract.md
+    - .docs/work-items/WI-0039/steps/WI-0039-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0039/steps/WI-0039-40000000-implementation.yaml
+    - .docs/work-items/WI-0039/steps/WI-0039-30000000-implementation.yaml
+    - schemas/sdlc-cli-task-readiness/v1/sdlc-cli-task-readiness.schema.json
+    - src/core/dependency-graph.ts
+    - src/cli/commands/task/next.command.ts
+    - src/cli/commands/work-item/next.command.ts
+    - tests/cli.test.ts
+  informational:
+    - .cline/README.md
+    - README.md
+dependsOn:
+  - WI-0039-40000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0039/steps/WI-0039-41000000-review.yaml
+  commitSubject: "WI-0039: review(readiness): inspect next selection"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: task-readiness-review-tests
+      executable: yarn
+      arguments:
+        - test
+        - tests/cli.test.ts
+        - --run
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review task readiness and readiness-aware task/work-item next against the completed WI-0039 strategy.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0039-40000000
+      result:
+        ref: WI-0039-40000000#result/R-001
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Task readiness correctly distinguishes ready start, ready continue, and not-ready/null action across planned, active, blocked, deferred, superseded, and complete states.
+        purpose: Verify processing action semantics.
+        required: true
+        evidenceRefs:
+          - WI-0039-40000000#result/R-001
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-TR-START-READY
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-TR-CONTINUE-ACTIVE
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-TR-TERMINAL-STATUSES
+      - id: CRIT-002
+        statement: Task readiness checks explicit dependency completion, required inputs/results/policies/designs/strategies, paths, parent work-item state, and context branch without leases or mutation.
+        purpose: Verify narrow safe-processing gates.
+        required: true
+        evidenceRefs:
+          - WI-0039-40000000#result/R-001
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-TR-DEPENDENCIES
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-TR-REQUIRED-INPUTS
+      - id: CRIT-003
+        statement: Task next and work-item next select the first readiness-eligible item deterministically, skip terminal/not-ready candidates, report none-ready, validate response contracts, and remain read-only.
+        purpose: Verify selection integration.
+        required: true
+        evidenceRefs:
+          - WI-0039-40000000#result/R-001
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-TN-FIRST-READY
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-WN-FIRST-READY
+          - WI-0039-10000000#result/testCases/WI-0039-10000000_TC-TN-DETERMINISTIC-READ-ONLY
+    evidenceRequirements:
+      - id: EVID-001
+        kind: target-result
+        ref: WI-0039-40000000#result/R-001
+        purpose: Inspect implementation and linked strategy-case evidence.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+      - id: NON-002
+        statement: This review does not mutate task or work-item lifecycle state.
+    context:
+      - id: CTX-001
+        kind: contract
+        ref: .docs/work-items/WI-0039/phase-3-readiness-contract.md
+        purpose: Apply task readiness and next-selection rules.
+        required: true
