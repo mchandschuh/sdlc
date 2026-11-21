@@ -21,6 +21,7 @@ import {
   type TraceabilityNode,
   type TraceabilityNodeKind,
 } from './traceability-graph.js';
+import { findTraceMarkerFindings, type TraceMarkerEntry } from './test-trace-markers.js';
 
 const execFileAsync = promisify(execFile);
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -68,6 +69,7 @@ async function buildGraph(repositoryRoot: string, workItemId: string, schemaRoot
   const edges = new Map<string, TraceabilityEdge>();
   const coverage = new Map<string, TraceabilityCoverage>();
   const findings: TraceabilityFinding[] = [];
+  const markerEntries: TraceMarkerEntry[] = [];
   const requirements = objectValue(workItem.requirements)?.items;
 
   if (!Array.isArray(requirements)) findings.push(finding('TRACE_REQUIREMENT_UNCOVERED', 'Authoritative requirements.items is missing or not an array.', undefined, `.docs/work-items/${workItemId}/work-item.json`));
@@ -115,6 +117,7 @@ async function buildGraph(repositoryRoot: string, workItemId: string, schemaRoot
       const testNode = addNode(nodes, 'test-case', testCaseId, 'implemented', task.path, task.taskUid);
       coverage.set(testNode, { nodeId: testNode, state: 'implemented', ownerTaskUid: task.taskUid });
       addEdge(edges, taskNode, testNode, 'implements', ref);
+      markerEntries.push({ testCaseId, taskUid: task.taskUid, path: typeof implementation.path === 'string' ? implementation.path : task.path, ...(typeof implementation.selector === 'string' ? { selector: implementation.selector } : {}), ...(typeof implementation.traceMarker === 'string' ? { traceMarker: implementation.traceMarker } : {}) });
     }
     for (const execution of Array.isArray(result?.verification?.tests) ? result.verification.tests : []) {
       if (typeof execution?.id !== 'string') continue;
@@ -128,6 +131,7 @@ async function buildGraph(repositoryRoot: string, workItemId: string, schemaRoot
       if (!resolved.valid) findings.push(finding('TRACE_REFERENCE_UNRESOLVED', `${ref}: ${resolved.findings.join(' ')}`, [taskNode], task.path));
     }
   }
+  findings.push(...await findTraceMarkerFindings(repositoryRoot, markerEntries));
 
   const sorted = sortTraceabilityGraph({ schema: TRACEABILITY_SCHEMA, workItemId, sourceRevision: await sourceRevision(repositoryRoot), valid: findings.length === 0, nodes: [...nodes.values()], edges: [...edges.values()], coverage: [...coverage.values()], findings });
   return sorted;

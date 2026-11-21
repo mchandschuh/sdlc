@@ -123,6 +123,12 @@ The existing `sdlc-task-implementation/v1` contract includes the optional
 `testImplementations[].traceMarker` field. Do not add a new implementation-task
 schema version or change the task result structure solely for source traceability.
 
+The evaluator reports `TRACE_TEST_MARKER_MISSING`,
+`TRACE_TEST_MARKER_NOT_FOUND`, `TRACE_TEST_MARKER_DUPLICATE`,
+`TRACE_TEST_MARKER_AMBIGUOUS`, `TRACE_TEST_SELECTOR_NOT_FOUND`, and related
+source-path findings when the declared correlation cannot be located. These are
+traceability findings, not permission to repair task records or source files.
+
 For an executable test case, copy the canonical strategy test-case identifier into
 `traceMarker` and embed that exact value in the test source, preferably in the test
 name or an adjacent source comment:
