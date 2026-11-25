@@ -9,12 +9,20 @@ const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const TASK_UID = /^[A-Z]{1,10}-[0-9]+-[0-9]{8}$/u;
 export const SUPPORTED_WORK_ITEM_OBJECT_EXTENSIONS = ['.json', '.yaml', '.yml', '.ts', '.md'] as const;
 const execFileAsync = promisify(execFile);
+export const WORK_ITEM_LIST_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1' as const;
 
 export interface WorkItemSummary {
   readonly workItemId: string;
   readonly status: string;
   readonly title: string;
   readonly path: string;
+}
+
+function requestDocumentTitle(source: string, path: string): string {
+  const firstLine = source.split(/\r?\n/u, 1)[0] ?? '';
+  const match = /^#\s+(.+?)\s*$/u.exec(firstLine);
+  if (!match?.[1]) throw new DiscoveryError(`Invalid work-item request document: ${path}`);
+  return match[1].trim();
 }
 
 export interface TaskSummary {
@@ -160,15 +168,24 @@ export async function discoverWorkItems(repositoryRoot: string): Promise<Discove
 
   for (const entry of entries) {
     const path = join(directory, entry.name, 'work-item.json');
+    const requestPath = join(directory, entry.name, 'work-item-request.md');
     try {
-      const record = recordObject(JSON.parse(await readFile(path, 'utf8')), path);
-      const workItemId = typeof record.workItemId === 'string' ? record.workItemId : '';
-      const status = typeof record.status === 'string' ? record.status : '';
-      const title = typeof record.title === 'string' ? record.title : '';
-      if (!WORK_ITEM_ID.test(workItemId) || workItemId !== entry.name || !status || !title) {
-        throw new DiscoveryError(`Invalid work-item record: ${path}`);
+      if (!WORK_ITEM_ID.test(entry.name)) throw new DiscoveryError(`Invalid work-item directory: ${join(directory, entry.name)}`);
+      if (existsSync(path)) {
+        const record = recordObject(JSON.parse(await readFile(path, 'utf8')), path);
+        const workItemId = typeof record.workItemId === 'string' ? record.workItemId : '';
+        const status = typeof record.status === 'string' ? record.status : '';
+        const title = typeof record.title === 'string' ? record.title : '';
+        if (!WORK_ITEM_ID.test(workItemId) || workItemId !== entry.name || !status || !title) {
+          throw new DiscoveryError(`Invalid work-item record: ${path}`);
+        }
+        items.push({ workItemId, status, title, path: repositoryRelative(repositoryRoot, path) });
+      } else if (existsSync(requestPath)) {
+        const title = requestDocumentTitle(await readFile(requestPath, 'utf8'), requestPath);
+        items.push({ workItemId: entry.name, status: 'written', title, path: repositoryRelative(repositoryRoot, requestPath) });
+      } else {
+        throw new DiscoveryError(`Work item record not found: ${path}`);
       }
-      items.push({ workItemId, status, title, path: repositoryRelative(repositoryRoot, path) });
     } catch (error) {
       findings.push(error instanceof Error ? error.message : `Unable to read work-item record: ${path}`);
     }

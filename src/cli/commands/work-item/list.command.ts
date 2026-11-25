@@ -1,5 +1,5 @@
 import type { SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
-import { discoverWorkItems } from '../../../core/discovery.js';
+import { discoverWorkItems, WORK_ITEM_LIST_SCHEMA } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 
 export default function createWorkItemListCommand(_context: SdlcCommandContext): SdlcCommandModule {
@@ -17,7 +17,7 @@ export default function createWorkItemListCommand(_context: SdlcCommandContext):
       const report = typeof argv.workItem === 'string'
         ? { ...discovered, items: discovered.items.filter((item) => item.workItemId === argv.workItem) }
         : discovered;
-      if (argv.json === true) console.log(JSON.stringify({ schema: 'sdlc-work-item-list/v1', ...report }, null, 2));
+      if (argv.json === true) console.log(JSON.stringify({ schema: WORK_ITEM_LIST_SCHEMA, ...report }, null, 2));
       else {
         console.log('Work items:');
         for (const item of report.items) console.log(`  ${item.workItemId}  ${item.status.padEnd(12)} ${item.title} (${item.path})`);

@@ -89,7 +89,7 @@ export async function createWorkItemNew(
   const workItemDirectory = resolve(repositoryRoot, '.docs/work-items', workItemId);
   const requestPath = `.docs/work-items/${workItemId}/${REQUEST_PATH}`;
   const fullRequestPath = join(workItemDirectory, REQUEST_PATH);
-  const message = `${workItemId}: work-item new: ${normalizedTitle}`;
+  const message = `${workItemId}: request: ${normalizedTitle}`;
 
   await mkdir(workItemDirectory, { recursive: true });
   await writeFile(fullRequestPath, markdown, 'utf8');
