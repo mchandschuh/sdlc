@@ -53,9 +53,11 @@ convention. Filtering occurs before ordering and pagination.
 
 ### Isolated-index branch commits
 
-`commitToBranch` creates and atomically publishes a commit without checking out
-the target branch. It uses a temporary `GIT_INDEX_FILE`, captures the branch
-parent, stages only the supplied paths, and uses compare-and-swap ref updates.
+`commitToBranch` creates and atomically publishes a commit with a temporary
+`GIT_INDEX_FILE`, captures the branch parent, stages only the supplied paths,
+and uses compare-and-swap ref updates. It can update the branch checked out in
+the current worktree and refreshes only the supplied paths in that worktree's
+index; it rejects a target branch checked out in another worktree.
 
 ### Scoped additions-only commits
 

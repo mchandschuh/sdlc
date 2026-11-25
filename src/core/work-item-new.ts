@@ -33,7 +33,8 @@ async function requestContent(value: string | undefined): Promise<string> {
     if (!metadata.isFile()) throw new DiscoveryError(`Request path is not a file: ${value}`);
     return await readFile(value, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return value;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENAMETOOLONG') return value;
     throw error;
   }
 }
@@ -73,7 +74,7 @@ async function removeGeneratedRequest(directory: string, requestPath: string): P
   }
 }
 
-export async function createWorkItemRequest(
+export async function createWorkItemNew(
   repositoryRoot: string,
   title: string,
   request?: string,
