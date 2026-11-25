@@ -1,0 +1,185 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0041",
+  "status": "planned",
+  "title": "Add work-item request intake command",
+  "type": "feature",
+  "objective": "Add `sdlc work-item new --request <request | file path>` to create the next available WI-#### work-item directory, persist the request as work-item-request.md, and commit the generated record to master by default using simple-git.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0041-work-item-request-intake",
+      "created": false,
+      "rationale": "The work item adds a new intake command and master-branch commit workflow and should be reviewed as a bounded CLI and Git integration change."
+    }
+  },
+  "baseline": "ceb8385426c5a284e75674f7efd3cb3cb9fca9a9",
+  "request": {
+    "source": "conversation",
+    "text": "Prepare a new .docs/work-item/WI-0041/work-item.json.\n\nDo not add any tasks.\n\nObjective:\n\nAdd support for the following command\n```\nsdlc work-item new --request <request | file path>\n```\n\nthe request content is put into a file called `work-item-request.md` -- if a file path is provided, we copy the file to the location.\n\nwe select the next available WI-#### work item identifier by checking the .docs/work-items/*\n\nwe use the simple-git nodejs library to commit the changes with the following commit message:\n\nWI-####: request: <first 50 chars of request>\n\nWe are going to commit this to the master branch by default. here's some sample code using nodejs simple-git that shows how to commit directly to master:\n\n```\nimport { simpleGit } from 'simple-git';\nimport { mkdtemp, rm } from 'node:fs/promises';\nimport { tmpdir } from 'node:os';\nimport { join } from 'node:path';\n\nasync function commitToBranch(\n  repoPath: string,\n  branch: string,\n  files: string[],\n  message: string,\n): Promise<string> {\n  if (files.length === 0) {\n    throw new Error('No files specified');\n  }\n\n  const git = simpleGit(repoPath);\n  const ref = `refs/heads/${branch}`;\n\n  // Ensure the target branch isn't checked out in any worktree.\n  const worktrees = await git.raw([\n    'worktree', 'list', '--porcelain',\n  ]);\n\n  if (worktrees.split(/\\r?\\n/).includes(`branch ${ref}`)) {\n    throw new Error(`Branch ${branch} is checked out`);\n  }\n\n  // Capture the target branch's current commit.\n  const parent = (\n    await git.raw(['rev-parse', '--verify', ref])\n  ).trim();\n\n  // Create an isolated index.\n  const tempDir = await mkdtemp(join(tmpdir(), 'git-index-'));\n\n  const isolatedGit = simpleGit(repoPath).env({\n    ...process.env,\n    GIT_INDEX_FILE: join(tempDir, 'index'),\n  });\n\n  try {\n    // Initialize the index from the target branch.\n    await isolatedGit.raw(['read-tree', parent]);\n\n    // Stage selected files from the current working directory.\n    await isolatedGit.raw([\n      '--literal-pathspecs', 'add', '-A', '--', ...files,\n    ]);\n\n    // Persist the index as a Git tree.\n    const tree = (\n      await isolatedGit.raw(['write-tree'])\n    ).trim();\n\n    // Create a commit with the target branch's tip as its parent.\n    const commit = (\n      await isolatedGit.raw([\n        'commit-tree', tree,\n        '-p', parent,\n        '-m', message,\n      ])\n    ).trim();\n\n    // Atomically advance the target branch.\n    await git.raw([\n      'update-ref',\n      '-m', message,\n      ref,\n      commit,\n      parent,\n    ]);\n\n    return commit;\n  } finally {\n    await rm(tempDir, { recursive: true, force: true });\n  }\n}\n```\n\nwe can search master for the set of WI-#### already committed in order to determine the next available by using the following:\n\n```\nimport { SimpleGit, simpleGit } from 'simple-git';\n\nexport interface WorkItemSearchOptions {\n  /** Inclusive minimum numeric identifier. */\n  min?: number;\n\n  /** Inclusive maximum numeric identifier. */\n  max?: number;\n\n  /** Identifier prefix, e.g. \"WI-01\". */\n  prefix?: string;\n\n  /** Numeric sort order. Defaults to ascending. */\n  order?: 'asc' | 'desc';\n\n  /** Number of matching identifiers to skip. */\n  offset?: number;\n\n  /** Maximum number of identifiers to return. */\n  limit?: number;\n}\n\nexport async function listWorkItems(\n  git: SimpleGit,\n  options: WorkItemSearchOptions = {},\n): Promise<string[]> {\n  const {\n    min = 0,\n    max = 9999,\n    prefix = 'WI-',\n    order = 'asc',\n    offset = 0,\n    limit = Infinity,\n  } = options;\n\n  const directory = '.docs/work-items/';\n\n  const output = await git.raw([\n    'ls-tree',\n    '--full-tree',\n    '--name-only',\n    '-d',\n    '-z',\n    'refs/heads/master',\n    '--',\n    directory,\n  ]);\n\n  return output\n    .split('\\0')\n    .filter(path => path.startsWith(directory))\n    .map(path => path.slice(directory.length))\n    .filter(id => /^WI-\\d{4}$/.test(id))\n    .filter(id => id.startsWith(prefix))\n    .map(id => ({\n      id,\n      number: Number(id.slice(3)),\n    }))\n    .filter(({ number }) => number >= min && number <= max)\n    .sort((a, b) =>\n      order === 'asc'\n        ? a.number - b.number\n        : b.number - a.number,\n    )\n    .slice(offset, offset + limit)\n    .map(({ id }) => id);\n}\n```\n\nWrite the work-item.json record for WI-0041 and commit. Do not create tasks.",
+    "sha256": "7a5ab4e53b617fe8e649165a44f60d7635ddbd4adf9acc2a70bf730e868ddeaa"
+  },
+  "scope": [
+    {
+      "name": "request-intake-command",
+      "description": "Add `sdlc work-item new --request <request | file path>` with request text and file-path input handling.",
+      "reason": "Users need a single command that can start a work item from inline request content or an existing request file."
+    },
+    {
+      "name": "request-file-persistence",
+      "description": "Persist the request content at `.docs/work-items/WI-####/work-item-request.md`, copying the source file when the request argument identifies a file path.",
+      "reason": "The original request must remain available as a durable work-item intake artifact."
+    },
+    {
+      "name": "master-branch-commit",
+      "description": "Allocate the next available `WI-####` from the work-item directories on `master` and commit the generated changes to `master` by default through simple-git using the required request-prefix commit message.",
+      "reason": "Work-item creation must be deterministic and must safely update the default target branch without checking it out in the active worktree."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "task-generation",
+      "description": "Do not create, embed, or initialize implementation, validation, or any other task records as part of work-item request intake.",
+      "reason": "This request explicitly asks for a work-item record only and no tasks.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/*/steps/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "non-master-default",
+      "description": "Do not change the default commit target away from `master` or silently commit to the currently checked-out branch.",
+      "reason": "The requested command must update master by default through the isolated-index commit flow.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "unrelated-work-item-migration",
+      "description": "Do not rewrite existing work-item records, renumber existing identifiers, or add unrelated CLI features.",
+      "reason": "The change is limited to new request intake and its required persistence and commit behavior.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0001/",
+        ".docs/work-items/WI-0002/",
+        ".docs/work-items/WI-0003/",
+        ".docs/work-items/WI-0004/",
+        ".docs/work-items/WI-0005/",
+        ".docs/work-items/WI-0006/",
+        ".docs/work-items/WI-0007/",
+        ".docs/work-items/WI-0008/",
+        ".docs/work-items/WI-0009/",
+        ".docs/work-items/WI-0010/",
+        ".docs/work-items/WI-0011/",
+        ".docs/work-items/WI-0012/",
+        ".docs/work-items/WI-0013/",
+        ".docs/work-items/WI-0014/",
+        ".docs/work-items/WI-0015/",
+        ".docs/work-items/WI-0016/",
+        ".docs/work-items/WI-0017/",
+        ".docs/work-items/WI-0018/",
+        ".docs/work-items/WI-0019/",
+        ".docs/work-items/WI-0020/",
+        ".docs/work-items/WI-0021/",
+        ".docs/work-items/WI-0022/",
+        ".docs/work-items/WI-0023/",
+        ".docs/work-items/WI-0024/",
+        ".docs/work-items/WI-0025/",
+        ".docs/work-items/WI-0026/",
+        ".docs/work-items/WI-0027/",
+        ".docs/work-items/WI-0028/",
+        ".docs/work-items/WI-0029/",
+        ".docs/work-items/WI-0030/",
+        ".docs/work-items/WI-0031/",
+        ".docs/work-items/WI-0032/",
+        ".docs/work-items/WI-0033/",
+        ".docs/work-items/WI-0034/",
+        ".docs/work-items/WI-0035/",
+        ".docs/work-items/WI-0036/",
+        ".docs/work-items/WI-0037/",
+        ".docs/work-items/WI-0038/",
+        ".docs/work-items/WI-0039/",
+        ".docs/work-items/WI-0040/"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0041_REQ_001",
+        "name": "request-input-modes",
+        "description": "The command accepts inline request content or a file path and persists the resulting request content as `.docs/work-items/WI-####/work-item-request.md`.",
+        "reason": "Both direct text entry and existing request documents must produce the same durable intake artifact.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0041_REQ_001_AC_001",
+            "description": "`sdlc work-item new --request <request>` creates the allocated work-item directory and writes the inline request content to `work-item-request.md`."
+          },
+          {
+            "id": "WI-0041_REQ_001_AC_002",
+            "description": "When the request argument is a file path, the command copies that file's content to the allocated work-item's `work-item-request.md` without changing the persisted request content."
+          }
+        ]
+      },
+      {
+        "id": "WI-0041_REQ_002",
+        "name": "master-identifier-allocation",
+        "description": "The command selects the next available four-digit WI identifier by inspecting `.docs/work-items/*` on `refs/heads/master`.",
+        "reason": "Identifier allocation must be based on the target branch rather than the active worktree or an assumed sequential local state.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0041_REQ_002_AC_001",
+            "description": "Existing `WI-####` directory names on master are enumerated numerically and the next available identifier is selected deterministically."
+          },
+          {
+            "id": "WI-0041_REQ_002_AC_002",
+            "description": "The command does not overwrite an existing work-item directory or allocate an identifier already present on master."
+          }
+        ]
+      },
+      {
+        "id": "WI-0041_REQ_003",
+        "name": "isolated-master-commit",
+        "description": "The command uses simple-git to commit the generated work-item changes to master by default through an isolated index and the required commit-message format.",
+        "reason": "The command must update master safely while refusing unsafe target-branch worktree conditions and preserving unrelated active-worktree changes.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0041_REQ_003_AC_001",
+            "description": "The default target is `refs/heads/master`, and the command refuses to update master when master is checked out in any worktree."
+          },
+          {
+            "id": "WI-0041_REQ_003_AC_002",
+            "description": "The command stages only the generated work-item files through an isolated index and atomically advances master from the captured parent revision."
+          },
+          {
+            "id": "WI-0041_REQ_003_AC_003",
+            "description": "The commit subject is exactly `WI-####: request: <first 50 chars of request>` using the allocated identifier and request content prefix."
+          }
+        ]
+      },
+      {
+        "id": "WI-0041_REQ_004",
+        "name": "task-free-intake",
+        "description": "Work-item request intake creates no task records or task directories.",
+        "reason": "The requested command creates the intake record and request artifact only; task decomposition is a separate operation.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0041_REQ_004_AC_001",
+            "description": "The generated commit contains the work-item intake artifacts only and no implementation, validation, or other task files."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0041/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a backward-compatible work-item intake command and a new master-branch commit workflow without changing existing task contracts.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if final changes alter existing command behavior or introduce a breaking Git workflow contract."
+  }
+}
