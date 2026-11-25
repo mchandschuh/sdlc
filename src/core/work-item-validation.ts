@@ -173,15 +173,24 @@ function pointerValue(value: unknown, pointer: string): { readonly found: boolea
   return { found: true, value: current };
 }
 
+type LifecycleSchema = {
+  readonly $ref?: string;
+  readonly properties?: Readonly<Record<string, unknown>>;
+  readonly oneOf?: readonly LifecycleSchema[];
+};
+
 function lifecycleResultFields(schemaRoot: string, schemaPath: string): readonly string[] {
   const document = JSON.parse(readFileSync(join(schemaRoot, schemaPath), 'utf8')) as {
-    readonly properties?: Readonly<Record<string, { readonly $ref?: string; readonly properties?: Readonly<Record<string, unknown>> }>>;
-    readonly $defs?: Readonly<Record<string, { readonly properties?: Readonly<Record<string, unknown>> }>>;
+    readonly properties?: Readonly<Record<string, LifecycleSchema>>;
+    readonly $defs?: Readonly<Record<string, LifecycleSchema>>;
   };
   const result = document.properties?.result;
-  const definitionName = result?.$ref?.split('/').at(-1);
-  const resultDefinition = definitionName ? document.$defs?.[definitionName] : result;
-  return Object.keys(resultDefinition?.properties ?? {});
+  const alternatives = result?.oneOf ?? (result ? [result] : []);
+  return [...new Set(alternatives.flatMap((alternative) => {
+    const definitionName = alternative.$ref?.split('/').at(-1);
+    const resultDefinition = definitionName ? document.$defs?.[definitionName] : alternative;
+    return Object.keys(resultDefinition?.properties ?? {});
+  }))];
 }
 
 function lifecycleResultObject(payload: Record<string, unknown>, resultProperty: string): { readonly present: boolean; readonly value: unknown } {
