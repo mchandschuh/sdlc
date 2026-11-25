@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { simpleGit, type SimpleGit, type SimpleGitFactory } from 'simple-git';
 
 export interface ListDirectoriesOptions {
@@ -116,7 +116,10 @@ export class Git {
     if (!branch) throw new Error('Branch is required');
     if (files.length === 0) throw new Error('No files specified');
     const ref = `refs/heads/${branch}`;
-    await this.assertBranchNotCheckedOut(ref, branch);
+    const checkedOutWorktree = await this.checkedOutWorktree(ref);
+    if (checkedOutWorktree !== undefined && resolve(checkedOutWorktree) !== resolve(this.#repositoryPath)) {
+      throw new Error(`Branch ${branch} is checked out in another worktree`);
+    }
 
     const parent = (await this.#client.raw(['rev-parse', '--verify', ref])).trim();
     const temporaryDirectory = await mkdtemp(join(tmpdir(), 'git-index-'));
@@ -125,14 +128,15 @@ export class Git {
     try {
       const isolatedGit = this.#clientFactory(this.#repositoryPath, {
         allowEnvironment: ['GIT_INDEX_FILE'],
-      }).env({
-        GIT_INDEX_FILE: indexPath,
-      });
+      }).env('GIT_INDEX_FILE', indexPath);
       await isolatedGit.raw(['read-tree', parent]);
       await isolatedGit.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
       const tree = (await isolatedGit.raw(['write-tree'])).trim();
       const commit = (await isolatedGit.raw(['commit-tree', tree, '-p', parent, '-m', message])).trim();
       await this.#client.raw(['update-ref', '-m', message, ref, commit, parent]);
+      if (checkedOutWorktree !== undefined) {
+        await this.#client.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
+      }
       return commit;
     } finally {
       await rm(temporaryDirectory, { recursive: true, force: true });
@@ -194,10 +198,22 @@ export class Git {
   }
 
   private async assertBranchNotCheckedOut(ref: string, branchName: string): Promise<void> {
-    const worktrees = await this.#client.raw(['worktree', 'list', '--porcelain']);
-    if (worktrees.split(/\r?\n/u).includes(`branch ${ref}`)) {
+    if (await this.checkedOutWorktree(ref) !== undefined) {
       throw new Error(`Branch ${branchName} is checked out`);
     }
+  }
+
+  private async checkedOutWorktree(ref: string): Promise<string | undefined> {
+    const worktrees = (await this.#client.raw(['worktree', 'list', '--porcelain'])).split(/\r?\n/u);
+    let worktreePath: string | undefined;
+    for (const line of worktrees) {
+      if (line.startsWith('worktree ')) {
+        worktreePath = line.slice('worktree '.length);
+      } else if (line === `branch ${ref}`) {
+        return worktreePath;
+      }
+    }
+    return undefined;
   }
 }
 

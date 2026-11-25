@@ -1,7 +1,7 @@
 import type { SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { DiscoveryError } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
-import { createWorkItemRequest } from '../../../core/work-item-request.js';
+import { createWorkItemNew } from '../../../core/work-item-new.js';
 
 export default function createWorkItemNewCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
@@ -20,7 +20,7 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
         throw new DiscoveryError('Usage: sdlc work-item new --title <title> [--request <request | file path>] [--repository-root <path>] [--json]');
       }
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
-      const report = await createWorkItemRequest(context.repositoryRoot, argv.title, typeof argv.request === 'string' ? argv.request : undefined);
+      const report = await createWorkItemNew(context.repositoryRoot, argv.title, typeof argv.request === 'string' ? argv.request : undefined);
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));
       else console.log(`Created ${report.workItemId} in ${report.requestPath} (${report.commit}).`);
       return 0;

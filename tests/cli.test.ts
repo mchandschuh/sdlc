@@ -1132,7 +1132,7 @@ describe('discovery commands', () => {
     await expect(main(['work-item', 'list', '--work-item', 'WI-0001', '--json'])).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { schema: string; items: Array<{ workItemId: string; path: string }> };
-    expect(report.schema).toBe('sdlc-work-item-list/v1');
+    expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1');
     expect(report.items.map((item) => item.workItemId)).toEqual(['WI-0001']);
     expect(report.items[0]?.path).toBe('.docs/work-items/WI-0001/work-item.json');
   });
@@ -2090,9 +2090,51 @@ describe('discovery commands', () => {
 
     await expect(main(['work-item', 'list', '--json'])).resolves.toBe(0);
     const report = JSON.parse(output.join('\n')) as { schema: string; items: Array<{ workItemId: string }> };
-    expect(report.schema).toBe('sdlc-work-item-list/v1');
+    expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1');
     expect(report.items.map((item) => item.workItemId)).toContain('WI-0001');
     expect(await readFile('.docs/work-items/WI-0001/work-item.json', 'utf8')).toBe(before);
+  });
+
+  it('lists request-only work items from their Markdown heading in plain and JSON forms', async () => {
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    await expect(main(['work-item', 'list', '--work-item', 'WI-0042', '--json'])).resolves.toBe(0);
+    const report = JSON.parse(output.join('\n')) as {
+      schema: string;
+      items: Array<{ workItemId: string; status: string; title: string; path: string }>;
+      findings: string[];
+    };
+    expect(report).toEqual({
+      schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1',
+      items: [{
+        workItemId: 'WI-0042',
+        status: 'written',
+        title: 'Add work-item list status/limit filtering',
+        path: '.docs/work-items/WI-0042/work-item-request.md',
+      }],
+      findings: [],
+    });
+
+    output.length = 0;
+    await expect(main(['work-item', 'list', '--work-item', 'WI-0042'])).resolves.toBe(0);
+    expect(output.join('\n')).toContain('WI-0042  written');
+    expect(output.join('\n')).toContain('Add work-item list status/limit filtering');
+    expect(errors).toEqual([]);
+  });
+
+  it('reports request-only documents without a level-one heading', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-request-only-list-'));
+    const requestPath = join(root, '.docs', 'work-items', 'WI-0099', 'work-item-request.md');
+    await mkdir(join(root, '.docs', 'work-items', 'WI-0099'), { recursive: true });
+    await writeFile(requestPath, 'Request body without a title\n');
+
+    const report = await discoverWorkItems(root);
+    expect(report.items).toEqual([]);
+    expect(report.findings).toEqual([`Invalid work-item request document: ${requestPath}`]);
+    await rm(root, { recursive: true, force: true });
   });
 
   it('discovers fixture records and preserves their bytes', async () => {
