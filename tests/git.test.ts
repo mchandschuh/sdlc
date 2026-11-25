@@ -146,11 +146,23 @@ describe('standalone Git library', () => {
     expect(fake.isolatedEnv).toHaveBeenCalledWith(expect.objectContaining({ GIT_INDEX_FILE: expect.stringContaining('git-index-') }));
   });
 
-  it('rejects commits to a checked-out branch before reading its parent', async () => {
-    const fake = fakeGit(['worktree /repository\nbranch refs/heads/main\n']);
+  it('allows commits to the branch checked out in the current worktree', async () => {
+    const fake = fakeGit(['worktree /repository\nbranch refs/heads/main\n', 'parent-current']);
+    fake.isolatedRaw.mockResolvedValueOnce('').mockResolvedValueOnce('').mockResolvedValueOnce('tree-current\n').mockResolvedValueOnce('commit-current\n');
+    const git = new Git('/repository', fake.client, () => fake.isolated);
+
+    await expect(git.commitToBranch({ branch: 'main', files: ['a'], message: 'message' })).resolves.toBe('commit-current');
+    expect(fake.raw).toHaveBeenNthCalledWith(1, ['worktree', 'list', '--porcelain']);
+    expect(fake.raw).toHaveBeenNthCalledWith(2, ['rev-parse', '--verify', 'refs/heads/main']);
+    expect(fake.raw).toHaveBeenNthCalledWith(3, ['update-ref', '-m', 'message', 'refs/heads/main', 'commit-current', 'parent-current']);
+    expect(fake.raw).toHaveBeenNthCalledWith(4, ['--literal-pathspecs', 'add', '-A', '--', 'a']);
+  });
+
+  it('rejects commits to a branch checked out in another worktree', async () => {
+    const fake = fakeGit(['worktree /other\nbranch refs/heads/main\n']);
     const git = new Git('/repository', fake.client);
 
-    await expect(git.commitToBranch({ branch: 'main', files: ['a'], message: 'message' })).rejects.toThrow('Branch main is checked out');
+    await expect(git.commitToBranch({ branch: 'main', files: ['a'], message: 'message' })).rejects.toThrow('Branch main is checked out in another worktree');
     expect(fake.raw).toHaveBeenCalledTimes(1);
   });
 
@@ -202,6 +214,48 @@ describe('standalone Git library', () => {
 
     await expect(gitCommand(repository.path, ['rev-parse', 'target'])).resolves.toBe(commit);
     await expect(gitCommand(repository.path, ['show', 'target:docs.txt'])).resolves.toBe('new content');
+  });
+
+  it('falls back to configured Git identity when identity environment variables are empty', async () => {
+    const repository = await temporaryRepository();
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+    const identityVariables = ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'] as const;
+    const previousValues = Object.fromEntries(identityVariables.map((variable) => [variable, process.env[variable]]));
+
+    try {
+      for (const variable of identityVariables) process.env[variable] = '';
+      const commit = await Git.fromRepository(repository.path).commitToBranch({
+        branch: 'target',
+        files: ['docs.txt'],
+        message: 'Add docs',
+      });
+
+      await expect(gitCommand(repository.path, ['show', '-s', '--format=%an <%ae>', commit])).resolves.toBe('git library tests <git-library-tests@example.invalid>');
+    } finally {
+      for (const variable of identityVariables) {
+        const previous = previousValues[variable];
+        if (previous === undefined) delete process.env[variable];
+        else process.env[variable] = previous;
+      }
+    }
+  });
+
+  it('commits additions to the currently checked-out branch without staging unrelated changes', async () => {
+    const repository = await temporaryRepository();
+    await gitCommand(repository.path, ['switch', '--quiet', 'master']);
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+    await writeFile(join(repository.path, 'unrelated.txt'), 'unrelated\n');
+    await writeFile(join(repository.path, 'README.md'), 'unrelated tracked change\n');
+
+    const commit = await Git.fromRepository(repository.path).commitToBranch({
+      branch: 'master',
+      files: ['docs.txt'],
+      message: 'Add docs',
+    });
+
+    await expect(gitCommand(repository.path, ['rev-parse', 'HEAD'])).resolves.toBe(commit);
+    await expect(gitCommand(repository.path, ['show', 'HEAD:docs.txt'])).resolves.toBe('new content');
+    await expect(gitCommand(repository.path, ['status', '--short'])).resolves.toBe('M README.md\n?? unrelated.txt');
   });
 
   it('publishes additions-only changes inside a parameterized scope', async () => {

@@ -21,11 +21,11 @@ async function gitOutput(repositoryRoot: string, args: readonly string[]): Promi
 }
 
 async function createWorkItemFixture(workItems: readonly string[] = [], activeWorkItems: readonly string[] = []): Promise<string> {
-  const repositoryRoot = await mkdtemp(join(tmpdir(), 'sdlc-work-item-request-'));
+  const repositoryRoot = await mkdtemp(join(tmpdir(), 'sdlc-work-item-new-'));
   temporaryDirectories.push(repositoryRoot);
   await Git.createRepository({ path: repositoryRoot, initialBranch: 'master' });
-  await git(repositoryRoot, ['config', 'user.email', 'work-item-request-tests@example.invalid']);
-  await git(repositoryRoot, ['config', 'user.name', 'work-item request tests']);
+  await git(repositoryRoot, ['config', 'user.email', 'work-item-new-tests@example.invalid']);
+  await git(repositoryRoot, ['config', 'user.name', 'work-item new tests']);
   await writeFile(join(repositoryRoot, 'README.md'), 'fixture\n');
   for (const workItem of workItems) {
     const path = join(repositoryRoot, '.docs', 'work-items', workItem, 'work-item.json');
@@ -62,7 +62,7 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-describe('work-item request intake', () => {
+describe('work-item new', () => {
   it('creates a titled inline request from the master allocation while preserving the active worktree', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001', 'WI-0003'], ['WI-0099']);
     const activeChange = join(repositoryRoot, 'active-change.txt');
@@ -113,19 +113,43 @@ describe('work-item request intake', () => {
     expect(await readFile(source, 'utf8')).toBe(content);
   });
 
-  it('refuses to update master when master is checked out and leaves no generated artifact', async () => {
-    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
-    const parent = await git(repositoryRoot, ['rev-parse', 'master']);
-    const errors: string[] = [];
-    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+  it('accepts long multiline inline request content instead of treating it as a path', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
+    const title = 'Long inline request';
+    const request = `## Details\n\n${'Detail content. '.repeat(400)}`;
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
     await expect(main([
-      'work-item', 'new', '--title', 'Unsafe request', '--repository-root', repositoryRoot,
-    ])).resolves.toBe(1);
+      'work-item', 'new', '--title', title, '--request', request, '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
 
-    expect(errors.at(-1)).toContain('Branch master is checked out');
-    expect(await git(repositoryRoot, ['rev-parse', 'master'])).toBe(parent);
-    await expect(lstat(join(repositoryRoot, '.docs', 'work-items', 'WI-0002'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const report = JSON.parse(output.join('\n')) as { requestPath: string; message: string };
+    expect(report.message).toBe('WI-0002: request: Long inline request');
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`# ${title}\n\n${request}`);
+  });
+
+  it('creates a request directly from the master worktree while preserving unrelated changes', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const activeChange = join(repositoryRoot, 'active-change.txt');
+    const trackedChange = join(repositoryRoot, 'README.md');
+    await writeFile(activeChange, 'leave this change alone\n');
+    await writeFile(trackedChange, 'leave this tracked change alone\n');
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await expect(main([
+      'work-item', 'new', '--title', 'Master request', '--request', 'Created from master', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
+    expect(report.workItemId).toBe('WI-0002');
+    expect(report.message).toBe('WI-0002: request: Master request');
+    expect(await git(repositoryRoot, ['symbolic-ref', '--short', 'HEAD'])).toBe('master');
+    expect(await git(repositoryRoot, ['show', `HEAD:${report.requestPath}`])).toBe('# Master request\n\nCreated from master');
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
+    expect(await git(repositoryRoot, ['status', '--short'])).toBe('M README.md\n?? active-change.txt');
+    await expect(lstat(join(repositoryRoot, report.requestPath))).resolves.toBeDefined();
   });
 
   it('refuses to overwrite an allocated identifier that exists only in the active worktree', async () => {
