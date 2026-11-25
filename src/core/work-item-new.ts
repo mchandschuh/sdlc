@@ -33,7 +33,8 @@ async function requestContent(value: string | undefined): Promise<string> {
     if (!metadata.isFile()) throw new DiscoveryError(`Request path is not a file: ${value}`);
     return await readFile(value, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return value;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENAMETOOLONG') return value;
     throw error;
   }
 }
@@ -73,7 +74,7 @@ async function removeGeneratedRequest(directory: string, requestPath: string): P
   }
 }
 
-export async function createWorkItemRequest(
+export async function createWorkItemNew(
   repositoryRoot: string,
   title: string,
   request?: string,
@@ -88,7 +89,7 @@ export async function createWorkItemRequest(
   const workItemDirectory = resolve(repositoryRoot, '.docs/work-items', workItemId);
   const requestPath = `.docs/work-items/${workItemId}/${REQUEST_PATH}`;
   const fullRequestPath = join(workItemDirectory, REQUEST_PATH);
-  const message = `${workItemId}: request: ${normalizedTitle}`;
+  const message = `${workItemId}: work-item new: ${normalizedTitle}`;
 
   await mkdir(workItemDirectory, { recursive: true });
   await writeFile(fullRequestPath, markdown, 'utf8');
