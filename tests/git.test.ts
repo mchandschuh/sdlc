@@ -42,7 +42,7 @@ async function gitCommand(repositoryPath: string, args: readonly string[]): Prom
 async function temporaryRepository(): Promise<{ readonly path: string; readonly parent: string }> {
   const path = await mkdtemp(join(tmpdir(), 'standalone-git-'));
   temporaryDirectories.push(path);
-  await gitCommand(path, ['init', '--quiet']);
+  await Git.createRepository({ path, initialBranch: 'master' });
   await gitCommand(path, ['config', 'user.email', 'git-library-tests@example.invalid']);
   await gitCommand(path, ['config', 'user.name', 'git library tests']);
   await writeFile(join(path, 'README.md'), 'fixture\n');
@@ -55,6 +55,29 @@ async function temporaryRepository(): Promise<{ readonly path: string; readonly 
 }
 
 describe('standalone Git library', () => {
+  it('creates parameterized repositories through simple-git init', async () => {
+    const path = await mkdtemp(join(tmpdir(), 'standalone-git-create-'));
+    temporaryDirectories.push(path);
+
+    await expect(Git.createRepository({ path, initialBranch: 'trunk' })).resolves.toBeInstanceOf(Git);
+    await expect(gitCommand(path, ['symbolic-ref', '--short', 'HEAD'])).resolves.toBe('trunk');
+  });
+
+  it.each([
+    ['missing path', { path: '' }, 'Repository path is required'],
+    ['empty initial branch', { path: '/repository', initialBranch: '   ' }, 'Initial branch must be a non-empty string'],
+  ] as const)('rejects invalid repository-creation options: %s', async (_name, options, message) => {
+    await expect(Git.createRepository(options)).rejects.toThrow(message);
+  });
+
+  it('supports bare repository creation', async () => {
+    const path = await mkdtemp(join(tmpdir(), 'standalone-git-bare-'));
+    temporaryDirectories.push(path);
+
+    await expect(Git.createRepository({ path, bare: true })).resolves.toBeInstanceOf(Git);
+    await expect(gitCommand(path, ['rev-parse', '--is-bare-repository'])).resolves.toBe('true');
+  });
+
   it('lists directory entries with lexical filtering, ordering, and pagination', async () => {
     const fake = fakeGit(['docs/omega\0docs/alpha\0docs/beta\0docs/alpha\0']);
     const git = new Git('/repository', fake.client);

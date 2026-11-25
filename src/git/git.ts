@@ -15,6 +15,12 @@ export interface ListDirectoriesOptions {
   readonly limit?: number;
 }
 
+export interface CreateRepositoryOptions {
+  readonly path: string;
+  readonly bare?: boolean;
+  readonly initialBranch?: string;
+}
+
 export interface CommitToBranchOptions {
   readonly branch: string;
   readonly files: readonly string[];
@@ -48,6 +54,18 @@ export class Git {
 
   static fromRepository(repositoryPath: string): Git {
     return new Git(repositoryPath);
+  }
+
+  static async createRepository(options: CreateRepositoryOptions): Promise<Git> {
+    const { path, bare = false, initialBranch } = options;
+    if (!path) throw new Error('Repository path is required');
+    if (initialBranch !== undefined && initialBranch.trim().length === 0) {
+      throw new Error('Initial branch must be a non-empty string');
+    }
+
+    const initOptions = initialBranch === undefined ? [] : [`--initial-branch=${initialBranch}`];
+    await simpleGit(path).init(bare, initOptions);
+    return new Git(path);
   }
 
   async listDirectories(options: ListDirectoriesOptions): Promise<string[]> {

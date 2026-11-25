@@ -18,6 +18,19 @@ import { Git } from './git/index.js';
 const git = Git.fromRepository('/path/to/repository');
 ```
 
+Create a repository through the same parameterized Git boundary:
+
+```ts
+const git = await Git.createRepository({
+  path: '/path/to/repository',
+  initialBranch: 'master',
+});
+```
+
+`createRepository` delegates to `simple-git`'s `init` method. The `path`,
+`bare`, and `initialBranch` options are generic Git concerns; the library does
+not assume a work-item layout or a branch name.
+
 ### Directory listing
 
 `listDirectories` reads directory entries from any Git ref. Filtering is
