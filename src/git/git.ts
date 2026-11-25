@@ -36,13 +36,6 @@ export interface CommitScopedAdditionsOptions {
   readonly message: string;
 }
 
-const GIT_IDENTITY_ENVIRONMENT_VARIABLES = [
-  'GIT_AUTHOR_NAME',
-  'GIT_AUTHOR_EMAIL',
-  'GIT_COMMITTER_NAME',
-  'GIT_COMMITTER_EMAIL',
-] as const;
-
 export class Git {
   readonly #repositoryPath: string;
   readonly #client: SimpleGit;
@@ -135,10 +128,7 @@ export class Git {
     try {
       const isolatedGit = this.#clientFactory(this.#repositoryPath, {
         allowEnvironment: ['GIT_INDEX_FILE'],
-      }).env({
-        ...environmentWithoutEmptyGitIdentity(),
-        GIT_INDEX_FILE: indexPath,
-      });
+      }).env('GIT_INDEX_FILE', indexPath);
       await isolatedGit.raw(['read-tree', parent]);
       await isolatedGit.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
       const tree = (await isolatedGit.raw(['write-tree'])).trim();
@@ -225,14 +215,6 @@ export class Git {
     }
     return undefined;
   }
-}
-
-function environmentWithoutEmptyGitIdentity(): NodeJS.ProcessEnv {
-  const environment = { ...process.env };
-  for (const variable of GIT_IDENTITY_ENVIRONMENT_VARIABLES) {
-    if (environment[variable] === '') delete environment[variable];
-  }
-  return environment;
 }
 
 function compareStrings(left: string, right: string): number {

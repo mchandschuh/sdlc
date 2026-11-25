@@ -143,7 +143,7 @@ describe('standalone Git library', () => {
     expect(fake.raw).toHaveBeenNthCalledWith(2, ['rev-parse', '--verify', 'refs/heads/feature/example']);
     expect(fake.isolatedRaw).toHaveBeenCalledWith(['--literal-pathspecs', 'add', '-A', '--', 'docs/a.md']);
     expect(fake.raw).toHaveBeenLastCalledWith(['update-ref', '-m', 'Add docs', 'refs/heads/feature/example', 'commit-1', 'parent-1']);
-    expect(fake.isolatedEnv).toHaveBeenCalledWith(expect.objectContaining({ GIT_INDEX_FILE: expect.stringContaining('git-index-') }));
+    expect(fake.isolatedEnv).toHaveBeenCalledWith('GIT_INDEX_FILE', expect.stringContaining('git-index-'));
   });
 
   it('allows commits to the branch checked out in the current worktree', async () => {
