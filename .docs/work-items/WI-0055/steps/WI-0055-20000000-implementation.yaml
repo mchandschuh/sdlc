@@ -4,7 +4,7 @@ taskUid: WI-0055-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement work-item dependsOn schema and validation
 objective: Add the optional work-item v3 dependsOn property, resolve each entry to its work-item definition, report self, unresolvable, and cyclic dependencies in work-item validation, document it in SKILL.md, and implement every WI-0055 test case.
 references:
@@ -71,7 +71,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -160,4 +160,133 @@ task:
       - Add a dependency traversal in src/core/work-item-dependencies.ts that reads each dependency record once and reports reachable cycles with their path, and wire its findings into the work-item object.
       - Document work-item dependsOn in the SKILL.md dependency section.
       - Implement every WI-0055 test case with an `SDLC-TEST-CASE` marker that copies the canonical test-case identifier, rerun the repository audit, and run the gates.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Added an optional unique work-item identifier array `dependsOn` to work-item v3, resolved each entry to its work-item.json definition through the existing reference resolver, added self-dependency, unreadable-dependency, and reachable-cycle `Dependency policy:` findings from a new traversal module, documented work-item dependencies in SKILL.md, and implemented every WI-0055 test case in a focused test file.
+      changes:
+        - id: WI-0055-20000000_CHANGE-001
+          type: schema
+          summary: Added the optional `dependsOn` property (array of strings matching ^[A-Z]{1,10}-[0-9]+$, uniqueItems, default [], description, examples) to work-item v3 without adding it to `required`; the change is purely additive and no existing record declares it.
+          objectiveRefs: [WI-0055-20000000_OBJ-001]
+          paths: [schemas/work-item/v3/work-item.schema.json]
+        - id: WI-0055-20000000_CHANGE-002
+          type: production-code
+          summary: Added src/core/work-item-dependencies.ts. It resolves each well-formed root `dependsOn` entry once with resolveReference and requires the resolution to be `.docs/work-items/<id>/work-item.json`, emits one resolved or unresolved target reference per entry at `$.dependsOn[<index>]`, reports a self entry as a single `Dependency policy:` self-dependency finding, and runs a memoized depth-first traversal that reports each reachable cycle once with its ordered path and each unreadable deeper dependency once. Malformed entries are left to schema validation.
+          objectiveRefs: [WI-0055-20000000_OBJ-002, WI-0055-20000000_OBJ-003]
+          paths: [src/core/work-item-dependencies.ts]
+        - id: WI-0055-20000000_CHANGE-003
+          type: production-code
+          summary: Wired the dependency validation into validateWorkItem for work-item scope only. Dependency references join the work-item object's referenceFindings, so existing unresolved-reference findings and remediation apply; `Dependency policy:` findings join the object's findings with one remediation each and make the object invalid. Task-envelope `dependsOn` and task-scoped validation are unchanged, and src/core/reference-resolution.ts is not modified.
+          objectiveRefs: [WI-0055-20000000_OBJ-002, WI-0055-20000000_OBJ-003, WI-0055-20000000_OBJ-004]
+          paths: [src/core/work-item-validation.ts]
+        - id: WI-0055-20000000_CHANGE-004
+          type: documentation
+          summary: Documented work-item `dependsOn` in the SKILL.md "Dependencies, references, and ordering" section, covering explicit declaration, no inference, each validation finding, no completion enforcement, and the absence of cross-work-item ordering in the CLI.
+          objectiveRefs: [WI-0055-20000000_OBJ-004]
+          paths: [SKILL.md]
+        - id: WI-0055-20000000_CHANGE-005
+          type: test-code
+          summary: Added tests/work-item-dependencies.test.ts with the FIX-DEPENDENCY-REPO fixture (temporary Git repository on master, qualified WI-0001/2/3/5 cloned from WI-0055's own record, request-only WI-0004), a fixture baseline check, and one SDLC-TEST-CASE-marked test per executable strategy case plus an automated guard for the inspection case TC-SKILL-GUIDANCE.
+          objectiveRefs: [WI-0055-20000000_OBJ-001, WI-0055-20000000_OBJ-002, WI-0055-20000000_OBJ-003, WI-0055-20000000_OBJ-004]
+          paths: [tests/work-item-dependencies.test.ts]
+        - id: WI-0055-20000000_CHANGE-006
+          type: test-code
+          summary: Made the existing "discovers repository information from nested files and directories" assertion compare gitDir with `git rev-parse --absolute-git-dir` instead of `<cwd>/.git`. It failed in the linked worktree used for this work item, unrelated to dependsOn; in the main checkout both forms are the same path.
+          objectiveRefs: [WI-0055-20000000_OBJ-004]
+          paths: [tests/cli.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-EXISTING-RECORDS-UNCHANGED
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-EXISTING-RECORDS-UNCHANGED keeps a record without dependsOn valid with no dependency output"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-EXISTING-RECORDS-UNCHANGED"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-VALID-DECLARATIONS
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-VALID-DECLARATIONS accepts empty and populated dependsOn declarations"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-VALID-DECLARATIONS"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-SCHEMA-REJECTIONS
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-SCHEMA-REJECTIONS rejects malformed dependsOn declarations at the dependsOn location"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-SCHEMA-REJECTIONS"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-RESOLVED-REFERENCES
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-RESOLVED-REFERENCES reports each dependency as a resolved work-item definition reference"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-RESOLVED-REFERENCES"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-UNRESOLVED-TARGETS
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-UNRESOLVED-TARGETS rejects dependencies on missing and request-only work items"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-UNRESOLVED-TARGETS"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-SELF-DEPENDENCY
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-SELF-DEPENDENCY rejects a work item that depends on itself"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-SELF-DEPENDENCY"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-DIRECT-CYCLES
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-DIRECT-CYCLES reports two-item and three-item cycles with their paths"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-DIRECT-CYCLES"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-REACHABLE-CYCLE
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-REACHABLE-CYCLE reports a reachable cycle that excludes the validated work item"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-REACHABLE-CYCLE"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-ACYCLIC-GRAPHS
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-ACYCLIC-GRAPHS accepts diamond and chain graphs and reports an unreadable shared dependency once"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-ACYCLIC-GRAPHS"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-SKILL-GUIDANCE
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-SKILL-GUIDANCE documents work-item dependsOn in the SKILL.md dependency section"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-SKILL-GUIDANCE"
+        - testCaseRef: WI-0055-10000000#test-case/WI-0055-10000000_TC-OUTPUT-SCHEMA
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0055-10000000_TC-OUTPUT-SCHEMA keeps validation reports conformant with sdlc-work-item-validation/v2"
+          traceMarker: "SDLC-TEST-CASE: WI-0055-10000000_TC-OUTPUT-SCHEMA"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0055-20000000_OBJ-001, WI-0055-20000000_OBJ-002, WI-0055-20000000_OBJ-003, WI-0055-20000000_OBJ-004]
+      tests:
+        - id: WI-0055-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-VALID-DECLARATIONS
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-SCHEMA-REJECTIONS
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-RESOLVED-REFERENCES
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-UNRESOLVED-TARGETS
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-SELF-DEPENDENCY
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-DIRECT-CYCLES
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-REACHABLE-CYCLE
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-ACYCLIC-GRAPHS
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-OUTPUT-SCHEMA
+          target: tests/work-item-dependencies.test.ts against src/core with the production change removed
+          command: restore src/core/work-item-validation.ts and schemas/work-item/v3/work-item.schema.json from HEAD, remove src/core/work-item-dependencies.ts, then npx vitest run tests/work-item-dependencies.test.ts
+          status: passed
+          result: "Fail-without-change check passed: without the production change 9 of 12 tests failed (VALID-DECLARATIONS, SCHEMA-REJECTIONS, RESOLVED-REFERENCES, UNRESOLVED-TARGETS, SELF-DEPENDENCY, DIRECT-CYCLES, REACHABLE-CYCLE, ACYCLIC-GRAPHS, OUTPUT-SCHEMA); the fixture baseline, TC-EXISTING-RECORDS-UNCHANGED, and the TC-SKILL-GUIDANCE guard passed, as expected for regression and documentation guards. With only the schema change applied, 8 of 12 failed: every resolution, self, cycle, and output-schema case plus SCHEMA-REJECTIONS, and only VALID-DECLARATIONS additionally passed. With the full change all 12 passed."
+        - id: WI-0055-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-EXISTING-RECORDS-UNCHANGED
+          target: node ./bin/cli.js work-item validate --work-item <id> --json for every .docs/work-items/*/work-item.json at master ceb6bbe, run in the WI-0055 worktree on branch WI-0055-work-item-depends-on
+          command: node audit-full.mjs <worktree> before.json (before the schema and code change), then the same after yarn build with the change, comparing `valid` and the sorted findings (temporary paths normalized) for each work item
+          status: passed
+          result: "47 qualified work items audited. Before and after maps are identical for `valid` and for every finding list (0 differences). valid=true before and after: WI-0013, WI-0026, WI-0027, WI-0028, WI-0029, WI-0030, WI-0055. valid=false before and after: WI-0001 to WI-0012, WI-0014 to WI-0025, WI-0031 to WI-0041, WI-0043, WI-0045, WI-0052, WI-0053, WI-0054 (pre-existing findings, mostly branch policy for v3 records validated off their context branch). No existing work-item.json declares a root dependsOn."
+        - id: WI-0055-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md "Dependencies, references, and ordering" section
+          status: passed
+          result: The section states that work-item dependsOn is declared explicitly with canonical work-item identifiers, is never inferred from identifiers, order, task records, requests, or prose, lists each validation finding (schema, unresolved target at $.dependsOn[<index>], self dependency, reachable cycle with path, unreadable deeper record), and says the CLI does not yet compute an order across work items. An automated guard asserts these phrases.
+        - id: WI-0055-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-QUALITY-GATES
+            - WI-0055-10000000#test-case/WI-0055-10000000_TC-OUTPUT-SCHEMA
+          target: repository quality gates in the WI-0055 worktree
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0055 --json
+          status: passed
+          result: Typecheck and build passed; npm run test passed 8 test files and 202 tests (12 in tests/work-item-dependencies.test.ts); WI-0055 validation exits 0 with no findings.
+    limitations:
+      - The repository audit covers the 47 records present at master ceb6bbe, validated on the WI-0055 context branch; branch-dependent findings would differ on another branch, but identically before and after the change.
+      - Cycle detection reports one cycle per depth-first back edge, deduplicated by rotation; when several elementary cycles share edges, a cycle that is not closed by a back edge in traversal order is not separately listed, though the graph is still reported as cyclic.
+      - The installed skill copy at ~/.cline/skills/sdlc/SKILL.md was not refreshed; only the repository SKILL.md is owned by this work item.
+      - Dependency completion is not enforced and no cross-work-item ordering command exists, by design.
+      - Local checks do not establish remote publication or production readiness.
