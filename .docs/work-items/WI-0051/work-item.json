@@ -1,0 +1,298 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0051",
+  "status": "planned",
+  "title": "Support work-item new edit [--title] [--request]",
+  "type": "feature",
+  "objective": "Add `sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]`, a nested subcommand of `work-item new` that rewrites the title line, the body below it, or both, of a request-only work item's work-item-request.md on master. It reads the current request from master, commits the edit atomically to master with Git.commitToBranch, and leaves master and the current checkout unchanged on every failure. The request does not say how the work item is chosen, so a required `--work-item` names it, as every other per-work-item command does. Because the request says \"on master\" and qualification copies the request into work-item.json `request.text` with a digest, only request-only work items can be edited; qualified ones are refused.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0051-work-item-new-edit",
+      "created": false,
+      "rationale": "Isolates the new subcommand, the command-runner nesting change, and their tests from master until tests and validation pass."
+    }
+  },
+  "baseline": "d002c4ef04f4b39ac86f0c78b1f0050fcdfbe592",
+  "request": {
+    "source": "conversation",
+    "text": "If --title is specified we rewrite the title on master\n\nIf --request is specified we rewrite the body portion of work-item-request.md on master",
+    "sha256": "dd84f6da651a8608c5278a4953f128d39ba0cf5481eb5beae096d5c2189468dd"
+  },
+  "scope": [
+    {
+      "name": "nested-edit-command",
+      "description": "Add the command module src/cli/commands/work-item/new-edit.command.ts with command path `work-item new edit`, and teach the group registration in src/cli/command-runner.ts to register a child whose first token names a sibling child (`new edit` under `new`) as a yargs subcommand of that sibling. Move the `--title` requirement of `work-item new` from yargs demandOption into its handler, which already rejects a missing title with its usage line, because yargs applies a parent command's demanded options to its subcommands.",
+      "reason": "Probing yargs 18 shows that a flat `new edit` child is routed to `new` and rejected as unknown arguments, and that a nested `edit` inherits the demanded `--title` of `new`, which would make `new edit --request` alone fail."
+    },
+    {
+      "name": "parse-failure-guard",
+      "description": "Make sure the `new edit` handler never runs after a yargs parse failure (unknown option, missing `--work-item`), for example by not invoking a group child's handler in src/cli/command-runner.ts once the parser's fail callback has fired.",
+      "reason": "With exitProcess(false) yargs still runs the handler after .fail(); today `sdlc work-item new --title x --bogus` exits 1 yet commits a request, and `sdlc work-item new edit --work-item WI-0001 --title y` exits 1 yet creates a new work item titled \"y\"."
+    },
+    {
+      "name": "request-edit-core",
+      "description": "Add src/core/work-item-new-edit.ts: validate `--work-item` (`^WI-[0-9]{4}$`), `--title` (trimmed, non-empty, single line) and `--request` (non-empty content or a path to a regular file, read verbatim) by reusing or sharing the helpers of src/core/work-item-new.ts; read `.docs/work-items/<id>/work-item-request.md` and check for `work-item.json` in the master tree (not the working tree); rebuild the document; detect a byte-identical result; and commit only that path to master through Git.commitToBranch with the subject `<id>: request(edit): <resulting title>`.",
+      "reason": "The request asks for title and body rewrites on master, and the notes ask to reuse the WI-0054 master-commit primitive and the `work-item new` input handling."
+    },
+    {
+      "name": "read-at-ref-primitive",
+      "description": "Add a read-only method to the Git class in src/git/git.ts that returns a file's bytes at a ref, or reports that the path is absent (`git cat-file`/`git show <ref>:<path>`), and use it for the request document and the work-item.json presence check.",
+      "reason": "The Git class has no way to read a blob at a ref, and the current content must come from master."
+    },
+    {
+      "name": "checkout-preservation",
+      "description": "Because commitToBranch stages the file from the working tree, snapshot the request path (bytes, or absence plus any directories this run creates) and write the edited request into the working tree on every checkout. Restore the snapshot after any failure, and after success unless master is checked out in this worktree, where commitToBranch also updates the index and the new content stays. On a master checkout, refuse the edit before writing when the working-tree or index copy of the request differs from master, so local changes are never overwritten.",
+      "reason": "On a branch based on master the request file usually exists as a tracked file, so a removeGeneratedRequest-style cleanup would delete or clobber it."
+    },
+    {
+      "name": "edit-response-contract",
+      "description": "Add the closed JSON response schema schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json (`https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1`) with schema, workItemId, requestPath, changed, fields (the edited parts: `title`, `request`, or both), commit (40-hex or null), and message (subject or null). `--json` emits it; the human output names the work item and commit, or says that nothing was committed.",
+      "reason": "`work-item new` has a closed response schema; the edit result, including the no-op case, needs its own contract."
+    },
+    {
+      "name": "edit-guidance",
+      "description": "Document `work-item new edit` in the repository SKILL.md command table and in section 3.1 Request-only intake, including the request-only rule and the commit subject.",
+      "reason": "Agents follow SKILL.md for request intake."
+    },
+    {
+      "name": "edit-tests",
+      "description": "Add tests/work-item-new-edit.test.ts that drives main() from src/cli/main.ts against temporary Git repositories built like the fixtures in tests/work-item-new.test.ts, covering every positive and negative case of the test strategy, and add the new command module to the exact enumeration expected by tests/command-discovery.test.ts.",
+      "reason": "The behavior must be proven without reading the repository's own work items."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "qualified-request-edit",
+      "description": "Do not edit qualified work items, and do not rewrite work-item.json `title`, `request.text`, or `request.sha256`.",
+      "reason": "The request targets the request artifact on master; changing a qualified record's request and digest belongs to the qualification process on the context branch.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "src/core/work-item-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-new-behavior",
+      "description": "Do not change how `work-item new` allocates identifiers, formats the request, names its commit, or reports its result, apart from moving the `--title` check from parse time to its handler. A parse-failure guard placed in the shared command-runner wrapper is permitted even though it also stops `work-item new` (and other group commands) from running their handler after a parse failure; valid invocations must behave as before.",
+      "reason": "The request adds an edit command; creation stays as WI-0054 left it.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-new/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-and-validation-changes",
+      "description": "Do not change Git hooks, pre-commit request-only handling, or how work-item validate treats request text.",
+      "reason": "Those are WI-0049 and WI-0057; the edit commits through commit-tree, which runs no hooks.",
+      "forbiddenFileWrites": [
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "history-rewrite-and-other-branches",
+      "description": "Do not amend or rewrite existing commits, and do not write the edit to any branch other than master.",
+      "reason": "An edit is a new commit on master.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0051_REQ_001",
+        "name": "nested-edit-command",
+        "description": "`sdlc work-item new edit` must be a discovered, nested subcommand of `work-item new` that accepts `--work-item`, `--title`, `--request`, `--repository-root`, and `--json`, without changing how `work-item new` is invoked.",
+        "reason": "The request names the command `work-item new edit [--title] [--request]`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_001_AC_001",
+            "description": "`sdlc work-item new edit --help` exits 0 and prints `Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>] [--repository-root <path>] [--json]`, and `sdlc work-item new --help` exits 0, lists the `edit` subcommand, and still prints `Usage: sdlc work-item new --title <title> [--request <request | file path>]`."
+          },
+          {
+            "id": "WI-0051_REQ_001_AC_002",
+            "description": "`work-item new edit --work-item <id> --request <text>` without `--title` succeeds; `work-item new` without `--title` still exits 1 with its usage or title message and leaves master unchanged; and `work-item new --title <title>` still creates and commits a request."
+          },
+          {
+            "id": "WI-0051_REQ_001_AC_003",
+            "description": "An unknown option on `work-item new edit`, and a `work-item new edit` invocation without `--work-item`, each exit non-zero without running the edit: the master SHA, the working tree, the index, and the set of work-item directories on master are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_002",
+        "name": "request-only-target",
+        "description": "The required `--work-item` must be a canonical `WI-####` identifier of a work item whose master tree has work-item-request.md and no work-item.json; existence and qualification are decided from master only.",
+        "reason": "The request edits the request on master, and a qualified work item has already copied the request into work-item.json with a digest.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_002_AC_001",
+            "description": "A `--work-item` value that does not match `^WI-[0-9]{4}$` (`wi-0001`, `WI-1`, `../WI-0001`, `WI-0001/x`), and a repeated `--work-item`, each exit 1 with one stderr line naming the problem, before any Git write, and master is unchanged."
+          },
+          {
+            "id": "WI-0051_REQ_002_AC_002",
+            "description": "A well-formed identifier without `.docs/work-items/<id>/work-item-request.md` on master exits 1 with one line saying the work item has no request on master, also when that file exists only in the current branch's working tree, and master is unchanged."
+          },
+          {
+            "id": "WI-0051_REQ_002_AC_003",
+            "description": "A work item whose master tree has `.docs/work-items/<id>/work-item.json` exits 1 with one line saying it is qualified and only request-only work items can be edited, and master is unchanged; a work item whose work-item.json exists only on a non-master branch is still edited on master."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_003",
+        "name": "edit-option-validation",
+        "description": "At least one of `--title` and `--request` must be given; `--title` must be a non-empty single line after trimming, and `--request` must be non-empty inline content or a path to a regular file, as in `work-item new`.",
+        "reason": "An edit without content, or with a title that cannot be a heading line, would corrupt the request artifact.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_003_AC_001",
+            "description": "Neither `--title` nor `--request` exits 1 with one line saying that `--title`, `--request`, or both are required, and master is unchanged."
+          },
+          {
+            "id": "WI-0051_REQ_003_AC_002",
+            "description": "An empty or whitespace-only `--title`, a `--title` containing LF or CR, and a repeated `--title` each exit 1 with one line about the title, and master is unchanged."
+          },
+          {
+            "id": "WI-0051_REQ_003_AC_003",
+            "description": "An empty or whitespace-only `--request`, a `--request` naming a directory, and a repeated `--request` each exit 1 with one line about the request, and master is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_004",
+        "name": "title-rewrite",
+        "description": "`--title <title>` must replace the first line of the master request with `# <title>` and keep every byte after that line unchanged, computed from master's content rather than the working tree.",
+        "reason": "The request asks to rewrite the title on master.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_004_AC_001",
+            "description": "For a master request `# Old title\\n\\nBody line\\n`, `--title \"New title\"` makes the master request exactly `# New title\\n\\nBody line\\n`."
+          },
+          {
+            "id": "WI-0051_REQ_004_AC_002",
+            "description": "When the current branch's working-tree copy differs from master, the committed result is built from master's bytes and contains none of the working-tree-only content."
+          },
+          {
+            "id": "WI-0051_REQ_004_AC_003",
+            "description": "A master request whose first line does not match `^#\\s+(.+?)\\s*$` exits 1 with one line naming the request path, and master is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_005",
+        "name": "request-rewrite",
+        "description": "`--request <request | file path>` must replace everything below the title line, so the master request becomes the existing title line, a blank line, and the new content verbatim; with both options it becomes `# <title>`, a blank line, and the content.",
+        "reason": "The request asks to rewrite the body portion of work-item-request.md on master, in the layout `work-item new` writes.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_005_AC_001",
+            "description": "For a master request `# Kept title\\n\\nOld body\\n`, `--request \"New body\"` makes the master request exactly `# Kept title\\n\\nNew body`."
+          },
+          {
+            "id": "WI-0051_REQ_005_AC_002",
+            "description": "A `--request` naming a regular file writes that file's bytes verbatim below the title, including multiple lines and a trailing newline."
+          },
+          {
+            "id": "WI-0051_REQ_005_AC_003",
+            "description": "`--title` and `--request` together produce one commit whose request is `# <title>\\n\\n<content>`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_006",
+        "name": "atomic-master-commit",
+        "description": "A changing edit must create exactly one commit on master through Git.commitToBranch that changes only the request path, with the subject `<id>: request(edit): <resulting title>`, and report it in the cli-work-item-new-edit/v1 response; an edit that would leave the request byte-identical must succeed without a commit.",
+        "reason": "The edit must be traceable and atomic, and repeating an edit must be safe.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_006_AC_001",
+            "description": "After a changing edit, master is one commit ahead with the previous master as its parent, `git diff-tree` lists only the request path, the subject equals the reported message, and the `--json` report validates against `https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1` with `changed: true` and the commit SHA."
+          },
+          {
+            "id": "WI-0051_REQ_006_AC_002",
+            "description": "An edit whose result is byte-identical to the master request exits 0, leaves the master SHA unchanged, and reports `changed: false`, `commit: null`, and `message: null`, and the human output says that nothing was committed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_007",
+        "name": "checkout-preservation",
+        "description": "An edit must leave the current checkout as it was on any branch other than master, update a clean master checkout to the new commit, and refuse to overwrite local changes to the request on a master checkout.",
+        "reason": "commitToBranch stages from the working tree, and the request file is usually tracked on branches based on master.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_007_AC_001",
+            "description": "On a non-master branch where the request path is tracked and unchanged, tracked with different content, locally modified, or absent, a successful edit leaves the path's bytes or absence, `git status --porcelain --ignored`, and the index exactly as before, with no generated directories left."
+          },
+          {
+            "id": "WI-0051_REQ_007_AC_002",
+            "description": "On a master checkout whose request file matches master, a successful edit leaves HEAD at the new commit, the working-tree and index copies equal to the committed request, and unrelated working-tree changes in place."
+          },
+          {
+            "id": "WI-0051_REQ_007_AC_003",
+            "description": "On a master checkout whose request file has unstaged or staged changes, the edit exits 1 with one line saying the request has uncommitted changes, master is unchanged, and the local changes are preserved byte for byte."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_008",
+        "name": "actionable-commit-failure",
+        "description": "A failed master commit must exit 1 with one actionable stderr line and leave master, the working tree, and the index unchanged.",
+        "reason": "The notes require the single-line commit errors of `work-item new` and no residue on failure.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_008_AC_001",
+            "description": "When master is checked out in another worktree, the edit exits 1 with exactly `Unable to commit the <id> request edit to master: Branch master is checked out in another worktree`, and master, the working tree, and the index are unchanged."
+          },
+          {
+            "id": "WI-0051_REQ_008_AC_002",
+            "description": "When no Git identity resolves, on a non-master branch and on master, the edit exits 1 with one line that contains `git config user.name` and `git config user.email`, and master and `git status --porcelain` are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_009",
+        "name": "guidance-and-gates",
+        "description": "SKILL.md must document `work-item new edit`, and the repository quality gates must pass.",
+        "reason": "Agents rely on SKILL.md, and a regression in command discovery would break every command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_009_AC_001",
+            "description": "The SKILL.md command table and section 3.1 describe `work-item new edit`, its options, that it edits only request-only work items on master, the no-op behavior, and the commit subject."
+          },
+          {
+            "id": "WI-0051_REQ_009_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, schema validation of every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0051 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0051/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a new CLI subcommand and a new response schema; `work-item new` keeps its invocation and output.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
