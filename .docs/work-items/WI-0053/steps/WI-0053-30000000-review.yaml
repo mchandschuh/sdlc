@@ -4,7 +4,7 @@ taskUid: WI-0053-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0053-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review script-relative hook path resolution
 objective: Critically review the WI-0053 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,92 @@ task:
         ref: .docs/work-items/WI-0053/steps/WI-0053-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: After review finding FIND-004 was fixed in 4fd21b6, the WI-0053 implementation (fab9e0e, 4fd21b6) meets all four criteria. The installer writes the git_hooks.mjs beside itself into every wrapper and repairs stale cwd-derived blocks idempotently; the dispatcher spawns the bin/cli.js beside its scripts directory while every data read stays on the consumer root; resolution uses only import.meta.dirname; and all eight executable test cases are implemented with matching markers in temporary repositories and fail without the change. Three advisory findings are recorded and not fixed because they are pre-existing, requested behavior, or outside the owned paths.
+    actor: {id: code-review-agent, role: code-reviewer, authorityRef: repository-local-review-policy}
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: managedBlock now interpolates a module-level DISPATCHER = resolve(import.meta.dirname, 'git_hooks.mjs'); installHooks still writes ALL_GIT_HOOKS into the cwd-derived hooks directory with unchanged markers, legacy-block removal, and exit-0 placement. TC-FOREIGN-WRAPPER-PATH checks the exact command line in all 28 hooks, TC-FOREIGN-WRAPPER-EXEC runs commit-msg, post-merge, and a commit in the consumer, and TC-REINSTALL-STALE-BLOCK proves the stale and legacy blocks are replaced once, unmanaged lines survive, and a second run is byte-identical.
+        evidenceRefs: [WI-0053-20000000#result/implementation]
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: The only dispatcher change is cliPath = resolve(import.meta.dirname, '..', 'bin/cli.js'); the spawn keeps cwd root, and stagedWorkItems, the task-processing branch check, prePush package.json, tag, and diff reads still use the cwd-derived root. Poison sdlc fixture data (package.json 99.0.0, a work item on another branch) never affects TC-FOREIGN-PRECOMMIT-CLI or TC-FOREIGN-PREPUSH-DATA. A missing CLI makes node exit 1, which reaches the unchanged `Work-item validation failed for <id>. Commit blocked.` branch, and TC-MISSING-CLI-FAILS-CLOSED shows a passing decoy consumer CLI is never used.
+        evidenceRefs: [WI-0053-20000000#result/implementation]
+        findingRefs: ['#finding/WI-0053-30000000_FIND-002']
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: No configuration, environment, or PATH lookup was added; both paths derive from import.meta.dirname, which Node computes from the resolved module URL, so absolute, relative, and subdirectory invocations agree. TC-CWD-CONFIG-INDEPENDENCE compares five invocation and HOME variants, including a config whose repositoryDirectory points elsewhere, and confirms the config file is unchanged and pre-commit uses the sdlc CLI.
+        evidenceRefs: [WI-0053-20000000#result/implementation]
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: tests/foreign-repository-hooks.test.ts has one test per executable case whose name and SDLC-TEST-CASE marker copy the canonical id (eight markers); TC-QUALITY-GATES is the gate run. Fixtures are temporary directories, deleted by an afterEach teardown since FIND-004, and never read the repository's .docs/work-items. Without the change 7 of 8 fail, with only the installer change 4 fail, and TC-SELF-HOSTED-REGRESSION is a passing regression guard. tests/git-hooks.test.ts and tests/install-skill.test.ts are unmodified and pass. No src/, schemas/, package.json, yarn.lock, hook-policy, or --skill change exists in the diff.
+        evidenceRefs: [WI-0053-20000000#result/implementation]
+        findingRefs: ['#finding/WI-0053-30000000_FIND-003', '#finding/WI-0053-30000000_FIND-004']
+    findings:
+      - id: WI-0053-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: The wrapper interpolates the dispatcher path inside double quotes without shell escaping, so an sdlc checkout path containing `"`, `$`, or a backtick would break or alter the hook command. This predates WI-0053, which interpolated the repository root the same way.
+        requestedChange: Consider shell-quoting the dispatcher path in a follow-up work item.
+        criterionRefs: ['#criterion/CRIT-001']
+        affectedRefs: [scripts/install.mjs]
+        evidenceRefs: [EVID-001]
+      - id: WI-0053-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: Hooks live in the shared hooks directory, so in a linked sdlc worktree the wrapper runs the main checkout's dispatcher, which now spawns the main checkout's bin/cli.js instead of the worktree's. Work-item validation of worktree commits therefore uses the main checkout's built CLI and schemas.
+        requestedChange: None in this work item; this is the requested script-relative behavior and is recorded as an implementation limitation.
+        criterionRefs: ['#criterion/CRIT-002']
+        affectedRefs: [scripts/git_hooks.mjs]
+        evidenceRefs: [EVID-001]
+      - id: WI-0053-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: SKILL.md section 7 documents only `node ./scripts/install.mjs --hooks` and does not say that consumer repositories run the sdlc installer by its path from inside the consumer, or that hooks written by the defective installer must be reinstalled. SKILL.md is not an owned path of WI-0053-20000000.
+        requestedChange: Document consumer installation and reinstallation in a follow-up.
+        criterionRefs: ['#criterion/CRIT-004']
+        affectedRefs: [SKILL.md]
+        evidenceRefs: [EVID-001]
+      - id: WI-0053-30000000_FIND-004
+        severity: required
+        status: resolved
+        message: The foreign-repository tests created temporary parents but never deleted them, although every strategy fixture declares a delete teardown; each run left eight directories in the temporary directory.
+        requestedChange: Delete each temporary parent after its test.
+        criterionRefs: ['#criterion/CRIT-004']
+        affectedRefs: [tests/foreign-repository-hooks.test.ts]
+        evidenceRefs: [EVID-001]
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0053-20000000#result/implementation
+        claim: Outside .docs/work-items/WI-0053, the diff from f60cb0c to 4fd21b6 contains only the installer DISPATCHER change, the one-line dispatcher cliPath change, and the new focused test file with its teardown.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0053-20000000#result/implementation
+        claim: yarn typecheck, yarn build, npm run test (9 files, 214 tests), and WI-0053 work-item and task validation passed.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0053-20000000#result/implementation
+        claim: Rerun during the review with both scripts restored from f60cb0c, 7 of 8 new tests fail; with only the installer change 4 fail; with the full change 8 pass. The passing case without the change is the self-hosted regression guard.
+        tier: integration
+        source: host
+    limitations:
+      - The reviewer is the same agent that implemented the change, working in a separate pass. This is not an independent human review.
+      - The fix was not exercised against a real consumer repository such as nodejs-common; it is proven only with temporary fixture repositories.
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims: [This review is not an approval for deployment or remote publication.]
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt: {executionId: WI-0053-30000000_EXEC-REVIEW, status: succeeded, startedAt: '2026-11-27T20:24:00Z', finishedAt: '2026-11-27T20:34:00Z'}
