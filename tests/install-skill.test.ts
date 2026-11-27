@@ -39,6 +39,18 @@ describe('install.mjs --skill', () => {
     expect(second.skill.status).toBe('unchanged');
   });
 
+  it('resolves SKILL.md from the script directory when run from another repository', async () => {
+    const fixture = await createFixture();
+    const other = await mkdtemp(join(tmpdir(), 'sdlc-install-other-'));
+    await execFileAsync('git', ['init', '--quiet'], { cwd: other });
+    await writeFile(join(other, 'SKILL.md'), '# decoy\n');
+    const { stdout } = await execFileAsync(process.execPath, [fixture.installer, '--skill', 'skills'], { cwd: other, env: { ...process.env, HOME: fixture.home } });
+    const result = JSON.parse(stdout);
+    expect(result.repositoryRoot).toBe(other);
+    expect(result.skill.path).toBe(join(other, 'skills/SKILL.md'));
+    expect(await readlink(join(other, 'skills/SKILL.md'))).toBe(fixture.source);
+  });
+
   it('expands ~ against HOME and resolves relative paths', async () => {
     const fixture = await createFixture();
     const result = await install(fixture, ['--skill', '~/.claude/skills/sdlc']);
