@@ -464,7 +464,7 @@ blocks the commit with findings and remediation; it never edits files:
   must be the only marker for that test case. Deleting the only marker of a
   minimum required test case, or removing a test case whose marker remains, is
   blocked unless the marker and the definition change together.
-- When a staged task record other than a test strategy changes `task.status` to
+- When a staged implementation or validation task record changes `task.status` to
   `implemented`, `implemented-unproven`, or `complete` (or is added with one of
   those statuses), every minimum required test case with
   `procedure.executionMode: executable` in each test strategy named by its
@@ -478,7 +478,10 @@ blocks the commit with findings and remediation; it never edits files:
   unrelated commits.
 - Lines inside fenced code blocks (```` ``` ```` or `~~~`) of `.md` and
   `.markdown` files, such as the example above, are documentation, not markers.
-- A repository whose index has no test-strategy task record is not checked.
+- A repository whose index has no test-strategy task record is not checked, and
+  neither is the commit that concludes a conflicted merge (clean merges run
+  `pre-merge-commit`, which does not check either); the merged branch's own
+  commits were checked.
 
 ## 7. Git hooks and delivery boundaries
 
