@@ -8,7 +8,8 @@ import { main } from '../src/cli/main.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 
 const execFileAsync = promisify(execFile);
-const RESPONSE_SCHEMA = 'sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json';
+// WI-0048 moved the response to v2; the classification fields are unchanged from v1.
+const RESPONSE_SCHEMA = 'sdlc-cli-hook-precommit-test-case/v2/sdlc-cli-hook-precommit-test-case.schema.json';
 const temporaryDirectories: string[] = [];
 const originalCwd = process.cwd();
 
@@ -26,6 +27,7 @@ interface Report {
   readonly deleted: Array<{ testCaseId: string; path: string; line: number }>;
   readonly malformed: Array<{ path: string; line: number; text: string }>;
   readonly skipped: Array<{ path: string; reason: string }>;
+  readonly valid: boolean;
 }
 
 interface Run {
@@ -90,8 +92,10 @@ async function run(cwd: string, args: readonly string[]): Promise<Run> {
 
 async function report(cwd: string): Promise<Report> {
   const result = await run(cwd, ['hook', 'precommit', 'testCase', '--json']);
-  expect(result.code).toBe(0);
-  return JSON.parse(result.stdout) as Report;
+  const parsed = JSON.parse(result.stdout) as Report;
+  // Since WI-0048 the exit code reflects correlation findings; these fixtures name undefined test cases.
+  expect(result.code).toBe(parsed.valid ? 0 : 1);
+  return parsed;
 }
 
 function ids(entries: ReadonlyArray<{ testCaseId: string }>): string[] {
@@ -189,7 +193,7 @@ describe('sdlc hook precommit testCase', () => {
   });
 
   // SDLC-TEST-CASE: WI-0047-10000000_TC-MALFORMED-MARKERS
-  it('lists malformed markers separately without affecting the exit code', async () => {
+  it('lists malformed markers separately from marker instances', async () => {
     const root = await repository();
     await commitFiles(root, { 'tests/corrupt.test.ts': [marker(tc('CORRUPT'))] });
     await write(root, 'tests/corrupt.test.ts', [`${PREFIX} ${tc('CORRUPT')}x!`]);
@@ -217,7 +221,7 @@ describe('sdlc hook precommit testCase', () => {
     expect(ids(result.added)).toEqual([tc('GOOD')]);
     expect(result.modified).toEqual([]);
     expect(ids(result.deleted)).toEqual([tc('CORRUPT')]);
-    expect(text.code).toBe(0);
+    expect(text.code).toBe(1);
   });
 
   // SDLC-TEST-CASE: WI-0047-10000000_TC-NON-MARKER-MENTIONS
@@ -341,7 +345,7 @@ describe('sdlc hook precommit testCase', () => {
     expect(ids(result.added)).toEqual([tc('U1'), tc('U2')]);
     expect(result.baseCommit).toBeNull();
     expect([result.modified, result.deleted, result.malformed, result.skipped]).toEqual([[], [], [], []]);
-    expect(text.code).toBe(0);
+    expect(text.code).toBe(1);
   });
 
   // SDLC-TEST-CASE: WI-0047-10000000_TC-SKIPPED-ENTRIES
@@ -378,7 +382,7 @@ describe('sdlc hook precommit testCase', () => {
   // SDLC-TEST-CASE: WI-0047-10000000_TC-JSON-SCHEMA
   it('emits reports that conform to the closed response schema, sorted deterministically', async () => {
     const schema = JSON.parse(await readFile(join(originalCwd, 'schemas', RESPONSE_SCHEMA), 'utf8')) as Record<string, unknown>;
-    expect(schema.$id).toBe('https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v1');
+    expect(schema.$id).toBe('https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v2');
     expect(schema.type).toBe('object');
     expect(schema.additionalProperties).toBe(false);
     expect((schema.examples as unknown[]).length).toBeGreaterThan(0);
@@ -427,8 +431,8 @@ describe('sdlc hook precommit testCase', () => {
     const populated = await repository();
     await stageModifiedFileChanges(populated);
     const text = await run(populated, ['hook', 'precommit', 'testCase']);
-    expect(text.code).toBe(0);
-    expect(text.stdout.split('\n')).toEqual([
+    expect(text.code).toBe(1);
+    expect(text.stdout.split('\n').slice(0, 3)).toEqual([
       `added ${tc('C')} tests/a.test.ts:4`,
       `modified ${tc('A')} tests/a.test.ts:1 (was tests/a.test.ts:1)`,
       `deleted ${tc('B')} tests/a.test.ts:3`,

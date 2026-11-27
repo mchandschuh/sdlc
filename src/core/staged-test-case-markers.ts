@@ -222,7 +222,7 @@ export async function stagedTestCaseMarkers(startingPath: string = process.cwd()
 }
 
 /** Render the report as text: one line per entry, or a fixed message when there are none. */
-export function formatStagedTestCaseMarkers(report: StagedTestCaseMarkerReport): string[] {
+export function formatStagedTestCaseMarkers(report: Pick<StagedTestCaseMarkerReport, 'added' | 'modified' | 'deleted' | 'malformed' | 'skipped'>): string[] {
   const lines = [
     ...report.added.map((entry) => `added ${entry.testCaseId} ${entry.path}:${entry.line}`),
     ...report.modified.map((entry) => `modified ${entry.testCaseId} ${entry.path}:${entry.line} (was ${entry.previousPath}:${entry.previousLine})`),
