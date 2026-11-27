@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { simpleGit, type SimpleGit, type SimpleGitFactory } from 'simple-git';
@@ -35,6 +35,29 @@ export interface CommitScopedAdditionsOptions {
   readonly allowedPathPrefix: string;
   readonly message: string;
 }
+
+/**
+ * Identity variables that Git honours when creating commits. simple-git strips every
+ * ambient `GIT_*` variable unless it is listed in `allowEnvironment`, so these must be
+ * forwarded explicitly for `commit-tree` to see them.
+ */
+const GIT_IDENTITY_ENVIRONMENT_VARIABLES = [
+  'GIT_AUTHOR_NAME',
+  'GIT_AUTHOR_EMAIL',
+  'GIT_AUTHOR_DATE',
+  'GIT_COMMITTER_NAME',
+  'GIT_COMMITTER_EMAIL',
+  'GIT_COMMITTER_DATE',
+] as const;
+
+/**
+ * Non-`GIT_*` variables that simple-git rejects in a caller-supplied environment unless
+ * an `unsafe` option is enabled. simple-git also removes them from the ambient
+ * environment of every client, so omitting them keeps isolated and regular clients alike.
+ */
+const SIMPLE_GIT_UNSAFE_ENVIRONMENT_VARIABLES = new Set(['editor', 'pager', 'prefix', 'ssh_askpass', 'visual']);
+
+const ISOLATED_INDEX_ALLOWED_ENVIRONMENT = ['GIT_INDEX_FILE', ...GIT_IDENTITY_ENVIRONMENT_VARIABLES];
 
 export class Git {
   readonly #repositoryPath: string;
@@ -117,7 +140,7 @@ export class Git {
     if (files.length === 0) throw new Error('No files specified');
     const ref = `refs/heads/${branch}`;
     const checkedOutWorktree = await this.checkedOutWorktree(ref);
-    if (checkedOutWorktree !== undefined && resolve(checkedOutWorktree) !== resolve(this.#repositoryPath)) {
+    if (checkedOutWorktree !== undefined && !(await isSamePath(checkedOutWorktree, this.#repositoryPath))) {
       throw new Error(`Branch ${branch} is checked out in another worktree`);
     }
 
@@ -127,8 +150,8 @@ export class Git {
 
     try {
       const isolatedGit = this.#clientFactory(this.#repositoryPath, {
-        allowEnvironment: ['GIT_INDEX_FILE'],
-      }).env('GIT_INDEX_FILE', indexPath);
+        allowEnvironment: ISOLATED_INDEX_ALLOWED_ENVIRONMENT,
+      }).env(isolatedIndexEnvironment(indexPath));
       await isolatedGit.raw(['read-tree', parent]);
       await isolatedGit.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
       const tree = (await isolatedGit.raw(['write-tree'])).trim();
@@ -141,6 +164,16 @@ export class Git {
     } finally {
       await rm(temporaryDirectory, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * Report whether `branch` is checked out in this repository's own worktree, comparing
+   * worktree paths by their canonical location.
+   */
+  async isCheckedOutHere(branch: string): Promise<boolean> {
+    if (!branch) throw new Error('Branch is required');
+    const worktree = await this.checkedOutWorktree(`refs/heads/${branch}`);
+    return worktree !== undefined && await isSamePath(worktree, this.#repositoryPath);
   }
 
   async commitScopedAdditions(options: CommitScopedAdditionsOptions): Promise<string> {
@@ -215,6 +248,40 @@ export class Git {
     }
     return undefined;
   }
+}
+
+/**
+ * Build the environment for Git commands that use an isolated index: the process
+ * environment with `GIT_INDEX_FILE` overridden. Ambient `GIT_*` variables other than
+ * non-empty identity variables are omitted, matching what simple-git removes from every
+ * client, and so are simple-git's unsafe variables, which it would otherwise reject.
+ */
+function isolatedIndexEnvironment(indexPath: string): Record<string, string> {
+  const identity = new Set<string>(GIT_IDENTITY_ENVIRONMENT_VARIABLES);
+  const environment: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    const key = name.toLowerCase().trim();
+    const keep = key.startsWith('git_')
+      ? identity.has(name) && value !== ''
+      : !SIMPLE_GIT_UNSAFE_ENVIRONMENT_VARIABLES.has(key);
+    if (keep) environment[name] = value;
+  }
+  environment.GIT_INDEX_FILE = indexPath;
+  return environment;
+}
+
+async function canonicalPath(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+async function isSamePath(left: string, right: string): Promise<boolean> {
+  const [canonicalLeft, canonicalRight] = await Promise.all([canonicalPath(left), canonicalPath(right)]);
+  return canonicalLeft === canonicalRight;
 }
 
 function compareStrings(left: string, right: string): number {

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -52,6 +52,67 @@ async function temporaryRepository(): Promise<{ readonly path: string; readonly 
   await gitCommand(path, ['branch', 'target']);
   await gitCommand(path, ['switch', '--quiet', '-c', 'work']);
   return { path, parent };
+}
+
+const GIT_IDENTITY_VARIABLES = ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'] as const;
+const GLOBAL_IDENTITY = 'global identity <global-identity@example.invalid>';
+
+/** Run `callback` with environment overrides; `undefined` removes a variable. */
+async function withEnvironment<T>(overrides: Readonly<Record<string, string | undefined>>, callback: () => Promise<T>): Promise<T> {
+  const previous = Object.fromEntries(Object.keys(overrides).map((name) => [name, process.env[name]]));
+  const apply = (values: Readonly<Record<string, string | undefined>>): void => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  try {
+    apply(overrides);
+    return await callback();
+  } finally {
+    apply(previous);
+  }
+}
+
+/**
+ * FIX-TEMP-HOME: environment overrides for a temporary HOME, optionally holding a global
+ * identity, with every ambient identity variable removed.
+ */
+async function temporaryHome(options: { readonly globalIdentity: boolean }): Promise<Record<string, string | undefined>> {
+  const home = await mkdtemp(join(tmpdir(), 'standalone-git-home-'));
+  temporaryDirectories.push(home);
+  if (options.globalIdentity) {
+    await writeFile(join(home, '.gitconfig'), '[user]\n\tname = global identity\n\temail = global-identity@example.invalid\n');
+  }
+  return {
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    ...Object.fromEntries(GIT_IDENTITY_VARIABLES.map((name) => [name, undefined])),
+  };
+}
+
+/**
+ * FIX-NO-LOCAL-IDENTITY-REPO: a repository without a repository-local identity. Git
+ * auto-detection is disabled so the identity can only come from global configuration
+ * or the environment.
+ */
+async function repositoryWithoutLocalIdentity(): Promise<{ readonly path: string; readonly parent: string }> {
+  const path = await mkdtemp(join(tmpdir(), 'standalone-git-no-identity-'));
+  temporaryDirectories.push(path);
+  await Git.createRepository({ path, initialBranch: 'master' });
+  await gitCommand(path, ['config', 'user.useConfigOnly', 'true']);
+  await writeFile(join(path, 'README.md'), 'fixture\n');
+  await gitCommand(path, ['add', '--', 'README.md']);
+  await gitCommand(path, ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixture']);
+  const parent = await gitCommand(path, ['rev-parse', 'HEAD']);
+  await gitCommand(path, ['branch', 'target']);
+  await gitCommand(path, ['switch', '--quiet', '-c', 'work']);
+  return { path, parent };
+}
+
+async function commitIdentities(repositoryPath: string, commit: string): Promise<string> {
+  return gitCommand(repositoryPath, ['show', '-s', '--format=%an <%ae>|%cn <%ce>', commit]);
 }
 
 describe('standalone Git library', () => {
@@ -143,7 +204,7 @@ describe('standalone Git library', () => {
     expect(fake.raw).toHaveBeenNthCalledWith(2, ['rev-parse', '--verify', 'refs/heads/feature/example']);
     expect(fake.isolatedRaw).toHaveBeenCalledWith(['--literal-pathspecs', 'add', '-A', '--', 'docs/a.md']);
     expect(fake.raw).toHaveBeenLastCalledWith(['update-ref', '-m', 'Add docs', 'refs/heads/feature/example', 'commit-1', 'parent-1']);
-    expect(fake.isolatedEnv).toHaveBeenCalledWith('GIT_INDEX_FILE', expect.stringContaining('git-index-'));
+    expect(fake.isolatedEnv).toHaveBeenCalledWith(expect.objectContaining({ GIT_INDEX_FILE: expect.stringContaining('git-index-') }));
   });
 
   it('allows commits to the branch checked out in the current worktree', async () => {
@@ -216,6 +277,7 @@ describe('standalone Git library', () => {
     await expect(gitCommand(repository.path, ['show', 'target:docs.txt'])).resolves.toBe('new content');
   });
 
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-EMPTY-IDENTITY-FALLBACK
   it('falls back to configured Git identity when identity environment variables are empty', async () => {
     const repository = await temporaryRepository();
     await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
@@ -238,6 +300,119 @@ describe('standalone Git library', () => {
         else process.env[variable] = previous;
       }
     }
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-EMPTY-IDENTITY-FALLBACK
+  it('falls back to the global Git identity when identity environment variables are empty', async () => {
+    const repository = await repositoryWithoutLocalIdentity();
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+    const home = await temporaryHome({ globalIdentity: true });
+    const emptyIdentity = Object.fromEntries(GIT_IDENTITY_VARIABLES.map((name) => [name, '']));
+
+    const commit = await withEnvironment({ ...home, ...emptyIdentity }, () => Git.fromRepository(repository.path).commitToBranch({
+      branch: 'target',
+      files: ['docs.txt'],
+      message: 'Add docs',
+    }));
+
+    await expect(commitIdentities(repository.path, commit)).resolves.toBe(`${GLOBAL_IDENTITY}|${GLOBAL_IDENTITY}`);
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-GLOBAL-IDENTITY
+  it('commits with the identity defined only in the global Git configuration', async () => {
+    const repository = await repositoryWithoutLocalIdentity();
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+    const home = await temporaryHome({ globalIdentity: true });
+
+    const commits = await withEnvironment(home, async () => {
+      const git = Git.fromRepository(repository.path);
+      const target = await git.commitToBranch({ branch: 'target', files: ['docs.txt'], message: 'Add docs to target' });
+      await gitCommand(repository.path, ['switch', '--quiet', 'master']);
+      const master = await git.commitToBranch({ branch: 'master', files: ['docs.txt'], message: 'Add docs to master' });
+      return { target, master };
+    });
+
+    await expect(gitCommand(repository.path, ['rev-parse', 'target'])).resolves.toBe(commits.target);
+    await expect(gitCommand(repository.path, ['rev-parse', 'master'])).resolves.toBe(commits.master);
+    await expect(commitIdentities(repository.path, commits.target)).resolves.toBe(`${GLOBAL_IDENTITY}|${GLOBAL_IDENTITY}`);
+    await expect(commitIdentities(repository.path, commits.master)).resolves.toBe(`${GLOBAL_IDENTITY}|${GLOBAL_IDENTITY}`);
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-ENV-IDENTITY
+  it('commits with identity environment variables', async () => {
+    const repository = await repositoryWithoutLocalIdentity();
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+    const home = await temporaryHome({ globalIdentity: false });
+    const identity = {
+      GIT_AUTHOR_NAME: 'env author',
+      GIT_AUTHOR_EMAIL: 'env-author@example.invalid',
+      GIT_COMMITTER_NAME: 'env committer',
+      GIT_COMMITTER_EMAIL: 'env-committer@example.invalid',
+    };
+
+    const commit = await withEnvironment({ ...home, ...identity }, () => Git.fromRepository(repository.path).commitToBranch({
+      branch: 'target',
+      files: ['docs.txt'],
+      message: 'Add docs',
+    }));
+
+    await expect(commitIdentities(repository.path, commit)).resolves.toBe('env author <env-author@example.invalid>|env committer <env-committer@example.invalid>');
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-INDEX-ISOLATION
+  it('keeps the temporary index isolated from an ambient GIT_INDEX_FILE and the real index', async () => {
+    const repository = await repositoryWithoutLocalIdentity();
+    const home = await temporaryHome({ globalIdentity: true });
+    const sentinelDirectory = await mkdtemp(join(tmpdir(), 'standalone-git-sentinel-'));
+    temporaryDirectories.push(sentinelDirectory);
+    const sentinelIndex = join(sentinelDirectory, 'index');
+    await writeFile(join(repository.path, 'README.md'), 'staged unrelated change\n');
+    await gitCommand(repository.path, ['add', '--', 'README.md']);
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+
+    const commit = await withEnvironment({ ...home, GIT_INDEX_FILE: sentinelIndex }, () => Git.fromRepository(repository.path).commitToBranch({
+      branch: 'target',
+      files: ['docs.txt'],
+      message: 'Add docs',
+    }));
+
+    await expect(access(sentinelIndex)).rejects.toThrow();
+    await expect(gitCommand(repository.path, ['diff', '--cached', '--name-only'])).resolves.toBe('README.md');
+    await expect(gitCommand(repository.path, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit])).resolves.toBe('docs.txt');
+    await expect(gitCommand(repository.path, ['show', 'target:README.md'])).resolves.toBe('fixture');
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-REALPATH-WORKTREE
+  it('treats a symlinked repository root as the worktree that has the branch checked out', async () => {
+    const repository = await temporaryRepository();
+    await gitCommand(repository.path, ['switch', '--quiet', 'master']);
+    const linkParent = await mkdtemp(join(tmpdir(), 'standalone-git-link-'));
+    temporaryDirectories.push(linkParent);
+    const linkedPath = join(linkParent, 'repository');
+    await symlink(repository.path, linkedPath, 'dir');
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+    const git = Git.fromRepository(linkedPath);
+
+    await expect(git.isCheckedOutHere('master')).resolves.toBe(true);
+    await expect(git.isCheckedOutHere('target')).resolves.toBe(false);
+    const commit = await git.commitToBranch({ branch: 'master', files: ['docs.txt'], message: 'Add docs' });
+
+    await expect(gitCommand(repository.path, ['rev-parse', 'master'])).resolves.toBe(commit);
+    await expect(gitCommand(repository.path, ['status', '--short'])).resolves.toBe('');
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-REALPATH-WORKTREE
+  it('still rejects a branch checked out in a separate linked worktree', async () => {
+    const repository = await temporaryRepository();
+    const worktreeParent = await mkdtemp(join(tmpdir(), 'standalone-git-worktree-'));
+    temporaryDirectories.push(worktreeParent);
+    await gitCommand(repository.path, ['worktree', 'add', '--quiet', join(worktreeParent, 'target'), 'target']);
+    await writeFile(join(repository.path, 'docs.txt'), 'new content\n');
+    const git = Git.fromRepository(repository.path);
+
+    await expect(git.isCheckedOutHere('target')).resolves.toBe(false);
+    await expect(git.commitToBranch({ branch: 'target', files: ['docs.txt'], message: 'Add docs' })).rejects.toThrow('Branch target is checked out in another worktree');
+    await expect(gitCommand(repository.path, ['rev-parse', 'target'])).resolves.toBe(repository.parent);
   });
 
   it('commits additions to the currently checked-out branch without staging unrelated changes', async () => {

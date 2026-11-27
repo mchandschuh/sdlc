@@ -1,12 +1,14 @@
 import { lstat, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
 
-const MASTER_REF = 'refs/heads/master';
+const TARGET_BRANCH = 'master';
+const MASTER_REF = `refs/heads/${TARGET_BRANCH}`;
 const WORK_ITEM_DIRECTORY = /^WI-(\d{4})$/u;
 const REQUEST_PATH = 'work-item-request.md';
 const MAX_WORK_ITEM_NUMBER = 9999;
+const GIT_IDENTITY_FAILURE = /identity unknown|empty ident name|unable to auto-detect email address|auto-detection is disabled/iu;
 
 export const WORK_ITEM_NEW_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-new/v1';
 
@@ -64,14 +66,39 @@ async function assertWorkItemDirectoryIsNew(repositoryRoot: string, workItemId: 
   }
 }
 
-async function removeGeneratedRequest(directory: string, requestPath: string): Promise<void> {
+/**
+ * Remove the generated request file and every directory this run created for it,
+ * stopping at the first directory that is not empty.
+ */
+async function removeGeneratedRequest(
+  requestPath: string,
+  workItemDirectory: string,
+  createdDirectory: string | undefined,
+): Promise<void> {
   await rm(requestPath, { force: true });
-  try {
-    await rmdir(directory);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT' && code !== 'ENOTEMPTY') throw error;
+  if (createdDirectory === undefined) return;
+  for (let directory = workItemDirectory; ; directory = dirname(directory)) {
+    try {
+      await rmdir(directory);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOTEMPTY' || code === 'EEXIST') return;
+      if (code !== 'ENOENT') throw error;
+    }
+    if (directory === createdDirectory || dirname(directory) === directory) return;
   }
+}
+
+function commitFailure(workItemId: string, error: unknown): DiscoveryError {
+  const message = error instanceof Error ? error.message : String(error);
+  const prefix = `Unable to commit the ${workItemId} request to ${TARGET_BRANCH}`;
+  if (GIT_IDENTITY_FAILURE.test(message)) {
+    return new DiscoveryError(
+      `${prefix}: Git user identity is not configured; set it with \`git config user.name "<name>"\` and \`git config user.email "<email>"\`.`,
+    );
+  }
+  const detail = message.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean).at(-1) ?? 'unknown Git error';
+  return new DiscoveryError(`${prefix}: ${detail}`);
 }
 
 export async function createWorkItemNew(
@@ -91,17 +118,19 @@ export async function createWorkItemNew(
   const fullRequestPath = join(workItemDirectory, REQUEST_PATH);
   const message = `${workItemId}: request: ${normalizedTitle}`;
 
-  await mkdir(workItemDirectory, { recursive: true });
+  const createdDirectory = await mkdir(workItemDirectory, { recursive: true });
   await writeFile(fullRequestPath, markdown, 'utf8');
+  const git = Git.fromRepository(repositoryRoot);
+  let commit: string;
   try {
-    const commit = await Git.fromRepository(repositoryRoot).commitToBranch({
-      branch: 'master',
-      files: [requestPath],
-      message,
-    });
-    return { schema: WORK_ITEM_NEW_SCHEMA, workItemId, requestPath, commit, message };
+    commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [requestPath], message });
   } catch (error) {
-    await removeGeneratedRequest(workItemDirectory, fullRequestPath);
-    throw error;
+    await removeGeneratedRequest(fullRequestPath, workItemDirectory, createdDirectory);
+    throw commitFailure(workItemId, error);
   }
+  // The request now lives on master; only a master worktree keeps the generated copy.
+  if (!(await git.isCheckedOutHere(TARGET_BRANCH))) {
+    await removeGeneratedRequest(fullRequestPath, workItemDirectory, createdDirectory);
+  }
+  return { schema: WORK_ITEM_NEW_SCHEMA, workItemId, requestPath, commit, message };
 }
