@@ -218,7 +218,10 @@ describe('WI-0059 pre-commit test-case trace enforcement', () => {
     const layout = await createLayout();
     const root = await hookedRepository(layout);
     await stage(root, 'tests/a.test.ts', [marker(tc('A'))]);
-    await expectCommitted(layout, root);
+    const result = await expectCommitted(layout, root);
+    expect(await traceCalls(layout)).toBe(1);
+    // A passing check is quiet: the per-marker listing is printed only when the commit is blocked.
+    expect(result.output).not.toContain(`added ${tc('A')}`);
     expect(await git(root, ['show', '--name-only', '--format=', 'HEAD'])).toBe('tests/a.test.ts');
   }, 30_000);
 
