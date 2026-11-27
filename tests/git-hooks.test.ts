@@ -224,7 +224,8 @@ describe('unified Git hook dispatcher', () => {
     await stage(repository.root, '.docs/work-items/WI-0002/work-item.json');
     await stage(repository.root, '.docs/work-items/WI-0001/steps/task.yaml');
     await commit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log });
-    expect(await readFile(repository.log, 'utf8')).toBe('WI-0001\nWI-0002\n');
+    // WI-0059: the staged task record also runs the trace check, which this stub logs by its first argument.
+    expect(await readFile(repository.log, 'utf8')).toBe('WI-0001\nWI-0002\nhook\n');
   });
 
   it('prints the complete validation response, blocks the commit, and leaves staged files unchanged', async () => {

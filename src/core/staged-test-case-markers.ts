@@ -121,12 +121,50 @@ function isBinary(content: Buffer): boolean {
   return content.subarray(0, BINARY_PROBE_BYTES).includes(0);
 }
 
-/** Find well-formed and malformed markers in one blob's text. */
+const MARKDOWN_PATH = /\.(?:md|markdown)$/iu;
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/u;
+
+/** True for Markdown files, whose fenced code blocks hold documentation examples rather than trace markers. */
+export function isMarkdownPath(path: string): boolean {
+  return MARKDOWN_PATH.test(path);
+}
+
+/**
+ * Line indexes inside fenced code blocks of a Markdown document: a fence opens with up to three spaces and
+ * three or more backticks or tildes, and closes with the same character repeated at least as often and nothing
+ * else on the line. An unterminated fence runs to the end of the document. The fence lines themselves count.
+ */
+function fencedLines(lines: readonly string[]): Set<number> {
+  const fenced = new Set<number>();
+  let open: { readonly char: string; readonly length: number } | undefined;
+  for (let index = 0; index < lines.length; index += 1) {
+    const text = (lines[index] ?? '').replace(/\r$/u, '');
+    if (open) {
+      fenced.add(index);
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u.exec(text);
+      if (close?.[1] && close[1].charAt(0) === open.char && close[1].length >= open.length) open = undefined;
+      continue;
+    }
+    const opening = FENCE_OPEN.exec(text);
+    if (opening?.[1] && !(opening[1].charAt(0) === '`' && text.slice(text.indexOf(opening[1]) + opening[1].length).includes('`'))) {
+      open = { char: opening[1].charAt(0), length: opening[1].length };
+      fenced.add(index);
+    }
+  }
+  return fenced;
+}
+
+/**
+ * Find well-formed and malformed markers in one blob's text. In Markdown files (`.md`, `.markdown`), lines inside
+ * fenced code blocks are documentation examples and are not markers.
+ */
 export function scanMarkers(path: string, content: string): ScannedBlob {
   const markers: MarkerOccurrence[] = [];
   const malformed: MalformedMarker[] = [];
   const lines = content.split('\n');
+  const exempt = isMarkdownPath(path) ? fencedLines(lines) : new Set<number>();
   for (let index = 0; index < lines.length; index += 1) {
+    if (exempt.has(index)) continue;
     const text = (lines[index] ?? '').replace(/\r$/u, '');
     if (!MARKER_PREFIX.test(text)) continue;
     const match = MARKER.exec(text);
@@ -140,6 +178,23 @@ function groupById(markers: readonly MarkerOccurrence[]): Map<string, MarkerOccu
   const groups = new Map<string, MarkerOccurrence[]>();
   for (const marker of markers) groups.set(marker.testCaseId, [...(groups.get(marker.testCaseId) ?? []), marker]);
   return groups;
+}
+
+/**
+ * Malformed lines the staged blob introduces: for each distinct malformed text, only the occurrences beyond the
+ * count already present in the previous blob, so untouched malformed lines in a changed file are not reported.
+ */
+function introducedMalformed(before: readonly MalformedMarker[], after: readonly MalformedMarker[]): MalformedMarker[] {
+  const previous = new Map<string, number>();
+  for (const entry of before) previous.set(entry.text, (previous.get(entry.text) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const introduced: MalformedMarker[] = [];
+  for (const entry of after) {
+    const count = (seen.get(entry.text) ?? 0) + 1;
+    seen.set(entry.text, count);
+    if (count > (previous.get(entry.text) ?? 0)) introduced.push(entry);
+  }
+  return introduced;
 }
 
 function skipReason(entry: StagedEntry): SkipReason | undefined {
@@ -186,7 +241,7 @@ export async function stagedTestCaseMarkers(startingPath: string = process.cwd()
     }
     const before = entry.oldPath ? scanMarkers(entry.oldPath, oldContent.toString('utf8')) : { markers: [], malformed: [] };
     const after = entry.newPath ? scanMarkers(entry.newPath, newContent.toString('utf8')) : { markers: [], malformed: [] };
-    malformed.push(...after.malformed);
+    malformed.push(...introducedMalformed(before.malformed, after.malformed));
     const changed = entry.oldBlob !== entry.newBlob || entry.oldPath !== entry.newPath;
     const beforeById = groupById(before.markers);
     const afterById = groupById(after.markers);
