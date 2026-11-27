@@ -388,7 +388,7 @@ task:
           - FIX-NO-LOCAL-IDENTITY-REPO
           - FIX-TEMP-HOME
         limitations:
-          - Cannot prove the absence of /etc/gitconfig identity on every host; set GIT_CONFIG_NOSYSTEM=1 to exclude it.
+          - simple-git strips ambient GIT_CONFIG_NOSYSTEM from child processes, so a system /etc/gitconfig identity cannot be excluded on every host; repository-local user.useConfigOnly=true disables auto-detected identities instead.
       - id: WI-0054-10000000_TC-ENV-IDENTITY
         title: Honour GIT_AUTHOR_* and GIT_COMMITTER_* environment variables
         type: integration
@@ -457,10 +457,10 @@ task:
           executionMode: executable
           target: node ./bin/cli.js work-item new --title Limit --repository-root <fixture>
           steps:
-            - Run the CLI against FIX-NO-LOCAL-IDENTITY-REPO with HOME pointing at an empty FIX-TEMP-HOME, GIT_CONFIG_NOSYSTEM=1, and no identity variables.
+            - Run the CLI against FIX-NO-LOCAL-IDENTITY-REPO with HOME pointing at an empty FIX-TEMP-HOME and no identity variables, once on a non-master branch and once with master checked out.
             - Capture the exit code, stderr, refs/heads/master, and the worktree status.
         expectedOutcome: Exit code 1, and stderr is one line naming the master commit step and `git config user.name`/`user.email`. Master and the worktree are unchanged.
-        passCriteria: The exit code equals 1, stderr has exactly one non-empty line containing both remedies, the master SHA is equal before and after, and `.docs/work-items/WI-0001` does not exist.
+        passCriteria: In both runs the exit code equals 1, stderr has exactly one single-line message containing both remedies, the master SHA and `git status --porcelain` are equal before and after, and the allocated work-item directory does not exist.
         evidenceTier: cli-audit
         fixtureRefs:
           - FIX-NO-LOCAL-IDENTITY-REPO
@@ -474,9 +474,9 @@ task:
         purpose: Prove the invoking worktree status is unchanged after a successful run from a feature branch, while master-checked-out behavior is preserved.
         procedure:
           executionMode: executable
-          target: createWorkItemNew in src/core/work-item-new.ts
+          target: sdlc work-item new through main() in tests/work-item-new.test.ts
           steps:
-            - Check out a feature branch in FIX-NO-LOCAL-IDENTITY-REPO with a FIX-TEMP-HOME identity, record `git status --porcelain`, and run createWorkItemNew.
+            - Check out a feature branch in a work-item fixture repository with unrelated tracked and untracked changes, record `git status --porcelain`, and run work-item new.
             - Record `git status --porcelain` again and read the request from master.
             - Repeat with master checked out and compare the worktree file, the index entry, and HEAD.
         expectedOutcome: On the feature branch, the status is identical before and after and master holds the request. With master checked out, the request file is present and the index and HEAD agree.
@@ -487,6 +487,7 @@ task:
           - FIX-TEMP-HOME
         limitations:
           - Does not cover additional linked worktrees beyond the realpath case.
+          - Supersedes the WI-0041-era assertion that the generated request file remained in a non-master worktree; that assertion recorded incidental behavior, not a WI-0041 requirement.
       - id: WI-0054-10000000_TC-REALPATH-WORKTREE
         title: Treat a symlinked repository root as the same worktree
         type: integration
@@ -506,6 +507,43 @@ task:
           - FIX-SYMLINKED-ROOT
         limitations:
           - Symlink creation may require privileges on Windows; skip there.
+      - id: WI-0054-10000000_TC-GENERATED-DIRECTORY-CLEANUP
+        title: Remove only generated directories after success on a branch without work items
+        type: integration
+        requirementLevel: required
+        purpose: Prove residue cleanup also removes parent directories that work-item new created, and nothing else.
+        procedure:
+          executionMode: executable
+          target: sdlc work-item new through main() in tests/work-item-new.test.ts
+          steps:
+            - Create a work-item fixture repository, check out a feature branch, and remove and commit `.docs` on that branch.
+            - Record `git status --porcelain --ignored` and run work-item new.
+            - Read the request from master and inspect the worktree.
+        expectedOutcome: The request is committed to master, `.docs` does not exist in the feature worktree, and the status including ignored files is unchanged.
+        passCriteria: "`git show master:<requestPath>` matches the generated markdown, `.docs` is absent, and both porcelain outputs are byte-equal."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations:
+          - Concurrent writers that add files below the generated directories are not exercised; cleanup stops at the first non-empty directory.
+      - id: WI-0054-10000000_TC-COMMIT-FAILURE-DETAIL
+        title: Report non-identity master commit failures as one line naming the step
+        type: cli
+        requirementLevel: required
+        purpose: Prove commit failures other than identity also produce a single sdlc line and change nothing.
+        procedure:
+          executionMode: executable
+          target: sdlc work-item new through main() in tests/work-item-new.test.ts
+          steps:
+            - Create a work-item fixture repository on a feature branch and check out master in a separate linked worktree.
+            - Run work-item new and capture stderr, refs/heads/master, and the allocated work-item directory.
+        expectedOutcome: "Exit code 1 with exactly `Unable to commit the WI-0002 request to master: Branch master is checked out in another worktree`. Master and the worktree are unchanged."
+        passCriteria: stderr equals the single expected line, the master SHA is unchanged, and the allocated work-item directory does not exist.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations:
+          - Covers the checked-out-elsewhere failure; other Git failures share the same last-line formatting but are not each enumerated.
       - id: WI-0054-10000000_TC-QUALITY-GATES
         title: Pass regression suites and WI-0054 validation gates
         type: cli
@@ -529,7 +567,7 @@ task:
       - id: FIX-NO-LOCAL-IDENTITY-REPO
         name: repository-without-local-identity
         purpose: Provide a Git repository whose identity cannot come from repository-local configuration.
-        setup: git init a temporary repository with an initial master commit created using explicit GIT_AUTHOR_*/GIT_COMMITTER_* variables, and no user.name or user.email in .git/config.
+        setup: git init a temporary repository with an initial master commit created using one-off `-c user.name/user.email` options, no user.name or user.email in .git/config, and user.useConfigOnly=true so Git cannot auto-detect an identity.
         teardown: Delete the temporary repository.
         sourceRefs:
           - WI-0054#work-item.json#requirement/WI-0054_REQ_001
@@ -537,7 +575,7 @@ task:
       - id: FIX-TEMP-HOME
         name: temporary-home
         purpose: Control the global Git configuration seen by the process and its Git children.
-        setup: Create a temporary HOME, optionally containing .gitconfig with a fixture user.name and user.email, and set HOME, XDG_CONFIG_HOME, and GIT_CONFIG_NOSYSTEM=1 for the test.
+        setup: Create a temporary HOME, optionally containing .gitconfig with a fixture user.name and user.email, set HOME and XDG_CONFIG_HOME to it, and unset GIT_AUTHOR_*/GIT_COMMITTER_* for the test.
         teardown: Restore the original environment and delete the directory.
         sourceRefs:
           - WI-0054#work-item.json#acceptance-criterion/WI-0054_REQ_001_AC_001
@@ -589,7 +627,8 @@ task:
           - WI-0054-10000000_OBJ-002
         testCaseRefs:
           - WI-0054-10000000_TC-ACTIONABLE-FAILURE
-        rationale: This case proves that the failure is a single actionable line and changes nothing.
+          - WI-0054-10000000_TC-COMMIT-FAILURE-DETAIL
+        rationale: These cases prove that identity and other commit failures are single actionable lines and change nothing.
       - id: COV-003
         requirementRefs:
           - REQ-004
@@ -601,7 +640,8 @@ task:
           - WI-0054-10000000_OBJ-003
         testCaseRefs:
           - WI-0054-10000000_TC-NO-RESIDUE
-        rationale: This case proves there is no residue on non-master branches and that master-checked-out behavior is preserved.
+          - WI-0054-10000000_TC-GENERATED-DIRECTORY-CLEANUP
+        rationale: These cases prove there is no residue, including generated parent directories, on non-master branches and that master-checked-out behavior is preserved.
       - id: COV-004
         requirementRefs:
           - REQ-005
@@ -625,8 +665,11 @@ task:
       - WI-0054-10000000_TC-ACTIONABLE-FAILURE
       - WI-0054-10000000_TC-NO-RESIDUE
       - WI-0054-10000000_TC-REALPATH-WORKTREE
+      - WI-0054-10000000_TC-GENERATED-DIRECTORY-CLEANUP
+      - WI-0054-10000000_TC-COMMIT-FAILURE-DETAIL
       - WI-0054-10000000_TC-QUALITY-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
       - Local fixture checks do not establish remote publication, deployment, or production readiness.
+      - The isolated environment forwards non-empty GIT_AUTHOR_*/GIT_COMMITTER_* identity variables and GIT_INDEX_FILE; other ambient GIT_* variables are omitted, as simple-git already removes them from every client.
