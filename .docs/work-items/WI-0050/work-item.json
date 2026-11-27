@@ -1,0 +1,225 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0050",
+  "status": "planned",
+  "title": "Remove collection-list API",
+  "type": "maintenance",
+  "objective": "Remove the collection-list API (src/core/collection-list.ts, the `sdlc work-item <collection> list` and `sdlc task <collection> list` commands, their parameterized registration in src/cli/command-runner.ts, and the sdlc-collection-list/v1 response schema), which WI-0045's `sdlc work-item data` and `sdlc task data` commands supersede with a smaller API surface and less `-h` clutter, and document how each former collection read maps to the replacement commands.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0050-remove-collection-list",
+      "created": false,
+      "rationale": "Isolates the command, module, schema, and test removals from master until the replacement mapping, regression tests, and validation pass."
+    }
+  },
+  "baseline": "c22181028514e7e5afa27a4d42a4c72aa060c3c9",
+  "dependsOn": [
+    "WI-0045"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "This has been superceded by WI-0045, sdlc {work-item|task} data accessors.\n\nThe WI-0045 API provides a much smaller API surface area and less cluter in the -h screen",
+    "sha256": "50c868d94cf6d38659c85f1a90f25c7b5885e8e2028e22486c6cfe5e487aa3ce"
+  },
+  "scope": [
+    {
+      "name": "collection-list-module-removal",
+      "description": "Delete src/core/collection-list.ts and the two command modules src/cli/commands/work-item/collection-list.command.ts and src/cli/commands/task/collection-list.command.ts. Measured on master e3dcb88, the only importers of the module are those two command modules (formatHumanItem, listWorkItemCollection, listTaskCollection, resolveCollectionDefinition), src/cli/command-runner.ts (collectionNamesForCommand), and tests/cli.test.ts (collectionDefinitions, collectionNamesForCommand, listCollection, listWorkItemCollection); its remaining exports (COLLECTION_LIST_SCHEMA, readCollectionPath, projectHumanItem, and the CollectionDefinition, CollectionSource, and CollectionListReport types) have no importer outside the module.",
+      "reason": "The request states the collection-list API is superseded by the WI-0045 data accessors."
+    },
+    {
+      "name": "runner-parameterized-registration-removal",
+      "description": "In src/cli/command-runner.ts remove the collectionNamesForCommand import, the parameterizedCommandMatches function and the parameterized-command parser block in runDiscoveredCommands (the only registration path for command paths containing `<` or `[` tokens), the isCollectionCommand exception in the group map, and the `${group} <collection> list` loop that registers one `<collection> list` child per registry name. Afterwards a discovered command whose path contains a `<` or `[` token is not registered by the runner and its invocation fails as an unknown command; no replacement parameterized mechanism is added.",
+      "reason": "The two collection-list commands are the only parameterized commands, and the per-collection child registration is what puts 53 `list` entries into `sdlc work-item -h` and `sdlc task -h`."
+    },
+    {
+      "name": "collection-list-schema-removal",
+      "description": "Delete schemas/sdlc-collection-list/v1/sdlc-collection-list.schema.json (the whole schemas/sdlc-collection-list/ directory). It is a response envelope, not an `x-sdlc-reference-type` schema, no schema `$ref`s it, and on master e3dcb88 every qualified work item validated identically with the module, commands, and schema removed; historical .docs records that mention it (WI-0036 design notes and task records, the WI-0045 strategy references) are prose or path lists and are left unchanged.",
+      "reason": "The schema only describes the output of the removed commands; keeping it would advertise a contract no command produces."
+    },
+    {
+      "name": "collection-tests-removal",
+      "description": "Remove the collection-list tests from tests/cli.test.ts (the collection-list import and the 15 tests titled `lists every registry-backed collection under its resource help`, `lists declarative work-item collections with human and lossless JSON projections`, `lists declarative task collections and preserves plain-string dependencies`, the ten `indexes batch 02` to `indexes batch 11` tests, `reports collection selection failures without fabricating items`, and `preserves valid empty collections and reports constrained path failures`), and the two collection-list.command.ts entries from the pinned command list in tests/command-discovery.test.ts. If WI-0058 has merged, remove only the synthetic parameterized `gamma <item> list` module and its parameterized-path assertions from tests/cli-parse-failure.test.ts, keeping every WI-0058 test and SDLC-TEST-CASE marker.",
+      "reason": "The tests exercise only the removed API and would no longer compile."
+    },
+    {
+      "name": "replacement-mapping-and-guidance",
+      "description": "Replace the two SKILL.md command-table rows `work-item <collection> list` and `task <collection> list` with `work-item data` and `task data` rows (unless WI-0045 already added them), and add a short mapping note: work-item and task-payload collections are read with `data --path`, parent and filter selections (`acceptance-criterion --requirement`, test-strategy `requirement --kind`) read the parent array and select client-side or use `ref resolve`, and the task-envelope collections `dependency` and `validation-procedure` use `ref resolve --ref <task-id> --json` or `task linearize`, because WI-0045 roots `task data` paths at the task object's `intent` or `result`.",
+      "reason": "Agents follow SKILL.md; removing commands without naming their replacement would leave documented reads with no path."
+    },
+    {
+      "name": "removal-and-replacement-tests",
+      "description": "Add a focused test file (tests/collection-list-removal.test.ts) with temporary-repository CLI tests through `main()` from src/cli/main.ts and runner tests through runDiscoveredCommands with synthetic command modules, covering unknown-command behavior, help output, the static import and schema scans, schema discovery, the replacement mapping, and remaining-command regressions.",
+      "reason": "The removal must be proven by positive and negative tests that never read the repository's own .docs/work-items data."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "data-command-changes",
+      "description": "Do not change the WI-0045 data commands, their selector, output contract, or modules, and do not add array indexing, filters, or envelope-level paths to them to cover a former collection.",
+      "reason": "WI-0045 owns the replacement surface; gaps are recorded as follow-ups, not patched here.",
+      "forbiddenFileWrites": [
+        "src/core/data-path.ts",
+        "src/core/record-data.ts",
+        "src/cli/commands/work-item/data.command.ts",
+        "src/cli/commands/task/data.command.ts",
+        "schemas/sdlc-cli-data/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "compatibility-shim",
+      "description": "Do not keep a deprecated alias, a forwarding `<collection> list` command, a new parameterized registration mechanism, or a hidden collection registry.",
+      "reason": "The request removes the API surface; a shim would keep the `-h` clutter and the maintenance cost.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "historical-record-rewrites",
+      "description": "Do not edit other work items' records, request files, or design notes that mention the removed paths or schema (for example WI-0036, WI-0042, WI-0044, WI-0045, WI-0046, WI-0056, WI-0058).",
+      "reason": "Historical records describe what was true when they were written, and their validation does not depend on the removed files.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0036/",
+        ".docs/work-items/WI-0042/",
+        ".docs/work-items/WI-0044/",
+        ".docs/work-items/WI-0045/",
+        ".docs/work-items/WI-0046/",
+        ".docs/work-items/WI-0056/",
+        ".docs/work-items/WI-0058/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "unrelated-runner-and-discovery-changes",
+      "description": "Do not change the root-command, flat group child, or nested `hook` registration paths, parse-failure exit codes or messages, or command discovery (src/cli/command-discovery.ts, including commandMatchesArguments).",
+      "reason": "Only the collection-specific and parameterized wiring is removed; other runner behavior belongs to WI-0047, WI-0058, and WI-0051.",
+      "forbiddenFileWrites": [
+        "src/cli/command-discovery.ts",
+        "src/cli/command-types.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0050_REQ_001",
+        "name": "collection-list-module-removed",
+        "description": "src/core/collection-list.ts and both collection-list command modules must be deleted, and no repository source, test, or script may import the module or use any of its exports.",
+        "reason": "The request removes the superseded API; a dangling importer would break the build or keep the API alive.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0050_REQ_001_AC_001",
+            "description": "src/core/collection-list.ts, src/cli/commands/work-item/collection-list.command.ts, and src/cli/commands/task/collection-list.command.ts do not exist, and `yarn typecheck` and a clean `yarn build` succeed without them."
+          },
+          {
+            "id": "WI-0050_REQ_001_AC_002",
+            "description": "A static scan of src/, tests/, and scripts/ finds no import specifier ending in `collection-list` or `collection-list.js` and no use of listCollection, listWorkItemCollection, listTaskCollection, collectionDefinitions, collectionNamesForCommand, resolveCollectionDefinition, formatHumanItem, projectHumanItem, readCollectionPath, or COLLECTION_LIST_SCHEMA, and the same scan reports a planted import in a temporary file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0050_REQ_002",
+        "name": "collection-commands-unregistered",
+        "description": "The runner must no longer register `<collection> list` commands or any parameterized command path, so former collection invocations fail as unknown commands without side effects and no help output lists them.",
+        "reason": "Removing the registration is what removes the 53 collection entries from `-h` and the commands themselves.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0050_REQ_002_AC_001",
+            "description": "In a temporary repository, `sdlc work-item <collection> list` for requirement, acceptance-criterion (with --requirement), scope, and non-goal, and `sdlc task <collection> list` for dependency, validation-procedure, test-case, requirement --kind requirement, and artifact --phase result, each exit 2 with empty stdout and the same stderr shape as a never-registered `work-item nosuch list` or `task nosuch list` (an `Unknown` line followed by `Run \"sdlc --help\" to see available options.`), and leave every file, `git status --porcelain`, and every Git reference unchanged."
+          },
+          {
+            "id": "WI-0050_REQ_002_AC_002",
+            "description": "`sdlc -h`, `sdlc work-item -h`, `sdlc task -h`, and `sdlc work-item requirement list -h` exit 0, and none of them contains `<collection>` or a `sdlc work-item <name> list` or `sdlc task <name> list` line other than `sdlc work-item list` and `sdlc task list`."
+          },
+          {
+            "id": "WI-0050_REQ_002_AC_003",
+            "description": "With synthetic command modules `alpha run` and `gamma <item> list` in a temporary commands directory, runDiscoveredCommands runs `alpha run` (exit 0, handler called) and rejects `gamma x list` with exit 2 without calling the gamma handler, and src/cli/command-runner.ts no longer contains parameterizedCommandMatches, collectionNamesForCommand, or a `<collection> list` literal."
+          }
+        ]
+      },
+      {
+        "id": "WI-0050_REQ_003",
+        "name": "collection-list-schema-removed",
+        "description": "The sdlc-collection-list/v1 response schema must be deleted without breaking schema discovery, schema `$ref` resolution, reference validation, or work-item validation.",
+        "reason": "The schema only describes the removed command output, and no historical record or schema depends on it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0050_REQ_003_AC_001",
+            "description": "schemas/sdlc-collection-list/ does not exist, and no file under schemas/, src/, tests/ (other than the scanning test's own patterns), or scripts/, nor SKILL.md or README.md, contains `collection-list/v1` or `sdlc-collection-list`."
+          },
+          {
+            "id": "WI-0050_REQ_003_AC_002",
+            "description": "discoverReferenceSchemas over the repository root succeeds and returns no path under sdlc-collection-list, every schema file under schemas/ parses as JSON, every relative-file `$ref` under schemas/ names an existing file, and in a temporary repository `ref validate` of a work-item, requirement, and task reference and `work-item validate` of a qualified fixture work item still succeed with valid results."
+          }
+        ]
+      },
+      {
+        "id": "WI-0050_REQ_004",
+        "name": "replacement-mapping",
+        "description": "Every one of the 53 removed collection registrations must have a documented replacement through the WI-0045 `work-item data` or `task data` commands or an existing command, proven against fixture data, and SKILL.md must describe the replacement instead of the removed commands.",
+        "reason": "The request justifies the removal by the data accessors superseding it; that claim must hold for each former read.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0050_REQ_004_AC_001",
+            "description": "In a temporary repository holding one work item and one task per task type with every former collection populated, each mapping-table row returns the fixture array the collection selected: `work-item data --path` for the four work-item collections, `task data --path` with the `/task` prefix dropped for the 47 task-payload collections, and `ref resolve --ref <task-id> --json` (resolution.data.dependsOn and resolution.data.governance.validationProcedures) for the two task-envelope collections; for the filtered rows (`acceptance-criterion --requirement`, test-strategy `requirement --kind`, delivery `artifact --phase`) the replacement returns the parent array, or the intent or result variant, that contains exactly the formerly selected items."
+          },
+          {
+            "id": "WI-0050_REQ_004_AC_002",
+            "description": "The documented replacement for an absent or out-of-boundary selection fails instead of returning an empty or unrelated value: `task data --path /dependsOn` and `task data --path /intent/questions` on a task without questions exit non-zero, and `work-item data` on a request-only work item exits non-zero."
+          },
+          {
+            "id": "WI-0050_REQ_004_AC_003",
+            "description": "The SKILL.md command table has no `<collection> list` row, has `work-item data` and `task data` rows, and a mapping note covers data paths, client-side parent and filter selection, and `ref resolve` or `task linearize` for the task-envelope collections."
+          }
+        ]
+      },
+      {
+        "id": "WI-0050_REQ_005",
+        "name": "regression-and-gates",
+        "description": "Every remaining command must keep working, only the collection-list tests may be removed, and the repository quality gates must pass.",
+        "reason": "The runner and test files are shared hotspots; a removal must not take other behavior with it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0050_REQ_005_AC_001",
+            "description": "The pinned command-file list in tests/command-discovery.test.ts equals the pre-change list minus the two collection-list.command.ts entries, every remaining discovered command's `--help` exits 0 through `main()`, and in a temporary repository `work-item list`, `task list`, `task linearize`, `task next`, and `work-item validate` return their established results."
+          },
+          {
+            "id": "WI-0050_REQ_005_AC_002",
+            "description": "Compared with the merge base, the only `it` titles removed are the 15 collection-list tests in tests/cli.test.ts (and, if WI-0058 has merged, no WI-0058 test title or SDLC-TEST-CASE marker is removed), and no new or changed test reads this repository's .docs/work-items data."
+          },
+          {
+            "id": "WI-0050_REQ_005_AC_003",
+            "description": "`yarn typecheck`, `yarn build` after removing dist/, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0050 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0050/steps/",
+  "versionSuggestion": {
+    "impact": "major",
+    "rationale": "Removes consumer-visible commands (`sdlc work-item <collection> list`, `sdlc task <collection> list`) and the published sdlc-collection-list/v1 response schema, and drops runner support for parameterized command paths; scripts calling the removed commands break.",
+    "disclaimer": "This is an inferred recommendation; reduce the impact only if the project treats pre-1.0 command removals as minor changes."
+  }
+}
