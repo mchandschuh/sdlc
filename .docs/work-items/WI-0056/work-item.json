@@ -1,0 +1,230 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0056",
+  "status": "planned",
+  "title": "Remove unit-test dependencies on live .docs/work-items data",
+  "type": "maintenance",
+  "objective": "Make the unit-test suite independent of the repository's own mutable `.docs/work-items` data: rewrite every test in a closed, measured inventory (41 test definitions, 46 executions, in tests/cli.test.ts, tests/git-hooks.test.ts, and tests/work-item-dependencies.test.ts) to use temporary repositories or test-owned fixtures with the same assertion intent, and add a vitest guard that fails the suite when a test accesses `.docs/work-items` under the repository root. The inventory was measured on master by running `npm run test` with an instrumented vitest setup file that recorded every node:fs call and every child process aimed at the live `.docs/work-items`, and was cross-checked with grep. Tests that only resolve the live checkout as their Git repository without reading work-item data are recorded but are not dependencies on work-item content, so they stay unchanged. Repository-owned schemas/ remain allowed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0056-test-live-work-item-isolation",
+      "created": false,
+      "rationale": "Isolates the test rewrites, the new fixtures, the vitest configuration, and the guard from master until the complete suite passes with the guard active."
+    }
+  },
+  "baseline": "397df3f1efd7befb92317a474b48c5db0f46ca7f",
+  "request": {
+    "source": "conversation",
+    "text": "Unit tests must not read or depend on the repository's own `.docs/work-items/*` data. That data is mutable:\nqualifying, completing, or editing a work item changes it, which breaks tests that use it as a fixture\n(07e9989 qualified WI-0042 and broke \"lists request-only work items from their Markdown heading\"; fd38596\nfixed that one test).\n\nReplace every remaining test dependency on live `.docs/work-items/*` content in tests/ with temporary\nfixture repositories or fakes that simulate work-item directories. Tests may still validate repository-owned\nschemas under schemas/, which are versioned contracts rather than mutable work-item data. Add a guard that\nfails the suite when a test reads `.docs/work-items` from the repository root.",
+    "sha256": "9f2178c3e334f342418dadfee82f77ae13f1f4e76b250c28ecdb162f108115e8"
+  },
+  "scope": [
+    {
+      "name": "inventory-in-process-live-checkout",
+      "description": "Category A, in-process CLI or core calls whose repository is the live checkout (cwd at the repository root), all in tests/cli.test.ts: (A1) \"validates bare identity reference %s\", four cases WI-0001, WI-0001-80000000, WI-0001_REQ_001, WI-0001_REQ_001_AC_001: `ref validate` reads live WI-0001; (A2) \"returns global resource identity and repository path for canonical task-owned identifiers\": `ref validate` and `ref resolve` of WI-0026-10000000_OBJ-001 read the live WI-0026 implementation task and expect the live absolute path and a global id derived from the live `remote.origin.url`; (A3) \"resolves bare work-item and task references to absolute documents and data\": live WI-0007 work-item.json and task WI-0007-10000000; (A4) \"resolves a bare requirement identifier from authoritative work-item.json data\": WI-0023_REQ_001 (name `requirement-authority`) plus direct before/after reads of `.docs/work-items/WI-0023/work-item.json`; (A5) \"resolves a bare acceptance-criterion identifier from authoritative work-item.json data\": WI-0002_REQ_001_AC_001 plus direct before/after reads of `.docs/work-items/WI-0002/work-item.json`; (A6) \"resolves a bare requirement identifier from a nested repository CWD\": chdir into the live `.docs/work-items/WI-0023/steps` and resolve WI-0023_REQ_002; (A7) \"resolves work-item-local and task-qualified selectors and reports unsupported scopes\": WI-0007#work-item.json#requirement/WI-0007_REQ_001 and WI-0007-10000000#result/R-001; (A8) \"resolves explicit task-local intent/result JSON paths and rejects unrooted local paths\": WI-0007-10000000#result/implementation/changes/CHANGE-001; (A9) \"accepts canonical hyphen task identifiers and rejects pipe-separated task references\": `ref validate` of WI-0007-10000000#result/R-001; (A10) \"returns one stable stat envelope for tracked text, JSON, and YAML files\": `stat` of the tracked live `.docs/work-items/WI-0001/work-item.json` (expected objectSchemaPath schemas/work-item/v2/work-item.schema.json); (A11) \"returns object identity and schema metadata for task envelopes\": `stat` of the live WI-0007-10000000-implementation.yaml; (A12) \"lists work items from the repository in deterministic order\": `work-item list --work-item WI-0001`, which scans every live work-item directory; (A13) \"lists selected work-item tasks from its declared steps path\": `task list --work-item WI-0001`, expecting the four live tasks WI-0001-10000000 to WI-0001-40000000; (A14) \"lists declarative work-item collections with human and lossless JSON projections\": live WI-0036 requirement and acceptance-criterion collections (WI-0036_REQ_001 `declarative-collection-indexes`, WI-0036_REQ_001_AC_001); (A15) \"lists declarative task collections and preserves plain-string dependencies\": `task dependency list --task WI-0036-20000000`, expecting [WI-0036-11000000]; (A16) \"reports collection selection failures without fabricating items\": WI-0036 acceptance-criterion list without --requirement; (A17) \"lists all work items without a selector in plain and JSON forms\": `work-item list` over every live directory plus direct before/after reads of `.docs/work-items/WI-0001/work-item.json`; (A18) \"reports malformed records and unknown work-item IDs without throwing from the CLI\": `task list --work-item WI-9999` relies on WI-9999 being absent from the live checkout. Rewrite each to run against a temporary Git repository built by a shared test-owned fixture helper (new tests/support/work-item-fixture-repository.ts), entering it with process.chdir as the existing inDirectory helper does, because `ref`, `stat`, `work-item list`, `task list`, and the collection commands have no --repository-root option. The fixture defines the work items, requirements, acceptance criteria, tasks, task results, and dependencies each test asserts (for example WI-0001 with four tasks, WI-0007 with result R-001 and change CHANGE-001, WI-0023 with REQ_001 named requirement-authority and REQ_002, WI-0036 with REQ_001/AC_001 and task WI-0036-20000000 depending on WI-0036-11000000), tracks the files with git add so `stat` reports them as tracked, and sets `remote.origin.url` so the global resource id has an origin to derive from.",
+      "reason": "These tests change result whenever a live work item is qualified, edited, or completed, as 07e9989 showed."
+    },
+    {
+      "name": "inventory-live-corpus-reads",
+      "description": "Category B, direct reads of the live corpus, all in tests/cli.test.ts: (B1) \"confirms work-item.json is the authoritative requirement declaration source\": walks every file under the live `.docs/work-items`, checks requirement ids in every work-item.json and that no task YAML has a root `requirements` key (its schemas/ half lists the schemas with a root requirements property); (B2) \"audits every persisted task status against its selected task contract\": walks every live task YAML and checks its status against the task schema enum, its processingStatus, and that planned tasks have an empty result; (B3) \"documents the WI-0038 CLI response schema family and Phase 2 boundaries\": reads `.docs/work-items/WI-0038/phase-2-dependency-graph-contract.md` (its schemas/ and `.docs/agentic-completeness-phases.md` assertions do not read work-item data). B1 and B2 audit rules move to a test-owned fixture corpus that contains valid records for each task contract and at least one violating record per rule, so each audit both passes on valid data and flags a violation; their schemas/ halves keep reading the repository schemas. The four B3 assertions on the WI-0038 contract document are removed because they assert the prose of a completed work item's artifact and no production behavior; B3's schema and `.docs/agentic-completeness-phases.md` assertions stay.",
+      "reason": "Auditing the live corpus is exactly the dependency the request forbids; the rules it audits are kept as fixture-backed checks, and live-corpus validation stays with `work-item validate` and the pre-commit hook."
+    },
+    {
+      "name": "inventory-schema-examples",
+      "description": "Category C, schema examples resolved against the live checkout, all in tests/cli.test.ts and all marked `SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-DYNAMIC-REFERENCES`: (C1) \"validates every root example from every marked reference schema\" and (C2) \"validates every example from every schema-registered reference type dynamically\": run `ref validate` for every schema example from the live root, which reads live WI-0001, WI-0002, WI-0003, WI-0023, and WI-0025 and probes the absent GH-0042 and PROJECT-17; (C3) \"exercises every marked reference schema example through complete work-item validation\": calls resolveReference against the live root to decide which examples are locally resolvable (today exactly WI-0001_REQ_001, WI-0002, WI-0002_REQ_001_AC_001, WI-0003, WI-0003-10000000, WI-0023_REQ_005, and WI-0025_REQ_004_AC_002) and copies the live WI-0001, WI-0002, WI-0003, WI-0023, and WI-0025 directories into its temporary repository. Run C1 and C2 from inside a temporary Git repository instead of the live root. In C3, replace the live resolveReference probe and the directory copies with fixture work items that define the seven resolvable targets, and assert that exactly that set of examples resolves, so the resolvable set cannot silently shrink. Example strings still come from the repository schemas/.",
+      "reason": "The request names schema-example resolution; schemas are allowed but the work items the examples resolve against are not."
+    },
+    {
+      "name": "inventory-copied-work-items",
+      "description": "Category D, copies of live work items into fixtures: (D1) tests/cli.test.ts helpers workItem26Fixture and trackedWorkItem26Fixture copy the live `.docs/work-items/WI-0026` (the src, tests, schemas, .cline, and package-file copies are allowed) and are used by \"validates every object in a complete work item\" (marked WI-0013-05000000_TC-VALIDATE-COMPLETE-OBJECTS), \"validates one canonical task and reports structured reference metrics\", \"allows %s task lifecycle records with %s results\" (three cases: planned/omitted, active/null, blocked/partial), \"requires complete task results for milestone lifecycle statuses\", and \"preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses\"; (D2) tests/git-hooks.test.ts \"exercises work-item start and task-processing branch enforcement through installed hooks\" copies the live `.docs/work-items/WI-0032` (constant workItemSource) and relies on its context branch WI-0032-hook-delivery-tests and its implementation task; (D3) tests/work-item-dependencies.test.ts reads the live `.docs/work-items/WI-0055/work-item.json` as the template for its WI-0001 to WI-0005 fixture records, so all eleven tests in the file depend on it: \"validates the dependency fixture baseline without findings\" and the ten WI-0055-10000000_TC-* tests (EXISTING-RECORDS-UNCHANGED, VALID-DECLARATIONS, SCHEMA-REJECTIONS, RESOLVED-REFERENCES, UNRESOLVED-TARGETS, SELF-DEPENDENCY, DIRECT-CYCLES, REACHABLE-CYCLE, ACYCLIC-GRAPHS, OUTPUT-SCHEMA). Replace each copy with test-owned fixture data, either generated in code or stored in the repository under tests/fixtures/work-items/<id>/ and copied into the temporary repository's `.docs/work-items/<id>`. A stored fixture path must never contain a `.docs/work-items` segment, because the unanchored steps pattern at scripts/git_hooks.mjs preCommit() would treat a staged `tests/.../.docs/work-items/<id>/steps/*.yaml` as a task record of <id>. defineReferencedTestCases in tests/support/test-strategy-fixture.ts may keep being applied to fixtures.",
+      "reason": "A copy taken at test time still changes whenever the live work item changes."
+    },
+    {
+      "name": "live-work-items-guard",
+      "description": "Add vitest.config.ts (none exists today) that keeps vitest's default test discovery and registers the new setup file tests/support/live-work-items-guard.ts for every test file. The guard derives the repository root from its own module location (realpath, not process.cwd(), because tests chdir), wraps every path-taking export of node:fs (sync and callback forms) and node:fs/promises, and child_process spawn, spawnSync, exec, execSync, execFile, execFileSync, and fork, preserving each function's util.promisify.custom, then calls syncBuiltinESMExports so named ESM imports see the wrappers. It records an access when a path argument, resolved against the current cwd and through symlinks of its deepest existing ancestor, is `<root>/.docs/work-items` or below; or when a child process's cwd or `-C` path is inside it; or when a child process targets `<root>` and an argument names `.docs/work-items` or it runs the sdlc CLI (bin/cli.js, dist/cli/main.js, src/cli/main.ts). It rejects the access with an error and also records it, and an afterEach hook fails the current test with one message naming the test, the operation, and the path, so code that catches the error still fails; accesses outside any test fail the file in afterAll. Add tests/live-work-items-guard.test.ts with positive and negative guard tests, including a child vitest run proving that a violating test fails the suite.",
+      "reason": "The request asks for a guard that fails the suite when a test reads `.docs/work-items` from the repository root; a runtime guard sees reads that a static scan of test sources cannot, and recording plus afterEach survives callers that swallow errors."
+    },
+    {
+      "name": "equivalence-evidence",
+      "description": "Record in the implementation result a mapping with one row per inventory test (file, title, and it.each case where relevant): the live data it used, the fixture that replaces it, and its disposition (rewritten, assertion moved to a fixture corpus, or assertion removed with rationale). Keep every test title, it.each parameter list, and SDLC-TEST-CASE marker unchanged. For a named sample covering every category, apply a temporary production or fixture mutation, show the rewritten test fails, revert it, and record the mutation and the failure; mutations are never committed.",
+      "reason": "The notes require that each rewritten test keep its assertion intent and still fail when the production behavior it covers is broken."
+    },
+    {
+      "name": "resolve-only-tests-recorded",
+      "description": "Tests that resolve the live checkout as their repository but read no work-item data (only `git rev-parse`, `git config`, or `git ls-files` of non-work-item paths, or repository-owned schemas/ and README.md): tests/cli.test.ts \"documents and validates reference command errors\", \"rejects malformed bare acceptance-criterion identifier %s\" (two cases), \"rejects malformed bare requirement identifier %s\" (four cases), \"discovers repository information from nested files and directories\", \"rejects invalid stat options and untracked or escaping paths\", and \"does not modify the inspected file\"; and tests/work-item-new.test.ts \"rejects empty request before repository mutation\". These stay unchanged; the guard does not flag them because they access no `.docs/work-items` path.",
+      "reason": "They depend on the checkout being a Git repository, not on mutable work-item data, so changing them is outside the request; recording them closes the inventory."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "production-code-changes",
+      "description": "Do not change production code, CLI options, hooks, or schemas, including adding --repository-root to commands that lack it. If a test cannot be moved to a fixture without a production change, record it as a blocker in the implementation result instead of changing production code. Temporary mutations for the equivalence sample are reverted and never committed.",
+      "reason": "The request is limited to tests and a test-suite guard.",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        "schemas/",
+        "bin/",
+        "package.json",
+        "yarn.lock",
+        "tsconfig.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data",
+      "description": "Do not edit, move, or delete any live work-item data other than WI-0056's own task records, and do not make tests pass by changing live data.",
+      "reason": "Live data is the mutable state the tests must stop depending on.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0001/",
+        ".docs/work-items/WI-0007/",
+        ".docs/work-items/WI-0026/",
+        ".docs/work-items/WI-0032/",
+        ".docs/work-items/WI-0036/",
+        ".docs/work-items/WI-0038/",
+        ".docs/work-items/WI-0055/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "unrelated-test-changes",
+      "description": "Do not rewrite tests outside the inventory, including the resolve-only tests, and do not rename, merge, split, or delete inventory tests or change their SDLC-TEST-CASE markers, except removing the four WI-0038 contract-document assertions inside B3.",
+      "reason": "Other work items (WI-0042, WI-0050, WI-0051, WI-0058) edit the same test files; renames or reshuffles would multiply merge conflicts and break traceability.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-exemptions",
+      "description": "Do not add an allow-list, environment switch, or per-test opt-out that lets a test access the live `.docs/work-items`.",
+      "reason": "The rule has no exceptions; an opt-out would reintroduce the dependency.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0056_REQ_001",
+        "name": "closed-inventory-rewritten",
+        "description": "Every test in the closed inventory of the scope entries inventory-in-process-live-checkout, inventory-live-corpus-reads, inventory-schema-examples, and inventory-copied-work-items (41 definitions, 46 executions) must stop accessing the repository's `.docs/work-items` and use temporary repositories or test-owned fixtures instead.",
+        "reason": "The request asks to replace every remaining test dependency on live `.docs/work-items/*` content.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0056_REQ_001_AC_001",
+            "description": "With the guard active, `npm run test` passes, every inventory test still runs (none skipped or removed), and the guard records no access to the repository's `.docs/work-items`."
+          },
+          {
+            "id": "WI-0056_REQ_001_AC_002",
+            "description": "In a temporary linked worktree of the implementation commit whose `.docs/work-items` directory is deleted, and again with it replaced by a single malformed work item, `yarn build` and the complete vitest suite pass."
+          },
+          {
+            "id": "WI-0056_REQ_001_AC_003",
+            "description": "Apart from tests/support/live-work-items-guard.ts and tests/live-work-items-guard.test.ts, which build such paths only to prove the guard refuses them, no file under tests/ builds a path to the repository's `.docs/work-items` (no `process.cwd()` or package-root join with `.docs/work-items`, no relative `.docs/work-items/...` read from the live cwd, no copy of a live work-item directory, and no workItemSource-style constant), and no tracked test fixture path contains a `.docs/work-items` segment."
+          }
+        ]
+      },
+      {
+        "id": "WI-0056_REQ_002",
+        "name": "assertion-intent-preserved",
+        "description": "Each rewritten test must keep its title, it.each parameters, SDLC-TEST-CASE marker, and assertion intent, with expected values derived from the fixture rather than the live repository, and the implementation result must map every inventory test from its old live data to its new fixture.",
+        "reason": "The notes require equivalence: a rewrite that weakens or drops an assertion would hide the regressions the test exists to catch.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0056_REQ_002_AC_001",
+            "description": "Every `it`/`it.each` title and SDLC-TEST-CASE marker of an inventory test present at the baseline is present unchanged after the change, and each rewritten test asserts the same properties (exit codes, schema ids, object types, repository paths, identifiers, counts, orders, and before/after byte equality) against fixture data, with absolute paths and the global resource id computed from the fixture root and its configured origin."
+          },
+          {
+            "id": "WI-0056_REQ_002_AC_002",
+            "description": "The rewritten C3 test asserts that exactly WI-0001_REQ_001, WI-0002, WI-0002_REQ_001_AC_001, WI-0003, WI-0003-10000000, WI-0023_REQ_005, and WI-0025_REQ_004_AC_002 resolve in its fixture, and that every schema example remains syntax-valid and not in the `syntax` category."
+          },
+          {
+            "id": "WI-0056_REQ_002_AC_003",
+            "description": "B1 and B2 apply their audit rules to a test-owned fixture corpus and pass on its valid records, and each rule flags an injected violating record (a task with a root `requirements` key, a malformed requirement id, a task status outside its contract's enum, an invalid processingStatus, a planned task with a non-empty result); their schemas/ assertions are unchanged; B3 keeps its schema and `.docs/agentic-completeness-phases.md` assertions and only its four WI-0038 contract-document assertions are removed."
+          },
+          {
+            "id": "WI-0056_REQ_002_AC_004",
+            "description": "The implementation result contains one mapping row per inventory test (and per it.each case of A1 and D1) giving the test file, title, live data used, replacement fixture, and disposition, and the rows cover the closed inventory exactly."
+          }
+        ]
+      },
+      {
+        "id": "WI-0056_REQ_003",
+        "name": "rewritten-tests-detect-regressions",
+        "description": "A named sample of rewritten tests covering categories A, B, C, and D must be shown to fail when the behavior they cover is broken and to pass again when it is restored.",
+        "reason": "A fixture that no longer exercises the production code would let a rewritten test pass vacuously.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0056_REQ_003_AC_001",
+            "description": "For each mutation in the WI-0056 strategy's mutation sample, the implementation result records the mutated file and change, the rewritten test that failed and its failure message, and the passing run after the revert, and `git status` shows no mutation left in src/ or scripts/."
+          }
+        ]
+      },
+      {
+        "id": "WI-0056_REQ_004",
+        "name": "live-work-items-guard",
+        "description": "A vitest setup file registered for every test file must fail any test that accesses `.docs/work-items` under the repository root through node:fs, node:fs/promises, or a child process aimed at it, and must not flag fixture or schema access.",
+        "reason": "The request asks for a guard that fails the suite when a test reads `.docs/work-items` from the repository root.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0056_REQ_004_AC_001",
+            "description": "vitest.config.ts registers tests/support/live-work-items-guard.ts as a setup file without changing which test files vitest discovers, and the guard's root is derived from its own module location, so it is correct after process.chdir and in a linked worktree."
+          },
+          {
+            "id": "WI-0056_REQ_004_AC_002",
+            "description": "The guard records an access to `<root>/.docs/work-items` or below for an absolute path, a relative path after chdir into the root, a `..` traversal, a nonexistent work-item id, a temporary symlink pointing into it, sync, callback, and promise fs forms, a cp or copyFile source, and a child process with cwd inside it, with `-C <root>` and a `.docs/work-items` argument, or running bin/cli.js from the root."
+          },
+          {
+            "id": "WI-0056_REQ_004_AC_003",
+            "description": "The guard records nothing for a temporary repository's own `.docs/work-items`, the repository's schemas/, README.md, `.docs/agentic-completeness-phases.md`, or `git -C <root> rev-parse --show-toplevel`, and wrapped functions keep their behavior, including promisified execFile resolving to stdout and stderr."
+          },
+          {
+            "id": "WI-0056_REQ_004_AC_004",
+            "description": "A child vitest run with the repository configuration exits non-zero, and its output names the test and the path, for a scratch test that reads the live `.docs/work-items`, for one that catches the guard's error, and for one that reads it at module load; a scratch test that reads only its own temporary fixture exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0056_REQ_005",
+        "name": "test-only-change-and-gates",
+        "description": "The change must be limited to tests, test fixtures, test support, vitest.config.ts, and WI-0056's own records, and the repository gates must pass.",
+        "reason": "The request concerns test isolation only, and other work items edit the same production files.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0056_REQ_005_AC_001",
+            "description": "`git diff --name-only <baseline>...HEAD` lists only paths under tests/, vitest.config.ts, and `.docs/work-items/WI-0056/`, and the resolve-only tests of the resolve-only-tests-recorded scope entry are byte-identical to the baseline."
+          },
+          {
+            "id": "WI-0056_REQ_005_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, schema validation of every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0056 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0056/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Changes only tests, test fixtures, and test configuration; no command, schema, or workflow contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
