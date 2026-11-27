@@ -87,7 +87,8 @@ export function preCommit() {
       return 1;
     }
   }
-  const cliPath = resolve(root, 'bin/cli.js');
+  // The sdlc CLI ships beside this dispatcher; repository data stays rooted at the consumer root.
+  const cliPath = resolve(import.meta.dirname, '..', 'bin/cli.js');
   let status = 0;
   for (const workItemId of workItems) {
     const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
