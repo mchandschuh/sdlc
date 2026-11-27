@@ -1,5 +1,5 @@
 import yargs from 'yargs/yargs';
-import type { ArgumentsCamelCase } from 'yargs';
+import type { ArgumentsCamelCase, Argv } from 'yargs';
 import type { SdlcCommandContext, SdlcCommandModule } from './command-types.js';
 import { collectionNamesForCommand } from '../core/collection-list.js';
 import { commandMatchesArguments, discoverCommands } from './command-discovery.js';
@@ -15,6 +15,54 @@ function parameterizedCommandMatches(command: string, args: readonly string[]): 
   const actual = args.slice(0, args.findIndex((argument) => argument.startsWith('-')) === -1 ? args.length : args.findIndex((argument) => argument.startsWith('-')));
   if (expected.length !== actual.length) return false;
   return expected.every((token, index) => token.startsWith('<') || token.startsWith('[') || token === actual[index]);
+}
+
+interface CommandNode {
+  readonly name: string;
+  module?: SdlcCommandModule;
+  readonly children: Map<string, CommandNode>;
+}
+
+/** Build the command tree of one group whose command paths are deeper than `<group> <command>`. */
+function commandTree(group: string, commands: readonly SdlcCommandModule[]): CommandNode {
+  const root: CommandNode = { name: group, children: new Map() };
+  for (const command of commands) {
+    let node = root;
+    for (const token of command.command.split(/\s+/u).slice(1)) {
+      let child = node.children.get(token);
+      if (!child) {
+        child = { name: token, children: new Map() };
+        node.children.set(token, child);
+      }
+      node = child;
+    }
+    node.module = command;
+  }
+  return root;
+}
+
+type NodeHandler = (module: SdlcCommandModule, argv: ArgumentsCamelCase<Record<string, unknown>>) => Promise<void>;
+
+function registerCommandNode(argv: Argv<any>, node: CommandNode, run: NodeHandler): void {
+  argv.command(
+    node.name,
+    node.module?.describe ?? `${node.name} commands`,
+    (childArgv: Argv<any>) => {
+      const built = node.module ? node.module.builder(childArgv) : childArgv;
+      for (const child of node.children.values()) registerCommandNode(built, child, run);
+      return built.showHelpOnFail(false);
+    },
+    async (handlerArgv: ArgumentsCamelCase<Record<string, unknown>>) => {
+      if (node.module) await run(node.module, handlerArgv);
+    },
+  );
+}
+
+/** The matching command with the longest command path, used to pick a command-specific parse-failure exit code. */
+function deepestMatchingCommand(commands: readonly SdlcCommandModule[], args: readonly string[]): SdlcCommandModule | undefined {
+  return commands
+    .filter((command) => commandMatchesArguments(command.command, args))
+    .sort((left, right) => right.command.split(/\s+/u).length - left.command.split(/\s+/u).length)[0];
 }
 
 export async function runDiscoveredCommands(
@@ -98,6 +146,22 @@ export async function runDiscoveredCommands(
     groups.set(group!, [...(groups.get(group!) ?? []), command]);
   }
   for (const [group, groupCommands] of groups) {
+    const nested = groupCommands.some((command) => !command.command.includes('<') && command.command.split(/\s+/u).length > 2);
+    if (nested) {
+      // Nested groups (for example `hook precommit testCase`) register one yargs command per path token.
+      // Their handlers never run after a parse failure.
+      registerCommandNode(parser, commandTree(group, groupCommands), async (module, argv) => {
+        if (parseFailed) return;
+        try {
+          const result = await module.handler(argv);
+          if (typeof result === 'number') exitCode = result;
+        } catch (error) {
+          console.error(error instanceof Error ? error.message : 'Command failed');
+          exitCode = 1;
+        }
+      });
+      continue;
+    }
     const rootCommand = groupCommands.find((command) => !command.command.includes(' '));
     if (rootCommand) {
       parser.command(
@@ -187,5 +251,7 @@ export async function runDiscoveredCommands(
     }
   }
   if (!parseFailed) return exitCode;
+  const failedCommand = deepestMatchingCommand(commands, args);
+  if (failedCommand?.parseFailureExitCode !== undefined) return failedCommand.parseFailureExitCode;
   return commands.some((command) => commandMatchesArguments(command.command, args)) ? 1 : 2;
 }
