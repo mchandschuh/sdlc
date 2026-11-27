@@ -4,7 +4,7 @@ taskUid: WI-0047-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement sdlc hook precommit testCase
 objective: Add the `sdlc hook` and `sdlc hook precommit` command groups and the read-only `sdlc hook precommit testCase` command that lists added, modified, deleted, malformed, and skipped test-case markers from the staged diff, with its JSON response schema, and implement every WI-0047 test case.
 references:
@@ -31,9 +31,11 @@ governance:
   schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
   ownedPaths:
     - .docs/work-items/WI-0047/steps/WI-0047-20000000-implementation.yaml
+    - src/cli/commands/hook.command.ts
     - src/cli/commands/hook/precommit.command.ts
     - src/cli/commands/hook/precommit-test-case.command.ts
     - src/cli/command-runner.ts
+    - src/cli/command-types.ts
     - src/core/staged-test-case-markers.ts
     - schemas/sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json
     - tests/hook-precommit-test-case.test.ts
@@ -78,7 +80,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -163,9 +165,11 @@ task:
           - WI-0047-10000000#test-case/WI-0047-10000000_TC-SCOPE-BOUNDARIES
           - WI-0047-10000000#test-case/WI-0047-10000000_TC-QUALITY-GATES
     ownedPaths:
+      - src/cli/commands/hook.command.ts
       - src/cli/commands/hook/precommit.command.ts
       - src/cli/commands/hook/precommit-test-case.command.ts
       - src/cli/command-runner.ts
+      - src/cli/command-types.ts
       - src/core/staged-test-case-markers.ts
       - schemas/sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json
       - tests/hook-precommit-test-case.test.ts
@@ -184,4 +188,172 @@ task:
       - Add schemas/sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json (closed, $id https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v1, with examples) with schema, repositoryRoot, baseCommit, added, modified, deleted, malformed, and skipped; emit it for --json and the one-line-per-entry text form otherwise, sorted by path, then line, then test-case id.
       - Add the hook modules to the expected list in tests/command-discovery.test.ts and implement every WI-0047 test case in tests/hook-precommit-test-case.test.ts, each preceded by an SDLC-TEST-CASE marker line that copies its canonical test-case identifier, using only temporary repositories and assembling fixture marker lines from parts at runtime.
       - Run typecheck, build, the complete tests, and WI-0047 validation, and confirm the diff touches no non-goal path.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Added the `sdlc hook` facade group with `hook precommit` and `hook precommit testCase`, a read-only core module that classifies the `// SDLC-TEST-CASE: <id>` trace markers changed by the staged index against HEAD, the closed cli-hook-precommit-test-case/v1 response schema, nested-group routing with a per-command parse-failure exit code in the shared runner, and tests for every WI-0047 test case."
+      changes:
+        - id: WI-0047-20000000_CHANGE-001
+          type: production-code
+          summary: "Added src/core/staged-test-case-markers.ts. It resolves the repository or worktree root from the current directory, reads `git diff-index --cached --raw -z -M` against HEAD (or the empty tree when HEAD is unborn) so renames are detected with explicit options and only the index is read, skips unmerged (status U), submodule (mode 160000), symlink (mode 120000), and binary (NUL in the first 8000 bytes of either blob) entries, scans HEAD and index blobs with the anchored marker grammar, pairs occurrences per test-case id in order, and reports added, modified (blob content or path changed), deleted (HEAD path and line), malformed (index blobs only), and skipped entries sorted by path, line, and id."
+          objectiveRefs: [WI-0047-20000000_OBJ-002, WI-0047-20000000_OBJ-003, WI-0047-20000000_OBJ-004]
+          paths: [src/core/staged-test-case-markers.ts]
+        - id: WI-0047-20000000_CHANGE-002
+          type: production-code
+          summary: "Added the hook command modules. `hook` and `hook precommit` print their usage on stderr and exit 2 without running a check; `hook precommit testCase [--json]` prints the report as JSON or one text line per entry (or `No staged test-case marker changes.`) and always exits 0 when it runs. All three declare parseFailureExitCode 2."
+          objectiveRefs: [WI-0047-20000000_OBJ-001, WI-0047-20000000_OBJ-004]
+          paths: [src/cli/commands/hook.command.ts, src/cli/commands/hook/precommit.command.ts, src/cli/commands/hook/precommit-test-case.command.ts]
+        - id: WI-0047-20000000_CHANGE-003
+          type: production-code
+          summary: "Taught src/cli/command-runner.ts to register groups whose non-collection command paths are deeper than two tokens as a yargs command tree, one command per path token, whose handlers never run after a parse failure; added an optional parseFailureExitCode to SdlcCommandModule that the runner applies for the deepest matching command. Groups without such commands, including task and work-item with their collection commands, keep the existing registration and exit codes."
+          objectiveRefs: [WI-0047-20000000_OBJ-001]
+          paths: [src/cli/command-runner.ts, src/cli/command-types.ts]
+        - id: WI-0047-20000000_CHANGE-004
+          type: schema
+          summary: "Added the closed cli-hook-precommit-test-case/v1 response schema with descriptions and examples for every property; schema-validate passes it."
+          objectiveRefs: [WI-0047-20000000_OBJ-004]
+          paths: [schemas/sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json]
+        - id: WI-0047-20000000_CHANGE-005
+          type: test-code
+          summary: "Added tests/hook-precommit-test-case.test.ts, whose fixtures are temporary Git repositories, an unborn repository, a linked worktree, and a non-repository directory, with fixture marker lines assembled from parts at runtime; updated the expected command-module list in tests/command-discovery.test.ts."
+          objectiveRefs: [WI-0047-20000000_OBJ-001, WI-0047-20000000_OBJ-002, WI-0047-20000000_OBJ-003, WI-0047-20000000_OBJ-004, WI-0047-20000000_OBJ-005]
+          paths: [tests/hook-precommit-test-case.test.ts, tests/command-discovery.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-HELP-LISTING
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "lists the hook commands in root, hook, and hook precommit help"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-HELP-LISTING"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-BARE-GROUPS
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "treats the bare hook groups as usage errors that run no check"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-BARE-GROUPS"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-UNKNOWN-SUBCOMMANDS
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "rejects %j with exit 2 and no listing"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-UNKNOWN-SUBCOMMANDS"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED
+          path: tests/command-discovery.test.ts
+          selector: "enumerates current command modules deterministically"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "keeps the exit codes of existing command groups"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-MARKER-GRAMMAR
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "recognizes every well-formed marker variant with its exact id and line"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-MARKER-GRAMMAR"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-MALFORMED-MARKERS
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "lists malformed markers separately without affecting the exit code"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-MALFORMED-MARKERS"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-NON-MARKER-MENTIONS
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "ignores mentions of the marker name that lack the anchored prefix"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-NON-MARKER-MENTIONS"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-ADDED-DELETED-FILES
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "lists markers of new files as added and of deleted files as deleted"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-ADDED-DELETED-FILES"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-MODIFIED-FILE-CHANGES
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "classifies added, deleted, and surviving markers in a content change"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-MODIFIED-FILE-CHANGES"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-DUPLICATE-OCCURRENCES
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "counts duplicate occurrences per occurrence, paired in order"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-DUPLICATE-OCCURRENCES"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-RENAMES-AND-MODE
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "detects renames independently of diff.renames and ignores mode-only changes"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-RENAMES-AND-MODE"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-STAGED-ONLY
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "reads only the index, never unstaged or untracked content"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-STAGED-ONLY"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-UNBORN-HEAD
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "compares an unborn HEAD with the empty tree"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-UNBORN-HEAD"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-SKIPPED-ENTRIES
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "skips binary, symlink, submodule, and unmerged entries"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-SKIPPED-ENTRIES"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-JSON-SCHEMA
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "emits reports that conform to the closed response schema, sorted deterministically"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-JSON-SCHEMA"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-EMPTY-AND-MARKERLESS
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "reports empty and marker-free staged sets, and one text line per entry"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-EMPTY-AND-MARKERLESS"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-OUTSIDE-REPOSITORY
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "fails cleanly outside a Git repository"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-OUTSIDE-REPOSITORY"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-READ-ONLY
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "leaves HEAD, the index, and the working tree unchanged"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-READ-ONLY"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-LINKED-WORKTREE
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "reports the staged changes of the worktree it runs in"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-LINKED-WORKTREE"
+        - testCaseRef: WI-0047-10000000#test-case/WI-0047-10000000_TC-SCOPE-BOUNDARIES
+          path: tests/hook-precommit-test-case.test.ts
+          selector: "keeps the new command and core module away from work-item records and hook dispatch"
+          traceMarker: "SDLC-TEST-CASE: WI-0047-10000000_TC-SCOPE-BOUNDARIES"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0047-20000000_OBJ-001, WI-0047-20000000_OBJ-002, WI-0047-20000000_OBJ-003, WI-0047-20000000_OBJ-004, WI-0047-20000000_OBJ-005]
+      tests:
+        - id: WI-0047-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-HELP-LISTING
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-BARE-GROUPS
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-UNKNOWN-SUBCOMMANDS
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-MARKER-GRAMMAR
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-MALFORMED-MARKERS
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-NON-MARKER-MENTIONS
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-ADDED-DELETED-FILES
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-MODIFIED-FILE-CHANGES
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-DUPLICATE-OCCURRENCES
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-RENAMES-AND-MODE
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-STAGED-ONLY
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-UNBORN-HEAD
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-SKIPPED-ENTRIES
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-JSON-SCHEMA
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-EMPTY-AND-MARKERLESS
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-OUTSIDE-REPOSITORY
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-READ-ONLY
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-LINKED-WORKTREE
+          target: tests/hook-precommit-test-case.test.ts and tests/command-discovery.test.ts in the WI-0047 worktree
+          command: npx vitest run tests/hook-precommit-test-case.test.ts tests/command-discovery.test.ts
+          status: passed
+          result: "25 tests passed. With the hook command modules and runner change removed, 18 of the 23 hook tests fail; with only the parse-failure exit-code override removed, the 4 unknown-subcommand cases fail; with only the no-handler-after-parse-failure guard removed, the testCase extra and --bogus cases fail."
+        - id: WI-0047-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-SCOPE-BOUNDARIES
+          target: git diff --name-only against the WI-0047 baseline on the context branch, and the new modules
+          status: passed
+          result: "Changed paths are limited to src/core/staged-test-case-markers.ts, src/cli/command-runner.ts, src/cli/command-types.ts, src/cli/commands/hook.command.ts, src/cli/commands/hook/, schemas/sdlc-cli-hook-precommit-test-case/v1/, tests/hook-precommit-test-case.test.ts, tests/command-discovery.test.ts, and the WI-0047 task records. Nothing under scripts/, SKILL.md, or task schemas changed. The new modules read no .docs record and import no validation, reference-resolution, or discovery module; an automated guard asserts this."
+        - id: WI-0047-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0047-10000000#test-case/WI-0047-10000000_TC-QUALITY-GATES
+          target: repository quality gates in the WI-0047 worktree
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0047 --json
+          status: passed
+          result: "Typecheck and build passed; npm run test passed 10 test files and 237 tests; WI-0047 validation exits 0."
+    limitations:
+      - "The task's owned paths gained src/cli/commands/hook.command.ts (the bare `sdlc hook` usage command that exits 2) and src/cli/command-types.ts (the optional parseFailureExitCode field), both needed by WI-0047_REQ_001."
+      - "Exit 2 for unknown hook subcommands and options follows WI-0047_REQ_001_AC_003; other command groups keep exit 1 for an unknown option on a known command."
+      - "The no-handler-after-parse-failure guard applies only to nested groups; the same defect for other commands is WI-0058."
+      - "\"Modified\" is file-level: every surviving marker in a staged file whose content or path changed is listed, even when the marker line itself did not change."
+      - "A deleted occurrence inside a renamed file is reported at its HEAD (previous) path."
+      - "Markers inside documentation, for example the SKILL.md example marker, are reported like any other well-formed marker when that file is staged."
+      - "The command lists markers only; it does not resolve identifiers or correlate them with test-strategy tasks (WI-0048) and is not wired into the Git hook dispatch."
+      - "Local checks do not establish remote publication or production readiness."
