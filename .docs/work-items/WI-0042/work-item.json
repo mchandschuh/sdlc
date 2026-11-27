@@ -1,0 +1,246 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0042",
+  "status": "planned",
+  "title": "Add work-item list status/limit filtering",
+  "type": "feature",
+  "objective": "Extend `sdlc work-item list` with repeatable `--status`, literal `--search`, `--sort {asc|desc}`, and `--limit <number>` options that combine with the existing `--work-item` selector, so the listing is filtered first, then sorted, then limited, with deterministic errors for invalid option values and an unknown `--work-item`, and with the existing cli-work-item-list/v1 JSON contract preserved.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0042-work-item-list-filtering",
+      "created": false,
+      "rationale": "Isolates the work-item list option parsing, filtering, and test changes from master until tests and validation pass."
+    }
+  },
+  "baseline": "ceb6bbe90ad41b9f720c7fbc24fbc7604c0bf789",
+  "request": {
+    "source": "conversation",
+    "text": "sdlc work-item list --work-item <id> --limit <number> --status <status-value-1> --status <status-value-2> --search <str> --sort {asc|desc}\n\n\nLimit total results to --limit <number>\n\nWhen --status provided, only include work item's with the specified status(es)\nWhen --search is provided, perform a direct string search of all the content under the work item directory\nwhen --sort is provided, ensure we sort -and then- take the first --limit <number> work items",
+    "sha256": "58d95be94aa7120be9886cee8f4eba997d08d8da5ee8839cc268dbef735f9806"
+  },
+  "scope": [
+    {
+      "name": "list-option-parsing",
+      "description": "Declare `--status` (repeatable), `--search`, `--sort`, and `--limit` in the builder of src/cli/commands/work-item/list.command.ts, validate their values in the handler, reject duplicates of the single-valued options like the existing `--work-item` guard, and update the usage line.",
+      "reason": "The request names these options; today each is rejected as `Unknown option`."
+    },
+    {
+      "name": "list-filter-sort-limit",
+      "description": "Apply the options to the items returned by `discoverWorkItems` in src/core/discovery.ts (or a focused helper module) in a fixed order: `--work-item`, `--status`, and `--search` filters, then the `--sort` order, then the `--limit` cap.",
+      "reason": "The request requires sorting before taking the first `--limit` items."
+    },
+    {
+      "name": "content-search",
+      "description": "Implement `--search` as a case-sensitive literal substring match over the UTF-8 content of every regular file under `.docs/work-items/<id>/`, recursively, including work-item.json, work-item-request.md, and steps files regardless of extension.",
+      "reason": "The request asks for a direct string search of all content under the work-item directory; the existing `enumerateWorkItemObjects` filters by extension and therefore does not cover all content on its own."
+    },
+    {
+      "name": "unknown-work-item",
+      "description": "Report a finding and exit 1 when `--work-item` names a well-formed identifier with no `.docs/work-items/<id>` directory, and reject a malformed identifier, instead of the current empty exit-0 result.",
+      "reason": "Interpretation: an unknown selector is an error, consistent with `task list --work-item <unknown>` exiting 1; a known work item that the other filters exclude still yields an empty, successful result."
+    },
+    {
+      "name": "list-tests",
+      "description": "Add positive and negative CLI and unit tests in tests/, and move the existing request-only listing test in tests/cli.test.ts off the live WI-0042 record onto a temporary fixture repository, because qualifying WI-0042 turns it into a `planned` work-item.json entry.",
+      "reason": "The new behavior must be proven, and the existing test assumes WI-0042 remains request-only."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "response-contract-change",
+      "description": "Do not add response fields (for example totals, applied filters, or limit metadata) or create a cli-work-item-list v2; only the `items` description in schemas/sdlc-cli-work-item-list/v1 may be reworded to mention the requested sort order.",
+      "reason": "The filtered output is still a list of the same item objects; consumers keep the same closed contract.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-list/v2/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "collection-list-api",
+      "description": "Do not modify, remove, or plan around the collection-list API (`collectionNamesForCommand` in src/core/collection-list.ts, imported by src/cli/command-runner.ts for `work-item <collection> list` routing) or the shared command runner.",
+      "reason": "WI-0050 removes that API; this work item declares its options in the list command module only.",
+      "forbiddenFileWrites": [
+        "src/core/collection-list.ts",
+        "src/cli/command-runner.ts",
+        "src/cli/commands/work-item/collection-list.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands",
+      "description": "Do not add filtering, sorting, or limiting to `task list`, `work-item next`, or any other command, and do not implement `work-item summary` (WI-0044) or `work-item data` (WI-0045).",
+      "reason": "The request is limited to `sdlc work-item list`.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/task/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "extended-search-semantics",
+      "description": "Do not add regular-expression, case-insensitive, fuzzy, field-scoped, or indexed search, and do not search outside the work-item directory.",
+      "reason": "The request asks for a direct string search of the work-item directory content.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "record-or-schema-mutation",
+      "description": "Do not change work-item record schemas, add a status value, or write any work-item or task record; `work-item list` stays read-only.",
+      "reason": "Listing is a read-only query and `written` is already the request-only display status.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/sdlc-task-envelope/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0042_REQ_001",
+        "name": "limit-results",
+        "description": "`--limit <number>` must cap the number of listed items to a positive integer, applied after filtering and sorting.",
+        "reason": "The request asks to limit total results to `--limit <number>`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0042_REQ_001_AC_001",
+            "description": "`--limit 1` returns exactly the first item, `--limit N` returns the first N items in the selected order, and a limit larger than the number of matching items returns all of them; the exit code is 0."
+          },
+          {
+            "id": "WI-0042_REQ_001_AC_002",
+            "description": "`--limit` values `0`, `-1`, `1.5`, and `abc`, and a repeated `--limit`, are each rejected with an error message naming `--limit`, exit code 1, and no list output on stdout, with or without `--json`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0042_REQ_002",
+        "name": "status-filter",
+        "description": "`--status <value>` must be repeatable and include only items whose listed status equals one of the given values; accepted values are the work-item v3 status values (planned, accepted, active, blocked, implemented, implemented-unproven, complete, deferred) and `written` for request-only items.",
+        "reason": "The request asks to include only work items with the specified status(es); request-only items are listed as `written`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0042_REQ_002_AC_001",
+            "description": "A single `--status` returns only items with that status, `--status written` returns exactly the request-only items, and repeated `--status` values return the union of matching items in the selected order."
+          },
+          {
+            "id": "WI-0042_REQ_002_AC_002",
+            "description": "An unknown value (for example `done` or `Complete`) is rejected with an error naming the value and the accepted values, exit code 1, and no list output on stdout."
+          },
+          {
+            "id": "WI-0042_REQ_002_AC_003",
+            "description": "A valid status that no item has returns an empty item list with no findings and exit code 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0042_REQ_003",
+        "name": "content-search",
+        "description": "`--search <str>` must include only work items for which the string occurs, as a case-sensitive literal substring, in the content of at least one regular file under the work-item directory, searched recursively.",
+        "reason": "The request asks for a direct string search of all content under the work-item directory.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0042_REQ_003_AC_001",
+            "description": "A string found only in work-item.json, only in work-item-request.md, or only in a file under steps/ each selects that work item; regular-expression characters are matched literally and a different-case string does not match."
+          },
+          {
+            "id": "WI-0042_REQ_003_AC_002",
+            "description": "A string that occurs in no work-item directory returns an empty item list with no findings and exit code 0, and the plain output prints `none`."
+          },
+          {
+            "id": "WI-0042_REQ_003_AC_003",
+            "description": "An empty `--search` value and a repeated `--search` are each rejected with an error naming `--search`, exit code 1, and no list output on stdout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0042_REQ_004",
+        "name": "sort-then-limit",
+        "description": "`--sort {asc|desc}` must order items by work-item identifier using the existing numeric-aware order, ascending by default, and sorting must happen before `--limit` is applied.",
+        "reason": "The request asks to sort and then take the first `--limit` items.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0042_REQ_004_AC_001",
+            "description": "Without `--sort`, and with `--sort asc`, items are in the current numeric-aware identifier order (WI-0003 before WI-0010); `--sort desc` returns the exact reverse."
+          },
+          {
+            "id": "WI-0042_REQ_004_AC_002",
+            "description": "`--sort desc --limit 2` returns the two highest identifiers, and `--sort asc --limit 2` returns the two lowest."
+          },
+          {
+            "id": "WI-0042_REQ_004_AC_003",
+            "description": "A `--sort` value other than `asc` or `desc` (for example `up`, `ASC`, or an empty value) and a repeated `--sort` are each rejected with an error naming `--sort`, exit code 1, and no list output on stdout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0042_REQ_005",
+        "name": "selector-and-combinations",
+        "description": "The `--work-item` selector and all filters must combine conjunctively (values within `--status` are alternatives) in the fixed order filter, sort, limit, and an unknown or malformed `--work-item` must be reported.",
+        "reason": "The request lists all options together on one command line.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0042_REQ_005_AC_001",
+            "description": "Combined options return exactly the items that satisfy every filter, in the selected order, capped by `--limit` (for example `--status written --limit 1` returns the first written item and `--status planned --search <str> --sort desc --limit 1` returns the highest matching planned item)."
+          },
+          {
+            "id": "WI-0042_REQ_005_AC_002",
+            "description": "A known `--work-item` whose item is excluded by `--status` or `--search` returns an empty item list with no findings and exit code 0."
+          },
+          {
+            "id": "WI-0042_REQ_005_AC_003",
+            "description": "A well-formed `--work-item` with no `.docs/work-items/<id>` directory returns an empty item list and the finding `Work item not found: <id>` with exit code 1; a malformed identifier is rejected with an error and exit code 1; a repeated `--work-item` is still rejected as a duplicate."
+          }
+        ]
+      },
+      {
+        "id": "WI-0042_REQ_006",
+        "name": "output-contract-and-regression",
+        "description": "Filtered output must keep the cli-work-item-list/v1 JSON contract and the existing plain format, unfiltered listing must be unchanged, the command must stay read-only, and the usage line must document the new options.",
+        "reason": "Agents and scripts consume `work-item list --json`, and existing invocations must not change.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0042_REQ_006_AC_001",
+            "description": "`--json` output for filtered, sorted, limited, empty, and unknown-work-item results validates against schemas/sdlc-cli-work-item-list/v1, and plain output uses the existing line format."
+          },
+          {
+            "id": "WI-0042_REQ_006_AC_002",
+            "description": "`work-item list` with no new options produces the same items, findings, and exit code as before the change, discovery findings are still reported with exit code 1, and no invocation changes repository file bytes or Git status."
+          },
+          {
+            "id": "WI-0042_REQ_006_AC_003",
+            "description": "`work-item list --help` shows a usage line that names `--work-item`, `--status`, `--search`, `--sort`, `--limit`, and `--json`."
+          },
+          {
+            "id": "WI-0042_REQ_006_AC_004",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0042 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0042/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds backward-compatible options to `work-item list`; the only behavior change to an existing invocation is that an unknown `--work-item` now exits 1 with a finding instead of returning an empty list.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

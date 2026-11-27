@@ -1,0 +1,184 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0042
+taskUid: WI-0042-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Implement work-item list filtering, sorting, and limiting
+objective: Add --status, --search, --sort, and --limit to sdlc work-item list, apply them after the --work-item selector in filter, sort, limit order, report an unknown --work-item, and implement every WI-0042 test case.
+references:
+  required:
+    - .docs/work-items/WI-0042/work-item.json
+    - .docs/work-items/WI-0042/steps/WI-0042-10000000-test-strategy.yaml
+    - src/cli/commands/work-item/list.command.ts
+    - src/core/discovery.ts
+    - schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json
+    - schemas/work-item/v3/work-item.schema.json
+    - tests/cli.test.ts
+  informational:
+    - src/cli/command-runner.ts
+    - src/core/collection-list.ts
+    - .docs/work-items/WI-0050/work-item-request.md
+dependsOn:
+  - WI-0042-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0042/steps/WI-0042-20000000-implementation.yaml
+    - src/cli/commands/work-item/list.command.ts
+    - src/core/discovery.ts
+    - src/core/work-item-list-filter.ts
+    - schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json
+    - tests/
+  commitSubject: "WI-0042: feat(work-item): filter, sort, and limit work-item list"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0042
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Declare and validate the new work-item list options, apply filter, sort, and limit to the discovered items, report an unknown --work-item, and add SDLC-TEST-CASE-marked tests for every WI-0042 test case.
+    changeTypes:
+      - production-code
+      - test-code
+      - schema
+    changeIntent: feature
+    inputs:
+      - id: WI-0042-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0042#work-item.json#requirement/WI-0042_REQ_001
+        purpose: "`--limit <number>` must cap the number of listed items to a positive integer, applied after filtering and sorting."
+        required: true
+      - id: WI-0042-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0042#work-item.json#requirement/WI-0042_REQ_002
+        purpose: "`--status <value>` must be repeatable and include only items whose listed status equals one of the given values."
+        required: true
+      - id: WI-0042-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0042#work-item.json#requirement/WI-0042_REQ_003
+        purpose: "`--search <str>` must include only work items for which the string occurs, as a case-sensitive literal substring, in the content of at least one regular file under the work-item directory, searched recursively."
+        required: true
+      - id: WI-0042-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0042#work-item.json#requirement/WI-0042_REQ_004
+        purpose: "`--sort {asc|desc}` must order items by work-item identifier using the existing numeric-aware order, ascending by default, and sorting must happen before `--limit` is applied."
+        required: true
+      - id: WI-0042-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0042#work-item.json#requirement/WI-0042_REQ_005
+        purpose: The `--work-item` selector and all filters must combine conjunctively (values within `--status` are alternatives) in the fixed order filter, sort, limit, and an unknown or malformed `--work-item` must be reported.
+        required: true
+      - id: WI-0042-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0042#work-item.json#requirement/WI-0042_REQ_006
+        purpose: Filtered output must keep the cli-work-item-list/v1 JSON contract and the existing plain format, unfiltered listing must be unchanged, the command must stay read-only, and the usage line must document the new options.
+        required: true
+    objectives:
+      - id: WI-0042-20000000_OBJ-001
+        statement: --limit accepts only a positive integer, rejects 0, negative, non-integer, and repeated values, and caps the result after sorting.
+        inputRefs:
+          - WI-0042-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-LIMIT-BOUNDARIES
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-LIMIT-INVALID
+      - id: WI-0042-20000000_OBJ-002
+        statement: Repeatable --status selects items whose status is one of the given accepted values (work-item v3 statuses plus written) and rejects unknown values.
+        inputRefs:
+          - WI-0042-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-SELECTION
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-UNKNOWN
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-NO-MATCH
+      - id: WI-0042-20000000_OBJ-003
+        statement: --search selects items whose directory contains the literal, case-sensitive string in any regular file, and rejects empty and repeated values.
+        inputRefs:
+          - WI-0042-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-CONTENT
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-NO-MATCH
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-INVALID
+      - id: WI-0042-20000000_OBJ-004
+        statement: --sort orders items by numeric-aware identifier, ascending by default, before --limit applies, and rejects other values.
+        inputRefs:
+          - WI-0042-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-ORDER
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-THEN-LIMIT
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-INVALID
+      - id: WI-0042-20000000_OBJ-005
+        statement: "All options combine conjunctively, and an unknown --work-item is reported as `Work item not found: <id>` with exit code 1 while a malformed one is rejected."
+        inputRefs:
+          - WI-0042-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-FILTER-COMBINATIONS
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-WORK-ITEM-UNKNOWN
+      - id: WI-0042-20000000_OBJ-006
+        statement: JSON output keeps the cli-work-item-list/v1 contract, unfiltered output and discovery findings are unchanged, the command stays read-only, the usage line is updated, and the gates pass.
+        inputRefs:
+          - WI-0042-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-JSON-CONTRACT
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-UNFILTERED-REGRESSION
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-HELP-USAGE
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-QUALITY-GATES
+    ownedPaths:
+      - src/cli/commands/work-item/list.command.ts
+      - src/core/discovery.ts
+      - src/core/work-item-list-filter.ts
+      - schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json
+      - tests/
+    nonGoals:
+      - Do not add response fields or a new cli-work-item-list version; only reword the items description if needed.
+      - Do not modify or remove the collection-list API, src/cli/command-runner.ts, or the work-item collection list command (WI-0050 owns their removal).
+      - Do not add filtering to task list, work-item next, or other commands, and do not implement work-item summary or data.
+      - Do not add regular-expression, case-insensitive, fuzzy, or indexed search, or write any work-item or task record.
+    steps:
+      - Move the existing request-only listing test in tests/cli.test.ts off the live WI-0042 record onto a temporary request-only fixture, because qualifying WI-0042 makes it list as planned from work-item.json.
+      - Declare --status (repeatable string), --search, --sort, and --limit in the list.command.ts builder and update the usage line and its help-test assertion.
+      - "Validate option values in the handler before discovery output is printed: reject duplicates of single-valued options, a non-positive-integer --limit (parse the raw text strictly), unknown --status values against the work-item v3 status enum plus written, an empty --search, a --sort other than asc or desc, and a malformed --work-item."
+      - "Implement filtering in a focused helper (src/core/work-item-list-filter.ts or src/core/discovery.ts): --work-item, then --status, then --search, where search reads every regular file under the work-item directory recursively as UTF-8 and matches a literal substring."
+      - Sort the filtered items by identifier with the existing numeric-aware comparison (reverse for desc), then apply --limit.
+      - "Report `Work item not found: <id>` as a finding with exit code 1 when a well-formed --work-item has no directory; keep discovery findings and the plain and JSON output formats unchanged."
+      - "Implement every WI-0042 test case with an `// SDLC-TEST-CASE: <canonical id>` marker that copies the canonical test-case identifier (for example `// SDLC-TEST-CASE: WI-0042-10000000_TC-SORT-THEN-LIMIT`), using the FIX-LIST-REPO temporary repository."
+      - Run yarn typecheck, yarn build, npm run test, and work-item validate for WI-0042.
+  result: null
