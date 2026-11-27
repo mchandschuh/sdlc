@@ -346,6 +346,36 @@ Never infer dependencies from `parentTaskUid`, `orderKey`, filenames, directory
 order, task type, or prose. Only the declared task lifecycle condition of
 `task.status: complete` satisfies a dependency for `task next`.
 
+A work item declares the work items it depends on in the optional root
+`dependsOn` array of its work-item/v3 `work-item.json`, using canonical work-item
+identifiers such as `WI-0045`. An absent array means no dependencies. Declare
+every dependency explicitly; never infer one from work-item identifiers or their
+numeric order, directory order, task records, requests, or prose. Task-envelope
+`dependsOn` is a separate contract that lists task identifiers inside one work
+item.
+
+`node ./bin/cli.js work-item validate --work-item <id> --json` checks the
+declaration:
+
+- the schema rejects a non-array value, non-string or malformed entries, and
+  duplicated entries;
+- every other entry is resolved to that work item's `work-item.json` definition
+  and reported in `references` at `$.dependsOn[<index>]`; an entry naming a
+  missing or request-only work item is an unresolved target finding;
+- an entry naming the validated work item itself is a `Dependency policy:`
+  self-dependency finding;
+- declared dependencies are traversed from the validated work item, reading each
+  record once; a dependency cycle reachable from it is a `Dependency policy:`
+  finding with the ordered cycle path (every cyclic group yields at least one
+  finding, though overlapping cycles are not all listed), and a deeper
+  dependency record that cannot be read is reported once.
+
+Any of these findings makes the work item invalid. Validation does not check
+whether dependencies are complete, and `work-item start`, merges, and hooks do
+not enforce dependency completion. The CLI does not yet compute an order across
+work items: there is no `work-item linearize` command, and `work-item next` does
+not consult work-item `dependsOn`.
+
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at
 `#intent/...` or `#result/...`; use qualified work-item/task references where a
