@@ -4,7 +4,7 @@ taskUid: WI-0048-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement test-case correlation findings
 objective: Correlate staged trace-marker changes with test-strategy definitions from the index, report findings with remediation in a v2 response, exit 1 on findings, and implement every WI-0048 test case.
 references:
@@ -69,7 +69,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -185,4 +185,162 @@ task:
       - Produce TEST_CASE_UNDEFINED, TEST_CASE_AMBIGUOUS, DUPLICATE_MARKER, REQUIRED_MARKER_REMOVED, MARKER_ORPHANED, and MALFORMED_MARKER findings with remediation, sorted by path, line, code, and identifier.
       - Add the closed v2 response schema (v1 properties plus valid and findings) and emit it from the command; print one `finding <code> ...` line per finding in text form; return 1 when findings exist.
       - "Implement every WI-0048 test case on temporary repositories with an `// SDLC-TEST-CASE: <canonical id>` marker, show the new tests fail without the production change, and run the gates."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Added index-based correlation of staged trace-marker changes with test-strategy definitions to `sdlc hook precommit testCase`: six finding codes with remediation, a closed cli-hook-precommit-test-case/v2 response with valid and findings, text finding lines, and exit 1 on findings, with tests for every WI-0048 test case."
+      changes:
+        - id: WI-0048-20000000_CHANGE-001
+          type: production-code
+          summary: Added src/core/test-case-correlation.ts. For the identifiers touched by the WI-0047 classification it loads test-strategy task records of the named work items from the index (git ls-files --stage and cat-file on index blobs; HEAD via ls-tree for removed definitions), indexes result.testCases and minimumRequiredTestCaseRefs by taskUid, scans every indexed marker with git grep --cached, and reports TEST_CASE_UNDEFINED, TEST_CASE_AMBIGUOUS, DUPLICATE_MARKER, REQUIRED_MARKER_REMOVED, MARKER_ORPHANED, and MALFORMED_MARKER findings sorted by path, line, code, and identifier.
+          objectiveRefs:
+            - WI-0048-20000000_OBJ-001
+            - WI-0048-20000000_OBJ-002
+            - WI-0048-20000000_OBJ-003
+            - WI-0048-20000000_OBJ-004
+            - WI-0048-20000000_OBJ-005
+            - WI-0048-20000000_OBJ-006
+          paths:
+            - src/core/test-case-correlation.ts
+        - id: WI-0048-20000000_CHANGE-002
+          type: production-code
+          summary: The testCase command now emits the v2 report (the v1 classification plus valid and findings), appends one `finding <code> ...` line per finding to the text form, and returns 1 when findings exist. formatStagedTestCaseMarkers accepts any report with the five entry arrays.
+          objectiveRefs:
+            - WI-0048-20000000_OBJ-005
+          paths:
+            - src/cli/commands/hook/precommit-test-case.command.ts
+            - src/core/staged-test-case-markers.ts
+        - id: WI-0048-20000000_CHANGE-003
+          type: schema
+          summary: "Added the closed cli-hook-precommit-test-case/v2 response schema: every v1 property plus valid and findings (code enum, testCaseId, path, line, message, remediation), with descriptions and examples; schema-validate passes it. v1 is unchanged."
+          objectiveRefs:
+            - WI-0048-20000000_OBJ-005
+          paths:
+            - schemas/sdlc-cli-hook-precommit-test-case/v2/sdlc-cli-hook-precommit-test-case.schema.json
+        - id: WI-0048-20000000_CHANGE-004
+          type: test-code
+          summary: Added tests/test-case-correlation.test.ts on temporary repositories with minimal fixture task records written in the test. Updated tests/hook-precommit-test-case.test.ts for the superseded WI-0047 expectations (v2 schema; exit 1 now follows findings, since its fixtures name undefined test cases; one test title no longer claims exit 0). Removed the duplicate WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED marker from tests/command-discovery.test.ts, found by running the new check on this branch.
+          objectiveRefs: &a1
+            - WI-0048-20000000_OBJ-001
+            - WI-0048-20000000_OBJ-002
+            - WI-0048-20000000_OBJ-003
+            - WI-0048-20000000_OBJ-004
+            - WI-0048-20000000_OBJ-005
+            - WI-0048-20000000_OBJ-006
+            - WI-0048-20000000_OBJ-007
+          paths:
+            - tests/test-case-correlation.test.ts
+            - tests/hook-precommit-test-case.test.ts
+            - tests/command-discovery.test.ts
+      testImplementations:
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-CORRELATED-MARKERS
+          path: tests/test-case-correlation.test.ts
+          selector: accepts markers that each name one defined test case
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-CORRELATED-MARKERS"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-UNDEFINED-TARGETS
+          path: tests/test-case-correlation.test.ts
+          selector: reports markers whose work item, task, or test case does not exist
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-UNDEFINED-TARGETS"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-NON-STRATEGY-TASK
+          path: tests/test-case-correlation.test.ts
+          selector: reports markers naming a task that is not a test-strategy task
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-NON-STRATEGY-TASK"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-AMBIGUOUS-DEFINITION
+          path: tests/test-case-correlation.test.ts
+          selector: reports markers naming a test case defined twice
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-AMBIGUOUS-DEFINITION"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-INDEX-DEFINITIONS
+          path: tests/test-case-correlation.test.ts
+          selector: reads definitions from the index, not the working tree
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-INDEX-DEFINITIONS"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-DUPLICATE-MARKERS
+          path: tests/test-case-correlation.test.ts
+          selector: reports duplicate markers within a file and across files
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-DUPLICATE-MARKERS"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-UNTOUCHED-SCOPE
+          path: tests/test-case-correlation.test.ts
+          selector: ignores problems in identifiers the staged changes do not touch
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-UNTOUCHED-SCOPE"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-REQUIRED-MARKER-REMOVED
+          path: tests/test-case-correlation.test.ts
+          selector: reports removal of the only marker of a required test case
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-REQUIRED-MARKER-REMOVED"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-MARKER-MOVED-OR-RETIRED
+          path: tests/test-case-correlation.test.ts
+          selector: accepts moving a marker and retiring a marker with its definition
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-MARKER-MOVED-OR-RETIRED"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-MARKER-ORPHANED
+          path: tests/test-case-correlation.test.ts
+          selector: reports markers left behind when a definition is removed
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-MARKER-ORPHANED"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-MALFORMED-FINDINGS
+          path: tests/test-case-correlation.test.ts
+          selector: reports malformed markers as findings
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-MALFORMED-FINDINGS"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-JSON-SCHEMA-V2
+          path: tests/test-case-correlation.test.ts
+          selector: emits v2 reports that conform to the closed schema
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-JSON-SCHEMA-V2"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-TEXT-OUTPUT
+          path: tests/test-case-correlation.test.ts
+          selector: prints findings in the text form
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-TEXT-OUTPUT"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-EXIT-CODES
+          path: tests/test-case-correlation.test.ts
+          selector: returns 0, 1, and 2 deterministically
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-EXIT-CODES"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-READ-ONLY
+          path: tests/test-case-correlation.test.ts
+          selector: leaves HEAD, the index, and the working tree unchanged
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-READ-ONLY"
+        - testCaseRef: WI-0048-10000000#test-case/WI-0048-10000000_TC-SCOPE-BOUNDARIES
+          path: tests/test-case-correlation.test.ts
+          selector: keeps the correlation CLI-only and away from validation contracts
+          traceMarker: "SDLC-TEST-CASE: WI-0048-10000000_TC-SCOPE-BOUNDARIES"
+    verification:
+      status: passed
+      objectiveRefs: *a1
+      tests:
+        - id: WI-0048-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-CORRELATED-MARKERS
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-UNDEFINED-TARGETS
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-NON-STRATEGY-TASK
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-AMBIGUOUS-DEFINITION
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-INDEX-DEFINITIONS
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-DUPLICATE-MARKERS
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-UNTOUCHED-SCOPE
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-REQUIRED-MARKER-REMOVED
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-MARKER-MOVED-OR-RETIRED
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-MARKER-ORPHANED
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-MALFORMED-FINDINGS
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-JSON-SCHEMA-V2
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-TEXT-OUTPUT
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-EXIT-CODES
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-READ-ONLY
+          target: tests/test-case-correlation.test.ts in the WI-0048 worktree
+          command: npx vitest run tests/test-case-correlation.test.ts
+          status: passed
+          result: 16 tests passed. With correlation disabled (no findings returned), 11 of 16 fail; the 5 that still pass are the positive, read-only, and scope cases, which expect no findings.
+        - id: WI-0048-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-SCOPE-BOUNDARIES
+          target: git diff --name-only against the WI-0048 baseline on the context branch
+          status: passed
+          result: Changed paths are src/core/test-case-correlation.ts, src/core/staged-test-case-markers.ts, src/cli/commands/hook/precommit-test-case.command.ts, schemas/sdlc-cli-hook-precommit-test-case/v2/, tests/test-case-correlation.test.ts, tests/hook-precommit-test-case.test.ts, tests/command-discovery.test.ts, and the WI-0048 task records. Nothing under scripts/, no task or work-item schema, and neither work-item validate nor the reference resolver changed; an automated guard asserts the hook dispatch does not call the command.
+        - id: WI-0048-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0048-10000000#test-case/WI-0048-10000000_TC-QUALITY-GATES
+          target: repository quality gates and a self-check in the WI-0048 worktree
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0048 --json && git add -- src schemas tests && node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: Typecheck and build passed; npm run test passed 11 files and 253 tests; WI-0048 validation exits 0. The self-check on this branch's staged changes first reported DUPLICATE_MARKER for WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED; after the duplicate marker was removed it exits 0.
+    limitations:
+      - "WI-0047 expectations superseded here: the report schema is v2 and the exit code follows findings. WI-0047's completed implementation record still lists tests/command-discovery.test.ts as a second implementation of TC-EXISTING-GROUPS-UNCHANGED, whose marker was removed; that record can no longer be edited on master."
+      - Definitions are read from the index and require the marker identifier's task prefix to be the taskUid of a test-strategy task in the same work item, matching WI-0013's exact-definition rule; the reference resolver itself is not reused because it reads the working tree.
+      - Task records are parsed only for taskUid, taskType, result.testCases, and result.minimumRequiredTestCaseRefs; schema validity of those records remains the job of work-item validate.
+      - Only touched identifiers are checked. Complete coverage of every minimum required test case and task-transition checks are WI-0059, and the command is not wired into the Git hook dispatch.
+      - Local checks do not establish remote publication or production readiness.

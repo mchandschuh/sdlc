@@ -11,7 +11,6 @@ afterEach(async () => {
 });
 
 describe('dynamic command discovery', () => {
-  // SDLC-TEST-CASE: WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED
   it('enumerates current command modules deterministically', async () => {
     const files = await enumerateCommandFiles(new URL('../src/cli/main.ts', import.meta.url).href);
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
