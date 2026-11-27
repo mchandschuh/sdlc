@@ -4,7 +4,7 @@ taskUid: WI-0059-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Enforce test-case trace markers in the pre-commit hook
 objective: Wire `hook precommit testCase` into the pre-commit dispatch, add transition completeness, the touched-line history scope, the Markdown fence exemption, the consumer gate, and the v3 response, and implement every WI-0059 test case through real git commits.
 references:
@@ -80,7 +80,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -221,4 +221,210 @@ task:
       - Show the new tests fail without the production change (rebuild dist from the baseline src and scripts, run the new test file, restore, rebuild).
       - Before merging, run the built CLI read-only in /home/michael/src/github/llm and /home/michael/src/github/nodejs-common (and in temporary clones with their marker files re-staged), and stage the WI-0059 implementation transition plus whitespace edits of tests/cli.test.ts and SKILL.md in the worktree and run the check; record the results.
       - Run `yarn typecheck`, `yarn build`, `npm run test`, `work-item validate --work-item WI-0059`, and `task validate` for each task after the final edit, and commit with the declared subject.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The pre-commit dispatch now runs `sdlc hook precommit testCase` when a task record or a changed `SDLC-TEST-CASE:` line is staged and blocks the commit on findings. The check adds transition completeness (REQUIRED_MARKER_MISSING and DUPLICATE_MARKER), limits staged findings to added occurrences and introduced malformed lines, exempts fenced Markdown examples, is inactive without a test-strategy task record, and emits a closed v3 response with remediation in every text finding line. Twenty real-commit tests cover every executable WI-0059 test case.
+      changes:
+        - id: WI-0059-20000000_CHANGE-001
+          type: production-code
+          summary: 'scripts/git_hooks.mjs preCommit(): after work-item validation, testCaseTraceCheckNeeded() returns true when a staged path is a task record under .docs/work-items/<id>/steps/, when `git diff --cached --no-renames -G SDLC-TEST-CASE:` lists a path, or when a staged Markdown file contains `SDLC-TEST-CASE:` (a fence edit can turn an unchanged line into a marker). It then spawns `bin/cli.js hook precommit testCase` beside the dispatcher in the repository root with the inherited environment, prints its output, and returns non-zero with "Test-case trace check failed ... Commit blocked." on failure. It writes nothing.'
+          objectiveRefs:
+            - WI-0059-20000000_OBJ-001
+            - WI-0059-20000000_OBJ-007
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0059-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/test-case-correlation.ts: hasTestStrategyTasks() gates the whole check (git grep --cached for a taskType test-strategy candidate under .docs/work-items/, confirmed by parsing); only `added` occurrences are checked for TEST_CASE_UNDEFINED, TEST_CASE_AMBIGUOUS, and DUPLICATE_MARKER; Markdown files found by git grep --cached are rescanned whole so the fence exemption applies; stagedTransitions() compares task.status of each staged non-test-strategy task record between HEAD and the index (--no-renames, additions included) and selects changes into implemented, implemented-unproven, or complete; ids come only from `testCaseRefs` arrays; for each referenced strategy in the index, every minimum required test case with executionMode executable needs exactly one marker (REQUIRED_MARKER_MISSING with line null at the task record, or DUPLICATE_MARKER). Absent strategies are skipped because work-item validate reports unresolved references. Text finding lines end with `Remediation: <text>`."
+          objectiveRefs:
+            - WI-0059-20000000_OBJ-002
+            - WI-0059-20000000_OBJ-003
+            - WI-0059-20000000_OBJ-004
+            - WI-0059-20000000_OBJ-005
+            - WI-0059-20000000_OBJ-006
+          paths:
+            - src/core/test-case-correlation.ts
+        - id: WI-0059-20000000_CHANGE-003
+          type: production-code
+          summary: "src/core/staged-test-case-markers.ts: scanMarkers() skips lines inside ``` and ~~~ fences of .md and .markdown files (CommonMark-style open and close, unterminated fences run to end of file), and malformed lines are reported only beyond the count of the same malformed text in the previous blob. The command doc comment now describes the hook wiring."
+          objectiveRefs:
+            - WI-0059-20000000_OBJ-004
+            - WI-0059-20000000_OBJ-005
+          paths:
+            - src/core/staged-test-case-markers.ts
+            - src/cli/commands/hook/precommit-test-case.command.ts
+        - id: WI-0059-20000000_CHANGE-004
+          type: schema
+          summary: "Added the closed schemas/sdlc-cli-hook-precommit-test-case/v3 response schema: v2 plus the REQUIRED_MARKER_MISSING code, its description, an example, and the consumer-gate note. v1 and v2 are unchanged."
+          objectiveRefs:
+            - WI-0059-20000000_OBJ-008
+          paths:
+            - schemas/sdlc-cli-hook-precommit-test-case/v3/sdlc-cli-hook-precommit-test-case.schema.json
+        - id: WI-0059-20000000_CHANGE-005
+          type: documentation
+          summary: SKILL.md section 6 documents the enforced trace rules (added markers, deletions and orphans, the transition rule and the executionMode exemption including quality-gate cases, the history scope, the Markdown fence exemption, and the consumer gate); section 7 says pre-commit runs the check.
+          objectiveRefs:
+            - WI-0059-20000000_OBJ-008
+          paths:
+            - SKILL.md
+        - id: WI-0059-20000000_CHANGE-006
+          type: test-code
+          summary: "Added tests/precommit-trace-enforcement.test.ts: every scenario installs the hooks with scripts/install.mjs --hooks from a temporary sdlc directory (real dispatcher and installer; bin/cli.js forwards to the real built CLI except `work-item validate`) and runs real git commit, git commit -a, git commit <path>, and linked-worktree commits; history is committed before the hooks are installed. Superseded expectations were updated: WI-0047 tests whose fixtures have no test-strategy task now expect exit 0 and validate against v3; WI-0048 TC-NON-STRATEGY-TASK adds a strategy so the check is active, TC-JSON-SCHEMA-V2 validates emitted reports against v3, and TC-SCOPE-BOUNDARIES now asserts the dispatcher runs the command as a CLI process instead of asserting it does not; stub-CLI log assertions in tests/git-hooks.test.ts and WI-0053 TC-FOREIGN-PRECOMMIT-CLI and TC-SELF-HOSTED-REGRESSION include the trace-check call."
+          objectiveRefs: &a1
+            - WI-0059-20000000_OBJ-001
+            - WI-0059-20000000_OBJ-002
+            - WI-0059-20000000_OBJ-003
+            - WI-0059-20000000_OBJ-004
+            - WI-0059-20000000_OBJ-005
+            - WI-0059-20000000_OBJ-006
+            - WI-0059-20000000_OBJ-007
+            - WI-0059-20000000_OBJ-008
+          paths:
+            - tests/precommit-trace-enforcement.test.ts
+            - tests/hook-precommit-test-case.test.ts
+            - tests/test-case-correlation.test.ts
+            - tests/git-hooks.test.ts
+            - tests/foreign-repository-hooks.test.ts
+      testImplementations:
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-VALID-MARKER-COMMIT
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-VALID-MARKER-COMMIT commits a marker for a defined test case
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-VALID-MARKER-COMMIT"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-UNDEFINED-MARKER-BLOCKED
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-UNDEFINED-MARKER-BLOCKED blocks markers for undefined test cases
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-UNDEFINED-MARKER-BLOCKED"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-TRIGGER-SCOPE
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-TRIGGER-SCOPE runs the check only when a task record or marker line is staged
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-TRIGGER-SCOPE"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-FAILURE-OUTPUT
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-FAILURE-OUTPUT prints findings with remediation and changes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-FAILURE-OUTPUT"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-DUPLICATE-MARKER-BLOCKED
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-DUPLICATE-MARKER-BLOCKED blocks a second marker for one test case
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-DUPLICATE-MARKER-BLOCKED"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-REQUIRED-MARKER-DELETED
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-REQUIRED-MARKER-DELETED blocks deleting a required marker unless its definition goes too
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-REQUIRED-MARKER-DELETED"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKER-ORPHANED
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-MARKER-ORPHANED blocks removing a test case whose marker remains
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-MARKER-ORPHANED"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-MISSING-MARKER
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-TRANSITION-MISSING-MARKER blocks every enforcing transition with a missing required marker
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-TRANSITION-MISSING-MARKER"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-DUPLICATE-MARKER
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-TRANSITION-DUPLICATE-MARKER blocks a transition while a required test case has two markers
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-TRANSITION-DUPLICATE-MARKER"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-COMPLETE
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-TRANSITION-COMPLETE allows complete transitions and leaves non-enforcing changes unchecked
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-TRANSITION-COMPLETE"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-INDEX-NOT-WORKTREE
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-INDEX-NOT-WORKTREE evaluates completeness on the index, not the working tree
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-INDEX-NOT-WORKTREE"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-HISTORICAL-GAPS
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-HISTORICAL-GAPS allows unrelated commits in a repository with historical gaps
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-HISTORICAL-GAPS"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-TOUCHED-LINES-CHECKED
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-TOUCHED-LINES-CHECKED still checks marker lines added to a file with legacy gaps
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-TOUCHED-LINES-CHECKED"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKDOWN-FENCE-EXEMPT
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-MARKDOWN-FENCE-EXEMPT ignores marker-shaped lines inside Markdown fences
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-MARKDOWN-FENCE-EXEMPT"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKDOWN-FENCE-BOUNDARY
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-MARKDOWN-FENCE-BOUNDARY reports the same line outside a fence and in source files
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-MARKDOWN-FENCE-BOUNDARY"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-NON-SDLC-CONSUMER
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-NON-SDLC-CONSUMER never blocks repositories without test-strategy tasks
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-NON-SDLC-CONSUMER"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-COMMIT-ALL
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-COMMIT-ALL checks the temporary index of git commit -a
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-COMMIT-ALL"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-PARTIAL-COMMIT
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-PARTIAL-COMMIT checks only what git commit <path> commits
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-PARTIAL-COMMIT"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-LINKED-WORKTREE
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-LINKED-WORKTREE checks commits made in a linked worktree
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-LINKED-WORKTREE"
+        - testCaseRef: WI-0059-10000000#test-case/WI-0059-10000000_TC-RESPONSE-SCHEMA-V3
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0059-10000000_TC-RESPONSE-SCHEMA-V3 emits reports that conform to the closed v3 schema
+          traceMarker: "SDLC-TEST-CASE: WI-0059-10000000_TC-RESPONSE-SCHEMA-V3"
+    verification:
+      status: passed
+      objectiveRefs: *a1
+      tests:
+        - id: WI-0059-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-VALID-MARKER-COMMIT
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-UNDEFINED-MARKER-BLOCKED
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRIGGER-SCOPE
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-FAILURE-OUTPUT
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-DUPLICATE-MARKER-BLOCKED
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-REQUIRED-MARKER-DELETED
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKER-ORPHANED
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-MISSING-MARKER
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-DUPLICATE-MARKER
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-COMPLETE
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-INDEX-NOT-WORKTREE
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-HISTORICAL-GAPS
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-TOUCHED-LINES-CHECKED
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKDOWN-FENCE-EXEMPT
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKDOWN-FENCE-BOUNDARY
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-NON-SDLC-CONSUMER
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-COMMIT-ALL
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-PARTIAL-COMMIT
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-LINKED-WORKTREE
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-RESPONSE-SCHEMA-V3
+          target: tests/precommit-trace-enforcement.test.ts in the WI-0059 worktree
+          command: yarn build && npx vitest run tests/precommit-trace-enforcement.test.ts
+          status: passed
+          result: 20 tests passed. With src/ and scripts/ restored to the baseline and dist rebuilt, 17 of 20 fail; the three that pass are the positive controls VALID-MARKER-COMMIT, TRANSITION-COMPLETE, and HISTORICAL-GAPS, which expect commits to succeed.
+        - id: WI-0059-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-CONSUMER-LIVE-AUDIT
+          target: /home/michael/src/github/llm (ef4c4b9) and /home/michael/src/github/nodejs-common (f642931), read-only, plus temporary clones
+          command: node <worktree>/bin/cli.js hook precommit testCase --json
+          status: passed
+          result: "Both repositories were clean with nothing staged; the check reported v3, valid, no findings, exit 0; HEAD and status were unchanged afterwards. Both have test-strategy tasks (37 and 10 candidate records), so the check is active there. In temporary clones, appending a newline to every marker file (6 in llm, 10 in nodejs-common) and staging them exits 0. A full sweep on an orphan branch of each clone (every marker added, every task record added) finds no undefined, duplicate, or malformed markers, and REQUIRED_MARKER_MISSING only for already-complete historical tasks: llm WI-0015 to WI-0020 and WI-0024 (30 test cases, implementation and validation tasks) and nodejs-common WI-0011 TC-QUALITY-GATES. Those gaps block nothing unless those tasks transition again."
+        - id: WI-0059-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-QUALITY-GATES
+          target: repository gates and self-checks in the WI-0059 worktree
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0059 --json && node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: Typecheck and build passed; npm run test passed 13 files and 301 tests. The check on this branch's staged implementation (20 added WI-0059 markers, SKILL.md, and edited test files with WI-0013 and WI-0054 legacy duplicates) and on a staged whitespace edit of tests/cli.test.ts exits 0. A full orphan sweep of sdlc master reports only legacy duplicates (WI-0013 in tests/cli.test.ts, WI-0054 in tests/git.test.ts and tests/work-item-new.test.ts) and TC-QUALITY-GATES gaps of complete WI-0047, WI-0048, WI-0053, and WI-0055, none of which blocks an unrelated commit. The WI-0059 transition self-check is recorded in the commit evidence.
+        - id: WI-0059-20000000_EXEC-004
+          type: inspection
+          testCaseRefs:
+            - WI-0059-10000000#test-case/WI-0059-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md sections 6 and 7
+          status: passed
+          result: Section 6 states when the check runs and what it reads, the transition rule, the executionMode exemption, the history scope, the Markdown fence exemption, and the consumer gate; section 7 lists the trace check under pre-commit.
+    limitations:
+      - Planned work items (WI-0042, WI-0044 to WI-0046, WI-0049, WI-0051, WI-0056 to WI-0058) define TC-QUALITY-GATES as executionMode executable without a marker; their implementation transitions will be blocked with REQUIRED_MARKER_MISSING until the case is marked or reclassified as operational (as WI-0050 already does). The remediation text says so.
+      - A merge commit without conflicts runs pre-merge-commit, not pre-commit, so a merged transition is checked only when the merge needs a manual commit; the branch commits themselves were checked.
+      - Commits on a linked worktree branch are checked by the main checkout's dispatcher and built CLI (WI-0053), so this branch's own commits ran the previous hook; the WI-0059 checks were run directly with this branch's CLI.
+      - A task record whose testCaseRefs name a test-strategy task absent from the index is skipped and left to work-item validate.
+      - Moving a marker between files counts as a delete and an add, so a legacy marker moved to another file is checked as new.
+      - Local checks do not establish remote publication or production readiness.

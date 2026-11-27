@@ -456,6 +456,30 @@ A marker correlates a task case to source. It does not prove that the test ran,
 that production behavior is covered, or that the work item is complete. Missing,
 duplicate, stale, or ambiguous markers remain review findings.
 
+The pre-commit hook enforces markers through `sdlc hook precommit testCase`
+(see section 7). It reads the index being committed, never the working tree, and
+blocks the commit with findings and remediation; it never edits files:
+
+- Every marker line the commit adds must name exactly one defined test case and
+  must be the only marker for that test case. Deleting the only marker of a
+  minimum required test case, or removing a test case whose marker remains, is
+  blocked unless the marker and the definition change together.
+- When a staged task record other than a test strategy changes `task.status` to
+  `implemented`, `implemented-unproven`, or `complete` (or is added with one of
+  those statuses), every minimum required test case with
+  `procedure.executionMode: executable` in each test strategy named by its
+  `testCaseRefs` must have exactly one marker. Cases proven by a command run,
+  inspection, or manual step (for example a quality-gate case) must use
+  `operational`, `inspection`, or `manual` instead of `executable`; they need no
+  marker.
+- Only marker occurrences the commit adds or removes, definitions the commit
+  removes, and transitions staged in the commit are checked. Unchanged markers in
+  an edited file and historical work items without test strategies do not block
+  unrelated commits.
+- Lines inside fenced code blocks (```` ``` ```` or `~~~`) of `.md` and
+  `.markdown` files, such as the example above, are documentation, not markers.
+- A repository whose index has no test-strategy task record is not checked.
+
 ## 7. Git hooks and delivery boundaries
 
 Install or refresh the repository-managed wrappers with the one supported
@@ -484,8 +508,11 @@ The important active handlers are:
 
 - **pre-commit** discovers staged work-item paths, validates affected work items,
   and rejects staged changes to existing task-processing records when the current
-  branch is not the selected work item's context branch. Read the emitted report
-  and switch/repair the branch; do not use `--no-verify`.
+  branch is not the selected work item's context branch. When a task record or a
+  line containing `SDLC-TEST-CASE:` is staged, it also runs
+  `sdlc hook precommit testCase` (the test-case trace rules in section 6) and
+  blocks the commit on findings. Read the emitted report and switch/repair the
+  branch or the markers; do not use `--no-verify`.
 - **post-merge** prints a reminder to verify completed work items, calculate the
   release impact, create the annotated release tag only on `main`/`master`, and
   push the primary branch and tag when a remote exists.
