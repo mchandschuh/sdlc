@@ -40,6 +40,16 @@ The short aliases `-h` and `-v` are equivalent to `--help` and `--version`.
 The launcher runs compiled JavaScript from `dist/`; local TypeScript execution
 is available through `yarn dev`.
 
+## Installation
+
+```bash
+node ./scripts/install.mjs --hooks                        # managed git hooks
+node ./scripts/install.mjs --skill ~/.claude/skills/sdlc  # symlink SKILL.md
+```
+
+`--skill <dir>` (or `--skill=<dir>`) creates `<dir>/SKILL.md` as a symlink to
+this repository's `SKILL.md`; see `SKILL.md` §7 for details.
+
 The schema set currently covers:
 
 - work items and work-item assessments;
