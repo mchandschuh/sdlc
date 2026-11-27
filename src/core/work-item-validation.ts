@@ -2,13 +2,14 @@ import { execFile } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { discoverTasks, DiscoveryError, type TaskSummary } from './discovery.js';
 import { validateReference } from './reference.js';
-import { resolveReference, type TaskContext } from './reference-resolution.js';
+import { isPendingResolution, resolveReference, type TaskContext } from './reference-resolution.js';
 import { isTaskOwnedId, isTaskOwnedLocalId, taskOwnedId } from './identifier.js';
 import { validateBranchContext } from './branch-validation.js';
 import { buildDependencyGraph } from './dependency-graph.js';
@@ -38,7 +39,7 @@ export interface WorkItemObjectValidation {
 export interface ReferenceFinding {
   readonly path: string;
   readonly value: string;
-  readonly category: 'syntax' | 'target' | 'context' | 'parse';
+  readonly category: 'syntax' | 'target' | 'context' | 'parse' | 'pending';
   readonly syntaxValid: boolean;
   readonly resolved: boolean;
   readonly reason: string;
@@ -70,6 +71,7 @@ export interface WorkItemValidationReport {
   readonly validReferenceCount?: number;
   readonly invalidReferenceCount?: number;
   readonly unresolvedReferenceCount?: number;
+  readonly pendingReferenceCount?: number;
   readonly references?: readonly ReferenceFinding[];
   readonly branch: {
     readonly currentBranch: string | null;
@@ -301,6 +303,20 @@ async function validateDocument(schemaRoot: string, schemaPath: string, document
   }
 }
 
+/**
+ * Validate a JSON value against a schema in the package schema registry, returning the
+ * validator's findings (empty when the value conforms).
+ */
+export async function validateAgainstSchema(schemaPath: string, value: unknown, schemaRoot = packageRoot): Promise<string[]> {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'sdlc-schema-document-'));
+  try {
+    const documentPath = await writeJson(temporaryDirectory, 'document.json', value);
+    return await validateDocument(join(schemaRoot, 'schemas'), schemaPath, documentPath, temporaryDirectory);
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+}
+
 async function writeJson(directory: string, name: string, value: unknown): Promise<string> {
   const path = join(directory, name);
   await writeFile(path, JSON.stringify(value, null, 2));
@@ -360,6 +376,18 @@ async function discoverReferenceFindings(repositoryRoot: string, schemaRoot: str
         return;
       }
       const resolved = await resolveReference(repositoryRoot, schemaRoot, current, 1, taskContext);
+      if (isPendingResolution(resolved)) {
+        findings.push({
+          path: currentPath,
+          value: current,
+          category: 'pending',
+          syntaxValid: true,
+          resolved: false,
+          reason: resolved.findings.join(' '),
+          remediation: 'No action required: the target is declared but its lifecycle status does not require it yet.',
+        });
+        return;
+      }
       if (!resolved.valid) {
         const context = taskContext ? ` in ${taskContext.taskUid}` : '';
         findings.push({
@@ -394,6 +422,11 @@ async function discoverReferenceFindings(repositoryRoot: string, schemaRoot: str
   };
   await visit(value, path);
   return findings;
+}
+
+/** Unresolved references that fail validation; pending targets are not failures. */
+function isReferenceFailure(finding: ReferenceFinding): boolean {
+  return !finding.resolved && finding.category !== 'pending';
 }
 
 function remediationForSchema(schemaPath: string, objectPath: string): string {
@@ -454,7 +487,7 @@ async function validateTask(repositoryRoot: string, schemaRoot: string, temporar
   };
   const referenceFindings = await discoverReferenceFindings(repositoryRoot, schemaRoot, document, '$', taskContext);
   const identifierFindings = discoverIdentifierFindings(document, '$', task.taskUid).filter((finding) => !isTaskOwnedId(finding.value));
-  const referenceErrors = referenceFindings.filter((finding) => !finding.resolved);
+  const referenceErrors = referenceFindings.filter(isReferenceFailure);
   const schemaFindings = findings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(relativeTaskSchema, task.path)}`);
   const workItemPrefix = `.docs/work-items/${workItemId}/`;
   const taskPath = task.path.startsWith(workItemPrefix) ? task.path.slice(workItemPrefix.length) : task.path;
@@ -505,13 +538,13 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
       path: `.docs/work-items/${workItemId}/work-item.json`,
       ...workItemIdentity,
       objectType: 'work-item',
-      valid: workItemFindings.length === 0 && workItemReferenceFindings.every((finding) => finding.resolved) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0,
-      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings],
+      valid: workItemFindings.length === 0 && !workItemReferenceFindings.some(isReferenceFailure) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0,
+      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings],
       schemaFindings: [...workItemFindings, ...versionFindings],
       referenceFindings: workItemReferenceFindings,
       remediation: [
         ...workItemFindings.map(() => remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)),
-        ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => finding.remediation),
+        ...workItemReferenceFindings.filter(isReferenceFailure).map((finding) => finding.remediation),
         ...(branchPolicyApplies ? branchFindings.map(() => `Switch to the declared merge target or context branch, or run sdlc work-item start --work-item ${workItemId} from the merge target.`) : []),
         ...versionFindings.map(() => `Add versionSuggestion with impact, rationale, and disclaimer to ${workItemRepositoryPath}, then rerun validation.`),
         ...dependencyValidation.remediation,
@@ -559,7 +592,7 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
     const validObjectCount = objects.filter((object) => object.valid).length;
     const findings = objects.flatMap((object) => object.findings);
     const references = objects.flatMap((object) => object.referenceFindings ?? []);
-    const referenceErrors = references.filter((reference) => !reference.resolved);
+    const referenceErrors = references.filter(isReferenceFailure);
     return {
       schema: WORK_ITEM_VALIDATION_SCHEMA,
       workItemId,
@@ -575,6 +608,7 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
       validReferenceCount: references.filter((reference) => reference.resolved).length,
       invalidReferenceCount: references.filter((reference) => !reference.syntaxValid).length,
       unresolvedReferenceCount: referenceErrors.length,
+      pendingReferenceCount: references.filter((reference) => reference.category === 'pending').length,
       references,
       branch: {
         currentBranch: branchReport.currentBranch,
