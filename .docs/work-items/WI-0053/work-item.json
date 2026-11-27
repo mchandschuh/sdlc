@@ -1,0 +1,164 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0053",
+  "status": "planned",
+  "title": "BUG: install.mjs hooks resolve sdlc scripts from the target repository instead of the script directory",
+  "type": "bug",
+  "objective": "Make scripts/install.mjs and scripts/git_hooks.mjs locate sdlc-owned files (git_hooks.mjs, bin/cli.js) from the running script directory via import.meta.dirname, so hooks installed into other repositories execute correctly, while repository data remains relative to the consumer repository.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0053-script-relative-hook-paths",
+      "created": false,
+      "rationale": "Isolates the installer and dispatcher path-resolution bugfix from master until tests and validation pass."
+    }
+  },
+  "baseline": "b225b9ff8a35b3b577a6586d837139259efd635b",
+  "sourceWorkItem": ".docs/work-items/WI-0052/work-item.json",
+  "request": {
+    "source": "conversation",
+    "text": "BUG: scripts/install.mjs is intended to be run from other repositories to install the sdlc-managed Git hooks there,\nbut it assumes the sdlc scripts live in the repository being installed into. `managedBlock` writes\n`node \"<target-repo-root>/scripts/git_hooks.mjs\" dispatch ...` into every hook, where the root is derived from the\ncurrent working directory (`git rev-parse --show-toplevel`). When run from another repository, every installed hook\nreferences a dispatcher that does not exist there and fails. `scripts/git_hooks.mjs` repeats the assumption by spawning\n`<target-repo-root>/bin/cli.js` for pre-commit work-item validation. Remove the assumption: resolve sdlc-owned files\n(git_hooks.mjs, bin/cli.js) from the running script's own directory using a Node.js mechanism (import.meta.dirname)\nrather than cwd or the ~/.sdlc/config.json repositoryDirectory value, while repository data stays relative to the\ntarget repository.",
+    "sha256": "1eb78eee142436e627f051f0782e78abb86eab40eb8cff182a91c9985894b3d9"
+  },
+  "scope": [
+    {
+      "name": "installer-wrapper-path",
+      "description": "Change managedBlock in scripts/install.mjs to reference resolve(import.meta.dirname, 'git_hooks.mjs') instead of resolve(root, 'scripts/git_hooks.mjs').",
+      "reason": "This is the primary defect that breaks every hook installed into a consumer repository."
+    },
+    {
+      "name": "dispatcher-cli-path",
+      "description": "Change the pre-commit CLI path in scripts/git_hooks.mjs to resolve(import.meta.dirname, '..', 'bin/cli.js') while keeping data paths rooted at the consumer repository.",
+      "reason": "The same cwd assumption prevents work-item validation in consumer repositories."
+    },
+    {
+      "name": "foreign-repository-tests",
+      "description": "Add tests that install from an sdlc fixture into a separate consumer repository and execute the installed hooks there.",
+      "reason": "Existing tests co-locate the installer and the consumer repository, which masks the defect."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "config-based-resolution",
+      "description": "Do not resolve sdlc paths through ~/.sdlc/config.json repositoryDirectory, environment variables, or PATH lookup.",
+      "reason": "The requested mechanism is script-relative resolution via import.meta.dirname.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-policy-changes",
+      "description": "Do not change which hooks are installed, hook policy, release/tag validation, legacy-block handling, or the --skill installer behavior beyond what path resolution requires.",
+      "reason": "The work item is a bounded path-resolution bugfix.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0053_REQ_001",
+        "name": "hook-wrapper-dispatcher-path",
+        "description": "scripts/install.mjs must write managed hook wrappers whose dispatcher command references the absolute path of the git_hooks.mjs that sits beside the running install.mjs, resolved with import.meta.dirname, rather than `<target-repository-root>/scripts/git_hooks.mjs`.",
+        "reason": "The installer is run from consumer repositories that do not contain sdlc scripts; a cwd-derived dispatcher path makes every installed hook fail with MODULE_NOT_FOUND and block Git operations.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0053_REQ_001_AC_001",
+            "description": "Running `node <sdlc>/scripts/install.mjs --hooks` with cwd inside a separate repository X writes every hook in ALL_GIT_HOOKS to X's hooks directory with a managed block whose node command references exactly `<sdlc>/scripts/git_hooks.mjs`."
+          },
+          {
+            "id": "WI-0053_REQ_001_AC_002",
+            "description": "The hooks installed into X execute without module-resolution errors: a pass-through hook (for example commit-msg or post-merge) invoked in X exits 0 and a normal `git commit` in X with no staged work items succeeds."
+          },
+          {
+            "id": "WI-0053_REQ_001_AC_003",
+            "description": "Re-running the fixed installer in X replaces a previously installed managed block that referenced `<X>/scripts/git_hooks.mjs`, remains idempotent across repeated runs, and preserves unmanaged hook content and legacy-block removal behavior."
+          }
+        ]
+      },
+      {
+        "id": "WI-0053_REQ_002",
+        "name": "dispatcher-cli-resolution",
+        "description": "scripts/git_hooks.mjs must resolve the sdlc CLI (`bin/cli.js`) relative to its own directory (import.meta.dirname/..), while continuing to resolve repository data (.docs/work-items, package.json, Git state, hook cwd) relative to the consumer repository root derived from cwd.",
+        "reason": "The pre-commit work-item validation spawns `<consumer-root>/bin/cli.js`, which does not exist outside the sdlc repository, so work-item validation cannot run from consumer repositories.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0053_REQ_002_AC_001",
+            "description": "A pre-commit in repository X with a staged `.docs/work-items/<id>/work-item.json` spawns `<sdlc>/bin/cli.js work-item validate --work-item <id> --json` with cwd set to X's repository root."
+          },
+          {
+            "id": "WI-0053_REQ_002_AC_002",
+            "description": "Work-item, package.json, tag, and diff reads performed by the dispatcher in X use X's repository root and never read the sdlc repository's own .docs or package.json."
+          },
+          {
+            "id": "WI-0053_REQ_002_AC_003",
+            "description": "If the resolved sdlc CLI is missing or exits non-zero, pre-commit fails closed with a message that names the work item, and the commit is blocked."
+          }
+        ]
+      },
+      {
+        "id": "WI-0053_REQ_003",
+        "name": "cwd-and-config-independence",
+        "description": "Resolution of sdlc-owned files must depend only on the running script's location; it must not depend on the invocation path form, the cwd subdirectory, environment variables, or the ~/.sdlc/config.json repositoryDirectory value.",
+        "reason": "import.meta.dirname is the intended deterministic mechanism; configuration-based discovery is indirect and can drift from the script actually being executed.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0053_REQ_003_AC_001",
+            "description": "Installing via an absolute path, via a relative path (for example `node ../sdlc/scripts/install.mjs --hooks`), and from a subdirectory of X produces byte-identical managed blocks."
+          },
+          {
+            "id": "WI-0053_REQ_003_AC_002",
+            "description": "Installer and dispatcher behavior is unchanged when ~/.sdlc/config.json is absent or contains a repositoryDirectory value pointing at an unrelated directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0053_REQ_004",
+        "name": "self-hosted-regression-and-gates",
+        "description": "Behavior when the installer runs inside the sdlc repository itself must remain unchanged, and repository quality gates must pass with focused coverage for the foreign-repository case.",
+        "reason": "The sdlc repository installs its own hooks with the same installer; the fix must not regress existing hook, release, or SKILL.md installation behavior.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0053_REQ_004_AC_001",
+            "description": "Existing tests in tests/git-hooks.test.ts and tests/install-skill.test.ts pass, and new tests exercise installation and hook execution from a separate repository fixture."
+          },
+          {
+            "id": "WI-0053_REQ_004_AC_002",
+            "description": "`npm run test`, `yarn typecheck`, and `node ./bin/cli.js work-item validate --work-item WI-0053 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0053/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes incorrect path resolution in the hook installer and dispatcher without changing CLI, schema, or hook-policy contracts.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
