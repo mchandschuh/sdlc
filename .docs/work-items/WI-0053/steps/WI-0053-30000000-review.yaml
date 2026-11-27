@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0053
+taskUid: WI-0053-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0053-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review script-relative hook path resolution
+objective: Critically review the WI-0053 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0053/work-item.json
+    - .docs/work-items/WI-0053/steps/WI-0053-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0053/steps/WI-0053-20000000-implementation.yaml
+    - scripts/install.mjs
+    - scripts/git_hooks.mjs
+    - tests/
+  informational:
+    - SKILL.md
+dependsOn:
+  - WI-0053-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0053/steps/WI-0053-30000000-review.yaml
+  commitSubject: "WI-0053: review(hooks): inspect script-relative path resolution"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0053
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the installer wrapper path, the dispatcher CLI path, the consumer-data boundary, configuration independence, and test traceability of the WI-0053 implementation.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0053-20000000
+      result:
+        ref: WI-0053-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: install.mjs managedBlock references the git_hooks.mjs beside the running installer via import.meta.dirname for every hook, and reinstall replaces stale cwd-derived blocks idempotently while preserving unmanaged content.
+        purpose: Confirm the primary defect is fixed for consumer repositories.
+        required: true
+        evidenceRefs:
+          - WI-0053-20000000#result/implementation
+      - id: CRIT-002
+        statement: git_hooks.mjs spawns the bin/cli.js beside its own scripts directory, every repository-data read stays on the cwd-derived consumer root, and a missing or failing CLI blocks the commit.
+        purpose: Confirm the sdlc-owned versus consumer-data boundary and fail-closed behavior.
+        required: true
+        evidenceRefs:
+          - WI-0053-20000000#result/implementation
+      - id: CRIT-003
+        statement: Resolution does not depend on invocation path form, cwd subdirectory, environment variables, or ~/.sdlc/config.json.
+        purpose: Confirm the requested mechanism is used and no configuration-based discovery was added.
+        required: true
+        evidenceRefs:
+          - WI-0053-20000000#result/implementation
+      - id: CRIT-004
+        statement: Every WI-0053 test case is implemented with a matching SDLC-TEST-CASE marker using temporary repositories, the new tests fail without the production change, existing suites pass unchanged, and no non-goal was implemented.
+        purpose: Verify traceability, regression safety, and scope.
+        required: true
+        evidenceRefs:
+          - WI-0053-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0053-20000000#result/implementation
+        purpose: Inspect the installer, dispatcher, and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0053/steps/WI-0053-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and marker.
+        required: true
+  result: null
