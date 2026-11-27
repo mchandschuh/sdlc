@@ -1,0 +1,121 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0056
+taskUid: WI-0056-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0056-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review live work-item test isolation
+objective: Independently review the WI-0056 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0056/work-item.json
+    - .docs/work-items/WI-0056/steps/WI-0056-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0056/steps/WI-0056-20000000-implementation.yaml
+    - tests/cli.test.ts
+    - tests/git-hooks.test.ts
+    - tests/work-item-dependencies.test.ts
+  informational:
+    - tests/support/test-strategy-fixture.ts
+    - scripts/git_hooks.mjs
+dependsOn:
+  - WI-0056-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0056/steps/WI-0056-30000000-review.yaml
+  commitSubject: "WI-0056: review(tests): inspect live work-item test isolation"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0056
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the inventory rewrite, assertion equivalence and mapping, mutation evidence, guard design and tests, the test-only boundary, and test traceability of the WI-0056 implementation.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0056-20000000
+      result:
+        ref: WI-0056-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Every test of the closed inventory no longer accesses the repository's `.docs/work-items`, no test source builds such a path, no tracked fixture path contains `.docs/work-items`, and the suite passes with the live work items deleted or corrupted.
+        purpose: Verify the request's core requirement over the closed list.
+        required: true
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+      - id: CRIT-002
+        statement: Each rewritten test keeps its title, it.each parameters, SDLC-TEST-CASE marker, and assertions with fixture-derived expected values; C3 asserts the exact seven-example set; B1 and B2 flag injected violations; only the four WI-0038 contract assertions were removed; and the mapping covers the inventory exactly.
+        purpose: Ensure no assertion was weakened or silently dropped.
+        required: true
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+      - id: CRIT-003
+        statement: The mutation sample was run for every category, each rewritten test failed under its mutation and passed after the revert, and no mutation remains in src/ or scripts/.
+        purpose: Verify the rewritten tests still exercise production behavior.
+        required: true
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+      - id: CRIT-004
+        statement: The guard is registered for every test file, derives its root from its own location, detects every listed fs and child-process form, records and fails accesses that callers swallow and accesses at module load, flags nothing allowed, preserves wrapped behavior including promisified execFile, and has no opt-out.
+        purpose: Ensure the guard actually fails the suite and does not disturb other tests.
+        required: true
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+      - id: CRIT-005
+        statement: Only test paths, vitest.config.ts, and WI-0056 records changed; the resolve-only tests are unchanged; every WI-0056 test case is implemented or recorded with a matching SDLC-TEST-CASE marker; conflicts with WI-0042, WI-0050, WI-0051, and WI-0058 are reported; and no non-goal was implemented.
+        purpose: Verify scope, traceability, and merge safety.
+        required: true
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0056-20000000#result/implementation
+        purpose: Inspect the guard, configuration, fixture helper, fixtures, and test rewrites.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0056/steps/WI-0056-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and marker.
+        required: true
+  result: null
