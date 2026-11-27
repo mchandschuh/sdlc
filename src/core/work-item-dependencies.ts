@@ -4,7 +4,7 @@ import type { ReferenceFinding } from './work-item-validation.js';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 
 export interface WorkItemDependencyValidation {
-  /** One reference entry per resolvable-form `dependsOn` entry other than a self entry, at `$.dependsOn[<index>]`. */
+  /** One target reference per well-formed `dependsOn` entry, at `$.dependsOn[<index>]`. */
   readonly references: readonly ReferenceFinding[];
   /** Work-item findings prefixed with `Dependency policy:`. */
   readonly findings: readonly string[];
@@ -38,9 +38,11 @@ function unresolvedReason(resolved: ReferenceResolutionReport, workItemId: strin
  *
  * Each declared entry is resolved once through the repository reference resolver and must resolve to the
  * work-item.json definition of a different work item. Declared dependencies are then traversed depth-first
- * from the validated work item; every dependency record is read at most once, every record that cannot be
- * read beyond the first level is reported once, and every cycle reachable from the validated work item is
- * reported once with its ordered path. Only declared `dependsOn` entries are edges.
+ * from the validated work item; every dependency record is read at most once, and every record that cannot be
+ * read beyond the first level is reported once. Each cycle closed by a depth-first back edge is reported once
+ * with its ordered path, so any cyclic dependency reachable from the validated work item yields at least one
+ * cycle finding; elementary cycles that share edges with a reported cycle are not all enumerated. Only
+ * declared `dependsOn` entries are edges.
  */
 export async function validateWorkItemDependencies(
   repositoryRoot: string,
@@ -71,13 +73,11 @@ export async function validateWorkItemDependencies(
     const entry = rootDependsOn[index];
     if (typeof entry !== 'string' || !WORK_ITEM_ID.test(entry)) continue;
     const path = `$.dependsOn[${index}]`;
-    if (entry === workItemId) {
-      if (!selfReported) {
-        findings.push(`Dependency policy: ${path}: ${workItemId} declares a dependency on itself.`);
-        remediation.push(`Remove ${workItemId} from the dependsOn array of .docs/work-items/${workItemId}/work-item.json.`);
-        selfReported = true;
-      }
-      continue;
+    if (entry === workItemId && !selfReported) {
+      // Reported once as a self dependency; the entry is still resolved and listed below, and is never a cycle edge.
+      findings.push(`Dependency policy: ${path}: ${workItemId} declares a dependency on itself.`);
+      remediation.push(`Remove ${workItemId} from the dependsOn array of .docs/work-items/${workItemId}/work-item.json.`);
+      selfReported = true;
     }
     const resolved = await resolve(entry);
     const ok = isWorkItemDefinition(resolved, entry);

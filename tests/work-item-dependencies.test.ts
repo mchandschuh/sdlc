@@ -191,6 +191,8 @@ describe('work-item dependsOn validation', { timeout: 60_000 }, () => {
     expect(findings[0]).toMatch(/^Dependency policy: .*WI-0001 declares a dependency on itself/u);
     expect(cycleFindings(report)).toEqual([]);
     expect(report.findings).toEqual(findings);
+    // The self entry still resolves, so it is listed as a resolved target reference.
+    expect(dependencyReferences(report)).toEqual([expect.objectContaining({ path: '$.dependsOn[0]', value: 'WI-0001', category: 'target', resolved: true })]);
   });
 
   it('WI-0055-10000000_TC-DIRECT-CYCLES reports two-item and three-item cycles with their paths', async () => {
@@ -262,7 +264,7 @@ describe('work-item dependsOn validation', { timeout: 60_000 }, () => {
     expect(section).toMatch(/never infer one from work-item identifiers/u);
     expect(section).toContain('`$.dependsOn[<index>]`');
     expect(section).toContain('self-dependency finding');
-    expect(section).toMatch(/every cycle reachable from it is a `Dependency policy:` finding/u);
+    expect(section).toMatch(/a dependency cycle reachable from it is a `Dependency policy:`\n\s*finding with the ordered cycle path/u);
     expect(section).toMatch(/does not yet compute an order across\nwork items/u);
   });
 
