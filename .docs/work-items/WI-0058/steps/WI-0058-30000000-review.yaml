@@ -4,7 +4,7 @@ taskUid: WI-0058-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0058-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review parse-failure handler fix
 objective: Independently review the WI-0058 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,87 @@ task:
         ref: .docs/work-items/WI-0058/steps/WI-0058-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: The WI-0058 implementation guards every handler registration path with the parse-failure flag through one invokeHandler function, leaves exit codes, messages, help, and version unchanged, and implements all 15 strategy test cases with matching trace markers in a new test file using generated fixtures only. No required findings.
+    actor:
+      id: code-review-agent
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: The diff routes the parameterized, nested, root-command, and flat group child handlers through invokeHandler, which returns before calling the handler when the path's flag is set; the remaining yargs handlers (group nodes and collection children) are no-ops. RUNNER-SHAPES-REJECT and RUNNER-SHAPES-VALID cover all four paths with unknown option, extra positional, missing required option, and invalid choice, and the fail-without-change run shows 14 of 28 tests failing on the old runner.
+        evidenceRefs:
+          - WI-0058-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: Mutating-command tests snapshot master, HEAD, every ref, status --porcelain --ignored, and the SHA-256 of every file outside .git, and assert equality for unknown options, extra positionals, missing or empty title, and duplicated options; positive controls commit, switch branch, and rewrite files. A fresh-process run of bin/cli.js in a new repository confirmed `work-item new --title x --bogus` exits 1 with no commit. Read-only commands now print only the parse error.
+        evidenceRefs:
+          - WI-0058-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: EXIT-CODES-UNCHANGED encodes the baseline table recorded before the change (1 for matched non-hook commands; 2 for unmatched, parameterized, and hook invocations) and passes on both the old and new runner; HELP-AND-VERSION and UNKNOWN-SUBCOMMANDS pass. The exit-code selection code is untouched.
+        evidenceRefs:
+          - WI-0058-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: The marker set in tests/cli-parse-failure.test.ts equals the strategy's minimumRequiredTestCaseRefs (15 ids, one marker each, no WI-0058 markers elsewhere). The branch changes only the owned paths plus the work-item and task records; src/cli/commands/, src/core/, and every existing test file are untouched; no test reads .docs/work-items. Gates pass (281 tests).
+        evidenceRefs:
+          - WI-0058-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0058-30000000_FIND-001"
+          - "#finding/WI-0058-30000000_FIND-002"
+    findings:
+      - id: WI-0058-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: The TC-QUALITY-GATES test checks only that no WI-0058 commit touches the protected test files; the typecheck, build, test, and validation gates themselves are evidenced by the recorded EXEC-003 run, not by the test.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli-parse-failure.test.ts
+        evidenceRefs:
+          - WI-0058-20000000#result/implementation
+      - id: WI-0058-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: TC-READ-ONLY-VALID asserts schema identifiers for work-item next and repository info by prefix only; a narrower identifier would make the regression check stricter.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli-parse-failure.test.ts
+        evidenceRefs:
+          - WI-0058-20000000#result/implementation
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0058-20000000#result/implementation
+        claim: The runner diff adds invokeHandler and routes four handler paths through it without changing fail(), message normalization, usage suppression, or exit-code selection; the new test file holds all 15 markers.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0058-20000000#result/implementation
+        claim: Typecheck, build, and 281 tests passed; 14 of 28 new tests fail without the runner change; a fresh-process bin/cli.js run reproduces the fix.
+        tier: cli-audit
+        source: host
+    limitations:
+      - The review was a separate pass by the implementing agent, not an independent reviewer.
+      - Option values that yargs accepts (for example --json=notabool) were not reviewed, as they are a WI-0058 non-goal.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0058-30000000_EXEC-REVIEW
+      status: succeeded
+      startedAt: "2026-11-27T22:10:00Z"
+      finishedAt: "2026-11-27T22:20:00Z"

@@ -65,6 +65,32 @@ function deepestMatchingCommand(commands: readonly SdlcCommandModule[], args: re
     .sort((left, right) => right.command.split(/\s+/u).length - left.command.split(/\s+/u).length)[0];
 }
 
+/**
+ * Invoke one command handler unless argument parsing failed. Returns the handler's exit code, 1 when it throws,
+ * and undefined when it was skipped or returned no code.
+ */
+async function invokeHandler(
+  command: SdlcCommandModule,
+  argv: ArgumentsCamelCase<Record<string, unknown>>,
+  parseFailed: () => boolean,
+): Promise<number | undefined> {
+  if (parseFailed()) return undefined;
+  try {
+    const result = await command.handler(argv);
+    return typeof result === 'number' ? result : undefined;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'Command failed');
+    return 1;
+  }
+}
+
+/**
+ * Run the discovered command that matches `args`.
+ *
+ * yargs reports parse failures (unknown options, extra positionals, missing required options, invalid choices)
+ * through `fail()` and still invokes the matched handler afterwards, so every registration path below checks
+ * its parse-failure flag first: a handler never runs, and never mutates anything, after a parse failure.
+ */
 export async function runDiscoveredCommands(
   args: readonly string[],
   moduleUrl: string,
@@ -126,13 +152,7 @@ export async function runDiscoveredCommands(
       parameterizedCommand.describe,
       parameterizedCommand.builder as any,
       async (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
-        try {
-          const result = await parameterizedCommand.handler(argv);
-          if (typeof result === 'number') parameterizedExitCode = result;
-        } catch (error) {
-          console.error(error instanceof Error ? error.message : 'Command failed');
-          parameterizedExitCode = 1;
-        }
+        parameterizedExitCode = await invokeHandler(parameterizedCommand, argv, () => parameterizedParseFailed) ?? parameterizedExitCode;
       },
     );
     await parameterizedParser.parseAsync();
@@ -149,16 +169,8 @@ export async function runDiscoveredCommands(
     const nested = groupCommands.some((command) => !command.command.includes('<') && command.command.split(/\s+/u).length > 2);
     if (nested) {
       // Nested groups (for example `hook precommit testCase`) register one yargs command per path token.
-      // Their handlers never run after a parse failure.
       registerCommandNode(parser, commandTree(group, groupCommands), async (module, argv) => {
-        if (parseFailed) return;
-        try {
-          const result = await module.handler(argv);
-          if (typeof result === 'number') exitCode = result;
-        } catch (error) {
-          console.error(error instanceof Error ? error.message : 'Command failed');
-          exitCode = 1;
-        }
+        exitCode = await invokeHandler(module, argv, () => parseFailed) ?? exitCode;
       });
       continue;
     }
@@ -169,13 +181,7 @@ export async function runDiscoveredCommands(
         rootCommand.describe,
         rootCommand.builder as any,
         async (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
-          try {
-            const result = await rootCommand.handler(argv);
-            if (typeof result === 'number') exitCode = result;
-          } catch (error) {
-            console.error(error instanceof Error ? error.message : 'Command failed');
-            exitCode = 1;
-          }
+          exitCode = await invokeHandler(rootCommand, argv, () => parseFailed) ?? exitCode;
         },
       );
       continue;
@@ -203,13 +209,7 @@ export async function runDiscoveredCommands(
             command.describe,
             (childArgv) => command.builder(childArgv).showHelpOnFail(false),
             async (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
-              try {
-                const result = await command.handler(argv);
-                if (typeof result === 'number') exitCode = result;
-              } catch (error) {
-                console.error(error instanceof Error ? error.message : 'Command failed');
-                exitCode = 1;
-              }
+              exitCode = await invokeHandler(command, argv, () => parseFailed) ?? exitCode;
             },
           );
         }

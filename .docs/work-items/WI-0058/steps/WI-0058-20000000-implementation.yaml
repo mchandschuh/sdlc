@@ -4,7 +4,7 @@ taskUid: WI-0058-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Skip command handlers after argument parse failures
 objective: Guard every handler registration path in src/cli/command-runner.ts with the parse-failure flag, keep exit codes, messages, help, and version unchanged, and implement every WI-0058 test case in a new test file.
 references:
@@ -70,7 +70,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -164,4 +164,116 @@ task:
       - "Add tests/cli-parse-failure.test.ts with the FIX-SYNTHETIC-COMMANDS, FIX-MUTATION-REPO, and FIX-STATE-SNAPSHOT fixtures generated in code. Add one test per test case, each marked `// SDLC-TEST-CASE: <canonical id>` with the canonical WI-0058-10000000_TC-* identifier. Call main() from src/cli/main.ts with process.chdir into the fixture, and capture console.log and console.error."
       - Run the new tests against the unchanged runner and record which fail (the fail-without-change check). TC-RUNNER-SHAPES-REJECT, TC-NEW-REPORTED-REPRO, TC-MUTATING-UNKNOWN-OPTION, TC-MUTATING-EXTRA-POSITIONAL, and TC-READ-ONLY-PARSE-FAILURES are expected to fail. Then restore the change.
       - Run the gates and confirm that the existing test files are unchanged. Record the results.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Every handler registration path of src/cli/command-runner.ts now invokes its handler through one invokeHandler function that returns without calling the handler when yargs reported a parse failure, so no command runs or mutates after an unknown option, extra positional, missing required option, or invalid choice; tests/cli-parse-failure.test.ts implements every WI-0058 test case.
+      changes:
+        - id: WI-0058-20000000_CHANGE-001
+          type: production-code
+          summary: Added invokeHandler(command, argv, parseFailed) to src/cli/command-runner.ts and routed the parameterized, nested group, root command, and flat group child handlers through it. It skips the handler when the path's parse-failure flag is set (parseFailed, or parameterizedParseFailed for the parameterized parser), returns the handler's numeric exit code, and keeps the existing behavior of printing a thrown error and returning 1. The fail() callbacks, message normalization, usage suppression, and exit-code selection are unchanged.
+          objectiveRefs: [WI-0058-20000000_OBJ-001, WI-0058-20000000_OBJ-002, WI-0058-20000000_OBJ-003, WI-0058-20000000_OBJ-004]
+          paths: [src/cli/command-runner.ts]
+        - id: WI-0058-20000000_CHANGE-002
+          type: test-code
+          summary: Added tests/cli-parse-failure.test.ts with the FIX-SYNTHETIC-COMMANDS (temporary ESM command modules for solo, alpha run, beta one two, gamma <item> list), FIX-MUTATION-REPO, and FIX-STATE-SNAPSHOT fixtures generated in code, and one SDLC-TEST-CASE-marked test per strategy test case (it.each for per-shape and per-command cases). No existing test file was modified and no test reads the repository's .docs/work-items data.
+          objectiveRefs: [WI-0058-20000000_OBJ-001, WI-0058-20000000_OBJ-002, WI-0058-20000000_OBJ-003, WI-0058-20000000_OBJ-004]
+          paths: [tests/cli-parse-failure.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-RUNNER-SHAPES-REJECT
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-RUNNER-SHAPES-REJECT skips the %s handler after every parse failure"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-RUNNER-SHAPES-REJECT"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-RUNNER-SHAPES-VALID
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-RUNNER-SHAPES-VALID runs the %s handler exactly once for valid input"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-RUNNER-SHAPES-VALID"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-NEW-REPORTED-REPRO
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-NEW-REPORTED-REPRO rejects work-item new --title x --bogus without committing"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-NEW-REPORTED-REPRO"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-MUTATING-UNKNOWN-OPTION
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-MUTATING-UNKNOWN-OPTION rejects %s without mutation"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-MUTATING-UNKNOWN-OPTION"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-MUTATING-EXTRA-POSITIONAL
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-MUTATING-EXTRA-POSITIONAL rejects %s without mutation"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-MUTATING-EXTRA-POSITIONAL"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL mutates with the same invocations minus the invalid token"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE rejects a missing or empty title without mutation"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-DUPLICATE-OPTIONS
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-DUPLICATE-OPTIONS rejects duplicated single-valued options without mutation"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-DUPLICATE-OPTIONS"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-READ-ONLY-PARSE-FAILURES
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-READ-ONLY-PARSE-FAILURES prints only the parse error"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-READ-ONLY-PARSE-FAILURES"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-READ-ONLY-VALID
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-READ-ONLY-VALID keeps valid read-only output and baseline exit codes"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-READ-ONLY-VALID"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-HANDLER-VALUE-REJECTIONS
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-HANDLER-VALUE-REJECTIONS keeps handler-level value rejections"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-HANDLER-VALUE-REJECTIONS"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-UNKNOWN-SUBCOMMANDS
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-UNKNOWN-SUBCOMMANDS rejects unknown subcommands without running a handler"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-UNKNOWN-SUBCOMMANDS"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-EXIT-CODES-UNCHANGED
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-EXIT-CODES-UNCHANGED preserves every baseline exit code and first error line"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-EXIT-CODES-UNCHANGED"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-HELP-AND-VERSION
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-HELP-AND-VERSION keeps help and version working without running a handler"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-HELP-AND-VERSION"
+        - testCaseRef: WI-0058-10000000#test-case/WI-0058-10000000_TC-QUALITY-GATES
+          path: tests/cli-parse-failure.test.ts
+          selector: "WI-0058-10000000_TC-QUALITY-GATES leaves the existing regression test files untouched by WI-0058 commits"
+          traceMarker: "SDLC-TEST-CASE: WI-0058-10000000_TC-QUALITY-GATES"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0058-20000000_OBJ-001, WI-0058-20000000_OBJ-002, WI-0058-20000000_OBJ-003, WI-0058-20000000_OBJ-004]
+      tests:
+        - id: WI-0058-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-EXIT-CODES-UNCHANGED
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL
+          target: Baseline table recorded with the unchanged runner at 909e504 in temporary repositories outside the worktree
+          command: npx tsx <probe>.mts <worktree> '<invocation list>' with src/cli/command-runner.ts unchanged
+          status: passed
+          result: "Baseline confirmed the defect: work-item new --title t --bogus committed WI-0100, work-item start --work-item WI-0099 --bogus switched to WI-0099-fixture, and ref migrate-work-item-up --work-item WI-0099 extra rewrote files, each then exiting 1; synthetic solo and alpha run handlers ran even for a missing required option. Recorded exit codes and first stderr lines: work-item new --title x --bogus, stat extra, task list WI-0001 exit 1; --bogus, work-item --bogus, work-item bogus-sub, task bogus, hook bogus, hook precommit --bogus, hook precommit testCase --bogus exit 2; gamma x list --name n --bogus exits 2 with Unknown argument: bogus. The test encodes this table."
+        - id: WI-0058-20000000_EXEC-002
+          type: unit
+          testCaseRefs:
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-RUNNER-SHAPES-REJECT
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-NEW-REPORTED-REPRO
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-MUTATING-UNKNOWN-OPTION
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-MUTATING-EXTRA-POSITIONAL
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-READ-ONLY-PARSE-FAILURES
+          target: tests/cli-parse-failure.test.ts against the unchanged runner
+          command: git stash push -- src/cli/command-runner.ts && npx vitest run tests/cli-parse-failure.test.ts; git stash pop
+          status: passed
+          result: "Fail-without-change check passed: 14 of 28 tests failed without the runner change, exactly the cases expected to fail (RUNNER-SHAPES-REJECT for the root, flat child, and parameterized paths; NEW-REPORTED-REPRO; all five MUTATING-UNKNOWN-OPTION and four MUTATING-EXTRA-POSITIONAL cases; READ-ONLY-PARSE-FAILURES). The nested-path REJECT case, positive controls, and baseline pins passed, as expected, because WI-0047 already guarded the nested path. With the change all 28 passed."
+        - id: WI-0058-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0058-10000000#test-case/WI-0058-10000000_TC-QUALITY-GATES
+          target: Repository gates in the WI-0058 worktree after the final runner edit
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0058 --json
+          status: passed
+          result: "Typecheck and build passed; npm run test passed 12 files and 281 tests (253 existing plus 28 new); no WI-0058 commit touches tests/cli.test.ts, tests/work-item-new.test.ts, or tests/hook-precommit-test-case.test.ts."
+    limitations:
+      - Option value validation that yargs does not report as a parse failure (for example `--json=notabool`, which yargs accepts) is unchanged and remains a non-goal.
+      - The baseline table covers the representative invocations named in the strategy, not every possible argument combination.
+      - work-item new edit does not exist on master (WI-0051 is planned), so it is not among the mutating cases.
