@@ -365,9 +365,10 @@ declaration:
 - an entry naming the validated work item itself is a `Dependency policy:`
   self-dependency finding;
 - declared dependencies are traversed from the validated work item, reading each
-  record once; every cycle reachable from it is a `Dependency policy:` finding
-  with the ordered cycle path, and a deeper dependency record that cannot be read
-  is reported once.
+  record once; a dependency cycle reachable from it is a `Dependency policy:`
+  finding with the ordered cycle path (every cyclic group yields at least one
+  finding, though overlapping cycles are not all listed), and a deeper
+  dependency record that cannot be read is reported once.
 
 Any of these findings makes the work item invalid. Validation does not check
 whether dependencies are complete, and `work-item start`, merges, and hooks do
