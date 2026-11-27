@@ -1,0 +1,227 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0048",
+  "status": "planned",
+  "title": "sdlc hook precommit testCase correlates w/ test-strategy tasks --request",
+  "type": "feature",
+  "objective": "Extend `sdlc hook precommit testCase` so it correlates the staged trace-marker changes from WI-0047 with the test-strategy tasks as staged in the index, reports findings with remedial actions for undefined, ambiguous, duplicated, orphaned, removed-required, and malformed markers, and returns a deterministic status code, while remaining a CLI command that is not wired into the Git hook dispatch.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0048-test-case-correlation",
+      "created": false,
+      "rationale": "Isolates the correlation findings from master until tests and validation pass."
+    }
+  },
+  "baseline": "c0f60d0b6cb967367bb6f8e2d16faf7c0b874b8a",
+  "dependsOn": [
+    "WI-0013",
+    "WI-0047"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "sdlc hook precommit testCase provides a return status code and response indicating findings\nand remedial actions required to ensure an invariant of this system. WI-0047 provides the\nset of added/modified/deleted testCase refs in staged files. This command determines whether\nor not the changes are consistent w/ the declared test-strategy file. we're not currently\nwiring this up with the actual git hooks dispatch script. this is stay as a cli command\nfor testing purposes.",
+    "sha256": "24559d8928f77cc1418c1ce4c4e405c9ad8c80a971f6685555a9c828387e76d7"
+  },
+  "scope": [
+    {
+      "name": "index-definition-lookup",
+      "description": "Read test-strategy task records for the work items named by touched identifiers from the index and index their result.testCases identifiers.",
+      "reason": "Correlation must reflect exactly what the commit will contain."
+    },
+    {
+      "name": "correlation-findings",
+      "description": "Produce TEST_CASE_UNDEFINED, TEST_CASE_AMBIGUOUS, DUPLICATE_MARKER, REQUIRED_MARKER_REMOVED, MARKER_ORPHANED, and MALFORMED_MARKER findings with remediation from the WI-0047 classification.",
+      "reason": "These are the ways staged code and the declared strategy can disagree."
+    },
+    {
+      "name": "report-v2-and-exit-status",
+      "description": "Add the closed cli-hook-precommit-test-case/v2 schema with valid and findings, emit it from the command, and exit 1 when findings exist.",
+      "reason": "A deterministic status code and response are required by the request."
+    },
+    {
+      "name": "correlation-tests",
+      "description": "Add positive and negative tests on temporary repositories for every finding, the index boundary, touched scope, output, and exit codes.",
+      "reason": "Every finding and non-finding must be proven."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "git-hook-dispatch-wiring",
+      "description": "Do not call the command from scripts/git_hooks.mjs or installed hooks.",
+      "reason": "The request keeps it CLI-only; wiring is WI-0059.",
+      "forbiddenFileWrites": [
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "complete-coverage-enforcement",
+      "description": "Do not require every minimum required test case of a strategy to have a marker, and do not check task lifecycle transitions.",
+      "reason": "Complete coverage at task transition is WI-0059; WI-0048 checks the consistency of staged changes only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validation-and-schema-changes",
+      "description": "Do not change work-item validate, the reference resolver, or task and work-item schemas, and do not repair legacy references.",
+      "reason": "Those contracts are owned by WI-0013 and WI-0057.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/core/reference-resolution.ts",
+        "schemas/sdlc-task-test-strategy/",
+        "schemas/work-item/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0048_REQ_001",
+        "name": "marker-definition-correlation",
+        "description": "`sdlc hook precommit testCase` must check that every added or modified trace marker names a test case defined exactly once in `result.testCases` of the test-strategy task whose taskUid is the marker identifier's task prefix, read from that task record as staged in the index.",
+        "reason": "A trace marker that does not resolve to its test-case definition cannot prove the test case is implemented.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0048_REQ_001_AC_001",
+            "description": "Staged markers whose identifiers are each defined once in a staged or committed test-strategy task produce no finding, the report is valid, and the command exits 0."
+          },
+          {
+            "id": "WI-0048_REQ_001_AC_002",
+            "description": "A marker naming a work item with no steps, a task that does not exist, a task whose taskType is not test-strategy, or a test case absent from the task's result.testCases each produces a `TEST_CASE_UNDEFINED` finding with the marker path, line, identifier, and a remediation, the report is invalid, and the command exits 1."
+          },
+          {
+            "id": "WI-0048_REQ_001_AC_003",
+            "description": "A test-case identifier defined more than once in the task's result.testCases produces a `TEST_CASE_AMBIGUOUS` finding for each marker naming it."
+          },
+          {
+            "id": "WI-0048_REQ_001_AC_004",
+            "description": "Definitions are read from the index: a test case added to a staged test-strategy task satisfies a staged marker, while a test case added only in the working tree does not."
+          }
+        ]
+      },
+      {
+        "id": "WI-0048_REQ_002",
+        "name": "marker-uniqueness",
+        "description": "For every test-case identifier named by an added or modified marker, the indexed tree must contain exactly one marker for it; otherwise a `DUPLICATE_MARKER` finding lists every location.",
+        "reason": "A test case must correlate to exactly one test; duplicates make the trace ambiguous.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0048_REQ_002_AC_001",
+            "description": "Two markers for the same identifier in one staged file, and one in a staged file plus one in a committed unchanged file, each produce one `DUPLICATE_MARKER` finding listing all locations sorted by path and line."
+          },
+          {
+            "id": "WI-0048_REQ_002_AC_002",
+            "description": "Duplicate markers for an identifier not touched by the staged changes produce no finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0048_REQ_003",
+        "name": "coverage-preservation",
+        "description": "Staged deletions must not silently remove coverage: a deleted marker whose test case is still defined and listed in `minimumRequiredTestCaseRefs`, with no remaining marker in the index, produces `REQUIRED_MARKER_REMOVED`; a staged test-strategy change that removes a test-case definition while a marker for it remains in the index produces `MARKER_ORPHANED`.",
+        "reason": "Removing a required marker or a still-marked definition makes code and strategy disagree.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0048_REQ_003_AC_001",
+            "description": "Deleting the only marker of a required test case produces `REQUIRED_MARKER_REMOVED` naming the test case, its strategy task, and the deleted location."
+          },
+          {
+            "id": "WI-0048_REQ_003_AC_002",
+            "description": "Moving a marker (deleted in one place, added in another) and deleting a marker together with its test-case definition each produce no finding."
+          },
+          {
+            "id": "WI-0048_REQ_003_AC_003",
+            "description": "Removing a test-case definition from a staged test-strategy task while a marker for it remains in the index produces `MARKER_ORPHANED` for each remaining marker."
+          }
+        ]
+      },
+      {
+        "id": "WI-0048_REQ_004",
+        "name": "malformed-marker-findings",
+        "description": "Every malformed marker reported by WI-0047 must also produce a `MALFORMED_MARKER` finding.",
+        "reason": "A malformed marker is an attempted trace that correlates to nothing.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0048_REQ_004_AC_001",
+            "description": "A staged malformed marker produces one `MALFORMED_MARKER` finding with its path, line, and text, the report is invalid, and the command exits 1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0048_REQ_005",
+        "name": "report-and-exit-contract",
+        "description": "The command must report `valid` and `findings` in a new closed cli-hook-precommit-test-case/v2 response schema, print findings in text form, exit 0 when valid, 1 with findings or outside a repository, and 2 for usage errors, and stay read-only.",
+        "reason": "Callers, and later the hook dispatch (WI-0059), need a deterministic status code and actionable findings.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0048_REQ_005_AC_001",
+            "description": "The v2 schema is closed with descriptions and examples, keeps every v1 property, and adds `valid` and `findings` (code, testCaseId, path, line, message, remediation); every `--json` report validates against it with findings sorted by path, line, code, and identifier."
+          },
+          {
+            "id": "WI-0048_REQ_005_AC_002",
+            "description": "The text form prints the WI-0047 entry lines followed by one `finding <code> ...` line per finding, or `No staged test-case marker changes.` when there are no entries and no findings."
+          },
+          {
+            "id": "WI-0048_REQ_005_AC_003",
+            "description": "Exit codes are 0 for a valid report, 1 for findings, 1 with the resolver message outside a repository, and 2 for missing or unknown subcommands and options; HEAD, the index, and the working tree are unchanged after every invocation."
+          }
+        ]
+      },
+      {
+        "id": "WI-0048_REQ_006",
+        "name": "touched-scope-only",
+        "description": "Only identifiers named by staged added, modified, or deleted markers, and definitions removed by staged test-strategy changes, are checked; unrelated history never produces findings.",
+        "reason": "Legacy work items and untouched files must not block unrelated commits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0048_REQ_006_AC_001",
+            "description": "An undefined or duplicated marker in a committed file that the staged changes do not touch produces no finding, and a staged change with no markers and no test-strategy change is valid."
+          }
+        ]
+      },
+      {
+        "id": "WI-0048_REQ_007",
+        "name": "scope-and-gates",
+        "description": "The change must stay CLI-only and within scope, and repository gates must pass.",
+        "reason": "Wiring into the Git hook dispatch is WI-0059.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0048_REQ_007_AC_001",
+            "description": "The diff writes no file under scripts/ and does not change task or work-item schemas, SKILL.md's marker convention, or `sdlc work-item validate` behavior."
+          },
+          {
+            "id": "WI-0048_REQ_007_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0048 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0048/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds findings, a nonzero exit status, and a v2 response schema to a CLI command that is not yet wired into hooks.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
