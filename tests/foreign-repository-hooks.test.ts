@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from '
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 
 // WI-0053: hooks installed from an sdlc checkout into a separate consumer repository must
@@ -18,6 +18,12 @@ const START = '# >>> sdlc managed hook >>>';
 const END = '# <<< sdlc managed hook <<<';
 const WORK_ITEM_ID = 'WI-0099';
 const WORK_ITEM_PATH = `.docs/work-items/${WORK_ITEM_ID}/work-item.json`;
+const createdParents: string[] = [];
+
+// Fixture teardown: delete every temporary parent created by a test.
+afterEach(async () => {
+  await Promise.all(createdParents.splice(0).map((parent) => rm(parent, { recursive: true, force: true })));
+});
 
 interface Layout {
   readonly parent: string;
@@ -74,6 +80,7 @@ async function writeStubCli(sdlc: string): Promise<void> {
 // different branch) so any read of sdlc data instead of consumer data changes the outcome.
 async function createLayout(): Promise<Layout> {
   const parent = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-foreign-hooks-')));
+  createdParents.push(parent);
   const sdlc = join(parent, 'sdlc-install');
   const consumer = join(parent, 'consumer');
   const home = join(parent, 'home');
