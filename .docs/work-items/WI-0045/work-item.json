@@ -1,0 +1,200 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0045",
+  "status": "planned",
+  "title": "Support CLI work-item/task data indexing",
+  "type": "feature",
+  "objective": "Add read-only `sdlc work-item data --work-item <work-item-id> --path <json-path>` and `sdlc task data --task <task-id> --path <json-path>` commands that select data through exact JSON Pointer-like paths, preserve the selected value for machine consumers, and report invalid or unsafe selections deterministically.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0045-work-item-task-data-indexing",
+      "created": true,
+      "rationale": "The feature adds two user-facing read-only data-selection commands and a shared safe path boundary, so it is isolated on the WI-0045 processing branch."
+    }
+  },
+  "baseline": "0c112aebbb16b52edb1c485025afd58f17d6eaba",
+  "request": {
+    "source": "conversation",
+    "text": "Support cli work-item/task data indexing\n\nSupport sdlc work-item data --path {json path under task object} and sdlc task data --path {json path under task object}",
+    "sha256": "d72b23bac9b1b09b844936862d3d17ac737be1ba18291a76e76f0aac423081d7"
+  },
+  "scope": [
+    {
+      "name": "work-item-data-command",
+      "description": "Add `sdlc work-item data --work-item <work-item-id> --path <json-path>` to read a selected value from the authoritative work-item.json document.",
+      "reason": "Agents and scripts need a stable way to retrieve structured work-item data without parsing terminal summaries or mutating the record."
+    },
+    {
+      "name": "task-data-command",
+      "description": "Add `sdlc task data --task <task-id> --path <json-path>` to read a selected value from the task payload, with paths rooted at the task object's intent or result properties.",
+      "reason": "Task records are envelope documents and consumers need a consistent path boundary that does not expose unrelated envelope traversal or require schema inference."
+    },
+    {
+      "name": "exact-path-indexing",
+      "description": "Implement one deterministic JSON Pointer-like selector supporting absolute property paths and RFC 6901 `~0`/`~1` segment escaping, while preserving objects, arrays, scalars, booleans, and null values.",
+      "reason": "Exact paths make selection reproducible and auditable and prevent arbitrary executable or recursive query behavior."
+    },
+    {
+      "name": "bounded-output-and-errors",
+      "description": "Return selected data without projection or mutation, preserve deterministic source order, and report missing paths, invalid selectors, unknown records, and invalid option combinations with non-zero results.",
+      "reason": "Machine consumers need lossless data and actionable failures rather than silently fabricated or partially selected values."
+    },
+    {
+      "name": "read-only-regression-gates",
+      "description": "Add focused unit and CLI coverage for both command families, path safety, output fidelity, scope isolation, read-only behavior, and existing CLI/reference regressions.",
+      "reason": "The new shared path reader crosses command routing, YAML/JSON loading, and existing reference/indexing behavior."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "arbitrary-jsonpath",
+      "description": "Do not add recursive descent, wildcards, filters, predicates, expressions, eval-based selectors, prototype-sensitive traversal, or arbitrary JSONPath syntax.",
+      "reason": "The requested data boundary must remain deterministic, safe, and easy to validate.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "mutation-or-execution",
+      "description": "Do not write selected values, update work-item or task records, execute tasks, transition lifecycle states, or alter Git metadata while reading data.",
+      "reason": "Data indexing is a read-only query surface and task execution belongs to separate lifecycle commands.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/",
+        ".git/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "remote-and-provider-runtime",
+      "description": "Do not add network access, provider calls, persistence, deployment, credential handling, or remote repository resolution.",
+      "reason": "The feature is local filesystem and CLI behavior only.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*",
+        "credentials/",
+        "secrets/"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*",
+        "credentials/",
+        "secrets/"
+      ]
+    },
+    {
+      "name": "domain-schema-redesign",
+      "description": "Do not redesign work-item or task schemas, infer paths from schema definitions, or replace the existing collection-list and reference-resolution contracts.",
+      "reason": "WI-0045 adds a bounded data projection over existing documents; schema and reference contract changes require separate work items.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0045_REQ_001",
+        "name": "data-command-selection",
+        "description": "The CLI must expose separate work-item and task data commands that require an explicit record selector and a JSON path.",
+        "reason": "Consumers must be able to identify one authoritative document before requesting a value from it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0045_REQ_001_AC_001",
+            "description": "`sdlc work-item data --work-item WI-0045 --path <path>` resolves only the selected work-item.json, and `sdlc task data --task <task-id> --path <path>` resolves only the selected task envelope."
+          },
+          {
+            "id": "WI-0045_REQ_001_AC_002",
+            "description": "Missing selectors, unknown work-item IDs, unknown task IDs, and selectors with duplicate option occurrences return non-zero results with actionable usage or lookup errors."
+          },
+          {
+            "id": "WI-0045_REQ_001_AC_003",
+            "description": "Task data paths are rooted at the task payload's `intent` or `result` boundary and do not require schema inference or an unbounded search across the envelope."
+          }
+        ]
+      },
+      {
+        "id": "WI-0045_REQ_002",
+        "name": "exact-path-value-preservation",
+        "description": "The data commands must resolve exact JSON Pointer-like property paths and return the complete selected value without display projection or type coercion.",
+        "reason": "Structured consumers need lossless values, including nested objects and arrays that are not represented by a human summary.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0045_REQ_002_AC_001",
+            "description": "Absolute paths select top-level and nested object properties using literal property segments, and `~0` and `~1` escapes address keys containing `~` and `/`."
+          },
+          {
+            "id": "WI-0045_REQ_002_AC_002",
+            "description": "Selected objects, arrays, strings, numbers, booleans, and null values are returned with their original shape, nested fields, and array order intact."
+          },
+          {
+            "id": "WI-0045_REQ_002_AC_003",
+            "description": "Repeated reads of the same document and path produce deterministic output and do not invent identifiers, reorder arrays, or omit fields that are not used by a display formatter."
+          }
+        ]
+      },
+      {
+        "id": "WI-0045_REQ_003",
+        "name": "safe-invalid-path-handling",
+        "description": "The selector must reject malformed, unsafe, or unresolved paths rather than evaluating them or returning an unrelated value.",
+        "reason": "A path supplied by an agent or script is untrusted input and must not become executable query syntax or prototype traversal.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0045_REQ_003_AC_001",
+            "description": "Relative paths, empty paths, malformed escape sequences, wildcard segments, recursive descent, predicates, expressions, and prototype-sensitive segments are rejected with non-zero status."
+          },
+          {
+            "id": "WI-0045_REQ_003_AC_002",
+            "description": "A syntactically valid path whose property does not exist returns a deterministic finding naming the requested path and does not return a nearest ancestor or fabricated empty value."
+          },
+          {
+            "id": "WI-0045_REQ_003_AC_003",
+            "description": "A path that reaches a scalar before consuming all segments, or attempts unsupported array indexing/wildcards, fails without throwing an uncaught implementation error."
+          }
+        ]
+      },
+      {
+        "id": "WI-0045_REQ_004",
+        "name": "read-only-scope-isolation",
+        "description": "Data indexing must be read-only and bounded to the selected work-item or task document.",
+        "reason": "Query commands must be safe to invoke repeatedly in automation and must not change neighboring records or repository state.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0045_REQ_004_AC_001",
+            "description": "Successful and failed data reads leave selected document bytes, sibling work-item/task files, Git status, and Git references unchanged."
+          },
+          {
+            "id": "WI-0045_REQ_004_AC_002",
+            "description": "Selecting one work item or task never traverses or returns data from a sibling record, and malformed selected content produces an error rather than fallback data."
+          }
+        ]
+      },
+      {
+        "id": "WI-0045_REQ_005",
+        "name": "test-and-validation-gates",
+        "description": "The implementation must have complete focused coverage and pass repository quality gates before the work item can advance.",
+        "reason": "The feature crosses command discovery, path parsing, JSON/YAML loading, output serialization, and existing CLI behavior.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0045_REQ_005_AC_001",
+            "description": "Focused tests cover both commands, successful nested and scalar selections, escaped keys, empty/null values, ordering, missing and unsafe paths, lookup/option errors, output fidelity, scope isolation, and read-only behavior."
+          },
+          {
+            "id": "WI-0045_REQ_005_AC_002",
+            "description": "The complete typecheck, build, test suite, representative CLI smoke checks, and `sdlc work-item validate --work-item WI-0045` command pass before implementation is considered ready."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0045/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds two backward-compatible read-only CLI data-selection commands and a bounded exact-path indexing behavior without changing existing work-item, task, collection-list, or reference contracts.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final command, output, or selector behavior changes existing consumers incompatibly."
+  }
+}
