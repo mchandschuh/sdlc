@@ -9,7 +9,7 @@ import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 
 const execFileAsync = promisify(execFile);
 // WI-0048 moved the response to v2; the classification fields are unchanged from v1.
-const RESPONSE_SCHEMA = 'sdlc-cli-hook-precommit-test-case/v2/sdlc-cli-hook-precommit-test-case.schema.json';
+const RESPONSE_SCHEMA = 'sdlc-cli-hook-precommit-test-case/v3/sdlc-cli-hook-precommit-test-case.schema.json';
 const temporaryDirectories: string[] = [];
 const originalCwd = process.cwd();
 
@@ -221,7 +221,8 @@ describe('sdlc hook precommit testCase', () => {
     expect(ids(result.added)).toEqual([tc('GOOD')]);
     expect(result.modified).toEqual([]);
     expect(ids(result.deleted)).toEqual([tc('CORRUPT')]);
-    expect(text.code).toBe(1);
+    // WI-0059: the fixture has no test-strategy task record, so the trace check is inactive and reports no finding.
+    expect(text.code).toBe(0);
   });
 
   // SDLC-TEST-CASE: WI-0047-10000000_TC-NON-MARKER-MENTIONS
@@ -345,7 +346,8 @@ describe('sdlc hook precommit testCase', () => {
     expect(ids(result.added)).toEqual([tc('U1'), tc('U2')]);
     expect(result.baseCommit).toBeNull();
     expect([result.modified, result.deleted, result.malformed, result.skipped]).toEqual([[], [], [], []]);
-    expect(text.code).toBe(1);
+    // WI-0059: the fixture has no test-strategy task record, so the trace check is inactive and reports no finding.
+    expect(text.code).toBe(0);
   });
 
   // SDLC-TEST-CASE: WI-0047-10000000_TC-SKIPPED-ENTRIES
@@ -382,7 +384,7 @@ describe('sdlc hook precommit testCase', () => {
   // SDLC-TEST-CASE: WI-0047-10000000_TC-JSON-SCHEMA
   it('emits reports that conform to the closed response schema, sorted deterministically', async () => {
     const schema = JSON.parse(await readFile(join(originalCwd, 'schemas', RESPONSE_SCHEMA), 'utf8')) as Record<string, unknown>;
-    expect(schema.$id).toBe('https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v2');
+    expect(schema.$id).toBe('https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v3');
     expect(schema.type).toBe('object');
     expect(schema.additionalProperties).toBe(false);
     expect((schema.examples as unknown[]).length).toBeGreaterThan(0);
@@ -431,7 +433,8 @@ describe('sdlc hook precommit testCase', () => {
     const populated = await repository();
     await stageModifiedFileChanges(populated);
     const text = await run(populated, ['hook', 'precommit', 'testCase']);
-    expect(text.code).toBe(1);
+    // WI-0059: the fixture has no test-strategy task record, so the trace check is inactive and reports no finding.
+    expect(text.code).toBe(0);
     expect(text.stdout.split('\n').slice(0, 3)).toEqual([
       `added ${tc('C')} tests/a.test.ts:4`,
       `modified ${tc('A')} tests/a.test.ts:1 (was tests/a.test.ts:1)`,

@@ -36,6 +36,7 @@ export const ALL_GIT_HOOKS = [
 ];
 
 const WORK_ITEM_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)(?:\/|$)/u;
+const TASK_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/steps\/[^/]+\.(?:ya?ml|json)$/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
 const ZERO_SHA = '0'.repeat(40);
 
@@ -105,7 +106,42 @@ export function preCommit() {
       status = status || (result.status ?? 1);
     }
   }
+  if (testCaseTraceCheckNeeded(root)) {
+    // The CLI reads the index git hands this hook (GIT_INDEX_FILE), which is the tree being committed.
+    const result = spawnSync(process.execPath, [cliPath, 'hook', 'precommit', 'testCase'], { cwd: root, encoding: 'utf8' });
+    // A passing check stays quiet; its per-marker listing would repeat on every commit that edits a test file.
+    if (result.status !== 0) output(result.stdout, process.stdout);
+    output(result.stderr, process.stderr);
+    if (result.error) {
+      console.error(`Unable to run the test-case trace check: ${result.error.message}. Commit blocked.`);
+      status = status || 1;
+    } else if (result.status !== 0) {
+      console.error('Test-case trace check failed. Fix the findings above and stage the fixes; nothing was changed. Commit blocked.');
+      status = status || (result.status ?? 1);
+    }
+  }
   return status;
+}
+
+/**
+ * Whether the staged index can affect test-case traceability: a staged task record, or a staged line added or
+ * removed that contains `SDLC-TEST-CASE:`. A cheap superset of what `hook precommit testCase` checks, so unrelated
+ * commits do not start the CLI.
+ */
+function testCaseTraceCheckNeeded(root) {
+  // Concluding a conflicted merge diffs against the first parent only, which would attribute the other parent's
+  // history to this commit. Merges are checked like clean merges (pre-merge-commit): not at all; their branch
+  // commits were checked.
+  if (spawnSync('git', ['-C', root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { encoding: 'utf8' }).status === 0) return false;
+  const staged = git(root, ['diff', '--cached', '--name-only', '-z', '--no-renames']).split('\0');
+  if (staged.some((path) => TASK_RECORD_PATH.test(path))) return true;
+  // Without rename detection a moved file shows every line, so -G sees markers that only changed path.
+  if (git(root, ['diff', '--cached', '--name-only', '-z', '--no-renames', '-G', 'SDLC-TEST-CASE:']).length > 0) return true;
+  // A fence edit in Markdown can turn an unchanged line into a marker, so staged Markdown holding one counts too.
+  const markdown = staged.filter((path) => /\.(?:md|markdown)$/iu.test(path));
+  if (markdown.length === 0) return false;
+  const result = spawnSync('git', ['--literal-pathspecs', '-C', root, 'grep', '--cached', '-l', '-I', '-F', '-e', 'SDLC-TEST-CASE:', '--', ...markdown], { encoding: 'utf8' });
+  return result.status === 0 && result.stdout.trim().length > 0;
 }
 
 export function preMergeCommit() { return 0; }

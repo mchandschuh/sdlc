@@ -4,7 +4,7 @@ taskUid: WI-0059-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0059-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review pre-commit trace enforcement
 objective: Critically review the WI-0059 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -113,4 +113,127 @@ task:
         ref: .docs/work-items/WI-0059/steps/WI-0059-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: After four findings were fixed in 6028432 and 0906afa, the WI-0059 implementation meets all four criteria. The dispatcher trigger is a superset of the CLI decision, the check reads the index git commits, and it writes nothing. Staged consistency and transition completeness match the requirements, with exactly-one semantics and the executionMode exemption. History, fenced Markdown examples, and repositories without test strategies do not block unrelated commits; llm and nodejs-common were checked read-only. Every executable test case has one marker on a real-commit test.
+    actor:
+      id: code-review-agent
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Every CLI finding needs a staged task record (transitions, strategy changes), a staged line containing SDLC-TEST-CASE: (added, deleted, malformed), or a Markdown fence change in a file containing one; the dispatcher triggers on exactly those, using --no-renames so moved files show every line. The CLI inherits GIT_INDEX_FILE and reads only the index and HEAD; COMMIT-ALL, PARTIAL-COMMIT, and LINKED-WORKTREE prove the temporary-index and worktree forms, and FAILURE-OUTPUT proves HEAD, index, status, and file bytes are unchanged. FIND-001 (noisy passing output) and FIND-002 (pathspec magic in Markdown paths) were fixed. FIND-003 (a conflicted merge attributed the other parent's history to the resolving commit and blocked it) was fixed by skipping the check while MERGE_HEAD exists."
+        evidenceRefs:
+          - WI-0059-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0059-30000000_FIND-001"
+          - "#finding/WI-0059-30000000_FIND-002"
+          - "#finding/WI-0059-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: Added markers are checked for undefined, ambiguous, and duplicate; deletions of required markers and removed definitions with remaining markers are blocked; a status change into implemented, implemented-unproven, or complete (including an added record) requires exactly one marker per executable minimum required test case, with manual, inspection, provider, and operational cases exempt and non-enforcing or status-preserving edits unchecked. Test-case ids are read only from testCaseRefs. FIND-004 (design tasks, whose schema allows testCaseRefs, would be blocked when completed before tests exist) was fixed by limiting transitions to implementation and validation tasks; WI-0059_REQ_003 now says so.
+        evidenceRefs:
+          - WI-0059-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0059-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: Only added occurrences and introduced malformed lines are checked, so the existing WI-0013 and WI-0054 duplicates and the SKILL.md example do not block edits to their files (proven on this repository by staging tests/cli.test.ts). The fence exemption is limited to ``` and ~~~ fences in .md and .markdown files and applies in both scans; the same line outside a fence or in a .ts file is reported. The consumer gate requires a parsed test-strategy record in the index. llm and nodejs-common reported valid with no change; full sweeps found only historical completeness gaps that block nothing.
+        evidenceRefs:
+          - WI-0059-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: All 20 executable cases map to tests in tests/precommit-trace-enforcement.test.ts whose names and single markers carry the canonical ids; CONSUMER-LIVE-AUDIT and QUALITY-GATES are operational and SKILL-GUIDANCE is inspection, all evidenced in the result. Superseded WI-0047, WI-0048, and WI-0053 expectations are updated and recorded. v3 is closed and v1 and v2 are byte-identical. No auto-fix, history repair, validation or schema contract change, or consumer-repository write exists in the diff.
+        evidenceRefs:
+          - WI-0059-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0059-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: A passing trace check printed every added and modified marker of the staged files, so every commit editing a marked test file in sdlc printed dozens of lines with no finding.
+        requestedChange: Print the CLI stdout only when the check fails, and assert quiet success in a test.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+          - tests/precommit-trace-enforcement.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0059-30000000_FIND-002
+        severity: advisory
+        status: resolved
+        message: The Markdown trigger passed staged paths to git grep as pathspecs, so a path beginning with pathspec magic such as `:(` could be misread.
+        requestedChange: Use --literal-pathspecs for that git grep.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0059-30000000_FIND-003
+        severity: required
+        status: resolved
+        message: "Concluding a conflicted merge runs pre-commit with a diff against the first parent, so the other parent's markers counted as added and its completed tasks as transitions. Reproduced: a branch merging a main with a legacy duplicate and a completed task with a gap was blocked with DUPLICATE_MARKER and REQUIRED_MARKER_MISSING it could not fix."
+        requestedChange: Do not attribute the other parent's history to the merge commit; test the conflicted merge.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+          - tests/precommit-trace-enforcement.test.ts
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0059-30000000_FIND-004
+        severity: required
+        status: resolved
+        message: The task-design schema allows testCaseRefs, and the rule applied to every non-strategy task, so completing a design task that names test cases would be blocked before any test exists.
+        requestedChange: Limit transition completeness to task types whose completion claims tests exist, and align WI-0059_REQ_003.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/test-case-correlation.ts
+          - .docs/work-items/WI-0059/work-item.json
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0059-20000000#result/implementation
+        claim: The diff from afb4bff to 0906afa contains the dispatcher trigger, the correlation and scan changes, the v3 schema, SKILL.md, the new test file, the recorded expectation updates, and the WI-0059 requirement and strategy wording for FIND-004, and nothing else.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0059-20000000#result/implementation
+        claim: After the fixes, yarn typecheck, yarn build, npm run test, and WI-0059 work-item and task validation passed.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0059-20000000#result/implementation
+        claim: Without the src/ and scripts/ changes, 18 of 20 new tests fail; the two that pass expect every commit to succeed.
+        tier: integration
+        source: host
+    limitations:
+      - The reviewer is the same agent that implemented the change, working in a separate pass. This is not an independent human review.
+      - Planned work items with an executable, unmarked TC-QUALITY-GATES case will be blocked at their implementation transition until they mark or reclassify it.
+      - Merge commits, clean or conflicted, are not checked; the merged branch commits are.
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0059-30000000_EXEC-REVIEW
+      status: succeeded
+      startedAt: 2026-11-27T22:08:08Z
+      finishedAt: 2026-11-27T22:08:08Z

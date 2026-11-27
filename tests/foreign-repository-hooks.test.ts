@@ -261,7 +261,9 @@ describe('WI-0053 hooks installed into a foreign repository', () => {
     expect(await git(layout.consumer, ['rev-parse', 'HEAD~1'])).toBe(head);
 
     const expected = { path: join(layout.sdlc, 'bin/cli.js'), args: ['work-item', 'validate', '--work-item', WORK_ITEM_ID, '--json'], cwd: layout.consumer };
-    expect(await readLog(layout.log)).toEqual([expected, expected]);
+    // WI-0059: a staged task record also runs the test-case trace check with the same CLI in the consumer root.
+    const traceCheck = { path: join(layout.sdlc, 'bin/cli.js'), args: ['hook', 'precommit', 'testCase'], cwd: layout.consumer };
+    expect(await readLog(layout.log)).toEqual([expected, traceCheck, expected, traceCheck]);
     expect([await readFile(join(layout.sdlc, 'package.json'), 'utf8'), await readFile(join(layout.sdlc, WORK_ITEM_PATH), 'utf8')]).toEqual(sdlcDataBefore);
   });
 
@@ -388,6 +390,10 @@ describe('WI-0053 hooks installed into a foreign repository', () => {
     await git(layout.sdlc, ['add', '--', 'package.json', 'scripts', 'bin', WORK_ITEM_PATH]);
     const committed = await commit(layout.sdlc, { SDLC_HOOK_CLI_LOG: layout.log });
     expect(committed.code, committed.output).toBe(0);
-    expect(await readLog(layout.log)).toEqual([{ path: join(layout.sdlc, 'bin/cli.js'), args: ['work-item', 'validate', '--work-item', WORK_ITEM_ID, '--json'], cwd: layout.sdlc }]);
+    // WI-0059: the staged dispatcher source contains `SDLC-TEST-CASE:`, so the trace check runs as well.
+    expect(await readLog(layout.log)).toEqual([
+      { path: join(layout.sdlc, 'bin/cli.js'), args: ['work-item', 'validate', '--work-item', WORK_ITEM_ID, '--json'], cwd: layout.sdlc },
+      { path: join(layout.sdlc, 'bin/cli.js'), args: ['hook', 'precommit', 'testCase'], cwd: layout.sdlc },
+    ]);
   });
 });
