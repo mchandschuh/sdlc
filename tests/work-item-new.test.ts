@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -47,6 +47,45 @@ async function createWorkItemFixture(workItems: readonly string[] = [], activeWo
   return repositoryRoot;
 }
 
+/** Run `callback` with environment overrides; `undefined` removes a variable. */
+async function withEnvironment<T>(overrides: Readonly<Record<string, string | undefined>>, callback: () => Promise<T>): Promise<T> {
+  const previous = Object.fromEntries(Object.keys(overrides).map((name) => [name, process.env[name]]));
+  const apply = (values: Readonly<Record<string, string | undefined>>): void => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  try {
+    apply(overrides);
+    return await callback();
+  } finally {
+    apply(previous);
+  }
+}
+
+/**
+ * FIX-NO-LOCAL-IDENTITY-REPO and FIX-TEMP-HOME: drop the repository-local identity, disable
+ * Git identity auto-detection, and return environment overrides for an empty temporary
+ * HOME without identity variables, so no Git identity can be resolved.
+ */
+async function withoutResolvableIdentity(repositoryRoot: string): Promise<Record<string, string | undefined>> {
+  await git(repositoryRoot, ['config', '--unset', 'user.name']);
+  await git(repositoryRoot, ['config', '--unset', 'user.email']);
+  await git(repositoryRoot, ['config', 'user.useConfigOnly', 'true']);
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-new-home-'));
+  temporaryDirectories.push(home);
+  return {
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: undefined,
+    GIT_AUTHOR_EMAIL: undefined,
+    GIT_COMMITTER_NAME: undefined,
+    GIT_COMMITTER_EMAIL: undefined,
+  };
+}
+
 async function inRepository<T>(repositoryRoot: string, callback: () => Promise<T>): Promise<T> {
   const originalCwd = process.cwd();
   try {
@@ -63,12 +102,14 @@ afterEach(async () => {
 });
 
 describe('work-item new', () => {
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-NO-RESIDUE
   it('creates a titled inline request from the master allocation while preserving the active worktree', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001', 'WI-0003'], ['WI-0099']);
     const activeChange = join(repositoryRoot, 'active-change.txt');
     const trackedChange = join(repositoryRoot, 'README.md');
     await writeFile(activeChange, 'leave this change alone\n');
     await writeFile(trackedChange, 'leave this tracked change alone\n');
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
@@ -89,7 +130,8 @@ describe('work-item new', () => {
     expect(await git(repositoryRoot, ['ls-tree', '-r', '--name-only', 'master', '--', '.docs/work-items/WI-0004'])).toBe(report.requestPath);
     expect(await readFile(activeChange, 'utf8')).toBe('leave this change alone\n');
     expect(await readFile(trackedChange, 'utf8')).toBe('leave this tracked change alone\n');
-    expect(await readFile(join(repositoryRoot, report.requestPath), 'utf8')).toBe(`# ${title}\n\n${request}`);
+    expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    await expect(access(join(repositoryRoot, '.docs', 'work-items', 'WI-0004'))).rejects.toThrow();
   });
 
   it('formats file input below the title without changing request content', async () => {
@@ -129,6 +171,7 @@ describe('work-item new', () => {
     expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`# ${title}\n\n${request}`);
   });
 
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-NO-RESIDUE
   it('creates a request directly from the master worktree while preserving unrelated changes', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001']);
     const activeChange = join(repositoryRoot, 'active-change.txt');
@@ -150,6 +193,71 @@ describe('work-item new', () => {
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
     expect(await git(repositoryRoot, ['status', '--short'])).toBe('M README.md\n?? active-change.txt');
     await expect(lstat(join(repositoryRoot, report.requestPath))).resolves.toBeDefined();
+    expect(await git(repositoryRoot, ['diff', '--cached', '--name-only', '--', report.requestPath])).toBe('');
+    expect(await git(repositoryRoot, ['diff', '--name-only', '--', report.requestPath])).toBe('');
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-GENERATED-DIRECTORY-CLEANUP
+  it('removes only the directories it generated when the active branch has no work-item directory', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    await git(repositoryRoot, ['switch', '--quiet', '-c', 'work']);
+    await git(repositoryRoot, ['rm', '--quiet', '-r', '--', '.docs']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'remove work items']);
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain', '--ignored']);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await expect(main([
+      'work-item', 'new', '--title', 'No docs branch', '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+
+    expect(await gitOutput(repositoryRoot, ['show', 'master:.docs/work-items/WI-0002/work-item-request.md'])).toBe('# No docs branch\n\n');
+    await expect(access(join(repositoryRoot, '.docs'))).rejects.toThrow();
+    expect(await gitOutput(repositoryRoot, ['status', '--porcelain', '--ignored'])).toBe(statusBefore);
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-ACTIONABLE-FAILURE
+  it.each([
+    ['a non-master branch', ['WI-0099']],
+    ['master', []],
+  ] as const)('fails atomically with an actionable message when no Git identity resolves on %s', async (_name, activeWorkItems) => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001'], activeWorkItems);
+    const environment = await withoutResolvableIdentity(repositoryRoot);
+    const parent = await git(repositoryRoot, ['rev-parse', 'master']);
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    await expect(withEnvironment(environment, () => main([
+      'work-item', 'new', '--title', 'Limit', '--repository-root', repositoryRoot,
+    ]))).resolves.toBe(1);
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).not.toContain('\n');
+    expect(errors[0]).toContain('Unable to commit the WI-0002 request to master');
+    expect(errors[0]).toContain('git config user.name');
+    expect(errors[0]).toContain('git config user.email');
+    expect(await git(repositoryRoot, ['rev-parse', 'master'])).toBe(parent);
+    expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    await expect(access(join(repositoryRoot, '.docs', 'work-items', 'WI-0002'))).rejects.toThrow();
+  });
+
+  // SDLC-TEST-CASE: WI-0054-10000000_TC-COMMIT-FAILURE-DETAIL
+  it('reports other master commit failures as a single line that names the failed step', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
+    const worktreeParent = await mkdtemp(join(tmpdir(), 'sdlc-work-item-new-worktree-'));
+    temporaryDirectories.push(worktreeParent);
+    await git(repositoryRoot, ['worktree', 'add', '--quiet', join(worktreeParent, 'master'), 'master']);
+    const parent = await git(repositoryRoot, ['rev-parse', 'master']);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    await expect(main([
+      'work-item', 'new', '--title', 'Blocked', '--repository-root', repositoryRoot,
+    ])).resolves.toBe(1);
+
+    expect(errors).toEqual(['Unable to commit the WI-0002 request to master: Branch master is checked out in another worktree']);
+    expect(await git(repositoryRoot, ['rev-parse', 'master'])).toBe(parent);
+    await expect(access(join(repositoryRoot, '.docs', 'work-items', 'WI-0002'))).rejects.toThrow();
   });
 
   it('refuses to overwrite an allocated identifier that exists only in the active worktree', async () => {
