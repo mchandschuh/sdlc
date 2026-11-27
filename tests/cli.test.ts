@@ -10,12 +10,106 @@ import { main } from '../src/cli/main.js';
 import { discoverNextTask, discoverTasks, discoverWorkItems, DiscoveryError, enumerateWorkItemObjects, SUPPORTED_WORK_ITEM_OBJECT_EXTENSIONS, statTrackedPath } from '../src/core/discovery.js';
 import { collectionDefinitions, collectionNamesForCommand, listCollection, listWorkItemCollection } from '../src/core/collection-list.js';
 import { discoverReferenceSchemas } from '../src/core/reference.js';
-import { validateTaskLifecycleTransition, validateWorkItem } from '../src/core/work-item-validation.js';
+import { isPendingResolution, resolveReference, type TaskContext } from '../src/core/reference-resolution.js';
+import { validateAgainstSchema, validateTaskLifecycleTransition, validateWorkItem } from '../src/core/work-item-validation.js';
 import { buildDependencyGraph } from '../src/core/dependency-graph.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
+import { defineReferencedTestCases } from './support/test-strategy-fixture.js';
 
 const execFileAsync = promisify(execFile);
+
+/**
+ * Copy the WI-0026 work item and the package sources into a temporary root, defining the
+ * test cases WI-0026 references so the copy validates as a complete work item.
+ */
+async function workItem26Fixture(prefix: string): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  for (const entry of ['.docs/work-items/WI-0026', 'schemas', '.cline', 'src', 'tests']) {
+    await cp(join(process.cwd(), entry), join(root, entry), { recursive: true });
+  }
+  for (const entry of ['package.json', 'tsconfig.json', 'README.md', 'yarn.lock']) {
+    await cp(join(process.cwd(), entry), join(root, entry));
+  }
+  await defineReferencedTestCases(root, 'WI-0026');
+  return root;
+}
+
+/** The WI-0026 fixture as a Git repository with the work item tracked. */
+async function trackedWorkItem26Fixture(prefix: string): Promise<string> {
+  const root = await workItem26Fixture(prefix);
+  await execFileAsync('git', ['-C', root, 'init', '--quiet', '--initial-branch=master']);
+  await execFileAsync('git', ['-C', root, 'add', '--', '.docs']);
+  return root;
+}
+
+async function inDirectory<T>(directory: string, callback: () => Promise<T>): Promise<T> {
+  const originalCwd = process.cwd();
+  try {
+    process.chdir(directory);
+    return await callback();
+  } finally {
+    process.chdir(originalCwd);
+  }
+}
+
+interface ResolutionFixtureTask {
+  readonly orderKey: string;
+  readonly taskType: string;
+  readonly status: string;
+  readonly intent?: Record<string, unknown>;
+  readonly result?: Record<string, unknown>;
+}
+
+/** Write a minimal work item and task envelopes for reference-resolution tests. */
+async function writeResolutionWorkItem(root: string, workItemId: string, tasks: readonly ResolutionFixtureTask[]): Promise<void> {
+  const steps = join(root, '.docs', 'work-items', workItemId, 'steps');
+  await mkdir(steps, { recursive: true });
+  await writeFile(join(root, '.docs', 'work-items', workItemId, 'work-item.json'), JSON.stringify({
+    workItemId,
+    status: 'planned',
+    title: 'Resolution fixture',
+    stepsPath: `.docs/work-items/${workItemId}/steps/`,
+    requirements: { items: [{ id: `${workItemId}_REQ_001`, acceptanceCriteria: [] }] },
+  }));
+  for (const task of tasks) {
+    const taskUid = `${workItemId}-${task.orderKey}`;
+    const schema = task.taskType === 'test-strategy' ? 'task-test-strategy' : `task-${task.taskType}`;
+    await writeFile(join(steps, `${taskUid}-${task.taskType}.yaml`), YAML.stringify({
+      schema: 'https://schemas.handschuh.dev/sdlc/task-envelope/v1',
+      workItemId,
+      taskUid,
+      orderKey: task.orderKey,
+      parentTaskUid: null,
+      taskType: task.taskType,
+      processingStatus: 'unprocessed',
+      title: 'Resolution fixture',
+      objective: 'Resolution fixture',
+      references: { required: [], informational: [] },
+      dependsOn: [],
+      task: {
+        status: task.status,
+        taskSchema: `https://schemas.handschuh.dev/sdlc/${schema}/v1`,
+        intentSchema: `https://schemas.handschuh.dev/sdlc/${schema}/v1#/properties/intent`,
+        resultSchema: `https://schemas.handschuh.dev/sdlc/${schema}/v1#/properties/result`,
+        intent: task.intent ?? {},
+        ...(task.result === undefined ? {} : { result: task.result }),
+      },
+    }));
+  }
+}
+
+async function resolutionContext(root: string, workItemId: string, taskUid: string): Promise<TaskContext> {
+  const steps = join(root, '.docs', 'work-items', workItemId, 'steps');
+  const name = (await readdir(steps)).find((entry) => entry.startsWith(`${taskUid}-`))!;
+  const fullPath = join(steps, name);
+  return {
+    taskUid,
+    document: { fullPath, repositoryPath: `.docs/work-items/${workItemId}/steps/${name}`, format: 'yaml', value: YAML.parse(await readFile(fullPath, 'utf8')) },
+  };
+}
+
+const WORK_ITEM_VALIDATION_RESPONSE_SCHEMA = 'sdlc-work-item-validation/v2/sdlc-work-item-validation.schema.json';
 
 async function filesUnder(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -386,6 +480,7 @@ describe('CLI interface', () => {
     }
   });
 
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-DYNAMIC-REFERENCES
   it('validates every root example from every marked reference schema', async () => {
     const schemas = await discoverReferenceSchemas(process.cwd());
     expect(schemas.length).toBeGreaterThan(0);
@@ -1027,6 +1122,7 @@ describe('CLI interface', () => {
     expect(errors.at(-1)).toContain('No Git repository found from path');
   });
 
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-DYNAMIC-REFERENCES
   it('validates every example from every schema-registered reference type dynamically', async () => {
     async function schemaFiles(directory: string): Promise<string[]> {
       const entries = (await readdir(directory, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
@@ -1731,22 +1827,28 @@ describe('discovery commands', () => {
     expect(errors[0]).toBe(expected);
   });
 
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-COMPLETE-OBJECTS
   it('validates every object in a complete work item', async () => {
+    const root = await trackedWorkItem26Fixture('sdlc-complete-work-item-');
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['work-item', 'validate', '--work-item', 'WI-0026', '--json'])).resolves.toBe(0);
+    await expect(inDirectory(root, () => main(['work-item', 'validate', '--work-item', 'WI-0026', '--json']))).resolves.toBe(0);
 
-    const report = JSON.parse(output.join('\n')) as { schema: string; valid: boolean; workItemId: string; objectCount: number; invalidObjectCount: number; objects: Array<Record<string, unknown>> };
+    const report = JSON.parse(output.join('\n')) as { schema: string; valid: boolean; workItemId: string; objectCount: number; validObjectCount: number; invalidObjectCount: number; unresolvedReferenceCount: number; objects: Array<Record<string, unknown>> };
     expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/work-item-validation/v2');
     expect(report.valid).toBe(true);
     expect(report.workItemId).toBe('WI-0026');
-    expect(report.objectCount).toBe(3);
+    expect(report.objectCount).toBe(4);
+    expect(report.validObjectCount).toBe(4);
     expect(report.invalidObjectCount).toBe(0);
+    expect(report.unresolvedReferenceCount).toBe(0);
+    expect(report.objects.map((object) => object.objectType)).toEqual(['work-item', 'task', 'task', 'task']);
+    await expect(validateAgainstSchema(WORK_ITEM_VALIDATION_RESPONSE_SCHEMA, report)).resolves.toEqual([]);
     expect(report.objects[0]).toEqual(expect.objectContaining({
       schema: 'sdlc/stat/v1',
       repositoryPath: '.docs/work-items/WI-0026/work-item.json',
-      fullPath: join(process.cwd(), '.docs/work-items/WI-0026/work-item.json'),
+      fullPath: join(root, '.docs/work-items/WI-0026/work-item.json'),
       tracked: true,
       objectKind: 'file',
       ref: 'WI-0026#work-item.json#work-item/WI-0026',
@@ -1756,9 +1858,10 @@ describe('discovery commands', () => {
   });
 
   it('validates one canonical task and reports structured reference metrics', async () => {
+    const root = await trackedWorkItem26Fixture('sdlc-task-validation-');
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    await expect(main(['task', 'validate', '--task', 'WI-0026-10000000', '--json'])).resolves.toBe(0);
+    await expect(inDirectory(root, () => main(['task', 'validate', '--task', 'WI-0026-10000000', '--json']))).resolves.toBe(0);
     const report = JSON.parse(output.join('\n')) as { scope: string; taskUid: string; objectCount: number; referenceCount: number; references: Array<{ value: string; remediation: string }> };
     expect(report.scope).toBe('task');
     expect(report.taskUid).toBe('WI-0026-10000000');
@@ -1840,13 +1943,7 @@ describe('discovery commands', () => {
     ['active', 'null'],
     ['blocked', 'partial'],
   ])('allows %s task lifecycle records with %s results', async (status, resultMode) => {
-    const root = await mkdtemp(join(tmpdir(), `sdlc-task-lifecycle-${status}-`));
-    for (const entry of ['.docs/work-items/WI-0026', 'schemas', '.cline', 'src', 'tests']) {
-      await cp(join(process.cwd(), entry), join(root, entry), { recursive: true });
-    }
-    for (const entry of ['package.json', 'tsconfig.json', 'README.md', 'yarn.lock']) {
-      await cp(join(process.cwd(), entry), join(root, entry));
-    }
+    const root = await workItem26Fixture(`sdlc-task-lifecycle-${status}-`);
     const taskPath = join(root, '.docs', 'work-items', 'WI-0026', 'steps', 'WI-0026-10000000-repository-identifier-implementation.yaml');
     const task = YAML.parse(await readFile(taskPath, 'utf8')) as Record<string, any>;
     task.processingStatus = 'unprocessed';
@@ -1862,13 +1959,7 @@ describe('discovery commands', () => {
   });
 
   it('requires complete task results for milestone lifecycle statuses', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sdlc-task-lifecycle-milestone-'));
-    for (const entry of ['.docs/work-items/WI-0026', 'schemas', '.cline', 'src', 'tests']) {
-      await cp(join(process.cwd(), entry), join(root, entry), { recursive: true });
-    }
-    for (const entry of ['package.json', 'tsconfig.json', 'README.md', 'yarn.lock']) {
-      await cp(join(process.cwd(), entry), join(root, entry));
-    }
+    const root = await workItem26Fixture('sdlc-task-lifecycle-milestone-');
     const taskPath = join(root, '.docs', 'work-items', 'WI-0026', 'steps', 'WI-0026-10000000-repository-identifier-implementation.yaml');
     const task = YAML.parse(await readFile(taskPath, 'utf8')) as Record<string, any>;
     task.task.status = 'implemented';
@@ -2002,13 +2093,7 @@ describe('discovery commands', () => {
   });
 
   it('preserves independent processing, lifecycle, outcome, review, validation, and work-item statuses', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sdlc-lifecycle-independence-'));
-    for (const entry of ['.docs/work-items/WI-0026', 'schemas', '.cline', 'src', 'tests']) {
-      await cp(join(process.cwd(), entry), join(root, entry), { recursive: true });
-    }
-    for (const entry of ['package.json', 'tsconfig.json', 'README.md', 'yarn.lock']) {
-      await cp(join(process.cwd(), entry), join(root, entry));
-    }
+    const root = await workItem26Fixture('sdlc-lifecycle-independence-');
     const taskPath = join(root, '.docs', 'work-items', 'WI-0026', 'steps', 'WI-0026-10000000-repository-identifier-implementation.yaml');
     const task = YAML.parse(await readFile(taskPath, 'utf8')) as Record<string, any>;
     task.processingStatus = 'processing_completed';
@@ -2032,6 +2117,159 @@ describe('discovery commands', () => {
     expect(task.task.result.status).toBe('failed');
   });
 
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-DYNAMIC-REFERENCES
+  it('exercises every marked reference schema example through complete work-item validation', async () => {
+    const examples = [...new Set((await discoverReferenceSchemas(process.cwd())).flatMap((schema) => schema.examples))];
+    expect(examples.length).toBeGreaterThan(0);
+    const locallyResolvable = new Map<string, string>();
+    for (const example of examples) {
+      const resolved = await resolveReference(process.cwd(), process.cwd(), example);
+      if (resolved.valid && resolved.resolution) locallyResolvable.set(example, resolved.resolution.repositoryPath.split('/').slice(0, 3).join('/'));
+    }
+    expect(locallyResolvable.size).toBeGreaterThan(0);
+
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-dynamic-reference-boundary-'));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    for (const directory of new Set(locallyResolvable.values())) {
+      await cp(join(process.cwd(), directory), join(root, directory), { recursive: true });
+    }
+    await writeResolutionWorkItem(root, 'WI-0099', [
+      { orderKey: '10000000', taskType: 'implementation', status: 'planned', intent: { examples: examples.map((ref) => ({ ref })) } },
+    ]);
+
+    const report = await validateWorkItem(root, 'WI-0099', undefined, process.cwd());
+    for (const [index, example] of examples.entries()) {
+      const finding = report.references.find((reference) => reference.path === `$.task.intent.examples[${index}].ref`);
+      expect(finding, example).toBeDefined();
+      expect(finding?.value).toBe(example);
+      expect(finding?.syntaxValid, `${example}: ${finding?.reason}`).toBe(true);
+      expect(finding?.category, example).not.toBe('syntax');
+      if (locallyResolvable.has(example)) expect(finding?.resolved, `${example}: ${finding?.reason}`).toBe(true);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-REFERENCE-RESOLUTION
+  it('resolves task results to recorded results and reports results that are pending or missing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-result-resolution-'));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await writeResolutionWorkItem(root, 'WI-0099', [
+      { orderKey: '10000000', taskType: 'implementation', status: 'planned' },
+      { orderKey: '20000000', taskType: 'implementation', status: 'implemented' },
+      { orderKey: '30000000', taskType: 'implementation', status: 'active', result: null as unknown as Record<string, unknown> },
+      { orderKey: '40000000', taskType: 'implementation', status: 'complete', result: { status: 'implemented', implementation: { summary: 'Recorded.' } } },
+    ]);
+    const schemaRoot = process.cwd();
+
+    const planned = await resolveReference(root, schemaRoot, 'WI-0099-10000000#result/R-001');
+    expect(planned.valid).toBe(false);
+    expect(isPendingResolution(planned)).toBe(true);
+    expect(planned.findings[0]).toContain('Pending target: task WI-0099-10000000 is planned');
+
+    const required = await resolveReference(root, schemaRoot, 'WI-0099-20000000#result/R-001');
+    expect(required.valid).toBe(false);
+    expect(isPendingResolution(required)).toBe(false);
+    expect(required.findings[0]).toContain('task WI-0099-20000000 is implemented, which requires a recorded result');
+
+    const nullResult = await resolveReference(root, schemaRoot, 'WI-0099-30000000#result/R-001');
+    expect(nullResult.valid).toBe(false);
+    expect(isPendingResolution(nullResult)).toBe(true);
+
+    const recorded = await resolveReference(root, schemaRoot, 'WI-0099-40000000#result/R-001');
+    expect(recorded.valid, recorded.findings.join('\n')).toBe(true);
+    expect(recorded.resolution?.data).toEqual({ status: 'implemented', implementation: { summary: 'Recorded.' } });
+
+    const missingTask = await resolveReference(root, schemaRoot, 'WI-0099-90000000#result/R-001');
+    expect(missingTask.valid).toBe(false);
+    expect(missingTask.findings[0]).toContain('Task document not found');
+
+    const missingProperty = await resolveReference(root, schemaRoot, 'WI-0099-40000000#result/outcomes/O-404');
+    expect(missingProperty.valid).toBe(false);
+    expect(missingProperty.findings[0]).toContain('Selector not found');
+  });
+
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-REFERENCE-RESOLUTION
+  it('resolves test-case references only to their test-strategy definitions', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-test-case-resolution-'));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    const definedId = 'WI-0099-05000000_TC-DEFINED';
+    const definition = { id: definedId, title: 'Defined case' };
+    const consumerIntent = { objectives: [{ id: 'WI-0099-10000000_OBJ-001', testCaseRefs: [`#test-case/${definedId}`, '#test-case/WI-0099-05000000_TC-MISSING'] }] };
+    await writeResolutionWorkItem(root, 'WI-0099', [
+      { orderKey: '05000000', taskType: 'test-strategy', status: 'complete', result: { status: 'defined', testCases: [definition] } },
+      { orderKey: '10000000', taskType: 'implementation', status: 'planned', intent: consumerIntent },
+    ]);
+    await writeResolutionWorkItem(root, 'WI-0098', [
+      { orderKey: '05000000', taskType: 'test-strategy', status: 'planned' },
+      { orderKey: '10000000', taskType: 'implementation', status: 'planned', intent: { objectives: [{ id: 'WI-0098-10000000_OBJ-001', testCaseRefs: ['#test-case/WI-0098-05000000_TC-FUTURE'] }] } },
+    ]);
+    await writeResolutionWorkItem(root, 'WI-0097', [
+      { orderKey: '10000000', taskType: 'implementation', status: 'planned', intent: { objectives: [{ id: 'WI-0097-10000000_OBJ-001', testCaseRefs: ['#test-case/WI-0097-05000000_TC-NONE'] }] } },
+    ]);
+    await writeResolutionWorkItem(root, 'WI-0096', [
+      { orderKey: '05000000', taskType: 'test-strategy', status: 'complete', result: { status: 'defined', testCases: [{ id: 'WI-0096-05000000_TC-TWICE' }] } },
+      { orderKey: '06000000', taskType: 'test-strategy', status: 'complete', result: { status: 'defined', testCases: [{ id: 'WI-0096-05000000_TC-TWICE' }] } },
+    ]);
+    const schemaRoot = process.cwd();
+    const consumer = await resolutionContext(root, 'WI-0099', 'WI-0099-10000000');
+
+    for (const ref of [`#test-case/${definedId}`, `WI-0099-10000000#test-case/${definedId}`]) {
+      const resolved = await resolveReference(root, schemaRoot, ref, 1, consumer);
+      expect(resolved.valid, `${ref}: ${resolved.findings.join(' ')}`).toBe(true);
+      expect(resolved.resolution?.data).toEqual(definition);
+      expect(resolved.resolution?.repositoryPath).toBe('.docs/work-items/WI-0099/steps/WI-0099-05000000-test-strategy.yaml');
+    }
+
+    const undefinedCase = await resolveReference(root, schemaRoot, '#test-case/WI-0099-05000000_TC-MISSING', 1, consumer);
+    expect(undefinedCase.valid).toBe(false);
+    expect(isPendingResolution(undefinedCase)).toBe(false);
+    expect(undefinedCase.findings[0]).toContain('Test case definition not found in the test-strategy tasks of WI-0099');
+
+    const future = await resolveReference(root, schemaRoot, '#test-case/WI-0098-05000000_TC-FUTURE', 1, await resolutionContext(root, 'WI-0098', 'WI-0098-10000000'));
+    expect(isPendingResolution(future)).toBe(true);
+    expect(future.findings[0]).toContain('test-strategy task WI-0098-05000000 (planned) has not recorded its test cases yet');
+
+    const noStrategy = await resolveReference(root, schemaRoot, '#test-case/WI-0097-05000000_TC-NONE', 1, await resolutionContext(root, 'WI-0097', 'WI-0097-10000000'));
+    expect(noStrategy.valid).toBe(false);
+    expect(isPendingResolution(noStrategy)).toBe(false);
+    expect(noStrategy.findings[0]).toContain('WI-0097 has no test-strategy task');
+
+    const duplicate = await resolveReference(root, schemaRoot, 'WI-0096-05000000#test-case/WI-0096-05000000_TC-TWICE');
+    expect(duplicate.valid).toBe(false);
+    expect(duplicate.findings[0]).toContain('defined more than once');
+
+    const withoutContext = await resolveReference(root, schemaRoot, `#test-case/${definedId}`);
+    expect(withoutContext.valid).toBe(false);
+    expect(withoutContext.findings[0]).toContain('require an explicit current-task context');
+
+    const malformed = await resolveReference(root, schemaRoot, '#test-case/');
+    expect(malformed.valid).toBe(false);
+    expect(malformed.resolution).toBeNull();
+  });
+
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-PENDING-TARGETS
+  it('reports pending references in work-item validation without failing it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-pending-references-'));
+    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
+    await writeResolutionWorkItem(root, 'WI-0099', [
+      { orderKey: '10000000', taskType: 'implementation', status: 'planned' },
+      { orderKey: '11000000', taskType: 'review', status: 'planned', intent: { target: { result: { ref: 'WI-0099-10000000#result/R-001' } } } },
+      { orderKey: '20000000', taskType: 'implementation', status: 'implemented' },
+      { orderKey: '21000000', taskType: 'review', status: 'planned', intent: { target: { result: { ref: 'WI-0099-20000000#result/R-001' } } } },
+    ]);
+
+    const report = await validateWorkItem(root, 'WI-0099', undefined, process.cwd());
+    const pending = report.references.find((reference) => reference.value === 'WI-0099-10000000#result/R-001');
+    const missing = report.references.find((reference) => reference.value === 'WI-0099-20000000#result/R-001');
+    expect(pending).toEqual(expect.objectContaining({ category: 'pending', syntaxValid: true, resolved: false }));
+    expect(missing).toEqual(expect.objectContaining({ category: 'target', syntaxValid: true, resolved: false }));
+    expect(report.pendingReferenceCount).toBe(1);
+    expect(report.unresolvedReferenceCount).toBe(1);
+    expect(report.findings.some((finding) => finding.includes('WI-0099-10000000#result/R-001') || finding.includes('Pending target'))).toBe(false);
+    expect(report.findings.some((finding) => finding.includes('requires a recorded result'))).toBe(true);
+    await expect(validateAgainstSchema(WORK_ITEM_VALIDATION_RESPONSE_SCHEMA, report)).resolves.toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-OBJECT-FINDINGS
   it('continues reference validation after schema failure and preserves remediation context', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-validation-continuation-'));
     const workItem = join(root, '.docs', 'work-items', 'WI-0099');

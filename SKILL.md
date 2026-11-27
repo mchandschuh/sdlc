@@ -126,7 +126,7 @@ The current command registry exposes these families:
 | `task validate` | Validate one canonical task identifier and its selected payload. |
 | `task <collection> list` | Read a registered task collection with optional kind/phase filters. |
 | `ref validate` | Check one reference against the recursively discovered reference schemas. |
-| `ref resolve` | Resolve a repository-local reference; `--depth` expands discovered references. |
+| `ref resolve` | Resolve any sdlc reference to its definition, the object it points to; `--depth` expands discovered references. Not a search tool. |
 | `ref migrate-task-local-up` | Mutating migration under one path or work-item scope; inspect the report before committing. |
 | `ref migrate-work-item-up` | Mutating migration for one complete work-item directory. |
 | `repository info` | Find the nearest Git repository from a supplied path. |
@@ -386,6 +386,30 @@ traceability:
 node ./bin/cli.js ref validate --ref '<reference>'
 node ./bin/cli.js ref resolve --ref '<reference>' --depth 1
 ```
+
+`ref resolve` takes any sdlc reference and returns its definition: the object
+or property the reference points to, and nothing else. It is not a search or
+lookup tool. A reference without a definition is an unresolved finding, not a
+near match. Test-case and task-result references follow this rule strictly:
+
+- `#test-case/<id>` resolves only to the test case with that exact `id` in the
+  `result.testCases` of a test-strategy task in the same work item.
+- `<task>#result/...` resolves only to a result the target task has recorded.
+- When the target task's lifecycle status does not require the result or test
+  cases yet (for example a `planned` implementation or test-strategy task),
+  `work-item validate` reports the reference with category `pending`. Pending
+  references are counted in `pendingReferenceCount` and do not fail validation.
+  They fail once the target's status requires the missing result.
+
+A planned review task should therefore reference its target as
+`<impl-task>#result/<path>` while the implementation is planned; the reference
+becomes resolvable when the implementation records its result.
+
+Known exception: the legacy selector forms `#objective/...`, `#procedure/...`,
+and `#repository-state/...` (and their task-qualified variants) still match by
+text and can return another reference naming the same target. Prefer the
+canonical `#intent/...`, `<task>#intent/...`, and task-owned identifier forms,
+which resolve to the defining object.
 
 Use `--depth 2` or greater only when the request requires bounded transitive
 resolution. The result keeps a flat references map and must not resolve the same
