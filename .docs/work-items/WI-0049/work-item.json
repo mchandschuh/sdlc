@@ -1,0 +1,228 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0049",
+  "status": "planned",
+  "title": "BUG: work-item.json missing causes work-item-request.md failure pre-commit",
+  "type": "bug",
+  "objective": "Make the pre-commit hook accept a commit that adds or edits the work-item-request.md of a request-only work item (a work-item directory whose staged tree holds only that request), instead of running `work-item validate`, which fails with a raw ENOENT for the missing work-item.json. Every other staged work item stays validated or blocked, and `work-item validate` gives a defined one-line error, in place of ENOENT, for a work item that has no work-item.json.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0049-request-only-precommit",
+      "created": false,
+      "rationale": "Isolates the pre-commit request-only exemption and the validate error response from master until tests and validation pass."
+    }
+  },
+  "baseline": "344bd7e78d8e402cb44e56cbc7abd4ee0d2c2bab",
+  "request": {
+    "source": "conversation",
+    "text": "When there's no work-item.json but we're editing work-item-request.md we're seeing a validation\nfailure due to a missing work-item.json.\n\nIF work-item-request.md is the only document under a work item directory, that's not a failure\ncondition to edit work-item-request.md",
+    "sha256": "c64e2835ebcdf4e3ddd5822fd8ce2fd26d77f057b267db42d2df1e66cdba26bd"
+  },
+  "scope": [
+    {
+      "name": "request-only-hook-exemption",
+      "description": "In scripts/git_hooks.mjs preCommit(), classify each staged work item from the index before running validation. A work item is request-only when `git ls-files` for `.docs/work-items/<id>/` lists exactly `.docs/work-items/<id>/work-item-request.md` and the staged changes do not delete `.docs/work-items/<id>/work-item.json`. For a request-only work item the hook does not spawn `work-item validate`, prints one notice line naming the work item, and lets the commit proceed. The classification runs first, so a request-only work item is also skipped by the task-processing branch check. Implement the classification in a separate helper so the change does not rewrite the cliPath line that WI-0053 edits.",
+      "reason": "preCommit() runs `bin/cli.js work-item validate` for every staged work item, and validateWorkItem reads work-item.json unconditionally, so editing a request-only work item fails with ENOENT and blocks the commit. The request states that this is not a failure condition."
+    },
+    {
+      "name": "request-heading-check",
+      "description": "For a request-only work item, read the staged request blob (`git show :<path>`) and block the commit with one line naming the path when its first line does not match the level-one heading rule that discovery uses (`^#\\s+(.+?)\\s*$`, requestDocumentTitle in src/core/discovery.ts).",
+      "reason": "Skipping validation must not let in a request document that `work-item list` rejects. Such a commit is blocked today, so keeping it blocked with a defined message removes no protection."
+    },
+    {
+      "name": "non-request-only-boundaries",
+      "description": "Keep validating every staged work item that is not request-only. Block a staged deletion of a work item's work-item.json in the hook with a one-line message, whatever remains in the worktree. Replace the uncaught ENOENT in the preCommit() task-processing branch check, raised when a modified or deleted steps file belongs to a work item that has no work-item.json and is not request-only, with a one-line message that blocks the commit.",
+      "reason": "A directory with steps/ or other files but no work-item.json is not request-only. Deleting work-item.json reverts a qualified work item to intake and is not an edit of the request. The current hook blocks a directory with other files (with ENOENT or a Node stack trace) and a `git rm` of work-item.json (ENOENT); a `git rm --cached` deletion is judged by the CLI from the worktree copy and can pass, so the explicit deletion block also closes that index-only path."
+    },
+    {
+      "name": "validate-missing-record-response",
+      "description": "Make validateWorkItem in src/core/work-item-validation.ts check for work-item.json before reading it, and throw a DiscoveryError so that `work-item validate` and `task validate` exit 1 with one stderr line and no stdout. The three cases: the directory is missing (`Work item not found: <id>`); the request-only case (`Work item <id> is request-only: <request path> exists but work-item.json does not. Qualify the work item before running work-item validate.`); other files but no work-item.json (`Work item record not found: <work-item.json path>`).",
+      "reason": "The brief asks for a defined CLI response for request-only items. The work-item-validation/v2 report schema requires objectCount >= 1 plus branch and delivery data, and `work-item validate` is documented as validating a complete work item, so the defined response is a stable error rather than a passing report."
+    },
+    {
+      "name": "hook-guidance",
+      "description": "Update the pre-commit bullet in section 7 and the request-only sentence in section 3.3 of the repository SKILL.md to describe the request-only exemption, the heading check, the deletion block, and the work-item validate error response.",
+      "reason": "SKILL.md documents pre-commit as validating every affected work item, which is no longer exact."
+    },
+    {
+      "name": "request-only-tests",
+      "description": "Add hook tests to tests/git-hooks.test.ts, and add CLI tests that run main() from src/cli/main.ts in the new file tests/work-item-validate-request-only.test.ts. All fixtures are temporary Git repositories that never read the repository's own .docs/work-items data.",
+      "reason": "The existing hook fixture uses a stub CLI that always passes, so it cannot reproduce the defect. The discriminating checks need a real CLI and a stub that fails the request-only ID."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-reference-parsing",
+      "description": "Do not change how work-item validate discovers or resolves references in request.text or work-item-request.md.",
+      "reason": "WI-0057 owns that separately filed bug.",
+      "forbiddenFileWrites": [
+        "src/core/reference-resolution.ts",
+        "src/core/reference.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-path-resolution",
+      "description": "Do not change how the hook installer or the dispatcher locate git_hooks.mjs or bin/cli.js.",
+      "reason": "WI-0053 owns installer and CLI path resolution and edits the cliPath line in preCommit().",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "contract-and-discovery-changes",
+      "description": "Do not change schemas, the work-item-validation report contract, work-item list discovery, work-item new, or dependencies, and do not make work-item validate report a request-only work item as valid.",
+      "reason": "The fix is a bounded hook exemption plus a defined error; intake discovery and the validation contract stay as they are.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/discovery.ts",
+        "src/core/work-item-new.ts",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-removal-policy",
+      "description": "Do not add support for deleting a work item, its request, or its work-item.json through a commit, and do not change pre-push, post-merge, or other hooks.",
+      "reason": "The request covers editing the request of a request-only work item only; removal policy is separate.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0049_REQ_001",
+        "name": "request-only-commit-allowed",
+        "description": "The pre-commit hook must let a commit through when it adds or edits the work-item-request.md of a request-only work item, without running work-item validate for that work item. Request-only means that the index lists exactly that request under the work-item directory and that the commit does not delete work-item.json.",
+        "reason": "If work-item-request.md is the only document under a work-item directory, editing it is not a failure condition; today the hook blocks the commit with \"ENOENT: no such file or directory, open '.../work-item.json'\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0049_REQ_001_AC_001",
+            "description": "In a temporary repository with the installed hooks and the real CLI, committing an edit to the request of a committed request-only work item exits 0, the new commit contains the edit, and the output contains no ENOENT."
+          },
+          {
+            "id": "WI-0049_REQ_001_AC_002",
+            "description": "Committing a brand-new request-only work-item directory (only work-item-request.md staged) exits 0."
+          },
+          {
+            "id": "WI-0049_REQ_001_AC_003",
+            "description": "With the stub CLI configured to fail the request-only work item, the commit still exits 0, the work item is absent from the CLI invocation log, and the hook prints exactly one notice line naming the work item as request-only."
+          },
+          {
+            "id": "WI-0049_REQ_001_AC_004",
+            "description": "The classification uses the index: an unstaged or untracked work-item.json draft in the worktree does not change it, and the draft is still untracked after the commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0049_REQ_002",
+        "name": "request-heading-check",
+        "description": "For a request-only work item, the hook must block the commit when the first line of the staged request is not a level-one heading under the discovery rule.",
+        "reason": "Skipping validation must not admit a request that `work-item list` reports as an invalid request document.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0049_REQ_002_AC_001",
+            "description": "Staged requests whose first line is prose, `## Title`, `#Title`, or empty (an empty file) each block the commit with exit 1 and one line naming the request path. The CLI is not invoked, and the staged file is unchanged afterwards."
+          }
+        ]
+      },
+      {
+        "id": "WI-0049_REQ_003",
+        "name": "non-request-only-still-guarded",
+        "description": "Every staged work item that is not request-only must stay validated or blocked: a work item with work-item.json in the index is validated as before, a directory with other files but no work-item.json is not exempt, and a staged deletion of work-item.json is blocked.",
+        "reason": "The exemption must cover exactly the case in the request and must not weaken validation of qualified work items.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0049_REQ_003_AC_001",
+            "description": "Editing only the request of a work item whose index contains work-item.json still runs work-item validate for it, and a failing validation blocks the commit. The existing tests in tests/git-hooks.test.ts pass unchanged."
+          },
+          {
+            "id": "WI-0049_REQ_003_AC_002",
+            "description": "A staged request plus an added steps file with no work-item.json still runs work-item validate, and with the real CLI it blocks with the defined record-not-found line. A modified committed steps file with no work-item.json blocks with one line naming the missing work-item.json, with no Node stack trace. Deleting the steps files so that only the request remains in the index leaves the work item request-only, and the commit is admitted."
+          },
+          {
+            "id": "WI-0049_REQ_003_AC_003",
+            "description": "A staged deletion of work-item.json blocks the commit with one line naming the path, both when the file is removed from the worktree and when it is removed only from the index (`git rm --cached`). The deletion stays staged."
+          },
+          {
+            "id": "WI-0049_REQ_003_AC_004",
+            "description": "In one commit that stages a request-only work item and a qualified work item, only the qualified work item is validated, and the commit result follows its validation result."
+          }
+        ]
+      },
+      {
+        "id": "WI-0049_REQ_004",
+        "name": "validate-missing-record-response",
+        "description": "work-item validate and task validate must report a work item that has no work-item.json with a defined one-line error, exit 1, and no stdout, in plain and --json modes, instead of a raw ENOENT.",
+        "reason": "The current output is the Node error text \"ENOENT: no such file or directory, open '<path>/work-item.json'\", which names neither the cause nor the remedy.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0049_REQ_004_AC_001",
+            "description": "For a request-only work item, `work-item validate --work-item <id>` with and without --json, and `task validate --task <id>-10000000`, each exit 1 with empty stdout and one stderr line that names the work item, the request path, and the need to qualify it, and contains no ENOENT."
+          },
+          {
+            "id": "WI-0049_REQ_004_AC_002",
+            "description": "A work item with no directory reports `Work item not found: <id>`. A directory holding other files but no work-item.json reports `Work item record not found: <work-item.json path>`. Each exits 1 with one stderr line and no ENOENT."
+          },
+          {
+            "id": "WI-0049_REQ_004_AC_003",
+            "description": "A qualified work item still produces a report that conforms to sdlc-work-item-validation/v2, with an unchanged exit code."
+          }
+        ]
+      },
+      {
+        "id": "WI-0049_REQ_005",
+        "name": "hook-guidance",
+        "description": "SKILL.md must describe the request-only pre-commit exemption and its boundaries, and the work-item validate response for work items without work-item.json.",
+        "reason": "Agents rely on SKILL.md for hook behavior; it currently says pre-commit validates every affected work item.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0049_REQ_005_AC_001",
+            "description": "SKILL.md section 7 (pre-commit) and section 3.3 together state the request-only definition, the heading check, that deletion of work-item.json and directories with other files are not exempt, and that work-item validate still requires work-item.json."
+          }
+        ]
+      },
+      {
+        "id": "WI-0049_REQ_006",
+        "name": "regression-and-gates",
+        "description": "Existing hook, validation, and CLI behavior must stay unchanged outside the request-only and missing-record cases, and repository quality gates must pass.",
+        "reason": "preCommit() gates every work-item commit; a regression would block or admit the wrong commits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0049_REQ_006_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0049 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0049/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes the pre-commit hook and the work-item validate error text for work items without work-item.json, without changing schemas, report contracts, or exit codes for qualified work items.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
