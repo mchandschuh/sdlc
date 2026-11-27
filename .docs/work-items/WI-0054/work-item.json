@@ -1,0 +1,192 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0054",
+  "status": "planned",
+  "title": "BUG: work-item new atomic commit strips the process environment, losing the Git identity",
+  "type": "bug",
+  "objective": "Make Git.commitToBranch run its isolated-index Git commands with the inherited process environment, overriding only GIT_INDEX_FILE, so that `sdlc work-item new` resolves the configured Git identity, reports commit failures as actionable sdlc errors, and leaves no generated request file behind in the invoking worktree.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0054-isolated-git-env",
+      "created": false,
+      "rationale": "Isolates the git library environment bugfix from master until tests and validation pass."
+    }
+  },
+  "baseline": "8d591e6053be4b2d6e0e04ae1ced201a0e09f1c1",
+  "sourceWorkItem": ".docs/work-items/WI-0041/work-item.json",
+  "request": {
+    "source": "conversation",
+    "text": "BUG: `sdlc work-item new --title Limit` fails in a fresh terminal with \"Author identity unknown ... fatal: empty ident\nname ... not allowed\" when the Git identity is defined only in ~/.gitconfig. `createWorkItemNew` commits the request to\nmaster through `Git.commitToBranch`, which builds an isolated simple-git client with\n`.env('GIT_INDEX_FILE', indexPath)`. In simple-git 4.1.0 the single-key `.env(name, value)` form replaces the child\nenvironment with only that key, so `read-tree`, `add`, `write-tree`, and `commit-tree` run without HOME,\nXDG_CONFIG_HOME, PATH, GIT_AUTHOR_*/GIT_COMMITTER_*, or GIT_CONFIG_GLOBAL. Git therefore cannot read global config and\n`commit-tree` cannot resolve user.name/user.email. The regression came from bd3b7a4, which replaced the\n`{ ...process.env, GIT_INDEX_FILE }` environment with the single-key form. Every test fixture sets a repository-local\nidentity, which hides the defect. Fix: the isolated Git child must inherit the process environment and override only\nGIT_INDEX_FILE. A commit failure must produce a single actionable sdlc error and leave no request file or master ref\nchange. A successful run from a branch other than master must not leave the generated request file untracked in the\ncurrent worktree. Comparing the checked-out worktree with the repository root must be realpath-equivalent.",
+    "sha256": "b6f0de82c085f888dccc8d40dbe8299b0a2177861bdeb69739b884d16abf75bf"
+  },
+  "scope": [
+    {
+      "name": "isolated-git-environment",
+      "description": "Change Git.commitToBranch in src/git/git.ts so the isolated client's environment is the process environment with GIT_INDEX_FILE overridden, configured to satisfy simple-git's allowEnvironment guard without throwing on ambient guarded variables.",
+      "reason": "The single-key .env() call removes HOME and identity variables, which is the root cause of the identity failure."
+    },
+    {
+      "name": "actionable-commit-errors",
+      "description": "Make createWorkItemNew in src/core/work-item-new.ts report commit failures as a single-line sdlc error that names the failed step and the git config remedy, while keeping the existing rollback.",
+      "reason": "The CLI currently prints Git's raw multi-line identity prompt."
+    },
+    {
+      "name": "request-file-residue",
+      "description": "Make sure a successful work-item new run from a branch other than master does not leave the generated request file untracked in the invoking worktree.",
+      "reason": "The request is written into the current worktree but committed only to master."
+    },
+    {
+      "name": "worktree-path-equivalence",
+      "description": "Compare the checked-out worktree path and the repository root by realpath in Git.commitToBranch.",
+      "reason": "A symlinked repository path can falsely report that master is checked out in another worktree."
+    },
+    {
+      "name": "identity-tests",
+      "description": "Add tests in tests/git.test.ts and tests/work-item-new.test.ts whose fixtures have no repository-local identity and supply the identity through a temporary HOME .gitconfig or GIT_* environment variables.",
+      "reason": "Existing fixtures always set a repository-local identity, which hides the defect."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "identity-policy-changes",
+      "description": "Do not synthesize, default, or override a Git identity, and do not write Git configuration on the user's behalf.",
+      "reason": "The fix restores Git's normal identity resolution; identity policy belongs to the user's Git configuration.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-and-installer-changes",
+      "description": "Do not change scripts/install.mjs, scripts/git_hooks.mjs, hook policy, schemas, or dependencies.",
+      "reason": "WI-0053 owns hook path resolution; this work item is a bounded git library bugfix.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "schemas/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0054_REQ_001",
+        "name": "inherited-isolated-environment",
+        "description": "Git.commitToBranch must run read-tree, add, write-tree, and commit-tree with the process environment, overriding only GIT_INDEX_FILE with the temporary index path.",
+        "reason": "Replacing the environment with only GIT_INDEX_FILE prevents Git from reading global configuration and identity variables, so commit-tree fails with \"Author identity unknown\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0054_REQ_001_AC_001",
+            "description": "With no repository-local or system identity and the identity defined only in a temporary HOME/.gitconfig, commitToBranch succeeds and the commit author and committer match that global identity."
+          },
+          {
+            "id": "WI-0054_REQ_001_AC_002",
+            "description": "When GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME, and GIT_COMMITTER_EMAIL are set to non-empty values, the resulting commit uses those values."
+          },
+          {
+            "id": "WI-0054_REQ_001_AC_003",
+            "description": "An ambient GIT_INDEX_FILE in the process environment never replaces the temporary index, and the repository's real index changes only through the documented post-update add for checked-out branches."
+          }
+        ]
+      },
+      {
+        "id": "WI-0054_REQ_002",
+        "name": "empty-identity-variable-fallback",
+        "description": "Empty GIT_AUTHOR_*/GIT_COMMITTER_* environment variables must continue to fall back to configured identity.",
+        "reason": "The behavior covered by the existing \"falls back to configured Git identity when identity environment variables are empty\" test must not regress.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0054_REQ_002_AC_001",
+            "description": "The existing empty-identity-variable test in tests/git.test.ts passes, and an equivalent case passes when the configured identity comes only from HOME/.gitconfig."
+          }
+        ]
+      },
+      {
+        "id": "WI-0054_REQ_003",
+        "name": "actionable-commit-failure",
+        "description": "When the master commit fails, work-item new must exit non-zero with a single-line sdlc error and leave no generated artifacts.",
+        "reason": "Git's raw multi-line identity prompt hides which sdlc step failed and how to recover.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0054_REQ_003_AC_001",
+            "description": "With no resolvable identity, `sdlc work-item new --title <t>` exits 1 and prints one line that identifies the master commit step and names `git config user.name` and `git config user.email`."
+          },
+          {
+            "id": "WI-0054_REQ_003_AC_002",
+            "description": "After that failure, refs/heads/master is unchanged, and neither the work-item directory nor the request file exists in the worktree."
+          }
+        ]
+      },
+      {
+        "id": "WI-0054_REQ_004",
+        "name": "no-request-file-residue",
+        "description": "A successful run from a branch other than master must not leave the generated request file untracked in the invoking worktree.",
+        "reason": "The request is committed only to master; leaving a copy in a feature-branch worktree pollutes that branch's status and risks accidental staging.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0054_REQ_004_AC_001",
+            "description": "Running work-item new while a non-master branch is checked out commits the request to master, and the worktree status of the invoking branch afterwards is identical to its status before."
+          },
+          {
+            "id": "WI-0054_REQ_004_AC_002",
+            "description": "Running work-item new while master is checked out keeps the current behavior: the request file is in the worktree and the index, and matches the new HEAD."
+          }
+        ]
+      },
+      {
+        "id": "WI-0054_REQ_005",
+        "name": "realpath-worktree-equivalence",
+        "description": "commitToBranch must treat a checked-out worktree path that is realpath-equal to the repository root as the same worktree.",
+        "reason": "A repository root reached through a symlink otherwise produces a false \"checked out in another worktree\" error.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0054_REQ_005_AC_001",
+            "description": "Calling commitToBranch through a symlink to a repository whose master is checked out succeeds and updates the index as for the direct path. A genuinely separate worktree is still rejected."
+          }
+        ]
+      },
+      {
+        "id": "WI-0054_REQ_006",
+        "name": "regression-and-gates",
+        "description": "Existing git library and work-item new behavior must remain unchanged, and repository quality gates must pass.",
+        "reason": "commitToBranch is the shared atomic master-commit primitive; the fix must not regress existing callers.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0054_REQ_006_AC_001",
+            "description": "The existing tests in tests/git.test.ts and tests/work-item-new.test.ts pass, along with the new identity and residue tests."
+          },
+          {
+            "id": "WI-0054_REQ_006_AC_002",
+            "description": "`npm run test`, `yarn typecheck`, and `node ./bin/cli.js work-item validate --work-item WI-0054 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0054/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Restores correct Git identity resolution and cleanup in an existing command without changing CLI, schema, or workflow contracts.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
