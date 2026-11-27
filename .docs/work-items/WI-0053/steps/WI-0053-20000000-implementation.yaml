@@ -4,7 +4,7 @@ taskUid: WI-0053-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Resolve sdlc hook scripts from the script directory
 objective: Make scripts/install.mjs write managed hook wrappers that reference the git_hooks.mjs beside the running installer and make scripts/git_hooks.mjs spawn the bin/cli.js beside its own scripts directory, both via import.meta.dirname, while consumer data stays rooted at the cwd-derived repository root, and implement every WI-0053 test case.
 references:
@@ -68,7 +68,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -114,6 +114,7 @@ task:
           - WI-0053-20000000_INPUT-REQ-002
         testCaseRefs:
           - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA
           - WI-0053-10000000#test-case/WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
       - id: WI-0053-20000000_OBJ-003
         statement: Absolute, relative, and subdirectory invocations, with and without a ~/.sdlc/config.json repositoryDirectory, produce identical managed blocks.
@@ -143,4 +144,91 @@ task:
       - Add a focused test file that builds an sdlc fixture directory (copied scripts plus a stub bin/cli.js) and a separate consumer Git repository in temporary directories, never reading the repository's own .docs/work-items data.
       - "Implement every WI-0053 test case with an `// SDLC-TEST-CASE: <canonical id>` marker and a test name that starts with the canonical id."
       - Show that the new tests fail with the production change reverted, then run the gates after the final edit.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: scripts/install.mjs now writes every managed hook wrapper with the absolute path of the git_hooks.mjs beside the running installer (resolve(import.meta.dirname, 'git_hooks.mjs')), and scripts/git_hooks.mjs preCommit spawns resolve(import.meta.dirname, '..', 'bin/cli.js') with cwd at the consumer root. The hooks directory, the reported repositoryRoot, and every work-item, package.json, tag, and diff read stay on the cwd-derived repository root. A new focused test file installs from an sdlc fixture into a separate consumer repository and commits there.
+      changes:
+        - id: WI-0053-20000000_CHANGE-001
+          type: production-code
+          summary: Replaced `resolve(root, 'scripts/git_hooks.mjs')` in managedBlock with a module-level DISPATCHER constant resolved from import.meta.dirname, and dropped the now-unused root parameter from managedBlock and withManagedBlock. Hook selection, block markers, legacy-block removal, exit-0 placement, config creation, and --skill handling are unchanged.
+          objectiveRefs: [WI-0053-20000000_OBJ-001, WI-0053-20000000_OBJ-003]
+          paths: [scripts/install.mjs]
+        - id: WI-0053-20000000_CHANGE-002
+          type: production-code
+          summary: Replaced `cliPath = resolve(root, 'bin/cli.js')` in preCommit with resolve(import.meta.dirname, '..', 'bin/cli.js'). The spawn cwd remains the consumer root, and the existing error and non-zero-exit handling, which blocks the commit with a message naming the work item, is unchanged. No other line of the dispatcher changed.
+          objectiveRefs: [WI-0053-20000000_OBJ-002, WI-0053-20000000_OBJ-003]
+          paths: [scripts/git_hooks.mjs]
+        - id: WI-0053-20000000_CHANGE-003
+          type: test-code
+          summary: Added tests/foreign-repository-hooks.test.ts. FIX-SDLC-INSTALL (copied scripts, stub bin/cli.js logging path/argv/cwd, poison package.json 99.0.0 and poison WI-0099 work item) and FIX-CONSUMER-REPO (a separate Git repository on main with no scripts/ or bin/) are siblings under one realpath-resolved temporary parent with a temporary HOME, and an afterEach teardown deletes every temporary parent. One SDLC-TEST-CASE-marked test per executable strategy case; the repository's own .docs/work-items data is never read.
+          objectiveRefs: [WI-0053-20000000_OBJ-001, WI-0053-20000000_OBJ-002, WI-0053-20000000_OBJ-003, WI-0053-20000000_OBJ-004]
+          paths: [tests/foreign-repository-hooks.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH references the dispatcher beside the running installer in every hook"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH"
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC runs pass-through hooks and a normal commit in the consumer repository"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC"
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-REINSTALL-STALE-BLOCK
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-REINSTALL-STALE-BLOCK replaces a stale cwd-derived block idempotently and keeps unmanaged content"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-REINSTALL-STALE-BLOCK"
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI validates staged consumer work items with the CLI beside the dispatcher"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI"
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA checks consumer package, work-item, and tag data in pre-push"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA"
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED blocks the commit when the sdlc CLI is missing or fails"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED"
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE writes identical wrappers across invocation forms and configuration"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE"
+        - testCaseRef: WI-0053-10000000#test-case/WI-0053-10000000_TC-SELF-HOSTED-REGRESSION
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0053-10000000_TC-SELF-HOSTED-REGRESSION keeps self-hosted installs pointing at the repository scripts and CLI"
+          traceMarker: "SDLC-TEST-CASE: WI-0053-10000000_TC-SELF-HOSTED-REGRESSION"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0053-20000000_OBJ-001, WI-0053-20000000_OBJ-002, WI-0053-20000000_OBJ-003, WI-0053-20000000_OBJ-004]
+      tests:
+        - id: WI-0053-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-REINSTALL-STALE-BLOCK
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-SELF-HOSTED-REGRESSION
+          target: tests/foreign-repository-hooks.test.ts with the production change removed, then with each half applied
+          command: npx vitest run tests/foreign-repository-hooks.test.ts with scripts/install.mjs and scripts/git_hooks.mjs at HEAD, then with only the installer change (git_hooks.mjs restored from HEAD), then with the full change
+          status: passed
+          result: "Fail-without-change check passed. With neither change, 7 of 8 tests failed (every foreign-repository case; wrappers referenced <consumer>/scripts/git_hooks.mjs and hooks failed with MODULE_NOT_FOUND); only TC-SELF-HOSTED-REGRESSION passed, as expected for a regression guard. With only the installer change, 4 failed (FOREIGN-PRECOMMIT-CLI, FOREIGN-PREPUSH-DATA, MISSING-CLI-FAILS-CLOSED, CWD-CONFIG-INDEPENDENCE) because pre-commit spawned the missing or decoy <consumer>/bin/cli.js. With the full change all 8 passed."
+        - id: WI-0053-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-SELF-HOSTED-REGRESSION
+            - WI-0053-10000000#test-case/WI-0053-10000000_TC-QUALITY-GATES
+          target: repository quality gates in the WI-0053 worktree
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0053 --json
+          status: passed
+          result: Typecheck and build passed; npm run test passed 9 test files and 214 tests (8 in tests/foreign-repository-hooks.test.ts), with tests/git-hooks.test.ts and tests/install-skill.test.ts unmodified; WI-0053 validation exits 0.
+    limitations:
+      - Hooks already installed by the defective installer in other repositories are not repaired automatically; each consumer must rerun `node <sdlc>/scripts/install.mjs --hooks` from inside that repository.
+      - Installed wrappers embed the absolute path of the installer's checkout. After the fix, commits in a linked sdlc worktree run the main checkout's dispatcher and bin/cli.js (the wrapper lives in the shared hooks directory), so the main checkout must be built; previously the worktree's own bin/cli.js was spawned.
+      - The stub CLI stands in for bin/cli.js; real validation semantics are covered by tests/cli.test.ts.
+      - Windows paths and --preserve-symlinks-main are not covered; Node resolves symlinks in import.meta.dirname, so a symlinked sdlc checkout is recorded by its real path.
+      - Review finding WI-0053-30000000_FIND-004 (fixture directories were never deleted, contrary to the declared teardown) was fixed after review; the fail-without-change check and the gates were rerun afterwards.
+      - Local checks do not establish remote publication or production readiness.
