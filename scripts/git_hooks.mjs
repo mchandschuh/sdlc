@@ -109,7 +109,8 @@ export function preCommit() {
   if (testCaseTraceCheckNeeded(root)) {
     // The CLI reads the index git hands this hook (GIT_INDEX_FILE), which is the tree being committed.
     const result = spawnSync(process.execPath, [cliPath, 'hook', 'precommit', 'testCase'], { cwd: root, encoding: 'utf8' });
-    output(result.stdout, process.stdout);
+    // A passing check stays quiet; its per-marker listing would repeat on every commit that edits a test file.
+    if (result.status !== 0) output(result.stdout, process.stdout);
     output(result.stderr, process.stderr);
     if (result.error) {
       console.error(`Unable to run the test-case trace check: ${result.error.message}. Commit blocked.`);
@@ -135,7 +136,7 @@ function testCaseTraceCheckNeeded(root) {
   // A fence edit in Markdown can turn an unchanged line into a marker, so staged Markdown holding one counts too.
   const markdown = staged.filter((path) => /\.(?:md|markdown)$/iu.test(path));
   if (markdown.length === 0) return false;
-  const result = spawnSync('git', ['-C', root, 'grep', '--cached', '-l', '-I', '-F', '-e', 'SDLC-TEST-CASE:', '--', ...markdown], { encoding: 'utf8' });
+  const result = spawnSync('git', ['--literal-pathspecs', '-C', root, 'grep', '--cached', '-l', '-I', '-F', '-e', 'SDLC-TEST-CASE:', '--', ...markdown], { encoding: 'utf8' });
   return result.status === 0 && result.stdout.trim().length > 0;
 }
 
