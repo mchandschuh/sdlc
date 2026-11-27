@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
 import YAML from 'yaml';
 import { discoverTasks, DiscoveryError } from './discovery.js';
@@ -34,6 +35,19 @@ export interface ParsedDocument {
   readonly format: 'json' | 'yaml';
   readonly value: unknown;
 }
+
+/**
+ * Reports for references whose target is declared but not yet due: a task result or test
+ * case that the target task's lifecycle status does not require yet. They are unresolved
+ * (there is no definition to return) but are not failures.
+ */
+const pendingReports = new WeakSet<ReferenceResolutionReport>();
+
+export function isPendingResolution(report: ReferenceResolutionReport): boolean {
+  return pendingReports.has(report);
+}
+
+const TEST_CASE_ID = '[A-Za-z][A-Za-z0-9._:-]*';
 
 type Selector = { readonly root: 'intent' | 'result'; readonly path: readonly string[]; readonly id: string; readonly legacy?: boolean };
 export type TaskContext = { readonly document: ParsedDocument; readonly taskUid: string };
@@ -175,6 +189,105 @@ function objectValue(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
+const lifecycleCache = new Map<string, Readonly<Record<string, { readonly requiredResultPaths?: readonly string[] }>> | undefined>();
+
+/** Lifecycle status policies declared by a task payload schema, or undefined when unavailable. */
+function taskLifecycleStatuses(schemaRoot: string, taskSchemaUri: unknown): Readonly<Record<string, { readonly requiredResultPaths?: readonly string[] }>> | undefined {
+  if (typeof taskSchemaUri !== 'string') return undefined;
+  const match = /^https:\/\/schemas\.handschuh\.dev\/sdlc\/(task-[a-z0-9-]+)\/v([1-9][0-9]*)$/u.exec(taskSchemaUri);
+  if (!match) return undefined;
+  const schemaPath = join(schemaRoot, 'schemas', `sdlc-${match[1]}`, `v${match[2]}`, `sdlc-${match[1]}.schema.json`);
+  if (!lifecycleCache.has(schemaPath)) {
+    try {
+      const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as { readonly ['x-sdlc-task-lifecycle']?: { readonly statuses?: Readonly<Record<string, { readonly requiredResultPaths?: readonly string[] }>> } };
+      lifecycleCache.set(schemaPath, schema['x-sdlc-task-lifecycle']?.statuses);
+    } catch {
+      lifecycleCache.set(schemaPath, undefined);
+    }
+  }
+  return lifecycleCache.get(schemaPath);
+}
+
+/**
+ * Whether the task's current lifecycle status requires `resultPath`. Unknown schemas or
+ * statuses are treated as requiring it, so missing targets fail closed.
+ */
+function statusRequiresResult(schemaRoot: string, envelope: unknown, resultPath: string): boolean {
+  const task = objectValue(objectValue(envelope)?.task);
+  const statuses = taskLifecycleStatuses(schemaRoot, task?.taskSchema);
+  const status = typeof task?.status === 'string' ? statuses?.[task.status] : undefined;
+  if (!status) return true;
+  return (status.requiredResultPaths ?? []).some((path) => path === resultPath || path.startsWith(`${resultPath}/`));
+}
+
+function taskStatus(envelope: unknown): string {
+  const status = objectValue(objectValue(envelope)?.task)?.status;
+  return typeof status === 'string' ? status : 'unknown';
+}
+
+function pending(ref: string, finding: string): ReferenceResolutionReport {
+  const pendingReport = report(ref, [finding]);
+  pendingReports.add(pendingReport);
+  return pendingReport;
+}
+
+/** Report a task result that is absent: pending while not yet required, otherwise a failure. */
+function missingTaskResult(ref: string, schemaRoot: string, task: { readonly document: ParsedDocument; readonly taskUid: string }, missing: string): ReferenceResolutionReport {
+  if (statusRequiresResult(schemaRoot, task.document.value, '/result')) {
+    return report(ref, [`${missing} (task ${task.taskUid} is ${taskStatus(task.document.value)}, which requires a recorded result).`]);
+  }
+  return pending(ref, `Pending target: task ${task.taskUid} is ${taskStatus(task.document.value)} and has not recorded its result yet.`);
+}
+
+function testCaseReference(ref: string): { readonly workItemId?: string; readonly id: string } | undefined {
+  const local = new RegExp(`^#test-case/(${TEST_CASE_ID})$`, 'u').exec(ref);
+  if (local) return { id: local[1]! };
+  const qualified = new RegExp(`^([A-Z]{1,10}-[0-9]+)(?:-[0-9]{8}|#[^#]+)#test-case/(${TEST_CASE_ID})$`, 'u').exec(ref);
+  if (qualified) return { workItemId: qualified[1]!, id: qualified[2]! };
+  return undefined;
+}
+
+/**
+ * Resolve a test-case reference to the test case that defines it in a test-strategy task
+ * of `workItemId`. Never matches other references to the same test case.
+ */
+type TestStrategy = { readonly taskUid: string; readonly document: ParsedDocument };
+
+/** Short-lived cache of parsed test-strategy tasks per work item, keyed by file state. */
+const testStrategyCache = new Map<string, { readonly signature: string; readonly strategies: readonly TestStrategy[] }>();
+
+async function testStrategies(repositoryRoot: string, workItemId: string): Promise<readonly TestStrategy[]> {
+  const tasks = (await discoverTasks(repositoryRoot, workItemId)).items.filter((task) => task.taskType === 'test-strategy');
+  const signature = (await Promise.all(tasks.map(async (task) => {
+    const metadata = await stat(resolve(repositoryRoot, task.path));
+    return `${task.path}:${metadata.size}:${metadata.mtimeMs}`;
+  }))).join('|');
+  const key = `${resolve(repositoryRoot)}\0${workItemId}`;
+  const cached = testStrategyCache.get(key);
+  if (cached?.signature === signature) return cached.strategies;
+  const strategies = await Promise.all(tasks.map(async (task) => ({ taskUid: task.taskUid, document: await parseDocument(repositoryRoot, task.path) })));
+  testStrategyCache.set(key, { signature, strategies });
+  return strategies;
+}
+
+async function resolveTestCase(repositoryRoot: string, schemaRoot: string, repository: string, ref: string, workItemId: string, id: string): Promise<ReferenceResolutionReport> {
+  const strategies = await testStrategies(repositoryRoot, workItemId);
+  const definitions = strategies.flatMap((strategy) => {
+    const testCases = objectValue(objectValue(objectValue(strategy.document.value)?.task)?.result)?.testCases;
+    return Array.isArray(testCases)
+      ? testCases.filter((testCase) => objectValue(testCase)?.id === id).map((testCase) => ({ document: strategy.document, testCase }))
+      : [];
+  });
+  if (definitions.length === 1) return success(ref, repository, definitions[0]!.document, definitions[0]!.testCase);
+  if (definitions.length > 1) return report(ref, [`Test case ${id} is defined more than once in the test-strategy tasks of ${workItemId}.`]);
+  if (strategies.length === 0) return report(ref, [`Test case definition not found: ${workItemId} has no test-strategy task defining ${id}.`]);
+  const undue = strategies.filter((strategy) => !statusRequiresResult(schemaRoot, strategy.document.value, '/result/testCases'));
+  if (undue.length > 0) {
+    return pending(ref, `Pending target: test-strategy task ${undue.map((strategy) => `${strategy.taskUid} (${taskStatus(strategy.document.value)})`).join(', ')} has not recorded its test cases yet.`);
+  }
+  return report(ref, [`Test case definition not found in the test-strategy tasks of ${workItemId}: ${id}`]);
+}
+
 function findById(value: unknown, id: string): unknown {
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -291,11 +404,13 @@ function globalReferenceParts(ref: string): { readonly repository: string; reado
   }
 }
 
-async function resolveLocal(repositoryRoot: string, ref: string, currentTask?: TaskContext): Promise<ReferenceResolutionReport> {
+async function resolveLocal(repositoryRoot: string, schemaRoot: string, ref: string, currentTask?: TaskContext): Promise<ReferenceResolutionReport> {
   const repository = await repositoryIdentifier(repositoryRoot);
   const global = globalReferenceParts(ref);
   if (global) {
     if (global.repository !== repository) return report(ref, [`Global reference belongs to repository ${global.repository}, not ${repository}.`]);
+    const globalTestCase = testCaseReference(global.target);
+    if (globalTestCase?.workItemId) return resolveTestCase(repositoryRoot, schemaRoot, repository, ref, globalTestCase.workItemId, globalTestCase.id);
     const taskTarget = /^([A-Z]{1,10}-[0-9]+-[0-9]{8})#([^/]+)\/(.+)$/u.exec(global.target);
     if (taskTarget) {
       const task = await taskDocument(repositoryRoot, taskTarget[1]!.slice(0, taskTarget[1]!.lastIndexOf('-')), taskTarget[1]!.slice(taskTarget[1]!.lastIndexOf('-') + 1));
@@ -316,6 +431,12 @@ async function resolveLocal(repositoryRoot: string, ref: string, currentTask?: T
       return success(ref, repository, document, data);
     }
     return report(ref, [`Global reference form is not supported for local resolution: ${ref}`]);
+  }
+  const testCase = testCaseReference(ref);
+  if (testCase) {
+    const workItemId = testCase.workItemId ?? currentTask?.taskUid.slice(0, currentTask.taskUid.lastIndexOf('-'));
+    if (!workItemId) return report(ref, ['Task-local test-case references require an explicit current-task context to select the work item that defines them.']);
+    return resolveTestCase(repositoryRoot, schemaRoot, repository, ref, workItemId, testCase.id);
   }
   const criterion = acceptanceCriterionIdentifierReference(ref);
   if (criterion) {
@@ -396,6 +517,10 @@ async function resolveLocal(repositoryRoot: string, ref: string, currentTask?: T
   if (qualified) {
     const resolved = await taskDocument(repositoryRoot, qualified.workItemId, qualified.orderKey);
     if (!resolved) return report(ref, [`Task document not found for task reference: ${ref}`]);
+    const recordedResult = objectValue(objectValue(resolved.document.value)?.task)?.result;
+    if (qualified.selector.root === 'result' && (qualified.selector.legacy ? qualified.selector.path[0] === 'result' : true) && (recordedResult === undefined || recordedResult === null)) {
+      return missingTaskResult(ref, schemaRoot, resolved, `Task result not found in ${resolved.document.repositoryPath}: ${ref}`);
+    }
     const data = selectData(resolved.document.value, qualified.selector, qualified.workItemId, resolved.taskUid);
     if (data === undefined) return report(ref, [`Selector not found in ${resolved.document.repositoryPath}: ${qualified.selector.root}/${qualified.selector.path.join('/')}/${qualified.selector.id}`]);
     return success(ref, repository, resolved.document, data);
@@ -405,7 +530,10 @@ async function resolveLocal(repositoryRoot: string, ref: string, currentTask?: T
   if (legacyQualified) {
     const resolved = await taskDocument(repositoryRoot, legacyQualified[1]!, legacyQualified[2]!);
     if (!resolved) return report(ref, [`Task document not found for task reference: ${ref}`]);
-    return success(ref, repository, resolved.document, objectValue(resolved.document.value)?.task && objectValue(objectValue(resolved.document.value)!.task)?.result);
+    // Legacy `#result/<id>` addresses the task's result as a whole; it resolves only when one is recorded.
+    const result = objectValue(objectValue(resolved.document.value)?.task)?.result;
+    if (result === undefined || result === null) return missingTaskResult(ref, schemaRoot, resolved, `Task result not found in ${resolved.document.repositoryPath}: ${ref}`);
+    return success(ref, repository, resolved.document, result);
   }
 
   if (ref.startsWith('#')) return report(ref, ['Task-local references require an explicit current-task context and cannot be resolved by this command.']);
@@ -428,7 +556,7 @@ export async function resolveReference(repositoryRoot: string, schemaRoot: strin
         if (task) rootContext = { document: task.document, taskUid: task.taskUid };
       }
     }
-    const root = await resolveLocal(repositoryRoot, ref, rootContext);
+    const root = await resolveLocal(repositoryRoot, schemaRoot, ref, rootContext);
     if (!root.resolution || depth <= 1 || !root.valid) return root;
 
     const references: Record<string, ReferenceResolution> = {};
