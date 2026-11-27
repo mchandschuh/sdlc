@@ -1,0 +1,261 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0044",
+  "status": "planned",
+  "title": "Add sdlc work-item summary --work-item <id>",
+  "type": "feature",
+  "objective": "Add a read-only `sdlc work-item summary --work-item <id>` command that prints `WI-####: <title>`, a blank line, and the work item's request wrapped to at most 120 characters per line, taking the title and request from work-item.json when it exists and from work-item-request.md otherwise, with a `--json` form backed by a new cli-work-item-summary/v1 response schema.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0044-work-item-summary",
+      "created": false,
+      "rationale": "Isolates the new command, its core module, response schema, and tests from master until tests and validation pass."
+    }
+  },
+  "baseline": "14d5ce14a51f31c7941b83aefa224f53f81aaf70",
+  "request": {
+    "source": "conversation",
+    "text": "We want to provide the following terminal response without --json:\n\nWI-####: <title>\n\n<request if work-item-request.md exists and work-item.json does not exist -- ensure each line is no longer than 120 characters>\n<request from work-item.json if exists and work-item-request.md does not exist -- ensure each line is no longer than 120 characters>",
+    "sha256": "da515d4c4c345d4e2bd6bfaa269d9d43dc8464f1802b498741836ae435de9c41"
+  },
+  "scope": [
+    {
+      "name": "summary-command",
+      "description": "Add src/cli/commands/work-item/summary.command.ts (new) with `--work-item` and `--json` options, following validate.command.ts and next.command.ts.",
+      "reason": "The request names the new command; command discovery registers it without a command-runner change."
+    },
+    {
+      "name": "summary-core",
+      "description": "Add src/core/work-item-summary.ts (new) that resolves the work item, selects work-item.json over work-item-request.md, extracts and normalizes the title and request, and exports the 120-code-point wrapping function.",
+      "reason": "Keeps the source-selection and wrapping rules testable without going through the CLI, and avoids editing src/core/discovery.ts, which other work items change; the heading rule is re-implemented with the same pattern as discovery.ts requestDocumentTitle."
+    },
+    {
+      "name": "source-precedence",
+      "description": "Use work-item.json `title` and `request.text` whenever work-item.json exists, and work-item-request.md only when it does not.",
+      "reason": "The request lists two exclusive cases and does not state the both-exist case; work-item.json is the authoritative qualified record and discovery.ts already prefers it, so the request-only case is defined by the absence of work-item.json."
+    },
+    {
+      "name": "empty-request-handling",
+      "description": "Print only the title line, and exit 0, when the request body is empty or whitespace-only.",
+      "reason": "`work-item new` without `--request` writes a heading-only request (src/core/work-item-new.ts requestContent returns an empty string), which is a valid intake state, so it is not an error."
+    },
+    {
+      "name": "json-response-schema",
+      "description": "Add schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json (new), a closed response schema modelled on schemas/sdlc-cli-work-item-next/v1 and schemas/sdlc-cli-work-item-new/v1.",
+      "reason": "The request's \"without --json\" implies a JSON form, and CLI JSON responses are persisted sdlc-cli-*/v1 contracts."
+    },
+    {
+      "name": "summary-tests-and-guidance",
+      "description": "Add tests/work-item-summary.test.ts (new) using temporary Git repositories, and a `work-item summary` row in the SKILL.md command table.",
+      "reason": "The behavior must be proven without reading the repository's own .docs/work-items data, and agents discover commands through SKILL.md."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-command-changes",
+      "description": "Do not change the behavior or output of work-item list, next, validate, start, or new, the command runner, or work-item discovery.",
+      "reason": "Summary is an additive command; these files are edited by other work items (WI-0042, WI-0050, WI-0055, WI-0056).",
+      "forbiddenFileWrites": [
+        "src/cli/command-runner.ts",
+        "src/cli/command-discovery.ts",
+        "src/core/discovery.ts",
+        "src/core/collection-list.ts",
+        "src/core/work-item-validation.ts",
+        "src/cli/commands/work-item/list.command.ts",
+        "src/cli/commands/work-item/next.command.ts",
+        "src/cli/commands/work-item/validate.command.ts",
+        "tests/cli.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "summary-content-expansion",
+      "description": "Do not add status, requirements, scope, tasks, or other work-item fields to the summary, and do not render or strip Markdown in the request.",
+      "reason": "The request defines the output as the title line and the request only; request.text is printed verbatim even when it contains headings.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "schema-validation-and-width-options",
+      "description": "Do not run work-item schema validation in summary, and do not add a configurable width, terminal-width detection, or a --repository-root option.",
+      "reason": "Validation belongs to `work-item validate`; the request fixes the width at 120 characters and asks only for `--work-item`.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "request-artifact-and-record-changes",
+      "description": "Do not modify any work-item-request.md or work-item.json, existing response schemas, or the work-item v3 schema.",
+      "reason": "Summary is read-only and the request does not change any record contract.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-next/",
+        "schemas/sdlc-cli-work-item-new/",
+        "schemas/sdlc-cli-work-item-request/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0044_REQ_001",
+        "name": "summary-command-registration",
+        "description": "`sdlc work-item summary --work-item <id> [--json]` must be a discovered work-item command implemented in src/cli/commands/work-item/summary.command.ts, following the existing *.command.ts pattern, with no change to src/cli/command-runner.ts.",
+        "reason": "The request names a new work-item subcommand; command-runner.ts already registers any discovered `work-item <name>` command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0044_REQ_001_AC_001",
+            "description": "`sdlc work-item --help` lists `work-item summary`, and `sdlc work-item summary --help` prints `Usage: sdlc work-item summary --work-item <work-item> [--json]` and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0044_REQ_002",
+        "name": "request-only-summary",
+        "description": "For a work item without work-item.json, the summary must take the title from the level-one heading on the first line of work-item-request.md and the request from the text below that line.",
+        "reason": "The request's first case: the request comes from work-item-request.md when work-item.json does not exist.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0044_REQ_002_AC_001",
+            "description": "For a directory that holds only work-item-request.md, the plain output is exactly `WI-####: <heading title>`, one blank line, and the request body, where the body is the text after the heading line with CRLF normalized to LF, leading and trailing blank lines removed, and trailing whitespace removed from each line; the command exits 0 and writes nothing to stderr."
+          },
+          {
+            "id": "WI-0044_REQ_002_AC_002",
+            "description": "When the body is empty or whitespace-only (as `work-item new` writes without `--request`), the plain output is only the title line, with no blank line after it, and the command exits 0."
+          },
+          {
+            "id": "WI-0044_REQ_002_AC_003",
+            "description": "When the first line is not a level-one heading matching `^#\\s+(.+?)\\s*$` (including an empty file and a `## ` heading), the command exits 1, writes `Invalid work-item request document: .docs/work-items/<id>/work-item-request.md` to stderr, and writes nothing to stdout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0044_REQ_003",
+        "name": "qualified-summary",
+        "description": "For a work item with work-item.json, the summary must take the title from its `title` and the request from its `request.text`, whether or not work-item-request.md also exists.",
+        "reason": "The request lists two exclusive cases and leaves both files existing unstated, which is the state of every qualified item today. work-item.json is the authoritative record (request is marked x-field-role authoritative) and discovery already prefers it, so the request-only case applies only when work-item.json is absent.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0044_REQ_003_AC_001",
+            "description": "When work-item.json exists, the title is its `title` and the request is its `request.text` with the same normalization as REQ_002; work-item-request.md is not read, so a request file without a heading, or with a different title and body, next to a valid work-item.json does not change the output or the exit code."
+          },
+          {
+            "id": "WI-0044_REQ_003_AC_002",
+            "description": "When work-item.json cannot be read, is not valid JSON, is not a JSON object, has a `workItemId` different from the requested ID, has no non-empty string `title`, or has no string `request.text`, the command exits 1, writes `Invalid work-item record: .docs/work-items/<id>/work-item.json` to stderr, writes nothing to stdout, and does not fall back to work-item-request.md."
+          }
+        ]
+      },
+      {
+        "id": "WI-0044_REQ_004",
+        "name": "line-width",
+        "description": "Every line of the plain output, including the title line, must be at most 120 characters, measured in Unicode code points, wrapped deterministically at word boundaries.",
+        "reason": "The request requires each line to be no longer than 120 characters.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0044_REQ_004_AC_001",
+            "description": "Every plain output line, including the `WI-####: <title>` line, has at most 120 code points, and a title longer than the limit is wrapped with the same rules as the request."
+          },
+          {
+            "id": "WI-0044_REQ_004_AC_002",
+            "description": "A source line of at most 120 code points, after its trailing whitespace is removed, is emitted unchanged, including its leading indentation, and blank lines inside the request are preserved."
+          },
+          {
+            "id": "WI-0044_REQ_004_AC_003",
+            "description": "A longer line is wrapped greedily at break characters, which are only U+0020 space and U+0009 tab: each output line takes as many whole words as fit, whitespace between words inside an output line is kept as written, the whole whitespace run at each break is dropped, the source line's leading indentation stays on its first output line and counts toward its length, continuation lines start at column 0, and the words keep their original order."
+          },
+          {
+            "id": "WI-0044_REQ_004_AC_004",
+            "description": "A token longer than 120 code points (a leading indentation followed directly by a word counts as one token) is split into consecutive 120-code-point chunks, never inside a surrogate pair, after flushing any words already on the line, and its remainder starts the next line, which continues filling with the following words; the same input always yields the same output."
+          }
+        ]
+      },
+      {
+        "id": "WI-0044_REQ_005",
+        "name": "json-output",
+        "description": "`--json` must print one https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1 object holding the summary fields, with the request normalized but not wrapped, described by a new closed response schema at schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json.",
+        "reason": "The request says \"without --json\", which implies a --json form; every sibling work-item command has one and its response contract lives under schemas/sdlc-cli-*/v1.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0044_REQ_005_AC_001",
+            "description": "With `--json`, stdout holds exactly one JSON object `{schema, workItemId, title, source, path, request}` where `schema` is `https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1`, `source` is `work-item.json` or `work-item-request.md`, `path` is the repository-relative path that was read, and `request` is the normalized, unwrapped request (an empty string for an empty body); the object conforms to the new schema."
+          },
+          {
+            "id": "WI-0044_REQ_005_AC_002",
+            "description": "schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json has `$id` `https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1`, `type: object`, `additionalProperties: false`, requires all six properties, restricts `source` to the two file names, and has at least one example that validates against it."
+          },
+          {
+            "id": "WI-0044_REQ_005_AC_003",
+            "description": "On every failure, `--json` writes nothing to stdout, writes the same error message to stderr as the plain form, and exits 1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0044_REQ_006",
+        "name": "identifier-and-read-only-handling",
+        "description": "The command must reject missing, duplicate, malformed, and unknown work-item identifiers with actionable errors, and must never write to the repository.",
+        "reason": "Summary is a read-only inspection command; bad input must fail clearly without side effects.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0044_REQ_006_AC_001",
+            "description": "A missing or empty `--work-item` exits 1 with `Usage: sdlc work-item summary --work-item <work-item> [--json]` on stderr, and a repeated `--work-item` exits 1 with `Duplicate --work-item option.`; stdout is empty in both cases."
+          },
+          {
+            "id": "WI-0044_REQ_006_AC_002",
+            "description": "A value that does not match `^[A-Z]{1,10}-[0-9]+$` (for example `wi-0001`, `WI-`, or `../WI-0001`) exits 1 with `Invalid work-item ID: <value>` before any work-item path is read."
+          },
+          {
+            "id": "WI-0044_REQ_006_AC_003",
+            "description": "A well-formed ID whose directory does not exist, or whose directory holds neither work-item.json nor work-item-request.md, exits 1 with `Work item not found: <id>`."
+          },
+          {
+            "id": "WI-0044_REQ_006_AC_004",
+            "description": "After successful and failing runs, every fixture file has the same bytes, `git status --porcelain` is unchanged, and HEAD is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0044_REQ_007",
+        "name": "guidance-and-gates",
+        "description": "SKILL.md must list the new command, and the repository quality gates must pass.",
+        "reason": "Agents use the SKILL.md command table to discover commands; the change must not regress the repository.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0044_REQ_007_AC_001",
+            "description": "The SKILL.md implemented-commands table has a `work-item summary` row describing the title and request summary."
+          },
+          {
+            "id": "WI-0044_REQ_007_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, schema-validate of the new response schema, `node ./bin/cli.js work-item validate --work-item WI-0044 --json`, and `node ./bin/cli.js work-item summary --work-item WI-0044` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0044/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a new read-only CLI command and a new response schema without changing existing commands or contracts.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
