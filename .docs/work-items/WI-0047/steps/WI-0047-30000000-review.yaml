@@ -4,7 +4,7 @@ taskUid: WI-0047-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0047-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review sdlc hook precommit testCase
 objective: Independently review the WI-0047 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -117,4 +117,72 @@ task:
         ref: .docs/work-items/WI-0047/steps/WI-0047-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "The WI-0047 implementation meets all five criteria: the hook facade routes and rejects as specified without changing existing groups, staged trace markers are classified from HEAD and index blobs per occurrence with malformed and skipped entries, the JSON report conforms to its closed schema and the command is read-only, every test case is implemented with a marker on temporary fixtures, and no non-goal was implemented. One advisory finding is left open for WI-0059."
+    actor: {id: code-review-agent, role: code-reviewer, authorityRef: repository-local-review-policy}
+    criteriaEvaluations:
+      - criterionRef: '#criterion/CRIT-001'
+        status: satisfied
+        summary: "The hook, hook precommit, and hook precommit testCase modules are routed through a nested yargs command tree used only for groups deeper than two tokens. Bare groups print usage on stderr and exit 2; unknown subcommands, extra positionals, and unknown options exit 2 via parseFailureExitCode, and nested handlers never run after a parse failure. task and work-item keep their registration and exit codes (0, 0, 2), which tests assert."
+        evidenceRefs: [WI-0047-20000000#result/implementation]
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-002'
+        status: satisfied
+        summary: "The anchored grammar regexes match the work item exactly; malformed markers come only from index blobs and never change the exit code. Classification uses git diff-index --cached --raw -z -M against HEAD or the empty tree, pairs occurrences per id in order, reports deletions at HEAD paths and lines, and skips unmerged, submodule, symlink, and binary entries by status, mode, and a NUL probe."
+        evidenceRefs: [WI-0047-20000000#result/implementation]
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-003'
+        status: satisfied
+        summary: "The cli-hook-precommit-test-case/v1 schema is closed with descriptions and examples and passes schema-validate. Every report in the tests validates against it, arrays are sorted by path, line, and id, HEAD, ls-files --stage, and status --porcelain are unchanged after every invocation, a linked worktree reports its own index, and outside a repository the command exits 1 with the resolver message and empty stdout."
+        evidenceRefs: [WI-0047-20000000#result/implementation]
+        findingRefs: ['#finding/WI-0047-30000000_FIND-001']
+      - criterionRef: '#criterion/CRIT-004'
+        status: satisfied
+        summary: "All 21 strategy test cases map to tests: 20 have SDLC-TEST-CASE-marked tests in tests/hook-precommit-test-case.test.ts (EXISTING-GROUPS-UNCHANGED also marks the command-discovery list test) and TC-QUALITY-GATES is the gate run itself. Fixtures are temporary repositories, an unborn repository, a linked worktree, and a non-repository directory; the help and existing-group tests run main() without reading .docs data. Fixture markers are assembled at runtime."
+        evidenceRefs: [WI-0047-20000000#result/implementation]
+        findingRefs: []
+      - criterionRef: '#criterion/CRIT-005'
+        status: satisfied
+        summary: "The diff touches no file under scripts/, SKILL.md, or task schemas; the new modules import no validation, reference-resolution, or discovery module and read no .docs record (guarded by a test); listed entries never cause a nonzero exit."
+        evidenceRefs: [WI-0047-20000000#result/implementation]
+        findingRefs: []
+    findings:
+      - id: WI-0047-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Behavior under the environment Git sets for a real hook run (for example GIT_INDEX_FILE during a partial commit, or GIT_DIR) is not exercised, because the command is intentionally not wired into the hook dispatch. The module inherits the process environment, which should make it read the index Git is about to commit, but that is unproven."
+        requestedChange: "When WI-0059 wires the command into scripts/git_hooks.mjs, test it under a real pre-commit, including `git commit <path>` partial commits and `git commit -a`."
+        criterionRefs: ['#criterion/CRIT-003']
+        affectedRefs: [src/core/staged-test-case-markers.ts]
+        evidenceRefs: [EVID-001]
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0047-20000000#result/implementation
+        claim: "The diff from 5c767f8 to 834c90f contains the core module, the three hook command modules, the runner and command-type changes, the response schema, the new test file, the command-discovery list update, and the implementation task record, and nothing else."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0047-20000000#result/implementation
+        claim: "yarn typecheck, yarn build, npm run test (10 files, 237 tests), schema-validate of the new schema, and WI-0047 work-item and task validation passed."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0047-20000000#result/implementation
+        claim: "Removing the hook modules and runner change fails 18 of the 23 hook tests; removing only the parse-failure exit-code override fails the 4 unknown-subcommand cases; removing only the no-handler-after-parse-failure guard fails 2."
+        tier: integration
+        source: host
+    limitations:
+      - The reviewer is the same agent that implemented the change, working in a separate pass. This is not an independent human review.
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims: [This review is not an approval for deployment or remote publication.]
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt: {executionId: WI-0047-30000000_EXEC-REVIEW, status: succeeded, startedAt: '2026-11-27T22:00:00Z', finishedAt: '2026-11-27T22:00:00Z'}

@@ -12,6 +12,8 @@ export interface SdlcCommandModule {
   readonly describe: string;
   readonly builder: (argv: Argv<SdlcCommandArguments>) => Argv<SdlcCommandArguments>;
   readonly handler: SdlcCommandHandler;
+  /** Exit code when argument parsing fails for this command; defaults to the runner's rule. */
+  readonly parseFailureExitCode?: number;
 }
 
 export type SdlcCommandFactory = (context: SdlcCommandContext) => SdlcCommandModule;
