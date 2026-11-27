@@ -1,0 +1,207 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0058",
+  "status": "planned",
+  "title": "BUG: command handlers run after argument parse failures",
+  "type": "bug",
+  "objective": "Make the shared CLI runner (src/cli/command-runner.ts) skip the command handler whenever yargs reports an argument parse failure, on every handler registration path, generalising the parse-failure guard WI-0047 added for the nested `hook` group, so that every command exits non-zero with the parse error and performs no mutation, while valid invocations, `--help`, `--version`, and the existing parse-failure exit codes stay unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0058-parse-failure-handlers",
+      "created": false,
+      "rationale": "Isolates the command-runner bugfix and its tests from master until tests and validation pass."
+    }
+  },
+  "baseline": "b3a7f5a37c38494b9517885a8eb0fda42081b4bc",
+  "request": {
+    "source": "conversation",
+    "text": "The CLI command runner still runs a command's handler after yargs reports a parse failure. The process exits\n1, but the handler's side effects have already happened. Reproduced on master b04d1c8 in a temporary\nrepository:\n\n    sdlc work-item new --title x --bogus\n    Unknown option: --bogus\n    Created WI-0001 in .docs/work-items/WI-0001/work-item-request.md (cbd58db...)\n    exit=1\n\nmaster advanced with the commit `WI-0001: request: x` even though the command failed.\n\nFix the shared runner (src/cli/command-runner.ts) so no command handler runs when argument parsing fails\n(unknown options, extra positionals, missing required options, type errors). Every command must exit non-zero\nwith the parse error and perform no mutation. Cover mutating commands (work-item new, work-item start, ref\nmigrate-*) and representative read-only commands.",
+    "sha256": "40b08810183f3adc32312c00e1dd4635afaf075221d38d5ab223cc0cbd98e343"
+  },
+  "scope": [
+    {
+      "name": "runner-parse-failure-guard",
+      "description": "In src/cli/command-runner.ts, skip the handler when the parse failed on the root-command, flat group child, and parameterized registration paths, reusing the `parseFailed` flag (and the parameterized parser's own failure flag) the way the nested path added by WI-0047 already does, preferably through one shared handler-invocation function.",
+      "reason": "The runner is the single place where every handler is invoked; fixing it covers every current and future command, including `work-item new edit` once WI-0051 adds it."
+    },
+    {
+      "name": "parse-failure-tests",
+      "description": "Add tests/cli-parse-failure.test.ts with synthetic-command runner tests and temporary-repository tests for the mutating commands, representative read-only commands, exit codes, help, and version.",
+      "reason": "Existing tests cover parse-error messages and exit codes but never assert that the handler did not run or that nothing was mutated."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "exit-code-unification",
+      "description": "Do not change or unify parse-failure exit codes or messages, including the `parseFailureExitCode` mechanism and the exit 2 of the `hook` group, unknown subcommands, and parameterized commands.",
+      "reason": "The request is to stop side effects after parse failures; the existing codes are part of the CLI and hook contracts.",
+      "forbiddenFileWrites": [
+        "src/cli/command-types.ts",
+        "src/cli/command-discovery.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "command-definition-changes",
+      "description": "Do not change command modules, their options, usage text, or handler validation, and do not add new option type validation (for example strict boolean values for `--json`).",
+      "reason": "The fix belongs to the shared runner. yargs reports no type error for the current string, number, and boolean options, so stricter value validation is a separate behavior change; WI-0051 also edits src/cli/commands/work-item/new.command.ts.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/",
+        "src/core/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "shared-test-and-planning-files",
+      "description": "Do not edit tests/cli.test.ts, other existing test files, other work items, schemas, scripts, or SKILL.md.",
+      "reason": "The fix passes the existing tests unchanged; tests/cli.test.ts is edited by WI-0042, WI-0050, WI-0055, WI-0056, and WI-0013, so the new tests go in a new file.",
+      "forbiddenFileWrites": [
+        "tests/cli.test.ts",
+        "tests/work-item-new.test.ts",
+        "tests/hook-precommit-test-case.test.ts",
+        "schemas/",
+        "scripts/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0058_REQ_001",
+        "name": "runner-skips-handlers-on-parse-failure",
+        "description": "src/cli/command-runner.ts must not invoke any command handler when yargs reports a parse failure for the invocation, for every handler registration path the runner has: a group root command (for example `stat`), a flat group child (for example `work-item new`), a nested group node (the `hook` group, fixed by WI-0047), and a parameterized command (for example `work-item <collection> list`).",
+        "reason": "Today only the nested registration path checks the parse-failure flag that WI-0047 added; the root, flat-child, and parameterized paths still call the handler after the `.fail()` callback has printed the error, so the command's side effects happen even though the process exits non-zero.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0058_REQ_001_AC_001",
+            "description": "For synthetic commands registered through each of the four paths, an unknown option, an extra positional, a missing required (`demandOption`) option, and an option value outside its declared `choices` each make the run exit non-zero, print the yargs parse error on stderr, and invoke the handler zero times."
+          },
+          {
+            "id": "WI-0058_REQ_001_AC_002",
+            "description": "A valid invocation of each of the same synthetic commands invokes its handler exactly once and returns the handler's exit code."
+          }
+        ]
+      },
+      {
+        "id": "WI-0058_REQ_002",
+        "name": "mutating-commands-perform-no-mutation",
+        "description": "`work-item new`, `work-item start`, `ref migrate-task-local-up`, and `ref migrate-work-item-up` must exit non-zero with the parse error and leave the repository unchanged when their arguments fail to parse or are rejected, while the same invocation without the defect still mutates.",
+        "reason": "The reported defect is a mutation after a failed parse: `sdlc work-item new --title x --bogus` exits 1 but commits `WI-0001: request: x` to master. On baseline, `work-item start` with an unknown option or extra positional creates and switches to the context branch, and both migrations rewrite work-item files.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0058_REQ_002_AC_001",
+            "description": "In a temporary repository, `sdlc work-item new --title x --bogus` exits 1, prints exactly `Unknown option: --bogus` on stderr and nothing on stdout, creates no `.docs/work-items/WI-*` directory, and leaves master unchanged."
+          },
+          {
+            "id": "WI-0058_REQ_002_AC_002",
+            "description": "For each of the four commands, an unknown option and an extra positional each exit 1 with only the parse error on stderr and an empty stdout, and leave unchanged the master SHA, every ref and the checked-out branch, `git status --porcelain --ignored`, and the bytes of every file outside `.git`."
+          },
+          {
+            "id": "WI-0058_REQ_002_AC_003",
+            "description": "A missing required option (`work-item new` without `--title`), an empty `--title` value, and a duplicated single-valued option that the command rejects (`--title`, `--request`, `--work-item`, `--path`) each exit 1 with an error and leave the same repository state unchanged."
+          },
+          {
+            "id": "WI-0058_REQ_002_AC_004",
+            "description": "In the same fixture, each of the four commands invoked without the invalid token exits 0 and mutates as before: `work-item new` commits a request to master, `work-item start` creates and switches to the context branch, and each migration rewrites the legacy references."
+          }
+        ]
+      },
+      {
+        "id": "WI-0058_REQ_003",
+        "name": "read-only-commands-skip-handlers",
+        "description": "Representative read-only commands must print only the parse error, and no handler output, when their arguments fail to parse, and must keep their handler-level value checks and valid output.",
+        "reason": "Read-only handlers also run after parse failures today and print listings, reports, or unrelated handler errors after the parse error, which misleads scripts and agents that read the output.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0058_REQ_003_AC_001",
+            "description": "An unknown option or extra positional on `work-item list`, `work-item next`, `work-item validate`, `task list`, `ref validate`, `stat`, and `repository info` exits 1 as on baseline, prints only the parse error on stderr, prints nothing on stdout, and leaves the repository unchanged."
+          },
+          {
+            "id": "WI-0058_REQ_003_AC_002",
+            "description": "Values the handlers themselves reject after a successful parse keep their behavior: `ref resolve --ref <r> --depth abc` and `--depth 0` exit 1 with `--depth requires a positive integer.`."
+          },
+          {
+            "id": "WI-0058_REQ_003_AC_003",
+            "description": "Valid invocations of the same read-only commands keep their baseline exit codes and print their normal output."
+          }
+        ]
+      },
+      {
+        "id": "WI-0058_REQ_004",
+        "name": "exit-codes-and-messages-preserved",
+        "description": "The exit code and stderr text of every parse failure must stay as on baseline: 1 when a non-hook command matched the invocation, 2 for unknown subcommands and unmatched invocations, 2 for parameterized commands, and 2 for the `hook` group defined by WI-0047 and WI-0048.",
+        "reason": "Scripts and the Git hooks depend on these codes; the request is to stop the side effects, not to change or unify the codes.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0058_REQ_004_AC_001",
+            "description": "The table of baseline exit codes holds: `work-item new --title x --bogus`, `stat extra`, and `task list WI-0001` exit 1; `--bogus`, `work-item --bogus`, `work-item bogus-sub`, and `task bogus` exit 2; a parameterized command parse failure exits 2; `hook bogus`, `hook precommit --bogus`, and `hook precommit testCase --bogus` exit 2. The first stderr line of each is unchanged."
+          },
+          {
+            "id": "WI-0058_REQ_004_AC_002",
+            "description": "Unknown subcommands (`work-item bogus-sub --title q`, `task bogus`, `ref bogus`) exit 2, print the error followed by `Run \"sdlc --help\" to see available options.`, run no handler, and leave the repository unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0058_REQ_005",
+        "name": "help-and-version-preserved",
+        "description": "`--help`/`-h` and `--version`/`-v` must keep working at the root and on commands, exit 0, and run no handler.",
+        "reason": "Help and version are handled by yargs without a parse failure; the fix must not turn them into failures or run handlers for them.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0058_REQ_005_AC_001",
+            "description": "`sdlc` with no arguments, `sdlc --help`, `sdlc -h`, `sdlc work-item new --help`, `sdlc work-item new --title x --help`, and `sdlc work-item list --help --bogus` exit 0, print usage, and leave the repository unchanged."
+          },
+          {
+            "id": "WI-0058_REQ_005_AC_002",
+            "description": "`sdlc --version`, `sdlc -v`, and `sdlc work-item new --title x --version` exit 0, print the package version, and leave the repository unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0058_REQ_006",
+        "name": "regression-and-gates",
+        "description": "Existing CLI behavior and tests must stay unchanged, and repository quality gates must pass.",
+        "reason": "command-runner.ts dispatches every command; a regression would break every CLI caller and the Git hooks.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0058_REQ_006_AC_001",
+            "description": "All existing tests, including tests/cli.test.ts, tests/work-item-new.test.ts, and tests/hook-precommit-test-case.test.ts, pass without modification."
+          },
+          {
+            "id": "WI-0058_REQ_006_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0058 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0058/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Stops command handlers from running after argument parse failures without changing any command, option, exit code, or schema contract.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
