@@ -4,7 +4,7 @@ taskUid: WI-0048-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0048-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review test-case correlation findings
 objective: Independently review the WI-0048 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,81 @@ task:
         ref: .docs/work-items/WI-0048/steps/WI-0048-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "The WI-0048 implementation meets all four criteria: each finding is produced exactly for its condition from index-staged test-strategy definitions, only touched identifiers are checked and the command is read-only, the v2 contract and exit codes are as specified, and every test case is implemented with a marker on temporary fixtures without touching any non-goal. One advisory finding is carried to WI-0059."
+    actor:
+      id: code-review-agent
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Each finding code is produced only for its condition, with a remediation: undefined, non-strategy, and missing-case markers give TEST_CASE_UNDEFINED; double definitions give TEST_CASE_AMBIGUOUS; touched identifiers with more than one indexed marker give one DUPLICATE_MARKER listing every location; deleting the only marker of a defined required case gives REQUIRED_MARKER_REMOVED; a staged strategy change that drops a still-marked case gives MARKER_ORPHANED; malformed markers give MALFORMED_MARKER. Definitions come only from test-strategy records in index blobs."
+        evidenceRefs: &a1
+          - WI-0048-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0048-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: Only identifiers named by staged added, modified, or deleted markers, and definitions removed by staged strategy records, are examined; the untouched-scope test proves committed undefined and duplicated markers produce nothing. The command reads HEAD, index blobs, and git grep --cached only, and the read-only test shows HEAD, ls-files --stage, and status --porcelain unchanged.
+        evidenceRefs: *a1
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: The v2 schema is closed, keeps every v1 property, adds valid and findings with descriptions and examples, and passes schema-validate; valid and every-finding reports validate and are sorted. Exit codes are 0 valid, 1 findings, 1 outside a repository, and 2 for unknown options.
+        evidenceRefs: *a1
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "All 17 strategy test cases map to tests: 16 marker-decorated tests in tests/test-case-correlation.test.ts and TC-QUALITY-GATES as the gate run. Fixtures are temporary repositories with task records written by the test. scripts/, task and work-item schemas, work-item validate, and the resolver are untouched. Running the check on this branch found and fixed a real duplicate WI-0047 marker."
+        evidenceRefs: *a1
+        findingRefs: []
+    findings:
+      - id: WI-0048-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Documentation examples are real markers. SKILL.md line 449 contains the example `// SDLC-TEST-CASE: WI-0041-10000000_TC-TRACE-001`; staging any SKILL.md change marks it modified, and because WI-0041 has no test-strategy task the command reports TEST_CASE_UNDEFINED and exits 1. Once WI-0059 wires the command into pre-commit, every SKILL.md commit would be blocked."
+        requestedChange: In WI-0059, either change the SKILL.md example so it is not a well-formed marker, or define how documentation files are treated, before wiring the check into the hook.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+          - src/core/test-case-correlation.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0048-20000000#result/implementation
+        claim: The diff from 2ab0e52 to 56a45ea contains the correlation module, the command and formatter change, the v2 schema, the new correlation tests, the superseded WI-0047 test expectations, the removed duplicate marker, and the implementation record, and nothing else.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0048-20000000#result/implementation
+        claim: yarn typecheck, yarn build, npm run test (11 files, 253 tests), schema-validate of the v2 schema, and WI-0048 task validation passed; staging a one-line SKILL.md change reproduced FIND-001.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0048-20000000#result/implementation
+        claim: With correlation disabled, 11 of the 16 new tests fail.
+        tier: integration
+        source: host
+    limitations:
+      - The reviewer is the same agent that implemented the change, working in a separate pass. This is not an independent human review.
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0048-30000000_EXEC-REVIEW
+      status: succeeded
+      startedAt: 2026-11-27T23:00:00Z
+      finishedAt: 2026-11-27T23:00:00Z
