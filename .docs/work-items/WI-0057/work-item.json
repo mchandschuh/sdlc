@@ -1,0 +1,206 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0057",
+  "status": "planned",
+  "title": "BUG: work-item validate parses request text as sdlc references",
+  "type": "bug",
+  "objective": "Stop `sdlc work-item validate` from discovering, syntax-checking, resolving, or counting sdlc references in the preserved request content, defined exactly as the JSON path `$.request.text` of the validated work-item.json document, so that a request beginning with a Markdown heading (WI-0043 today) validates, while every other work-item field and every task field, including a task field that happens to sit at the same `$.request.text` path, keeps its current reference validation. `work-item validate` does not read work-item-request.md today and continues not to read it.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0057-request-text-reference-exemption",
+      "created": false,
+      "rationale": "Isolates the work-item validation reference-discovery fix, its tests, and the SKILL.md note from master until tests and validation pass."
+    }
+  },
+  "baseline": "ceb2e41389a215651388636d97040a286c7123e3",
+  "request": {
+    "source": "conversation",
+    "text": "`sdlc work-item validate` treats any string value that starts with `#` as an sdlc reference. A request copied\ninto work-item.json `request.text` usually starts with a Markdown heading (for example `## Details`), so\nvalidation fails with \"No registered reference schema matched the supplied reference.\" WI-0043 is invalid on\nmaster for this reason, and WI-0044/WI-0055 had to drop their leading heading line to validate.\n\nwork-item-request.md has no schema yet; its general form is `<title><line-break><line-break><request body>`.\nNeither work-item-request.md nor its copy in work-item.json `request.text` requires sdlc reference\nresolution or validation. Give request content special handling in `work-item validate`: do not discover,\nvalidate, or resolve references inside work-item-request.md or inside `request.text`, while every other\nwork-item and task field keeps its current reference validation.",
+    "sha256": "d8a89d5d6caaaf18a349129d48a39b53a01e0c32148913a0979d80486d5aa5d8"
+  },
+  "scope": [
+    {
+      "name": "request-text-path-exemption",
+      "description": "In src/core/work-item-validation.ts, give discoverReferenceFindings an explicit set of excluded JSON paths compared by exact equality with the walker path, and pass exactly `$.request.text` from the work-item.json call in validateWorkItem. validateTask keeps calling discoverReferenceFindings with no excluded paths. looksLikeReference and the reference-field name list are unchanged.",
+      "reason": "The walker treats every string starting with a hash sign as a reference, so a request text beginning with a Markdown heading fails with \"No registered reference schema matched the supplied reference.\" Exempting by path, not by content, keeps every other field validated exactly as today."
+    },
+    {
+      "name": "request-file-not-read",
+      "description": "Keep `work-item validate` from reading work-item-request.md: its content must not change the report.",
+      "reason": "The request asks that work-item-request.md never be scanned for references; today validateWorkItem reads only work-item.json and task records, and that boundary must be pinned by a test."
+    },
+    {
+      "name": "reference-guidance",
+      "description": "Add one statement to the \"Dependencies, references, and ordering\" section of the repository SKILL.md: `work-item validate` does not discover or resolve references in `request.text` or in work-item-request.md, so request text is copied verbatim, including a leading Markdown heading.",
+      "reason": "Planning agents currently drop the leading heading line of request text to get past the bug; the guidance must state that this workaround is no longer needed."
+    },
+    {
+      "name": "request-text-tests",
+      "description": "Add a new focused test file tests/work-item-request-text.test.ts whose fixtures are temporary Git repositories with work-item and task records generated in code, covering positive, negative, count, output-schema, and request-file cases.",
+      "reason": "The fix must be proven without reading the repository's own .docs/work-items data (repository rule, WI-0056)."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "reference-heuristic-changes",
+      "description": "Do not change looksLikeReference, the reference-field name list, reference schemas, or reference resolution, and do not exempt any field other than `$.request.text` of work-item.json, including `$.request.sha256` and `$.request.source`, which can never look like a reference (64 lowercase hex digits and the constant \"conversation\").",
+      "reason": "The user requires every other work-item and task field to keep its current reference validation; a content heuristic would weaken it.",
+      "forbiddenFileWrites": [
+        "src/core/reference.ts",
+        "src/core/reference-resolution.ts",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "request-file-validation",
+      "description": "Do not make `work-item validate` read, parse, schema-check, or reference-check work-item-request.md, do not define a work-item-request.md schema, and do not verify `request.sha256` against the request text or the file.",
+      "reason": "The request says work-item-request.md has no schema yet and needs no reference validation; reading it would add behavior the request does not ask for, and request-only validation and hook handling belong to WI-0049.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/discovery.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-record-edits",
+      "description": "Do not edit WI-0043, WI-0044, WI-0055, or any other existing work-item or task record to restore a dropped heading or to make it validate.",
+      "reason": "The fix is in the validator; existing records stay as committed and the pre-commit hook rejects edits to existing task records on master.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0043/",
+        ".docs/work-items/WI-0044/",
+        ".docs/work-items/WI-0055/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-and-cli-surface-changes",
+      "description": "Do not change scripts/, the pre-commit hook, CLI options, or the sdlc-work-item-validation/v2 response schema.",
+      "reason": "The hook already runs `work-item validate`, so the fix reaches it without hook changes; the report shape is unchanged.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "src/cli/",
+        "schemas/sdlc-work-item-validation/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0057_REQ_001",
+        "name": "request-text-not-scanned",
+        "description": "`sdlc work-item validate` must not discover, syntax-check, resolve, or report sdlc references in the string at JSON path `$.request.text` of the validated work-item.json, whatever its content.",
+        "reason": "Request text is preserved prose, usually beginning with a Markdown heading; scanning it makes valid work items such as WI-0043 invalid.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0057_REQ_001_AC_001",
+            "description": "A work-item record whose request text is a lone hash sign, a level-two heading followed by a blank line and a body, a level-one heading such as \"# Title\", or a hash sign followed by a malformed reference token produces no entry at `$.request.text` in the report `references` or in the work-item object `referenceFindings`, and is valid when it has no other finding."
+          },
+          {
+            "id": "WI-0057_REQ_001_AC_002",
+            "description": "A request text that is exactly a resolvable sdlc reference, and one that is exactly a syntactically valid reference to a missing work item, produce no `$.request.text` entry, and the report referenceCount, validReferenceCount, invalidReferenceCount, unresolvedReferenceCount, and pendingReferenceCount equal those of the same record with plain request text."
+          },
+          {
+            "id": "WI-0057_REQ_001_AC_003",
+            "description": "A generated fixture record with the WI-0043 request shape (a level-one heading line followed by a blank line) is valid, and on master before the fix the same fixture reports the syntax finding \"No registered reference schema matched the supplied reference.\" at `$.request.text`."
+          },
+          {
+            "id": "WI-0057_REQ_001_AC_004",
+            "description": "A before/after audit of `work-item validate` over every work item that has work-item.json differs only by the removal of `$.request.text` findings and references (WI-0043 alone on master at planning time), and the audit procedure and its result are recorded in the implementation result."
+          }
+        ]
+      },
+      {
+        "id": "WI-0057_REQ_002",
+        "name": "exemption-is-path-exact",
+        "description": "The exemption must apply only to `$.request.text` of the work-item.json document; every other work-item field and every task field must keep its current reference validation.",
+        "reason": "The user requires every other field to keep its reference validation; a field-name or content rule could hide real reference errors.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0057_REQ_002_AC_001",
+            "description": "In a work-item record whose request text begins with a heading, a hash-prefixed malformed value in a scope description and in an acceptance-criterion description is still reported as a syntax reference finding at its own path and makes the work item invalid."
+          },
+          {
+            "id": "WI-0057_REQ_002_AC_002",
+            "description": "A string at a different path whose last key is also named text (an added work-item property such as `$.notes.text`, and a nested `$.scope[0].text`) is still reported as a reference finding, alongside the schema finding for the added property."
+          },
+          {
+            "id": "WI-0057_REQ_002_AC_003",
+            "description": "A task record in the validated work item whose root carries `request.text` set to a hash-prefixed malformed value still reports a reference finding at `$.request.text` in that task object, and a hash-prefixed malformed value in a task reference field such as an input `ref` or an `objectiveRefs` entry is still reported."
+          },
+          {
+            "id": "WI-0057_REQ_002_AC_004",
+            "description": "Work-item `dependsOn` references are still reported at `$.dependsOn[<index>]` as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0057_REQ_003",
+        "name": "request-file-not-read",
+        "description": "`sdlc work-item validate` must not read or scan work-item-request.md, so its content never changes the validation report.",
+        "reason": "The request excludes work-item-request.md from reference discovery and validation; it has no schema yet.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0057_REQ_003_AC_001",
+            "description": "For a valid fixture work item, the report is identical, ignoring temporary paths, when its work-item-request.md is absent, well formed, or contains hash-prefixed malformed and unresolvable reference-like text."
+          }
+        ]
+      },
+      {
+        "id": "WI-0057_REQ_004",
+        "name": "request-text-guidance",
+        "description": "The repository SKILL.md must state that `work-item validate` does not discover or resolve references in `request.text` or work-item-request.md, so the request body is copied into `request.text` without dropping a leading heading.",
+        "reason": "Planning agents have been dropping the leading heading line of request text as a workaround for this bug.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0057_REQ_004_AC_001",
+            "description": "The \"Dependencies, references, and ordering\" section of SKILL.md contains the statement, and it names `$.request.text` and work-item-request.md."
+          }
+        ]
+      },
+      {
+        "id": "WI-0057_REQ_005",
+        "name": "regression-and-gates",
+        "description": "The validation report must still conform to sdlc-work-item-validation/v2, existing behavior must be otherwise unchanged, and repository quality gates must pass.",
+        "reason": "`work-item validate` gates every pre-commit; a regression would block all work-item commits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0057_REQ_005_AC_001",
+            "description": "Reports for a record with heading request text, with a resolvable reference as request text, and with an invalid scope description each conform to schemas/sdlc-work-item-validation/v2."
+          },
+          {
+            "id": "WI-0057_REQ_005_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0057 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0057/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes reference discovery in an existing command without changing CLI options, schemas, or the response contract.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
