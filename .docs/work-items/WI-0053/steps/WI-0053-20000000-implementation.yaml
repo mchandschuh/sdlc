@@ -1,0 +1,146 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0053
+taskUid: WI-0053-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Resolve sdlc hook scripts from the script directory
+objective: Make scripts/install.mjs write managed hook wrappers that reference the git_hooks.mjs beside the running installer and make scripts/git_hooks.mjs spawn the bin/cli.js beside its own scripts directory, both via import.meta.dirname, while consumer data stays rooted at the cwd-derived repository root, and implement every WI-0053 test case.
+references:
+  required:
+    - .docs/work-items/WI-0053/work-item.json
+    - .docs/work-items/WI-0053/steps/WI-0053-10000000-test-strategy.yaml
+    - scripts/install.mjs
+    - scripts/git_hooks.mjs
+    - tests/git-hooks.test.ts
+    - tests/install-skill.test.ts
+  informational:
+    - SKILL.md
+    - package.json
+    - schemas/sdlc-task-implementation/v1/sdlc-task-implementation.schema.json
+dependsOn:
+  - WI-0053-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0053/steps/WI-0053-20000000-implementation.yaml
+    - scripts/install.mjs
+    - scripts/git_hooks.mjs
+    - tests/
+  commitSubject: "WI-0053: fix(hooks): resolve sdlc scripts from the script directory"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0053
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Replace the cwd-derived sdlc paths in install.mjs managedBlock (resolve(root, 'scripts/git_hooks.mjs')) and git_hooks.mjs preCommit (cliPath = resolve(root, 'bin/cli.js')) with import.meta.dirname-relative paths, keep every repository-data read on the consumer root, and add SDLC-TEST-CASE-marked tests that install from an sdlc fixture into a separate consumer repository.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0053-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0053#work-item.json#requirement/WI-0053_REQ_001
+        purpose: Write hook wrappers that reference the installer-adjacent dispatcher.
+        required: true
+      - id: WI-0053-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0053#work-item.json#requirement/WI-0053_REQ_002
+        purpose: Spawn the dispatcher-adjacent CLI against consumer data.
+        required: true
+      - id: WI-0053-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0053#work-item.json#requirement/WI-0053_REQ_003
+        purpose: Keep resolution independent of invocation form, cwd subdirectory, environment, and configuration.
+        required: true
+      - id: WI-0053-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0053#work-item.json#requirement/WI-0053_REQ_004
+        purpose: Preserve self-hosted behavior and pass the gates.
+        required: true
+    objectives:
+      - id: WI-0053-20000000_OBJ-001
+        statement: install.mjs managedBlock writes `node "<directory of install.mjs>/git_hooks.mjs" dispatch ...` for every hook in ALL_GIT_HOOKS, and re-running it replaces a stale cwd-derived block idempotently.
+        inputRefs:
+          - WI-0053-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-REINSTALL-STALE-BLOCK
+      - id: WI-0053-20000000_OBJ-002
+        statement: git_hooks.mjs preCommit spawns `<directory of git_hooks.mjs>/../bin/cli.js` with cwd at the consumer root, reads work items and other data only from the consumer root, and fails closed when the CLI is missing or fails.
+        inputRefs:
+          - WI-0053-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
+      - id: WI-0053-20000000_OBJ-003
+        statement: Absolute, relative, and subdirectory invocations, with and without a ~/.sdlc/config.json repositoryDirectory, produce identical managed blocks.
+        inputRefs:
+          - WI-0053-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE
+      - id: WI-0053-20000000_OBJ-004
+        statement: Existing hook and installer suites pass unchanged and the repository gates pass.
+        inputRefs:
+          - WI-0053-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-SELF-HOSTED-REGRESSION
+          - WI-0053-10000000#test-case/WI-0053-10000000_TC-QUALITY-GATES
+    ownedPaths:
+      - scripts/install.mjs
+      - scripts/git_hooks.mjs
+      - tests/
+    nonGoals:
+      - Do not resolve sdlc paths through ~/.sdlc/config.json repositoryDirectory, environment variables, or PATH lookup.
+      - Do not change which hooks are installed, hook policy, release or tag validation, legacy-block handling, or --skill behavior.
+      - Do not modify src/, schemas/, package.json, or yarn.lock, and do not push or publish.
+    steps:
+      - In scripts/install.mjs, change managedBlock to take only the hook name and emit resolve(import.meta.dirname, 'git_hooks.mjs'); keep repositoryRoot() and hooksDirectory(root) cwd-derived for the hooks directory and the reported repositoryRoot.
+      - In scripts/git_hooks.mjs preCommit, replace `resolve(root, 'bin/cli.js')` with resolve(import.meta.dirname, '..', 'bin/cli.js'), keeping the spawn cwd at root and every .docs, package.json, tag, and diff read on the cwd-derived root.
+      - Keep the existing fail-closed handling, which blocks the commit with a message naming the work item when the resolved CLI is missing or exits non-zero.
+      - Add a focused test file that builds an sdlc fixture directory (copied scripts plus a stub bin/cli.js) and a separate consumer Git repository in temporary directories, never reading the repository's own .docs/work-items data.
+      - "Implement every WI-0053 test case with an `// SDLC-TEST-CASE: <canonical id>` marker and a test name that starts with the canonical id."
+      - Show that the new tests fail with the production change reverted, then run the gates after the final edit.
+  result: null
