@@ -1,0 +1,239 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0047",
+  "status": "planned",
+  "title": "Resolve added/modified/deleted testCaseRefs from dif --request",
+  "type": "feature",
+  "objective": "Add a read-only, CLI-only `sdlc hook` command family as a facade over future Git hook functionality, with a `sdlc hook precommit` group and a `sdlc hook precommit testCase` command that compares the HEAD and staged (index) versions of every staged file and lists the `// SDLC-TEST-CASE: <canonical test-case id>` marker instances that the staged change adds, modifies, or deletes, with a `--json` form backed by a new cli-hook-precommit-test-case/v1 response schema. \"Resolve\" in the title is read as determining the instances from the staged diff; it does not mean resolving identifiers to test-strategy definitions.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0047-hook-precommit-test-case",
+      "created": false,
+      "rationale": "Isolates the new hook command family, its core diff module, response schema, and tests from master until tests and validation pass."
+    }
+  },
+  "baseline": "7f17292c8c6a726fdc2c3af8dc886c16e822d8d8",
+  "request": {
+    "source": "conversation",
+    "text": "Add a new sdlc hook command as a facade over future git hook functionality.\n\nThis change must support\n\nsdlc hook precommit (a sub command of hook)\nsdlc hook precommit testCase (reviews staged files and searches for testCaseRef instances to list added/modified/deleted)\n\n\n\nsdlc hook precommit testCase will be expanded in a future work item to support enforcing correlation w/\nrelevant work-item test-strategy tasks, to ensure the set of testCaseRefs is properly correlated to a task.\nThis work item is a small step in that direction and is expanded on WI-0048. Do not increase the scope of\nthis work item.\n\n\nWI-0047 does NOT wire this up into the actual git hook dispatch mechanism. this functionality remains\naccessible via CLI for testing purposes only",
+    "sha256": "77cc39d26cf687f1849ecbc69edc355a9c0cf35dc62fa9d011fafad55640c9bc"
+  },
+  "scope": [
+    {
+      "name": "hook-command-facade",
+      "description": "Add discovered command modules under src/cli/commands/hook/ for the `sdlc hook` group, its `precommit` group, and the `precommit testCase` command, and extend src/cli/command-runner.ts only as far as needed to route a three-level command path, report exit codes, and reject missing or unknown subcommands.",
+      "reason": "The request asks for a new `sdlc hook` facade with `precommit` as a subcommand and `testCase` beneath it; the current runner groups commands by their first token only, so `hook precommit testCase` is not routable as written."
+    },
+    {
+      "name": "test-case-marker-grammar",
+      "description": "Define a testCaseRef instance as one occurrence of a line-anchored `// SDLC-TEST-CASE: <id>` marker whose id is a qualified canonical test-case identifier (`^[A-Z]{1,10}-[0-9]+-[0-9]{8}_TC-[A-Z0-9]+(?:-[A-Z0-9]+)*$`), and a malformed marker as a line with that anchored prefix whose remainder is not exactly one such identifier.",
+      "reason": "SKILL.md, WI-0054, and WI-0055 use this marker to correlate source to strategy test cases, and every existing marker outside .docs/ matches this form; task YAML `testCaseRefs` are already resolved to their definitions by `work-item validate` (WI-0013), so they are not re-diffed here."
+    },
+    {
+      "name": "staged-marker-diff",
+      "description": "Add src/core/staged-test-case-markers.ts, which lists staged entries with explicit Git options, reads the HEAD and index blobs of each pair, counts marker occurrences per test-case id, and classifies them as added, modified, or deleted, reporting malformed markers and skipped (binary, symlink, submodule, unmerged) entries.",
+      "reason": "The classification must be defined at blob level so it is independent of hunk context, user diff configuration, and the working tree."
+    },
+    {
+      "name": "response-schema",
+      "description": "Add schemas/sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json, a closed response schema with examples, for the `--json` output.",
+      "reason": "WI-0048 will consume this listing; a closed contract keeps that consumer stable."
+    },
+    {
+      "name": "hook-command-tests",
+      "description": "Add positive and negative tests in a new tests/hook-precommit-test-case.test.ts that run `main()` from src/cli/main.ts inside temporary Git repositories with staged changes, and update the command list in tests/command-discovery.test.ts.",
+      "reason": "The behavior must be proven against real staged Git state without touching the live repository index."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "git-hook-dispatch-wiring",
+      "description": "Do not invoke `sdlc hook` from scripts/git_hooks.mjs, the installed hook wrappers, or the installer; the command stays reachable only from the CLI for testing.",
+      "reason": "The request states that WI-0047 does not wire this into the Git hook dispatch mechanism.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        ".githooks/",
+        ".git/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-strategy-correlation",
+      "description": "Do not read task records, resolve marker identifiers against test-strategy tasks, report undefined or uncorrelated test cases, or derive remedial actions.",
+      "reason": "Correlation with work-item test-strategy tasks is WI-0048; the request says not to increase this work item's scope.",
+      "forbiddenFileWrites": [
+        "src/core/reference-resolution.ts",
+        "src/core/work-item-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "enforcement-exit-status",
+      "description": "Do not fail the command because of the listed instances or malformed markers; a successful listing exits 0 regardless of its contents.",
+      "reason": "Enforcement belongs to the correlation step in WI-0048; this item only lists.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "marker-convention-changes",
+      "description": "Do not change the documented marker convention, accept other comment syntaxes or unqualified identifiers, change the implementation `traceMarker` contract, or edit task schemas.",
+      "reason": "The existing convention is the input this command reads; changing it is a separate decision.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        "schemas/sdlc-task-implementation/",
+        "schemas/sdlc-task-test-strategy/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0047_REQ_001",
+        "name": "hook-command-facade",
+        "description": "`sdlc hook` must be a discovered command group whose only child is the `precommit` group, whose only child is the `testCase` command; the groups perform no checks themselves, and missing or unknown subcommands are usage errors.",
+        "reason": "The facade is the extension point for future hook checks and must not silently run or accept unknown checks.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0047_REQ_001_AC_001",
+            "description": "`sdlc --help` lists the hook commands, `sdlc hook --help` lists `precommit`, and `sdlc hook precommit --help` lists `testCase`; each exits 0."
+          },
+          {
+            "id": "WI-0047_REQ_001_AC_002",
+            "description": "`sdlc hook` and `sdlc hook precommit` with no subcommand exit 2, print a usage message naming the available subcommand on stderr, write nothing to stdout, and do not run the testCase check."
+          },
+          {
+            "id": "WI-0047_REQ_001_AC_003",
+            "description": "`sdlc hook bogus`, `sdlc hook precommit bogus`, `sdlc hook precommit testCase extra`, and `sdlc hook precommit testCase --bogus` each exit 2, name the unknown token on stderr, and write no listing to stdout."
+          },
+          {
+            "id": "WI-0047_REQ_001_AC_004",
+            "description": "Existing command groups keep their current behavior: `sdlc task` and `sdlc work-item` with no subcommand still exit 0, `sdlc task bogus` still exits 2, and the command discovery list contains the existing modules plus the new hook modules in deterministic order."
+          }
+        ]
+      },
+      {
+        "id": "WI-0047_REQ_002",
+        "name": "test-case-marker-grammar",
+        "description": "A testCaseRef instance must be one occurrence of a line matching `^[ \\t]*//[ \\t]*SDLC-TEST-CASE:[ \\t]+<id>[ \\t]*$` (a trailing carriage return ignored) where <id> is a qualified canonical test-case identifier; a line with the anchored `// SDLC-TEST-CASE:` prefix whose remainder is anything else is a malformed marker; any other line is not a marker.",
+        "reason": "A precise, convention-matching grammar is required so the listing is deterministic and WI-0048 can correlate identifiers exactly.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0047_REQ_002_AC_001",
+            "description": "Well-formed markers with no indentation, with spaces or tabs before `//`, with extra spaces after the colon, with trailing spaces, and with CRLF line endings are each recognized with the exact identifier and 1-based line number."
+          },
+          {
+            "id": "WI-0047_REQ_002_AC_002",
+            "description": "Staged lines with the anchored prefix and a missing identifier, an unqualified `TC-001` identifier, a lowercase identifier, two identifiers, or trailing text after the identifier are each listed under `malformed` with path, line, and text, never appear as added, modified, or deleted instances, and leave the exit code 0."
+          },
+          {
+            "id": "WI-0047_REQ_002_AC_003",
+            "description": "Lines that mention SDLC-TEST-CASE without the anchored prefix (prose, a string literal, a `#` comment, a missing colon, or different case) are neither instances nor malformed markers."
+          }
+        ]
+      },
+      {
+        "id": "WI-0047_REQ_003",
+        "name": "staged-marker-classification",
+        "description": "For each staged entry, the command must compare marker occurrences per test-case id between the HEAD blob of the old path and the index blob of the new path: ids only in the index are added, ids only in HEAD are deleted, and occurrences present in both are paired in order and are modified when the blob content or the path differs, with surplus occurrences added or deleted.",
+        "reason": "A blob-level definition is deterministic and independent of hunk context and diff configuration, and records exactly which test-case instances the staged change touches.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0047_REQ_003_AC_001",
+            "description": "A newly staged file lists each of its markers as added with its index line, and a staged file deletion lists each marker of the HEAD blob as deleted with its HEAD line."
+          },
+          {
+            "id": "WI-0047_REQ_003_AC_002",
+            "description": "In a staged content change to an existing file, a new id is added, a removed id is deleted, a surviving id is modified with path, line, previousPath, and previousLine, and duplicate occurrences are counted per occurrence (two to three yields two modified and one added; two to one yields one modified and one deleted)."
+          },
+          {
+            "id": "WI-0047_REQ_003_AC_003",
+            "description": "A staged rename is detected with explicit options so the result is identical with `diff.renames` set to false or true; a pure rename lists surviving markers as modified with the old previousPath, and a mode-only change lists nothing."
+          },
+          {
+            "id": "WI-0047_REQ_003_AC_004",
+            "description": "Only the index is read: an unstaged working-tree marker edit and an untracked file with markers are not listed, and a file staged and then edited again in the working tree is reported from its staged content."
+          },
+          {
+            "id": "WI-0047_REQ_003_AC_005",
+            "description": "In a repository with no commits, staged files are compared with the empty tree: every marker is added and the base commit is reported as null."
+          },
+          {
+            "id": "WI-0047_REQ_003_AC_006",
+            "description": "Staged entries that Git reports as binary, symlinks, submodules, and unmerged paths are listed under `skipped` with reason `binary`, `symlink`, `submodule`, or `unmerged` and contribute no instances or malformed markers."
+          }
+        ]
+      },
+      {
+        "id": "WI-0047_REQ_004",
+        "name": "output-and-failure-contract",
+        "description": "The command must report the classification as text or as `--json` conforming to the new response schema, sorted deterministically, operate read-only on the repository containing the current directory, and fail cleanly outside a Git repository.",
+        "reason": "WI-0048 and testers need a stable, side-effect-free listing whose exit status reflects only invocation and runtime errors.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0047_REQ_004_AC_001",
+            "description": "The cli-hook-precommit-test-case/v1 schema is closed and has examples, and `--json` reports for representative staged changes validate against it with added, modified, deleted, malformed, and skipped entries sorted by path, then line, then test-case id."
+          },
+          {
+            "id": "WI-0047_REQ_004_AC_002",
+            "description": "With nothing staged, or with staged files that contain no markers, the command exits 0, the JSON report has five empty arrays, and the text form prints `No staged test-case marker changes.`; otherwise the text form prints one line per entry with its status, identifier, and path:line."
+          },
+          {
+            "id": "WI-0047_REQ_004_AC_003",
+            "description": "Run outside any Git repository, the command exits 1, prints the `No Git repository found from path` message on stderr, and writes nothing to stdout."
+          },
+          {
+            "id": "WI-0047_REQ_004_AC_004",
+            "description": "After every invocation, including failing ones, the fixture repository HEAD, `git ls-files --stage` output, and `git status --porcelain` output are unchanged."
+          },
+          {
+            "id": "WI-0047_REQ_004_AC_005",
+            "description": "Run from a linked worktree, the command reports that worktree's staged changes and not those of the main checkout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0047_REQ_005",
+        "name": "scope-and-gates",
+        "description": "The change must stay within its scope and the repository quality gates must pass.",
+        "reason": "The request forbids widening scope, and pre-commit gates every work-item commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0047_REQ_005_AC_001",
+            "description": "The implementation diff writes no file under scripts/, SKILL.md, or task schemas, and the new command reads no `.docs/` work-item or task record."
+          },
+          {
+            "id": "WI-0047_REQ_005_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0047 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0047/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a new read-only CLI command family and response schema without changing existing commands or contracts.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
