@@ -74,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -398,10 +398,11 @@ task:
           target: scripts/git_hooks.mjs preCommit in a consumer repository
           steps:
             - Use a FIX-SDLC-INSTALL stub bin/cli.js that logs its own path, argv, and cwd and returns a valid response.
-            - Stage `.docs/work-items/WI-0099/work-item.json` in the consumer repository (FIX-STAGED-WORK-ITEM) and run `git commit`.
-            - Inspect the stub log and the consumer and sdlc fixture trees.
-        expectedOutcome: The stub logs `<sdlc>/bin/cli.js`, arguments `work-item validate --work-item WI-0099 --json`, and cwd equal to the consumer root; the commit succeeds.
-        passCriteria: Logged path, argv, and cwd match exactly, and no file under the sdlc fixture .docs or package.json is read or modified.
+            - Stage `.docs/work-items/WI-0099/work-item.json` declaring context branch main and a new steps file in the consumer repository (FIX-STAGED-WORK-ITEM) and run `git commit`.
+            - Modify the committed steps file and the work item, stage both, and commit again so the task-processing branch check reads the work item.
+            - Inspect the stub log and the sdlc fixture's poison work item and package.json.
+        expectedOutcome: The stub logs `<sdlc>/bin/cli.js`, arguments `work-item validate --work-item WI-0099 --json`, and cwd equal to the consumer root for each commit; both commits succeed because the branch check reads the consumer work item (branch main) rather than the sdlc fixture's poison copy (another branch).
+        passCriteria: Logged path, argv, and cwd match exactly for both commits, both commits succeed with no mention of the poison branch, and the sdlc fixture's .docs and package.json are byte-unchanged.
         evidenceTier: integration
         fixtureRefs:
           - FIX-SDLC-INSTALL
@@ -409,6 +410,27 @@ task:
           - FIX-STAGED-WORK-ITEM
         limitations:
           - Uses a stub CLI; real CLI validation semantics are covered by tests/cli.test.ts.
+      - id: WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA
+        title: Check consumer package, work-item, and tag data in pre-push
+        type: integration
+        requirementLevel: required
+        purpose: Prove the package.json, completed work-item, tag, and diff reads of the dispatcher use the consumer repository, not the sdlc installation.
+        procedure:
+          executionMode: executable
+          target: scripts/git_hooks.mjs prePush through the consumer's installed pre-push wrapper
+          steps:
+            - Give FIX-SDLC-INSTALL a poison package.json version (99.0.0) and a poison completed major work item.
+            - In FIX-CONSUMER-REPO on main, tag 0.7.2, commit a completed revision work item with package.json 0.7.3, and create annotated tag 0.7.3 at HEAD.
+            - Run the installed pre-push wrapper with the branch and tag updates on stdin.
+            - Set the consumer package.json to 0.9.0, commit, and run the wrapper again with the branch update.
+        expectedOutcome: The first push check passes using the consumer's data; the second is rejected with a version mismatch naming 0.7.3 and 0.9.0.
+        passCriteria: The first run exits 0 without mentioning 99.0.0, and the second exits 1 with `completed work items require 0.7.3, but package.json contains 0.9.0`.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-SDLC-INSTALL
+          - FIX-CONSUMER-REPO
+        limitations:
+          - No real remote is contacted; remote tag lookup is outside this case.
       - id: WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
         title: Block the commit when the sdlc CLI is missing or fails
         type: integration
@@ -418,10 +440,11 @@ task:
           executionMode: executable
           target: scripts/git_hooks.mjs preCommit failure path
           steps:
+            - Place a decoy consumer `bin/cli.js` that always exits 0, so a cwd-derived CLI path would let the commit pass.
             - Remove bin/cli.js from FIX-SDLC-INSTALL, stage a work item in the consumer repository, and attempt a commit.
             - Restore a stub CLI that exits non-zero for the staged work item and attempt the commit again.
         expectedOutcome: Both commits are rejected and stderr names the work item whose validation could not run or failed.
-        passCriteria: Both `git commit` invocations exit non-zero, HEAD is unchanged, and the staged index is preserved.
+        passCriteria: Both `git commit` invocations exit non-zero, stderr names the missing `<sdlc>/bin/cli.js`, the decoy is never used, HEAD is unchanged, and the staged index is preserved.
         evidenceTier: integration
         fixtureRefs:
           - FIX-SDLC-INSTALL
@@ -441,7 +464,8 @@ task:
             - Install from the consumer root with an absolute installer path, from a consumer subdirectory, and with a relative installer path.
             - Repeat with HOME lacking ~/.sdlc/config.json and with a config whose repositoryDirectory points at an unrelated directory (FIX-CONFIG-HOME).
             - Extract and compare managed blocks across all runs.
-        expectedOutcome: All runs produce byte-identical managed blocks referencing `<sdlc>/scripts/git_hooks.mjs`.
+            - Commit a staged consumer work item with HOME set to the configured home and inspect the logged CLI path.
+        expectedOutcome: All runs produce byte-identical managed blocks referencing `<sdlc>/scripts/git_hooks.mjs`, the configuration file is unchanged, and pre-commit spawns `<sdlc>/bin/cli.js`.
         passCriteria: Every pairwise comparison of managed blocks is equal and none references the consumer or the configured repositoryDirectory.
         evidenceTier: integration
         fixtureRefs:
@@ -461,10 +485,12 @@ task:
           steps:
             - Run the existing focused hook and installer suites without modifying their fixtures.
             - Assert existing dispatcher, release-validation, legacy-block, and --skill expectations still pass.
-        expectedOutcome: All existing focused tests pass unchanged.
-        passCriteria: The focused suites exit 0 with no skipped or modified pre-existing cases.
+            - Install the FIX-SDLC-INSTALL hooks into that fixture itself and commit a work item, asserting the wrapper references its own scripts/git_hooks.mjs and pre-commit spawns its own bin/cli.js with cwd at its root.
+        expectedOutcome: All existing focused tests pass unchanged and the self-hosted fixture resolves its own dispatcher and CLI.
+        passCriteria: The focused suites exit 0 with no skipped or modified pre-existing cases, and the self-hosted fixture assertions pass.
         evidenceTier: cli-audit
         fixtureRefs:
+          - FIX-SDLC-INSTALL
           - FIX-QUALITY-GATES
         limitations:
           - Regression coverage is limited to scenarios already encoded in the suites.
@@ -490,7 +516,7 @@ task:
       - id: FIX-SDLC-INSTALL
         name: sdlc-install-fixture
         purpose: Provide an sdlc installation directory distinct from the consumer repository.
-        setup: Create a temporary directory with copies of scripts/install.mjs, scripts/git_hooks.mjs, and a stub bin/cli.js that logs its path, argv, and cwd.
+        setup: Under one real (symlink-resolved) temporary parent, create a directory with copies of scripts/install.mjs and scripts/git_hooks.mjs, a stub bin/cli.js that logs its path, argv, and cwd, a module package.json with poison version 99.0.0, and a poison `.docs/work-items/WI-0099/work-item.json` declaring another branch and a major impact.
         teardown: Delete the temporary directory.
         sourceRefs:
           - WI-0053#work-item.json#requirement/WI-0053_REQ_001
@@ -498,7 +524,7 @@ task:
       - id: FIX-CONSUMER-REPO
         name: consumer-repository
         purpose: Provide a Git repository that contains no sdlc scripts or CLI.
-        setup: git init a separate temporary directory with user config, a package.json, and a baseline commit.
+        setup: git init a sibling directory of FIX-SDLC-INSTALL on branch main with user config, a package.json (0.7.2), and a baseline commit; installer runs use a temporary HOME.
         teardown: Delete the temporary repository.
         sourceRefs:
           - WI-0053#work-item.json#acceptance-criterion/WI-0053_REQ_001_AC_001
@@ -564,8 +590,9 @@ task:
           - WI-0053-10000000_OBJ-002
         testCaseRefs:
           - WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI
+          - WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA
           - WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
-        rationale: These cases prove CLI resolution, consumer-rooted data reads, and fail-closed behavior.
+        rationale: These cases prove CLI resolution, consumer-rooted work-item, package.json, tag, and diff reads, and fail-closed behavior.
       - id: COV-003
         requirementRefs:
           - REQ-003
@@ -596,6 +623,7 @@ task:
       - WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC
       - WI-0053-10000000_TC-REINSTALL-STALE-BLOCK
       - WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI
+      - WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA
       - WI-0053-10000000_TC-MISSING-CLI-FAILS-CLOSED
       - WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE
       - WI-0053-10000000_TC-SELF-HOSTED-REGRESSION
