@@ -49,21 +49,26 @@ function removeManaged(content, name) {
   return result;
 }
 
-function managedBlock(root, name) {
+// The dispatcher is the git_hooks.mjs beside this installer. It is resolved from this script's
+// own directory, never from the target repository, because consumer repositories that install
+// sdlc hooks do not contain sdlc scripts.
+const DISPATCHER = resolve(import.meta.dirname, 'git_hooks.mjs');
+
+function managedBlock(name) {
   return [
     START,
-    `node "${resolve(root, 'scripts/git_hooks.mjs')}" dispatch "${name}" "$@"`,
+    `node "${DISPATCHER}" dispatch "${name}" "$@"`,
     'status=$?',
     'if [ "$status" -ne 0 ]; then exit "$status"; fi',
     END,
   ].join('\n');
 }
 
-function withManagedBlock(content, root, name) {
+function withManagedBlock(content, name) {
   const base = removeManaged(content, name);
   const lines = base.split('\n');
   const exitIndex = lines.findLastIndex((line) => line.trim() === 'exit 0');
-  const block = managedBlock(root, name).split('\n');
+  const block = managedBlock(name).split('\n');
   if (exitIndex >= 0) lines.splice(exitIndex, 0, ...block, '');
   else {
     if (lines.at(-1) !== '') lines.push('');
@@ -89,7 +94,7 @@ async function installHooks(root) {
   for (const name of ALL_GIT_HOOKS) {
     const path = resolve(directory, name);
     const existing = existsSync(path) ? await readFile(path, 'utf8') : '#!/bin/sh\n';
-    await writeFile(path, withManagedBlock(existing, root, name), 'utf8');
+    await writeFile(path, withManagedBlock(existing, name), 'utf8');
     await chmod(path, 0o755);
   }
   return ALL_GIT_HOOKS.map((name) => resolve(directory, name));
