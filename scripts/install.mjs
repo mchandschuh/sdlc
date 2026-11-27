@@ -4,7 +4,6 @@ import { chmod, lstat, mkdir, readFile, readlink, symlink, unlink, writeFile } f
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ALL_GIT_HOOKS } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
@@ -131,7 +130,9 @@ async function lstatOrNull(path) {
 }
 
 async function installSkill(directory) {
-  const source = fileURLToPath(new URL('../SKILL.md', import.meta.url));
+  // Resolve from this script's own directory (scripts/) up to the sdlc repository
+  // root, independent of cwd, so the installer works when run from other repositories.
+  const source = resolve(import.meta.dirname, '..', 'SKILL.md');
   if (!existsSync(source)) throw new Error(`Skill source ${source} does not exist.`);
   const target = resolve(process.cwd(), expandHome(directory));
   await mkdir(target, { recursive: true });
