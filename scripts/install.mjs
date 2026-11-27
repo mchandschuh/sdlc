@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readlink, symlink, unlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { ALL_GIT_HOOKS } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
@@ -95,11 +95,68 @@ async function installHooks(root) {
   return ALL_GIT_HOOKS.map((name) => resolve(directory, name));
 }
 
+function optionValue(argv, name) {
+  const flag = `--${name}`;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument.startsWith(`${flag}=`)) {
+      const value = argument.slice(flag.length + 1);
+      if (!value) throw new Error(`${flag} requires a directory argument.`);
+      return value;
+    }
+    if (argument === flag) {
+      const value = argv[index + 1];
+      if (!value || value.startsWith('--')) throw new Error(`${flag} requires a directory argument.`);
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function expandHome(path) {
+  if (path !== '~' && !path.startsWith('~/')) return path;
+  const home = process.env.HOME;
+  if (!home) throw new Error(`HOME is required to expand ${path}.`);
+  return resolve(home, path.slice(2));
+}
+
+async function lstatOrNull(path) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function installSkill(directory) {
+  // Resolve from this script's own directory (scripts/) up to the sdlc repository
+  // root, independent of cwd, so the installer works when run from other repositories.
+  const source = resolve(import.meta.dirname, '..', 'SKILL.md');
+  if (!existsSync(source)) throw new Error(`Skill source ${source} does not exist.`);
+  const target = resolve(process.cwd(), expandHome(directory));
+  await mkdir(target, { recursive: true });
+  const path = resolve(target, 'SKILL.md');
+  const existing = await lstatOrNull(path);
+  let status = 'created';
+  if (existing) {
+    if (!existing.isSymbolicLink()) throw new Error(`Refusing to overwrite non-symlink ${path}.`);
+    const current = resolve(dirname(path), await readlink(path));
+    if (current === source) return { path, target: source, status: 'unchanged' };
+    await unlink(path);
+    status = 'replaced';
+  }
+  await symlink(source, path, 'file');
+  return { path, target: source, status };
+}
+
 try {
+  const skillDirectory = optionValue(process.argv.slice(2), 'skill');
   const root = repositoryRoot();
   const config = await installConfig();
   const hooks = process.argv.includes('--hooks') ? await installHooks(root) : [];
-  console.log(JSON.stringify({ repositoryRoot: root, config, hooks }, null, 2));
+  const skill = skillDirectory ? await installSkill(skillDirectory) : null;
+  console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill }, null, 2));
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');
   process.exitCode = 1;
