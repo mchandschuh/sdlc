@@ -1,0 +1,286 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0059",
+  "status": "planned",
+  "title": "Enforce test-case trace markers in the pre-commit hook",
+  "type": "feature",
+  "objective": "Run `sdlc hook precommit testCase` from the pre-commit dispatch in scripts/git_hooks.mjs so a commit is blocked when its staged trace markers do not resolve to exactly one defined test case, or when it moves an implementation task to implemented, implemented-unproven, or complete while an executable minimum required test case of a referenced test-strategy task lacks exactly one marker in the tree being committed. Historical gaps, Markdown documentation examples, and repositories without test-strategy tasks must not block unrelated commits.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0059-precommit-trace-enforcement",
+      "created": false,
+      "rationale": "Isolates the shared pre-commit hook change from master until real-commit tests, consumer checks, and validation pass."
+    }
+  },
+  "baseline": "b12794b589b79a8b1c5adfdabc549a4927ee605c",
+  "dependsOn": [
+    "WI-0047",
+    "WI-0048"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "Wire `sdlc hook precommit testCase` (WI-0047 discovery, WI-0048 correlation) into the real pre-commit hook\ndispatch in scripts/git_hooks.mjs so every commit deterministically proves that test cases are correctly and\ncompletely referenced in code, and no test case can be skipped.\n\nThe check must run when either of these is staged:\n1. Source or test changes that add, modify, or delete `// SDLC-TEST-CASE: <id>` trace markers: every marker\n   must resolve to exactly one defined test case in a test-strategy task, and markers must not be duplicated.\n2. A task record that references test cases and transitions lifecycle status (for example an implementation\n   task moving to implemented or complete): every test case in the referenced test-strategy\n   minimumRequiredTestCaseRefs must have exactly one matching trace marker in source, so required test cases\n   cannot be skipped.\n\nA failing check blocks the commit with findings and remediation. Define how historical work items whose\ntest-case references predate test-strategy tasks are treated so they do not block unrelated commits.",
+    "sha256": "7e51b78cb5d4b916396b6f1750efafd62ab9362919a71f9b01256e7047799a20"
+  },
+  "scope": [
+    {
+      "name": "hook-dispatch-wiring",
+      "description": "In preCommit() of scripts/git_hooks.mjs, run `node <sdlc>/bin/cli.js hook precommit testCase` in the consumer repository root whenever the staged index contains a task-record path under `.docs/work-items/*/steps/` or a changed line containing `SDLC-TEST-CASE:`, print its output, and block the commit when it exits non-zero. The CLI makes every finding decision; the dispatcher trigger is a cheap superset.",
+      "reason": "The request wires the WI-0047/WI-0048 command into the real pre-commit hook without running a CLI process on unrelated commits."
+    },
+    {
+      "name": "transition-completeness",
+      "description": "In src/core/test-case-correlation.ts, detect staged task records (other than test-strategy tasks) whose `task.status` changes from HEAD to implemented, implemented-unproven, or complete, including records added at those statuses; collect the test-strategy tasks named by their `testCaseRefs`; and report REQUIRED_MARKER_MISSING or DUPLICATE_MARKER for each executable minimum required test case without exactly one marker in the index.",
+      "reason": "Required test cases must not be skippable when an implementation is declared done."
+    },
+    {
+      "name": "touched-line-scope",
+      "description": "Check undefined, ambiguous, and duplicate findings only for markers whose occurrence the staged diff adds, and report malformed markers only for malformed lines the diff introduces, instead of every marker in a changed file.",
+      "reason": "Existing duplicate WI-0013 markers in tests/cli.test.ts and the SKILL.md example would otherwise block every commit that edits those files."
+    },
+    {
+      "name": "markdown-example-exemption",
+      "description": "Treat lines inside fenced code blocks of `.md` and `.markdown` files as documentation examples, not markers, in both the staged classification and the `git grep --cached` index scan.",
+      "reason": "SKILL.md documents the marker format with an example that names an undefined test case."
+    },
+    {
+      "name": "consumer-repository-gate",
+      "description": "Return no findings when the index contains no test-strategy task record, which covers repositories without `.docs/work-items`.",
+      "reason": "llm, nodejs-common, and other repositories run this dispatcher and must not be blocked by a convention they have not adopted."
+    },
+    {
+      "name": "response-contract",
+      "description": "Add the closed cli-hook-precommit-test-case/v3 response schema with the REQUIRED_MARKER_MISSING finding code, emit it from the command, and add the remediation to each text finding line.",
+      "reason": "The v2 schema is closed and its finding-code enum cannot carry the new code; failure output must include remediation."
+    },
+    {
+      "name": "real-commit-tests-and-guidance",
+      "description": "Add tests that install the hooks with scripts/install.mjs --hooks into temporary repositories and run real `git commit`, `git commit -a`, partial `git commit <path>`, and linked-worktree commits; update superseded WI-0048 and stub-CLI expectations; document the enforcement rule in SKILL.md.",
+      "reason": "Git sets GIT_INDEX_FILE and related variables only in a real hook run, and agents follow SKILL.md."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "auto-fix",
+      "description": "Do not add, remove, or rewrite markers, task records, or any file; findings only.",
+      "reason": "The request requires blocking with remediation, never repair.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "history-repair",
+      "description": "Do not edit historical work items, their task records, or existing legacy markers such as the duplicate WI-0013 markers in tests/cli.test.ts.",
+      "reason": "History must not block unrelated commits; repairing it is separate work.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0013/",
+        ".docs/work-items/WI-0047/",
+        ".docs/work-items/WI-0048/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validation-and-schema-contracts",
+      "description": "Do not change work-item validate, the reference resolver, task or work-item schemas, or the v1 and v2 response schemas.",
+      "reason": "Reference resolution and record validation are owned by other work items.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/core/reference-resolution.ts",
+        "schemas/sdlc-task-test-strategy/",
+        "schemas/sdlc-task-implementation/",
+        "schemas/work-item/",
+        "schemas/sdlc-cli-hook-precommit-test-case/v1/",
+        "schemas/sdlc-cli-hook-precommit-test-case/v2/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "consumer-repository-changes",
+      "description": "Do not modify, commit in, or install hooks into /home/michael/src/github/llm or /home/michael/src/github/nodejs-common; the pre-merge check there is read-only.",
+      "reason": "Those repositories are shared consumers outside this work item.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories.",
+      "reason": "Delivery is a local merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0059_REQ_001",
+        "name": "hook-dispatch-enforcement",
+        "description": "The pre-commit dispatch must run `hook precommit testCase` against the index git is committing whenever a task record or a changed `SDLC-TEST-CASE:` line is staged, and a non-zero result must block the commit.",
+        "reason": "Without the wiring the WI-0048 findings never stop a commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_001_AC_001",
+            "description": "A real `git commit` that adds a marker for a defined test case succeeds, and one that adds a marker for an undefined test case is blocked with a TEST_CASE_UNDEFINED finding."
+          },
+          {
+            "id": "WI-0059_REQ_001_AC_002",
+            "description": "A commit that stages neither a task-record path nor a changed `SDLC-TEST-CASE:` line does not invoke the CLI for the trace check, and a commit staging a task-record path does."
+          },
+          {
+            "id": "WI-0059_REQ_001_AC_003",
+            "description": "A blocked commit prints every finding with its remediation, the hook exits non-zero, and HEAD, the index, and the working tree are byte-for-byte unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0059_REQ_002",
+        "name": "staged-marker-consistency",
+        "description": "Staged marker changes must be blocked when an added marker names an undefined or duplicated test case, when the only marker of a required test case is deleted while it is still required, or when a test case is removed while its marker remains.",
+        "reason": "These are the ways a staged change can make code and the test strategy disagree.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_002_AC_001",
+            "description": "Adding a second marker for a test case that already has one is blocked with DUPLICATE_MARKER."
+          },
+          {
+            "id": "WI-0059_REQ_002_AC_002",
+            "description": "Deleting the only marker of a minimum required test case is blocked with REQUIRED_MARKER_REMOVED, and deleting it together with the test-case definition succeeds."
+          },
+          {
+            "id": "WI-0059_REQ_002_AC_003",
+            "description": "Removing a test case from a test-strategy task while its marker remains is blocked with MARKER_ORPHANED."
+          }
+        ]
+      },
+      {
+        "id": "WI-0059_REQ_003",
+        "name": "transition-completeness",
+        "description": "When a staged task record other than a test-strategy task changes `task.status` to implemented, implemented-unproven, or complete (including a record added at one of those statuses), every minimum required test case with `procedure.executionMode: executable` in each test-strategy task named by the record's `testCaseRefs` must have exactly one marker in the index being committed.",
+        "reason": "Required test cases must not be skipped when an implementation is declared done.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_003_AC_001",
+            "description": "A transition to implemented with an executable required test case that has no marker is blocked with REQUIRED_MARKER_MISSING naming the test case and the task record; the same holds for implemented-unproven, implemented to complete, and a record added at complete."
+          },
+          {
+            "id": "WI-0059_REQ_003_AC_002",
+            "description": "A transition while an executable required test case has two markers is blocked with DUPLICATE_MARKER, even though the markers are not staged."
+          },
+          {
+            "id": "WI-0059_REQ_003_AC_003",
+            "description": "A transition succeeds when every executable required test case has exactly one marker; required cases with executionMode manual, inspection, provider, or operational need no marker; a change to planned or active, and an edit that keeps the status, are not checked."
+          },
+          {
+            "id": "WI-0059_REQ_003_AC_004",
+            "description": "Completeness is evaluated on the index being committed: a marker present only in the working tree does not satisfy it, and a staged marker deleted only in the working tree still does."
+          }
+        ]
+      },
+      {
+        "id": "WI-0059_REQ_004",
+        "name": "historical-scope",
+        "description": "Only marker occurrences the staged diff adds or removes, test-case definitions removed by staged strategy changes, and transitions staged in the same commit may produce findings; unchanged markers in a changed file, legacy test-case references without test-strategy tasks, and untouched gaps must not block a commit.",
+        "reason": "Historical work items (887 references in WI-0001 to WI-0038) and existing duplicate markers must not block unrelated commits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_004_AC_001",
+            "description": "In a repository with duplicate, undefined, and malformed legacy markers and implemented tasks without test-strategy tasks, a commit that edits a different line of the file containing those markers succeeds, and so does a commit of an unrelated file."
+          },
+          {
+            "id": "WI-0059_REQ_004_AC_002",
+            "description": "In that repository a commit that adds a new marker line naming an undefined test case to the same file is still blocked."
+          }
+        ]
+      },
+      {
+        "id": "WI-0059_REQ_005",
+        "name": "markdown-example-exemption",
+        "description": "Lines inside fenced code blocks (``` or ~~~) of `.md` and `.markdown` files must not be treated as trace markers by either the staged classification or the index scan.",
+        "reason": "SKILL.md documents the marker format with an example that names an undefined test case.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_005_AC_001",
+            "description": "Committing a change to a SKILL.md-style file, including a change to the fenced example marker line itself, succeeds with no finding."
+          },
+          {
+            "id": "WI-0059_REQ_005_AC_002",
+            "description": "The same marker line outside a fence in a Markdown file, and in a TypeScript file, is still reported."
+          }
+        ]
+      },
+      {
+        "id": "WI-0059_REQ_006",
+        "name": "consumer-repositories",
+        "description": "The check must produce no finding when the index contains no test-strategy task record, and must not block commits in llm, nodejs-common, or other consumer repositories that follow another convention.",
+        "reason": "The hooks are shared by every repository that installed the sdlc dispatcher.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_006_AC_001",
+            "description": "In a repository without `.docs/work-items`, and in one with `.docs/work-items` but no test-strategy task, commits that add, change, or delete markers of another prefix convention succeed."
+          },
+          {
+            "id": "WI-0059_REQ_006_AC_002",
+            "description": "Before merging, the new check run read-only against the current HEAD and staged state of /home/michael/src/github/llm and /home/michael/src/github/nodejs-common is recorded, without modifying them."
+          }
+        ]
+      },
+      {
+        "id": "WI-0059_REQ_007",
+        "name": "real-hook-environment",
+        "description": "The check must evaluate the index git passes to the hook in `git commit -a`, partial `git commit <path>`, and linked-worktree commits.",
+        "reason": "Git uses a temporary index (GIT_INDEX_FILE) for these commits, which a direct CLI call does not exercise.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_007_AC_001",
+            "description": "`git commit -a` that removes the only marker of a required test case only in the working tree is blocked, and a valid `git commit -a` succeeds."
+          },
+          {
+            "id": "WI-0059_REQ_007_AC_002",
+            "description": "`git commit <path>` of a clean path succeeds while an invalid change to another path is staged, and `git commit <path>` of the invalid path is blocked."
+          },
+          {
+            "id": "WI-0059_REQ_007_AC_003",
+            "description": "A commit in a linked worktree is checked by the same rule: a missing-marker transition is blocked and a complete one succeeds."
+          }
+        ]
+      },
+      {
+        "id": "WI-0059_REQ_008",
+        "name": "contract-guidance-and-gates",
+        "description": "The response must use a closed v3 schema that adds REQUIRED_MARKER_MISSING, SKILL.md must document the enforcement rule, superseded guards must be updated, and the quality gates must pass.",
+        "reason": "Callers validate the closed response, agents follow SKILL.md, and the hook gates every commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0059_REQ_008_AC_001",
+            "description": "The JSON response conforms to schemas/sdlc-cli-hook-precommit-test-case/v3 for passing and failing reports, and the v1 and v2 schema files are unchanged."
+          },
+          {
+            "id": "WI-0059_REQ_008_AC_002",
+            "description": "SKILL.md describes when the check runs, the transition rule, the executionMode exemption, the historical scope, and the Markdown fence exemption."
+          },
+          {
+            "id": "WI-0059_REQ_008_AC_003",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0059 --json` exit 0, and the built CLI reports no finding for the WI-0059 implementation transition staged on its context branch."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0059/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a new blocking pre-commit check, a v3 response schema, and a finding code; existing passing commits stay valid.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

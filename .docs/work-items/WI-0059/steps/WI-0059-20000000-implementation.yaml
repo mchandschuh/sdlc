@@ -1,0 +1,224 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0059
+taskUid: WI-0059-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Enforce test-case trace markers in the pre-commit hook
+objective: Wire `hook precommit testCase` into the pre-commit dispatch, add transition completeness, the touched-line history scope, the Markdown fence exemption, the consumer gate, and the v3 response, and implement every WI-0059 test case through real git commits.
+references:
+  required:
+    - .docs/work-items/WI-0059/work-item.json
+    - .docs/work-items/WI-0059/steps/WI-0059-10000000-test-strategy.yaml
+    - scripts/git_hooks.mjs
+    - scripts/install.mjs
+    - src/core/staged-test-case-markers.ts
+    - src/core/test-case-correlation.ts
+    - src/cli/commands/hook/precommit-test-case.command.ts
+    - schemas/sdlc-cli-hook-precommit-test-case/v2/sdlc-cli-hook-precommit-test-case.schema.json
+    - tests/git-hooks.test.ts
+    - tests/foreign-repository-hooks.test.ts
+    - tests/test-case-correlation.test.ts
+    - tests/hook-precommit-test-case.test.ts
+    - SKILL.md
+  informational:
+    - .docs/work-items/WI-0048/steps/WI-0048-20000000-implementation.yaml
+    - .docs/work-items/WI-0049/work-item.json
+    - schemas/sdlc-task-implementation/v1/sdlc-task-implementation.schema.json
+    - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+dependsOn:
+  - WI-0059-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0059/steps/WI-0059-20000000-implementation.yaml
+    - scripts/git_hooks.mjs
+    - src/core/staged-test-case-markers.ts
+    - src/core/test-case-correlation.ts
+    - src/cli/commands/hook/precommit-test-case.command.ts
+    - schemas/sdlc-cli-hook-precommit-test-case/v3/sdlc-cli-hook-precommit-test-case.schema.json
+    - tests/
+    - SKILL.md
+  commitSubject: "WI-0059: feat(hook): enforce test-case trace markers in pre-commit"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0059
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Call the CLI check from preCommit(), add transition completeness and REQUIRED_MARKER_MISSING, limit findings to touched occurrences, exempt fenced Markdown examples, gate on test-strategy presence, add the v3 response and remediation text, document the rule, and add real-commit tests for every WI-0059 test case.
+    changeTypes:
+      - production-code
+      - schema
+      - test-code
+      - documentation
+    changeIntent: feature
+    inputs:
+      - id: WI-0059-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_001
+        purpose: Without the wiring the WI-0048 findings never stop a commit.
+        required: true
+      - id: WI-0059-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_002
+        purpose: These are the ways a staged change can make code and the test strategy disagree.
+        required: true
+      - id: WI-0059-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_003
+        purpose: Required test cases must not be skipped when an implementation is declared done.
+        required: true
+      - id: WI-0059-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_004
+        purpose: Historical work items (887 references in WI-0001 to WI-0038) and existing duplicate markers must not block unrelated commits.
+        required: true
+      - id: WI-0059-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_005
+        purpose: SKILL.md documents the marker format with an example that names an undefined test case.
+        required: true
+      - id: WI-0059-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_006
+        purpose: The hooks are shared by every repository that installed the sdlc dispatcher.
+        required: true
+      - id: WI-0059-20000000_INPUT-REQ-007
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_007
+        purpose: Git uses a temporary index (GIT_INDEX_FILE) for these commits, which a direct CLI call does not exercise.
+        required: true
+      - id: WI-0059-20000000_INPUT-REQ-008
+        kind: requirement
+        ref: WI-0059#work-item.json#requirement/WI-0059_REQ_008
+        purpose: Callers validate the closed response, agents follow SKILL.md, and the hook gates every commit.
+        required: true
+    objectives:
+      - id: WI-0059-20000000_OBJ-001
+        statement: The pre-commit dispatch runs the check when a task record or marker line is staged, and blocks with findings and remediation without changing anything.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-VALID-MARKER-COMMIT
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-UNDEFINED-MARKER-BLOCKED
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRIGGER-SCOPE
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-FAILURE-OUTPUT
+      - id: WI-0059-20000000_OBJ-002
+        statement: Undefined, duplicate, required-deleted, and orphaned staged markers are blocked through a real commit.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-DUPLICATE-MARKER-BLOCKED
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-REQUIRED-MARKER-DELETED
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKER-ORPHANED
+      - id: WI-0059-20000000_OBJ-003
+        statement: Enforcing transitions require exactly one marker per executable minimum required test case in the index being committed.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-MISSING-MARKER
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-DUPLICATE-MARKER
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-TRANSITION-COMPLETE
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-INDEX-NOT-WORKTREE
+      - id: WI-0059-20000000_OBJ-004
+        statement: Only touched marker occurrences, removed definitions, and staged transitions produce findings.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-HISTORICAL-GAPS
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-TOUCHED-LINES-CHECKED
+      - id: WI-0059-20000000_OBJ-005
+        statement: Fenced Markdown examples are not markers, in both scans.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKDOWN-FENCE-EXEMPT
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-MARKDOWN-FENCE-BOUNDARY
+      - id: WI-0059-20000000_OBJ-006
+        statement: Repositories without test-strategy tasks are never blocked, and the real consumers are checked read-only.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-NON-SDLC-CONSUMER
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-CONSUMER-LIVE-AUDIT
+      - id: WI-0059-20000000_OBJ-007
+        statement: commit -a, partial commits, and linked-worktree commits are checked against the index git commits.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-007
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-COMMIT-ALL
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-PARTIAL-COMMIT
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-LINKED-WORKTREE
+      - id: WI-0059-20000000_OBJ-008
+        statement: The v3 response, SKILL.md guidance, superseded-guard updates, and gates are complete.
+        inputRefs:
+          - WI-0059-20000000_INPUT-REQ-008
+        testCaseRefs:
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-RESPONSE-SCHEMA-V3
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-SKILL-GUIDANCE
+          - WI-0059-10000000#test-case/WI-0059-10000000_TC-QUALITY-GATES
+    ownedPaths:
+      - scripts/git_hooks.mjs
+      - src/core/staged-test-case-markers.ts
+      - src/core/test-case-correlation.ts
+      - src/cli/commands/hook/precommit-test-case.command.ts
+      - schemas/sdlc-cli-hook-precommit-test-case/v3/sdlc-cli-hook-precommit-test-case.schema.json
+      - tests/
+      - SKILL.md
+    nonGoals:
+      - Do not add, remove, or rewrite markers or task records automatically.
+      - Do not edit historical work items or the existing duplicate WI-0013 markers.
+      - Do not change work-item validate, the reference resolver, task or work-item schemas, or the v1 and v2 response schemas.
+      - Do not modify, commit in, or install hooks into llm or nodejs-common.
+    steps:
+      - "scripts/git_hooks.mjs preCommit(): after the existing work-item validation loop, if `git diff --cached --name-only -z` lists a path matching `.docs/work-items/<id>/steps/<file>.(yaml|yml|json)` or `git diff --cached --name-only -z -G SDLC-TEST-CASE:` is non-empty, spawn `node <dispatcher>/../bin/cli.js hook precommit testCase` with cwd at the consumer root and the inherited environment (GIT_INDEX_FILE); print its output; on a non-zero exit or spawn error print `Test-case trace check failed. Commit blocked.` and return non-zero. Never write files."
+      - "src/core/staged-test-case-markers.ts: make scanMarkers skip lines inside ``` or ~~~ fences (fence opened by up to three spaces then three or more fence characters, closed by the same character with at least the same length; unterminated fences run to end of file) when the path ends in .md or .markdown; report malformed lines only in excess of the same malformed text in the previous blob."
+      - "src/core/test-case-correlation.ts: return valid with no findings when the index has no test-strategy task record; check TEST_CASE_UNDEFINED, TEST_CASE_AMBIGUOUS, and DUPLICATE_MARKER only for `added` occurrences; rescan Markdown files found by `git grep --cached` from their full index blob so the fence exemption applies; detect staged non-test-strategy task records whose task.status changes (HEAD versus index, `--no-renames`, additions included) into implemented, implemented-unproven, or complete; collect canonical ids from every `testCaseRefs` array in the record; load the named test-strategy tasks from the index; and report REQUIRED_MARKER_MISSING (0 markers) or DUPLICATE_MARKER (more than 1) for each minimum required test case whose procedure.executionMode is executable, with remediation that names the marker form and the option of reclassifying a case that is not a source test. Skip silently when a referenced strategy is absent (work-item validate reports unresolved references)."
+      - "Add the closed schemas/sdlc-cli-hook-precommit-test-case/v3 schema (v2 plus REQUIRED_MARKER_MISSING) and emit it from the command; append ` Remediation: <text>` to each text finding line; keep v1 and v2 unchanged."
+      - "Update superseded expectations: the WI-0048 TC-SCOPE-BOUNDARIES guard that the dispatcher does not mention the command, and stub-CLI log assertions in tests/git-hooks.test.ts and tests/foreign-repository-hooks.test.ts that now include the trace-check invocation. Record each in the result."
+      - "Add tests/precommit-trace-enforcement.test.ts implementing every executable WI-0059 test case with exactly one `// SDLC-TEST-CASE: <canonical id>` marker (for example `// SDLC-TEST-CASE: WI-0059-10000000_TC-COMMIT-ALL`). Each test builds a temporary sdlc directory (scripts, bin/cli.js forwarding to the real dist except `work-item validate`, dist, schemas, package.json, linked node_modules) and temporary repositories, commits needed history before running scripts/install.mjs --hooks, and drives real `git commit`, `git commit -a`, `git commit <path>`, and linked-worktree commits. Fixture marker strings are built so that no test-source line starts with the marker prefix. No test reads this repository's .docs/work-items."
+      - "SKILL.md: document when the pre-commit trace check runs, the transition rule and executionMode exemption, the historical scope, and the Markdown fence exemption, next to the existing marker guidance."
+      - Show the new tests fail without the production change (rebuild dist from the baseline src and scripts, run the new test file, restore, rebuild).
+      - Before merging, run the built CLI read-only in /home/michael/src/github/llm and /home/michael/src/github/nodejs-common (and in temporary clones with their marker files re-staged), and stage the WI-0059 implementation transition plus whitespace edits of tests/cli.test.ts and SKILL.md in the worktree and run the check; record the results.
+      - Run `yarn typecheck`, `yarn build`, `npm run test`, `work-item validate --work-item WI-0059`, and `task validate` for each task after the final edit, and commit with the declared subject.
+  result: null
