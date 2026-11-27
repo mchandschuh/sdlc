@@ -2096,33 +2096,44 @@ describe('discovery commands', () => {
   });
 
   it('lists request-only work items from their Markdown heading in plain and JSON forms', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sdlc-request-only-heading-'));
+    const originalCwd = process.cwd();
     const output: string[] = [];
     const errors: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    try {
+      await execFileAsync('git', ['init', '--quiet', '--initial-branch=master', root]);
+      await mkdir(join(root, '.docs', 'work-items', 'WI-0099'), { recursive: true });
+      await writeFile(join(root, '.docs', 'work-items', 'WI-0099', 'work-item-request.md'), '# Request-only fixture title\n\nRequest body.\n');
+      process.chdir(root);
 
-    await expect(main(['work-item', 'list', '--work-item', 'WI-0042', '--json'])).resolves.toBe(0);
-    const report = JSON.parse(output.join('\n')) as {
-      schema: string;
-      items: Array<{ workItemId: string; status: string; title: string; path: string }>;
-      findings: string[];
-    };
-    expect(report).toEqual({
-      schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1',
-      items: [{
-        workItemId: 'WI-0042',
-        status: 'written',
-        title: 'Add work-item list status/limit filtering',
-        path: '.docs/work-items/WI-0042/work-item-request.md',
-      }],
-      findings: [],
-    });
+      await expect(main(['work-item', 'list', '--work-item', 'WI-0099', '--json'])).resolves.toBe(0);
+      const report = JSON.parse(output.join('\n')) as {
+        schema: string;
+        items: Array<{ workItemId: string; status: string; title: string; path: string }>;
+        findings: string[];
+      };
+      expect(report).toEqual({
+        schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1',
+        items: [{
+          workItemId: 'WI-0099',
+          status: 'written',
+          title: 'Request-only fixture title',
+          path: '.docs/work-items/WI-0099/work-item-request.md',
+        }],
+        findings: [],
+      });
 
-    output.length = 0;
-    await expect(main(['work-item', 'list', '--work-item', 'WI-0042'])).resolves.toBe(0);
-    expect(output.join('\n')).toContain('WI-0042  written');
-    expect(output.join('\n')).toContain('Add work-item list status/limit filtering');
-    expect(errors).toEqual([]);
+      output.length = 0;
+      await expect(main(['work-item', 'list', '--work-item', 'WI-0099'])).resolves.toBe(0);
+      expect(output.join('\n')).toContain('WI-0099  written');
+      expect(output.join('\n')).toContain('Request-only fixture title');
+      expect(errors).toEqual([]);
+    } finally {
+      process.chdir(originalCwd);
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('reports request-only documents without a level-one heading', async () => {
