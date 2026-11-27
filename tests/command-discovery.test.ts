@@ -11,9 +11,13 @@ afterEach(async () => {
 });
 
 describe('dynamic command discovery', () => {
+  // SDLC-TEST-CASE: WI-0047-10000000_TC-EXISTING-GROUPS-UNCHANGED
   it('enumerates current command modules deterministically', async () => {
     const files = await enumerateCommandFiles(new URL('../src/cli/main.ts', import.meta.url).href);
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
+      'cli/commands/hook.command.ts',
+      'cli/commands/hook/precommit-test-case.command.ts',
+      'cli/commands/hook/precommit.command.ts',
       'cli/commands/ref/migrate-task-local-up.command.ts',
       'cli/commands/ref/migrate-work-item-up.command.ts',
       'cli/commands/ref/resolve.command.ts',
