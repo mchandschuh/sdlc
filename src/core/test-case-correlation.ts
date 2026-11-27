@@ -19,6 +19,11 @@ export type CorrelationFindingCode =
 
 /** task.status values that declare an implementation done; changing into one of them requires complete markers. */
 export const ENFORCING_TASK_STATUSES: ReadonlySet<string> = new Set(['implemented', 'implemented-unproven', 'complete']);
+/**
+ * Task types whose completion claims that tests exist. Design tasks may also carry testCaseRefs but complete
+ * before any test is written, so they are not checked.
+ */
+export const ENFORCING_TASK_TYPES: ReadonlySet<string> = new Set(['implementation', 'validation']);
 /** The empty tree object, used as the comparison base when HEAD is unborn. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const STRATEGY_CANDIDATE = 'taskType["\']?[[:space:]]*:[[:space:]]*["\']?test-strategy';
@@ -226,7 +231,7 @@ function taskRecordSummary(content: string): TaskRecordSummary | undefined {
 }
 
 /**
- * Staged task records, other than test-strategy tasks, whose task.status changes from HEAD into an enforcing
+ * Staged implementation and validation task records whose task.status changes from HEAD into an enforcing
  * status, including records added at one. Renames are treated as additions.
  */
 async function stagedTransitions(repositoryRoot: string, baseCommit: string | null): Promise<TaskTransition[]> {
@@ -238,7 +243,8 @@ async function stagedTransitions(repositoryRoot: string, baseCommit: string | nu
     const path = fields[index + 1] ?? '';
     if (!/^[AMT]/u.test(status) || !TASK_RECORD.test(path)) continue;
     const current = taskRecordSummary(await gitText(repositoryRoot, `:${path}`));
-    if (!current || current.taskType === 'test-strategy' || typeof current.status !== 'string' || !ENFORCING_TASK_STATUSES.has(current.status)) continue;
+    if (!current || typeof current.taskType !== 'string' || !ENFORCING_TASK_TYPES.has(current.taskType)) continue;
+    if (typeof current.status !== 'string' || !ENFORCING_TASK_STATUSES.has(current.status)) continue;
     let previous: TaskRecordSummary | undefined;
     if (status.startsWith('M') || status.startsWith('T')) {
       try {

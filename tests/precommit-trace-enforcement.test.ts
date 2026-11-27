@@ -327,6 +327,12 @@ describe('WI-0059 pre-commit test-case trace enforcement', () => {
     await stage(history, IMPLEMENTATION_PATH, implementationRecord('complete'));
     await expectBlocked(layout, history, ['REQUIRED_MARKER_MISSING']);
 
+    // A validation task moving to complete is checked like an implementation task.
+    await stage(root, IMPLEMENTATION_PATH, implementationRecord('planned'));
+    const validation = YAML.parse(implementationRecord('complete', { taskUid: 'WI-0001-80000000' })) as Record<string, unknown>;
+    await stage(root, `${STEPS}/WI-0001-80000000-validation.yaml`, YAML.stringify({ ...validation, taskType: 'validation' }));
+    await expectBlocked(layout, root, ['REQUIRED_MARKER_MISSING']);
+
     // A task record added directly at complete.
     const added = await hookedRepository(layout, { name: 'added-at-complete', status: null, markers: { 'tests/a.test.ts': ['A'] } });
     await stage(added, IMPLEMENTATION_PATH, implementationRecord('complete'));
@@ -355,6 +361,11 @@ describe('WI-0059 pre-commit test-case trace enforcement', () => {
 
     const gaps = await hookedRepository(layout, { name: 'gaps', markers: { 'tests/a.test.ts': ['A'] } });
     await stage(gaps, IMPLEMENTATION_PATH, implementationRecord('active'));
+    await expectCommitted(layout, gaps);
+
+    // A design task may name test cases but completes before tests exist, so it is not checked.
+    const design = YAML.parse(implementationRecord('complete', { taskUid: 'WI-0001-15000000' })) as Record<string, unknown>;
+    await stage(gaps, `${STEPS}/WI-0001-15000000-design.yaml`, YAML.stringify({ ...design, taskType: 'design' }));
     await expectCommitted(layout, gaps);
 
     const completed = await hookedRepository(layout, { name: 'completed-history', status: 'complete', markers: { 'tests/a.test.ts': ['A'] } });
@@ -394,7 +405,31 @@ describe('WI-0059 pre-commit test-case trace enforcement', () => {
     const skill = (await readFile(join(root, 'SKILL.md'), 'utf8')).replace('# Guide', '# Guide, edited');
     await stage(root, 'SKILL.md', skill);
     await expectCommitted(layout, root);
-  }, 30_000);
+
+    // Concluding a conflicted merge diffs against one parent, so the other parent's history must not count.
+    const merged = await createRepository(layout, 'merge');
+    await writeWorkItem(merged, 'feature');
+    await write(merged, STRATEGY_PATH, strategyRecord());
+    await write(merged, IMPLEMENTATION_PATH, implementationRecord('planned'));
+    await commitAll(merged, 'baseline');
+    await git(merged, ['branch', 'feature']);
+    await write(merged, 'tests/a.test.ts', [marker(tc('A')), marker(tc('A'))]);
+    await write(merged, IMPLEMENTATION_PATH, implementationRecord('complete'));
+    await write(merged, 'README.md', ['main side']);
+    await commitAll(merged, 'main history with gaps');
+    await git(merged, ['switch', '--quiet', 'feature']);
+    await write(merged, 'README.md', ['feature side']);
+    await commitAll(merged, 'feature change');
+    await installHooks(layout, merged);
+    await run('git', ['merge', '--no-edit', 'main'], merged);
+    expect(await git(merged, ['diff', '--name-only', '--diff-filter=U'])).toBe('README.md');
+    await stage(merged, 'README.md', ['resolved']);
+    const before = await head(merged);
+    const result = await commit(layout, merged, ['--no-edit']);
+    expect(result.code, result.output).toBe(0);
+    expect(await git(merged, ['rev-parse', 'HEAD^1'])).toBe(before);
+    expect(await git(merged, ['rev-parse', 'HEAD^2'])).toBe(await git(merged, ['rev-parse', 'main']));
+  }, 60_000);
 
   // SDLC-TEST-CASE: WI-0059-10000000_TC-TOUCHED-LINES-CHECKED
   it('WI-0059-10000000_TC-TOUCHED-LINES-CHECKED still checks marker lines added to a file with legacy gaps', async () => {

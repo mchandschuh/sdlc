@@ -129,6 +129,10 @@ export function preCommit() {
  * commits do not start the CLI.
  */
 function testCaseTraceCheckNeeded(root) {
+  // Concluding a conflicted merge diffs against the first parent only, which would attribute the other parent's
+  // history to this commit. Merges are checked like clean merges (pre-merge-commit): not at all; their branch
+  // commits were checked.
+  if (spawnSync('git', ['-C', root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { encoding: 'utf8' }).status === 0) return false;
   const staged = git(root, ['diff', '--cached', '--name-only', '-z', '--no-renames']).split('\0');
   if (staged.some((path) => TASK_RECORD_PATH.test(path))) return true;
   // Without rename detection a moved file shows every line, so -G sees markers that only changed path.
