@@ -12,6 +12,7 @@ import { resolveReference, type TaskContext } from './reference-resolution.js';
 import { isTaskOwnedId, isTaskOwnedLocalId, taskOwnedId } from './identifier.js';
 import { validateBranchContext } from './branch-validation.js';
 import { buildDependencyGraph } from './dependency-graph.js';
+import { validateWorkItemDependencies } from './work-item-dependencies.js';
 
 export const WORK_ITEM_VALIDATION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-validation/v2';
 
@@ -483,7 +484,13 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
     const workItemSchemaMatch = /^https:\/\/schemas\.handschuh\.dev\/sdlc\/work-item\/v([1-9][0-9]*)$/u.exec(workItemSchemaUri);
     const workItemSchemaPath = workItemSchemaMatch ? `work-item/v${workItemSchemaMatch[1]}/work-item.schema.json` : 'work-item/v2/work-item.schema.json';
     const workItemFindings = await validateDocument(join(schemaRoot, 'schemas'), workItemSchemaPath, workItemDocument, repositoryRoot);
-    const workItemReferenceFindings = await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$');
+    const dependencyValidation = selectedTaskUid
+      ? { references: [], findings: [], remediation: [] }
+      : await validateWorkItemDependencies(repositoryRoot, schemaRoot, workItemId, workItemObject);
+    const workItemReferenceFindings = [
+      ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$'),
+      ...dependencyValidation.references,
+    ];
     const workItemRepositoryPath = `.docs/work-items/${workItemId}/work-item.json`;
     const workItemIdentity = await statIdentity(repositoryRoot, workItemRepositoryPath, workItemId, 'work-item', `${workItemId}#work-item.json#work-item/${workItemId}`, `schemas/${workItemSchemaPath}`);
     const branchReport = await validateBranchContext(repositoryRoot, workItemObject as any);
@@ -498,8 +505,8 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
       path: `.docs/work-items/${workItemId}/work-item.json`,
       ...workItemIdentity,
       objectType: 'work-item',
-      valid: workItemFindings.length === 0 && workItemReferenceFindings.every((finding) => finding.resolved) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0,
-      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings],
+      valid: workItemFindings.length === 0 && workItemReferenceFindings.every((finding) => finding.resolved) && (!branchPolicyApplies || branchFindings.length === 0) && versionFindings.length === 0 && dependencyValidation.findings.length === 0,
+      findings: [...workItemFindings.map((finding) => `${finding}\nRemediation: ${remediationForSchema(`schemas/${workItemSchemaPath}`, workItemRepositoryPath)}`), ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => `${finding.path}: ${finding.reason}\nRemediation: ${finding.remediation}`), ...(branchPolicyApplies ? branchFindings : []), ...versionFindings, ...dependencyValidation.findings],
       schemaFindings: [...workItemFindings, ...versionFindings],
       referenceFindings: workItemReferenceFindings,
       remediation: [
@@ -507,6 +514,7 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
         ...workItemReferenceFindings.filter((finding) => !finding.resolved).map((finding) => finding.remediation),
         ...(branchPolicyApplies ? branchFindings.map(() => `Switch to the declared merge target or context branch, or run sdlc work-item start --work-item ${workItemId} from the merge target.`) : []),
         ...versionFindings.map(() => `Add versionSuggestion with impact, rationale, and disclaimer to ${workItemRepositoryPath}, then rerun validation.`),
+        ...dependencyValidation.remediation,
       ],
     });
     const taskReport = await discoverTasks(repositoryRoot, workItemId);

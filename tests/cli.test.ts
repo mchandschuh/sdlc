@@ -1010,7 +1010,8 @@ describe('CLI interface', () => {
     expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/repository/info/v1');
     expect(report.fullPath).toBe(join(process.cwd(), 'src/core/discovery.ts'));
     expect(report.repositoryRoot).toBe(process.cwd());
-    expect(report.gitDir).toBe(join(process.cwd(), '.git'));
+    // A linked worktree's Git directory lives under the main repository's .git/worktrees/, not at <root>/.git.
+    expect(report.gitDir).toBe((await execFileAsync('git', ['rev-parse', '--absolute-git-dir'], { encoding: 'utf8' })).stdout.trim());
     expect(report.isBare).toBe(false);
     expect(report.origin).toBeTruthy();
     const directoryReport = await repositoryInfo(join(process.cwd(), 'src/core'));
