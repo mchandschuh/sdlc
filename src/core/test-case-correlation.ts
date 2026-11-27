@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
-import { scanMarkers, type StagedTestCaseMarkerReport } from './staged-test-case-markers.js';
+import { isMarkdownPath, scanMarkers, type StagedTestCaseMarkerReport } from './staged-test-case-markers.js';
 
 const execFileAsync = promisify(execFile);
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -14,7 +14,14 @@ export type CorrelationFindingCode =
   | 'DUPLICATE_MARKER'
   | 'REQUIRED_MARKER_REMOVED'
   | 'MARKER_ORPHANED'
-  | 'MALFORMED_MARKER';
+  | 'MALFORMED_MARKER'
+  | 'REQUIRED_MARKER_MISSING';
+
+/** task.status values that declare an implementation done; changing into one of them requires complete markers. */
+export const ENFORCING_TASK_STATUSES: ReadonlySet<string> = new Set(['implemented', 'implemented-unproven', 'complete']);
+/** The empty tree object, used as the comparison base when HEAD is unborn. */
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+const STRATEGY_CANDIDATE = 'taskType["\']?[[:space:]]*:[[:space:]]*["\']?test-strategy';
 
 export interface CorrelationFinding {
   readonly code: CorrelationFindingCode;
@@ -29,6 +36,8 @@ interface StrategyDefinitions {
   /** Occurrence count of each test-case id in result.testCases. */
   readonly testCases: ReadonlyMap<string, number>;
   readonly minimumRequired: ReadonlySet<string>;
+  /** Test-case ids whose procedure.executionMode is executable, so a source marker is expected. */
+  readonly executable: ReadonlySet<string>;
 }
 
 interface MarkerLocation {
@@ -68,13 +77,16 @@ function strategyDefinitions(content: string): { readonly taskUid: string; reado
   const envelope = record as { taskUid?: unknown; taskType?: unknown; task?: { result?: { testCases?: unknown; minimumRequiredTestCaseRefs?: unknown } } } | null;
   if (!envelope || typeof envelope.taskUid !== 'string' || envelope.taskType !== 'test-strategy') return undefined;
   const testCases = new Map<string, number>();
+  const executable = new Set<string>();
   const cases = Array.isArray(envelope.task?.result?.testCases) ? envelope.task.result.testCases : [];
-  for (const testCase of cases as Array<{ id?: unknown }>) {
-    if (typeof testCase?.id === 'string') testCases.set(testCase.id, (testCases.get(testCase.id) ?? 0) + 1);
+  for (const testCase of cases as Array<{ id?: unknown; procedure?: { executionMode?: unknown } }>) {
+    if (typeof testCase?.id !== 'string') continue;
+    testCases.set(testCase.id, (testCases.get(testCase.id) ?? 0) + 1);
+    if (testCase.procedure?.executionMode === 'executable') executable.add(testCase.id);
   }
   const required = Array.isArray(envelope.task?.result?.minimumRequiredTestCaseRefs) ? envelope.task.result.minimumRequiredTestCaseRefs : [];
   const minimumRequired = new Set(required.map(lastSegment).filter((value): value is string => value !== undefined));
-  return { taskUid: envelope.taskUid, definitions: { testCases, minimumRequired } };
+  return { taskUid: envelope.taskUid, definitions: { testCases, minimumRequired, executable } };
 }
 
 /** Load the test-strategy definitions of one work item from the index (`:<path>`) or from HEAD. */
@@ -117,12 +129,22 @@ async function indexedMarkers(repositoryRoot: string): Promise<Map<string, Marke
     if ((error as { code?: number }).code !== 1) throw error;
   }
   const markers = new Map<string, MarkerLocation[]>();
+  const add = (testCaseId: string, location: MarkerLocation): void => {
+    markers.set(testCaseId, [...(markers.get(testCaseId) ?? []), location]);
+  };
+  const markdown = new Set<string>();
   for (const line of output.split('\n')) {
     const [path, lineNumber, text] = line.split('\0');
     if (!path || !lineNumber || text === undefined) continue;
-    for (const marker of scanMarkers(path, text).markers) {
-      markers.set(marker.testCaseId, [...(markers.get(marker.testCaseId) ?? []), { path, line: Number(lineNumber) }]);
+    // A Markdown line can only be judged with its fences, so Markdown files are rescanned whole below.
+    if (isMarkdownPath(path)) {
+      markdown.add(path);
+      continue;
     }
+    for (const marker of scanMarkers(path, text).markers) add(marker.testCaseId, { path, line: Number(lineNumber) });
+  }
+  for (const path of [...markdown].sort()) {
+    for (const marker of scanMarkers(path, await gitText(repositoryRoot, `:${path}`)).markers) add(marker.testCaseId, { path, line: marker.line });
   }
   return markers;
 }
@@ -137,6 +159,104 @@ async function changedStrategyWorkItems(repositoryRoot: string, baseCommit: stri
     if (match?.[1]) workItems.add(match[1]);
   }
   return workItems;
+}
+
+/**
+ * True when the index holds at least one test-strategy task record. Repositories without one (including those
+ * without `.docs/work-items`) have not adopted test-case traceability and are never checked.
+ */
+async function hasTestStrategyTasks(repositoryRoot: string): Promise<boolean> {
+  let output = '';
+  try {
+    output = await git(repositoryRoot, ['grep', '--cached', '-l', '-z', '-I', '-E', '-e', STRATEGY_CANDIDATE, '--', '.docs/work-items/']);
+  } catch (error) {
+    if ((error as { code?: number }).code === 1) return false;
+    throw error;
+  }
+  for (const path of output.split('\0').filter(Boolean)) {
+    if (TASK_RECORD.test(path) && strategyDefinitions(await gitText(repositoryRoot, `:${path}`))) return true;
+  }
+  return false;
+}
+
+interface TaskTransition {
+  readonly path: string;
+  readonly taskUid: string;
+  readonly from: string | null;
+  readonly to: string;
+  readonly testCaseIds: readonly string[];
+}
+
+interface TaskRecordSummary {
+  readonly taskUid: string;
+  readonly taskType: unknown;
+  readonly status: unknown;
+  readonly testCaseIds: readonly string[];
+}
+
+/** Canonical test-case ids named by every `testCaseRefs` array anywhere in a task record. */
+function testCaseRefIds(value: unknown, ids: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) testCaseRefIds(item, ids);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'testCaseRefs' && Array.isArray(child)) {
+      for (const reference of child) {
+        const id = lastSegment(reference);
+        if (id && TEST_CASE_ID.test(id)) ids.add(id);
+      }
+    } else testCaseRefIds(child, ids);
+  }
+}
+
+function taskRecordSummary(content: string): TaskRecordSummary | undefined {
+  let record: unknown;
+  try {
+    record = YAML.parse(content);
+  } catch {
+    return undefined;
+  }
+  const envelope = record as { taskUid?: unknown; taskType?: unknown; task?: { status?: unknown } } | null;
+  if (!envelope || typeof envelope !== 'object' || typeof envelope.taskUid !== 'string') return undefined;
+  const ids = new Set<string>();
+  testCaseRefIds(record, ids);
+  return { taskUid: envelope.taskUid, taskType: envelope.taskType, status: envelope.task?.status, testCaseIds: [...ids].sort() };
+}
+
+/**
+ * Staged task records, other than test-strategy tasks, whose task.status changes from HEAD into an enforcing
+ * status, including records added at one. Renames are treated as additions.
+ */
+async function stagedTransitions(repositoryRoot: string, baseCommit: string | null): Promise<TaskTransition[]> {
+  const changed = await git(repositoryRoot, ['diff-index', '--cached', '--name-status', '-z', '--no-renames', baseCommit ?? EMPTY_TREE, '--', '.docs/work-items/']);
+  const fields = changed.split('\0');
+  const transitions: TaskTransition[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const status = fields[index] ?? '';
+    const path = fields[index + 1] ?? '';
+    if (!/^[AMT]/u.test(status) || !TASK_RECORD.test(path)) continue;
+    const current = taskRecordSummary(await gitText(repositoryRoot, `:${path}`));
+    if (!current || current.taskType === 'test-strategy' || typeof current.status !== 'string' || !ENFORCING_TASK_STATUSES.has(current.status)) continue;
+    let previous: TaskRecordSummary | undefined;
+    if (status.startsWith('M') || status.startsWith('T')) {
+      try {
+        previous = taskRecordSummary(await gitText(repositoryRoot, `${baseCommit}:${path}`));
+      } catch {
+        previous = undefined;
+      }
+    }
+    if (previous && previous.status === current.status) continue;
+    transitions.push({
+      path,
+      taskUid: current.taskUid,
+      from: typeof previous?.status === 'string' ? previous.status : null,
+      to: current.status,
+      testCaseIds: current.testCaseIds,
+    });
+  }
+  return transitions.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
 }
 
 function compareFindings(left: CorrelationFinding, right: CorrelationFinding): number {
@@ -154,6 +274,7 @@ function compareFindings(left: CorrelationFinding, right: CorrelationFinding): n
  */
 export async function correlateStagedTestCaseMarkers(report: StagedTestCaseMarkerReport): Promise<CorrelationFinding[]> {
   const repositoryRoot = report.repositoryRoot;
+  if (!(await hasTestStrategyTasks(repositoryRoot))) return [];
   const findings: CorrelationFinding[] = report.malformed.map((entry) => ({
     code: 'MALFORMED_MARKER',
     testCaseId: null,
@@ -163,7 +284,9 @@ export async function correlateStagedTestCaseMarkers(report: StagedTestCaseMarke
     remediation: 'Write the marker as `// SDLC-TEST-CASE: <qualified test-case id>` on its own line, or remove it.',
   }));
 
-  const present = [...report.added, ...report.modified];
+  // Only occurrences the staged diff adds are checked. A `modified` marker keeps its per-file count, so the
+  // commit makes no new claim with it, and legacy markers in an edited file must not block the commit.
+  const present = [...report.added];
   const touchedWorkItems = new Set<string>();
   for (const entry of [...present, ...report.deleted]) {
     const taskUid = taskUidOf(entry.testCaseId);
@@ -171,6 +294,10 @@ export async function correlateStagedTestCaseMarkers(report: StagedTestCaseMarke
   }
   const strategyChanges = await changedStrategyWorkItems(repositoryRoot, report.baseCommit);
   for (const workItemId of strategyChanges) touchedWorkItems.add(workItemId);
+  const transitions = await stagedTransitions(repositoryRoot, report.baseCommit);
+  for (const transition of transitions) {
+    for (const testCaseId of transition.testCaseIds) touchedWorkItems.add(workItemOf(taskUidOf(testCaseId)!));
+  }
 
   const indexStrategies = new Map<string, StrategyDefinitions>();
   for (const workItemId of [...touchedWorkItems].sort()) {
@@ -202,9 +329,12 @@ export async function correlateStagedTestCaseMarkers(report: StagedTestCaseMarke
     }
   }
 
+  const duplicateReported = new Set<string>();
+  const sortedLocations = (testCaseId: string): MarkerLocation[] => [...(markers.get(testCaseId) ?? [])].sort((left, right) => (left.path === right.path ? left.line - right.line : left.path < right.path ? -1 : 1));
   for (const testCaseId of [...new Set(present.map((entry) => entry.testCaseId))].sort()) {
-    const locations = [...(markers.get(testCaseId) ?? [])].sort((left, right) => (left.path === right.path ? left.line - right.line : left.path < right.path ? -1 : 1));
+    const locations = sortedLocations(testCaseId);
     if (locations.length < 2) continue;
+    duplicateReported.add(testCaseId);
     findings.push({
       code: 'DUPLICATE_MARKER',
       testCaseId,
@@ -249,27 +379,61 @@ export async function correlateStagedTestCaseMarkers(report: StagedTestCaseMarke
     }
   }
 
+  for (const transition of transitions) {
+    const strategyUids = [...new Set(transition.testCaseIds.map((testCaseId) => taskUidOf(testCaseId)!))].sort();
+    for (const strategyUid of strategyUids) {
+      // An absent strategy is an unresolved reference, which work-item validate reports.
+      const definitions = indexStrategies.get(strategyUid);
+      if (!definitions) continue;
+      for (const testCaseId of [...definitions.minimumRequired].sort()) {
+        if (!definitions.testCases.has(testCaseId) || !definitions.executable.has(testCaseId)) continue;
+        const locations = sortedLocations(testCaseId);
+        if (locations.length === 0) {
+          findings.push({
+            code: 'REQUIRED_MARKER_MISSING',
+            testCaseId,
+            path: transition.path,
+            line: null,
+            message: `Task ${transition.taskUid} moves to ${transition.to}, but executable required test case ${testCaseId} of ${strategyUid} has no marker in the commit.`,
+            remediation: `Add exactly one \`// SDLC-TEST-CASE: ${testCaseId}\` line above the test that implements it and stage it. If the case is proven by a command run, inspection, or manual step rather than a source test, its procedure.executionMode in ${strategyUid} must say so.`,
+          });
+        } else if (locations.length > 1 && !duplicateReported.has(testCaseId)) {
+          duplicateReported.add(testCaseId);
+          findings.push({
+            code: 'DUPLICATE_MARKER',
+            testCaseId,
+            path: locations[0]!.path,
+            line: locations[0]!.line,
+            message: `Task ${transition.taskUid} moves to ${transition.to}, but required test case ${testCaseId} has ${locations.length} markers: ${locations.map((location) => `${location.path}:${location.line}`).join(', ')}.`,
+            remediation: `Keep exactly one SDLC-TEST-CASE marker for ${testCaseId}, on the test that implements it.`,
+          });
+        }
+      }
+    }
+  }
+
   return findings.sort(compareFindings);
 }
 
 export const HOOK_PRECOMMIT_TEST_CASE_SCHEMA_V2 = 'https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v2';
+export const HOOK_PRECOMMIT_TEST_CASE_SCHEMA_V3 = 'https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v3';
 
 export interface CorrelatedTestCaseMarkerReport extends Omit<StagedTestCaseMarkerReport, 'schema'> {
-  readonly schema: typeof HOOK_PRECOMMIT_TEST_CASE_SCHEMA_V2;
+  readonly schema: typeof HOOK_PRECOMMIT_TEST_CASE_SCHEMA_V3;
   readonly valid: boolean;
   readonly findings: readonly CorrelationFinding[];
 }
 
-/** Classification plus correlation findings, as the cli-hook-precommit-test-case/v2 response. */
+/** Classification plus correlation findings, as the cli-hook-precommit-test-case/v3 response. */
 export async function correlatedTestCaseMarkerReport(report: StagedTestCaseMarkerReport): Promise<CorrelatedTestCaseMarkerReport> {
   const findings = await correlateStagedTestCaseMarkers(report);
-  return { ...report, schema: HOOK_PRECOMMIT_TEST_CASE_SCHEMA_V2, valid: findings.length === 0, findings };
+  return { ...report, schema: HOOK_PRECOMMIT_TEST_CASE_SCHEMA_V3, valid: findings.length === 0, findings };
 }
 
-/** One text line per finding. */
+/** One text line per finding, ending with its remediation. */
 export function formatCorrelationFindings(findings: readonly CorrelationFinding[]): string[] {
   return findings.map((finding) => {
     const location = finding.line === null ? finding.path : `${finding.path}:${finding.line}`;
-    return `finding ${finding.code}${finding.testCaseId ? ` ${finding.testCaseId}` : ''} ${location} ${finding.message}`;
+    return `finding ${finding.code}${finding.testCaseId ? ` ${finding.testCaseId}` : ''} ${location} ${finding.message} Remediation: ${finding.remediation}`;
   });
 }

@@ -11,6 +11,7 @@ import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 const execFileAsync = promisify(execFile);
 const SCHEMA_V1 = 'sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json';
 const SCHEMA_V2 = 'sdlc-cli-hook-precommit-test-case/v2/sdlc-cli-hook-precommit-test-case.schema.json';
+const SCHEMA_V3 = 'sdlc-cli-hook-precommit-test-case/v3/sdlc-cli-hook-precommit-test-case.schema.json';
 const temporaryDirectories: string[] = [];
 const originalCwd = process.cwd();
 
@@ -164,6 +165,8 @@ describe('sdlc hook precommit testCase correlation', () => {
   // SDLC-TEST-CASE: WI-0048-10000000_TC-NON-STRATEGY-TASK
   it('reports markers naming a task that is not a test-strategy task', async () => {
     const root = await repository();
+    // WI-0059: a test-strategy task must exist for the trace check to be active in a repository.
+    await strategy(root, [tc('A')]);
     await write(root, '.docs/work-items/WI-0001/steps/WI-0001-20000000-implementation.yaml', taskRecord('WI-0001-20000000', 'implementation', ['WI-0001-20000000_TC-X']));
     await commitAll(root);
     await write(root, 'tests/a.test.ts', [marker('WI-0001-20000000_TC-X')]);
@@ -345,11 +348,12 @@ describe('sdlc hook precommit testCase correlation', () => {
 
     const validReport = await check(valid);
     const everyReport = await check(every);
-    expect(validReport.schema).toBe(v2.$id);
+    // WI-0059 superseded v2 as the emitted response with v3, which adds REQUIRED_MARKER_MISSING.
+    expect(validReport.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-hook-precommit-test-case/v3');
     expect(new Set(codes(everyReport))).toEqual(new Set(['TEST_CASE_UNDEFINED', 'TEST_CASE_AMBIGUOUS', 'DUPLICATE_MARKER', 'REQUIRED_MARKER_REMOVED', 'MARKER_ORPHANED', 'MALFORMED_MARKER']));
     for (const report of [validReport, everyReport]) {
       const { code: _code, ...body } = report;
-      await expect(validateAgainstSchema(SCHEMA_V2, body)).resolves.toEqual([]);
+      await expect(validateAgainstSchema(SCHEMA_V3, body)).resolves.toEqual([]);
       const sorted = [...report.findings].sort((left, right) => (
         left.path !== right.path ? (left.path < right.path ? -1 : 1)
           : (left.line ?? 0) !== (right.line ?? 0) ? (left.line ?? 0) - (right.line ?? 0)
@@ -432,11 +436,12 @@ describe('sdlc hook precommit testCase correlation', () => {
   });
 
   // SDLC-TEST-CASE: WI-0048-10000000_TC-SCOPE-BOUNDARIES
-  it('keeps the correlation CLI-only and away from validation contracts', async () => {
+  it('keeps the correlation away from validation contracts and reached from the hook only through the CLI', async () => {
     const correlation = await readFile(join(originalCwd, 'src/core/test-case-correlation.ts'), 'utf8');
     const hooks = await readFile(join(originalCwd, 'scripts/git_hooks.mjs'), 'utf8');
     expect(correlation).not.toMatch(/from '[^']*(?:work-item-validation|reference-resolution)\.js'/u);
-    expect(hooks).not.toContain('precommit testCase');
-    expect(hooks).not.toContain("'hook'");
+    // WI-0059 superseded the CLI-only boundary: the pre-commit dispatch now runs the command as a CLI process.
+    expect(hooks).toContain("[cliPath, 'hook', 'precommit', 'testCase']");
+    expect(hooks).not.toMatch(/import[^;]*test-case-correlation/u);
   });
 });

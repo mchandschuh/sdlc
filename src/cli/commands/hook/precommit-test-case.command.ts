@@ -4,8 +4,9 @@ import { correlatedTestCaseMarkerReport, formatCorrelationFindings } from '../..
 
 /**
  * `sdlc hook precommit testCase`: list the test-case trace markers added, modified, and deleted by the
- * staged index and correlate them with the staged test-strategy tasks. Exits 1 when there are findings.
- * Read-only and not wired into the Git hook dispatch.
+ * staged index, correlate them and any staged implementation-task status transitions with the staged
+ * test-strategy tasks, and exit 1 when there are findings. Read-only. The pre-commit hook dispatch runs it
+ * when a task record or a marker line is staged.
  */
 export default function createHookPrecommitTestCaseCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
