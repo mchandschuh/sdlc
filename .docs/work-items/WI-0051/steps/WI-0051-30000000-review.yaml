@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0051
+taskUid: WI-0051-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0051-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review work-item new edit
+objective: Independently review the WI-0051 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0051/work-item.json
+    - .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0051/steps/WI-0051-20000000-implementation.yaml
+    - src/core/work-item-new.ts
+    - src/git/git.ts
+    - src/cli/command-runner.ts
+    - src/cli/commands/work-item/new.command.ts
+    - SKILL.md
+  informational:
+    - tests/work-item-new.test.ts
+    - src/core/discovery.ts
+dependsOn:
+  - WI-0051-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0051/steps/WI-0051-30000000-review.yaml
+  commitSubject: "WI-0051: review(work-item): inspect work-item new edit"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0051
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the nested command registration, target and option validation, master-only rewrite and commit, no-op, checkout preservation, failure handling, guidance, and test traceability of the WI-0051 implementation.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0051-20000000
+      result:
+        ref: WI-0051-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`work-item new edit` is a nested subcommand registered from its own command module, `work-item new` keeps its invocation, usage, and output for valid invocations, and the `new edit` handler never runs after a parse failure; any wider effect of a shared runner guard is reported in the result."
+        purpose: Ensure the runner change routes the new command correctly without regressing existing commands.
+        required: true
+        evidenceRefs:
+          - WI-0051-20000000#result/implementation
+      - id: CRIT-002
+        statement: The current request, its existence, and qualification are read only from master's tree; malformed identifiers cannot escape `.docs/work-items/`; qualified work items and invalid options are refused before any write.
+        purpose: Ensure the request-only rule and the master-only source of truth hold.
+        required: true
+        evidenceRefs:
+          - WI-0051-20000000#result/implementation
+      - id: CRIT-003
+        statement: "Rewrites produce the exact specified bytes, a changing edit is one Git.commitToBranch commit of only the request path with the `<id>: request(edit): <title>` subject, a byte-identical edit creates no commit, and the response conforms to cli-work-item-new-edit/v1."
+        purpose: Verify correctness and atomicity of the master edit.
+        required: true
+        evidenceRefs:
+          - WI-0051-20000000#result/implementation
+      - id: CRIT-004
+        statement: Every success and failure path restores a non-master checkout exactly, a dirty master request is refused, and commit failures are one actionable line with master unchanged.
+        purpose: Ensure no residue and no lost local work.
+        required: true
+        evidenceRefs:
+          - WI-0051-20000000#result/implementation
+      - id: CRIT-005
+        statement: Every WI-0051 test case is implemented with a matching SDLC-TEST-CASE marker against temporary repositories only, SKILL.md documents the command, and no non-goal was implemented.
+        purpose: Verify traceability, guidance, and scope.
+        required: true
+        evidenceRefs:
+          - WI-0051-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0051-20000000#result/implementation
+        purpose: Inspect the command, runner, core, Git, schema, documentation, and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and marker.
+        required: true
+  result: null
