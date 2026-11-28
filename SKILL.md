@@ -223,7 +223,18 @@ node ./bin/cli.js work-item validate --work-item <id> --json
 The validator is read-only. Resolve schema findings, identifier findings,
 reference findings, branch findings, and task/dependency findings before the
 planning commit. A request-only directory is valid intake state for discovery,
-but `work-item validate` requires a complete `work-item.json`.
+but `work-item validate` requires a complete `work-item.json`. Without one it
+exits 1 with a single stderr line and no report, in plain and `--json` modes
+(`task validate` behaves the same):
+
+- no work-item directory: `Work item not found: <id>`;
+- a request-only directory (only `work-item-request.md`): `Work item <id> is
+  request-only: <request path> exists but work-item.json does not. Qualify the
+  work item before running work-item validate.`;
+- a directory with other files but no `work-item.json`: `Work item record not
+  found: <work-item.json path>`.
+
+It never reports a work item without `work-item.json` as valid.
 
 Commit the qualified work-item record on the declared merge target, or on the
 work item's planning branch `<id>-planning`, before starting the processing
@@ -595,10 +606,26 @@ The important active handlers are:
   and rejects staged changes to existing task-processing records when the current
   branch is not the selected work item's context branch. On an `<id>-planning`
   branch, it rejects any staged path outside `.docs/work-items/<id>/` and allows
-  that work item's own task records to be revised. When a task record or a
-  line containing `SDLC-TEST-CASE:` is staged, it also runs
-  `sdlc hook precommit testCase` (the test-case trace rules in section 6) and
-  blocks the commit on findings. Read the emitted report and switch/repair the
+  that work item's own task records to be revised. It also classifies each
+  staged work item from the index, not the worktree:
+  - A staged deletion of any `work-item.json` blocks the commit with one line
+    naming the path, whether the file was removed from the worktree or only from
+    the index (`git rm --cached`).
+  - A work item is request-only when the index lists exactly its
+    `work-item-request.md` under its directory. Its staged request must start with
+    a level-one heading (`# Title`, the rule `work-item list` applies); otherwise
+    the commit is blocked with one line naming the request path. A well-formed
+    request-only work item is not validated and skips the branch check; the hook
+    prints one notice line naming it. An unstaged or untracked `work-item.json`
+    draft does not change the classification.
+  - A directory with any other indexed file (for example `steps/`) and no
+    `work-item.json` is not request-only: it is validated, and `work-item
+    validate` blocks it (section 3.3). A modified or deleted task record in such a
+    directory blocks the commit with one line naming the missing `work-item.json`.
+
+  When a task record or a line containing `SDLC-TEST-CASE:` is staged, it also
+  runs `sdlc hook precommit testCase` (the test-case trace rules in section 6)
+  and blocks the commit on findings. Read the emitted report and switch/repair the
   branch or the markers; do not use `--no-verify`.
 - **post-merge** prints a reminder to verify completed work items, calculate the
   release impact, create the annotated release tag only on `main`/`master`, and

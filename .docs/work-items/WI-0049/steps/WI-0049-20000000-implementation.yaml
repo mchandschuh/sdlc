@@ -4,7 +4,7 @@ taskUid: WI-0049-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement the request-only pre-commit exemption
 objective: Let pre-commit admit commits that add or edit only the request of a request-only work item, keep every other work item validated or blocked with defined messages, give work-item validate a defined error for work items without work-item.json, document the behavior in SKILL.md, and implement every WI-0049 test case.
 references:
@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -171,4 +171,148 @@ task:
       - "In validateWorkItem in src/core/work-item-validation.ts, before reading work-item.json, throw DiscoveryError `Work item not found: <id>` when the directory is missing, the request-only message when the directory holds only work-item-request.md, and `Work item record not found: <path>` otherwise."
       - Update SKILL.md sections 3.3 and 7 to describe the exemption, the heading check, the non-exempt boundaries, and the work-item validate response.
       - "Implement every WI-0049 test case with an `// SDLC-TEST-CASE: <canonical test-case id>` marker that copies the canonical identifier, using temporary repositories that never read the repository's own .docs/work-items data, put the CLI cases in the new file tests/work-item-validate-request-only.test.ts, and run the gates."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: preCommit() classifies each staged work item from the index before any validation. A staged deletion of any work-item.json blocks the commit with one line. A work item whose index lists exactly its work-item-request.md is request-only. Its staged request must start with a level-one heading under the discovery rule, or the commit is blocked with one line naming the path. Otherwise the hook prints one notice line and skips work-item validate and the task-processing branch check for it. A modified or deleted task record of a work item that is not request-only and has no work-item.json now blocks with one line instead of an uncaught ENOENT. validateWorkItem checks for work-item.json before reading it and throws a DiscoveryError with a defined one-line message for a missing directory, a request-only work item, and a directory with other files. SKILL.md sections 3.3 and 7 describe the behavior, and every executable WI-0049 test case is implemented against temporary repositories.
+      changes:
+        - id: WI-0049-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/git_hooks.mjs: added classifyRequestOnlyWorkItems(root, workItemIds), called first in preCommit(). It blocks any staged work-item.json deletion found by `git diff --cached --name-only --diff-filter=D --no-renames -z`, one line per path. It classifies a work item as request-only when `git ls-files -z -- .docs/work-items/<id>/` lists exactly its request. It reads the raw staged blob (`git show :<path>`, untrimmed) and checks the first line against /^#\\s+(.+?)\\s*$/u (requestDocumentTitle in src/core/discovery.ts), blocking with one line per invalid request. It prints one notice line per request-only work item and returns the request-only set, or null when blocked. preCommit() skips request-only work items in the task-processing branch check and the validation loop (`workItems.filter(...)`). The branch check blocks with one line naming the missing work-item.json instead of letting readFileSync throw. Added the raw gitOutput helper and the WORK_ITEM_RECORD_PATH and REQUEST_DOCUMENT_TITLE constants. The cliPath line is unchanged."
+          objectiveRefs:
+            - WI-0049-20000000_OBJ-001
+            - WI-0049-20000000_OBJ-002
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0049-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-validation.ts: validateWorkItem throws missingWorkItemRecordError(...) when work-item.json does not exist, before creating its temporary directory. The messages are `Work item not found: <id>` (no directory), `Work item <id> is request-only: .docs/work-items/<id>/work-item-request.md exists but work-item.json does not. Qualify the work item before running work-item validate.` (the directory holds only the request), and `Work item record not found: .docs/work-items/<id>/work-item.json` (other files). Paths are repository-relative. main() prints the DiscoveryError message as one stderr line and exits 1, so work-item validate and task validate behave the same in plain and --json modes. Reports for qualified work items are unchanged."
+          objectiveRefs:
+            - WI-0049-20000000_OBJ-003
+          paths:
+            - src/core/work-item-validation.ts
+        - id: WI-0049-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/git-hooks.test.ts: added the FIX-REAL-CLI-HOOK-REPO fixture (createRealCliRepository: a temporary repository on master with the real bin/cli.js, dist/, schemas/, package.json, a node_modules symlink, installed hooks with a temporary HOME, and an inline request-only WI-0001), the tryCommit/commitFixture/cliLog helpers, and nine marked tests in a new describe block. The fs/promises import gained `rm`. No existing test was edited."
+          objectiveRefs:
+            - WI-0049-20000000_OBJ-001
+            - WI-0049-20000000_OBJ-002
+          paths:
+            - tests/git-hooks.test.ts
+        - id: WI-0049-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-validate-request-only.test.ts (new): the FIX-CLI-VALIDATE-REPO fixture (temporary repository on master with request-only WI-0001, WI-0002 with a request and a steps file, and qualified WI-0003 built inline; WI-0009 absent) and three marked tests that run main() in process with captured console output. The qualified report is checked against sdlc-work-item-validation/v2 with validateAgainstSchema."
+          objectiveRefs:
+            - WI-0049-20000000_OBJ-003
+          paths:
+            - tests/work-item-validate-request-only.test.ts
+        - id: WI-0049-20000000_CHANGE-005
+          type: documentation
+          summary: "SKILL.md: section 3.3 lists the three work-item validate missing-record messages, says they exit 1 with one stderr line and no report (task validate too), and says a work item without work-item.json is never reported as valid. The pre-commit bullet of section 7 describes the index-based classification: the work-item.json deletion block (worktree and --cached), the request-only definition, the level-one heading check, the skipped validation and branch check with one notice line, the unaffected untracked drafts, and that directories with other files and no work-item.json are validated and blocked."
+          objectiveRefs:
+            - WI-0049-20000000_OBJ-004
+          paths:
+            - SKILL.md
+        - id: WI-0049-20000000_CHANGE-006
+          type: documentation
+          summary: "Strategy correction (not listed in this task): TC-QUALITY-GATES is proven by running the gates, not by a vitest test. A test that re-ran `npm run test` would recurse, and the trace hook requires a marker for every executable minimum required case. Its procedure.executionMode changed from executable to operational, as for WI-0057 (8a449e8). No test case was added, removed, renamed, or weakened. The strategy task.status (complete) and result.status (defined) are unchanged, since complete has no outgoing transition. The strategy file is outside this task's ownedPaths."
+          objectiveRefs:
+            - WI-0049-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0049/steps/WI-0049-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT commits an edit to a request-only work item through the installed hooks and the real CLI
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY commits a brand-new request-only work-item directory
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATION-SKIPPED
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-VALIDATION-SKIPPED skips validation for a request-only work item even when validation would fail
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-VALIDATION-SKIPPED"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-INDEX-CLASSIFICATION
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-INDEX-CLASSIFICATION classifies from the index and ignores an uncommitted work-item.json draft
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-INDEX-CLASSIFICATION"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-HEADING-REJECTIONS
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-HEADING-REJECTIONS blocks request-only commits whose request lacks a level-one heading
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-HEADING-REJECTIONS"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED keeps validating a work item that has work-item.json
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT keeps directories with files other than the request and no work-item.json guarded
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED blocks a staged deletion of work-item.json while the request remains
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-MIXED-COMMIT
+          path: tests/git-hooks.test.ts
+          selector: WI-0049-10000000_TC-MIXED-COMMIT validates only the qualified work item in a mixed commit
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-MIXED-COMMIT"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATE-REQUEST-ONLY-RESPONSE
+          path: tests/work-item-validate-request-only.test.ts
+          selector: WI-0049-10000000_TC-VALIDATE-REQUEST-ONLY-RESPONSE reports a request-only work item from work-item validate and task validate with a defined error
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-VALIDATE-REQUEST-ONLY-RESPONSE"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATE-MISSING-RECORD-RESPONSES
+          path: tests/work-item-validate-request-only.test.ts
+          selector: WI-0049-10000000_TC-VALIDATE-MISSING-RECORD-RESPONSES reports missing work items and missing records with defined errors
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-VALIDATE-MISSING-RECORD-RESPONSES"
+        - testCaseRef: WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATE-QUALIFIED-UNCHANGED
+          path: tests/work-item-validate-request-only.test.ts
+          selector: WI-0049-10000000_TC-VALIDATE-QUALIFIED-UNCHANGED keeps the validation report for a qualified work item unchanged
+          traceMarker: "SDLC-TEST-CASE: WI-0049-10000000_TC-VALIDATE-QUALIFIED-UNCHANGED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0049-20000000_OBJ-001
+        - WI-0049-20000000_OBJ-002
+        - WI-0049-20000000_OBJ-003
+        - WI-0049-20000000_OBJ-004
+      tests:
+        - id: WI-0049-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATION-SKIPPED
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-INDEX-CLASSIFICATION
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-HEADING-REJECTIONS
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-MIXED-COMMIT
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATE-REQUEST-ONLY-RESPONSE
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATE-MISSING-RECORD-RESPONSES
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-VALIDATE-QUALIFIED-UNCHANGED
+          target: tests/git-hooks.test.ts and tests/work-item-validate-request-only.test.ts
+          command: yarn build && npx vitest run tests/git-hooks.test.ts tests/work-item-validate-request-only.test.ts
+          status: passed
+          result: "With the change, 25 of 25 tests in the two files pass (13 pre-existing hook tests unchanged plus 12 new). Fail-without-change: run with dist/ built from the unchanged source and the unchanged scripts/git_hooks.mjs, 10 of the 12 new tests failed. REAL-CLI-REQUEST-EDIT, NEW-REQUEST-ONLY-DIRECTORY, and EXTRA-FILES-NOT-EXEMPT failed on `ENOENT: no such file or directory, open '.../work-item.json'`. VALIDATION-SKIPPED, INDEX-CLASSIFICATION, and MIXED-COMMIT failed because the stub CLI ran for the request-only work item and blocked the commit. HEADING-REJECTIONS and WORK-ITEM-JSON-DELETION-BLOCKED failed because the commit was admitted. VALIDATE-REQUEST-ONLY-RESPONSE and VALIDATE-MISSING-RECORD-RESPONSES failed on the ENOENT stderr. QUALIFIED-STILL-VALIDATED and VALIDATE-QUALIFIED-UNCHANGED passed either way: they are regression guards for behavior that must not change (qualified work items are still validated, and their reports still conform to v2)."
+        - id: WI-0049-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md sections 3.3 and 7
+          status: passed
+          result: "Request-only definition: section 7 pre-commit bullet, second sub-bullet (the index lists exactly work-item-request.md). Heading check: the same sub-bullet (level-one heading, the rule work-item list applies, blocked with one line naming the path). Not exempt: the first sub-bullet blocks any staged work-item.json deletion (worktree or --cached), and the third says a directory with other indexed files and no work-item.json is validated and blocked. work-item validate still requires work-item.json: section 3.3 keeps that sentence and adds the three one-line missing-record messages and that such a work item is never reported as valid."
+        - id: WI-0049-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0049-10000000#test-case/WI-0049-10000000_TC-QUALITY-GATES
+          command: yarn typecheck; yarn build; yarn test (npm run test); node ./bin/cli.js work-item validate --work-item WI-0049 --json; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)
+          status: passed
+          result: "After the final source edit, in the WI-0049 worktree: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (19 test files, 361 passed and 1 skipped, 362 tests), and node ./bin/cli.js work-item validate --work-item WI-0049 --json exit 0 with valid=true. These are the TC-QUALITY-GATES commands. The extra repository gate `schema-validate` (from STATE gates, not part of TC-QUALITY-GATES or REQ-006_AC_001) exits 1 with 21 FAIL schemas, the same 21 as the baseline run before any edit: missing field descriptions and examples, and duplicate schema IDs resolved from the main checkout. The main checkout on master fails with 19. This change touches no schema; the failure is the pre-existing WI-0071 defect."
+    limitations:
+      - "validateWorkItem classifies a missing record from the filesystem, and the hook classifies from the index. A worktree with an untracked file beside a request-only request (for example steps/draft.yaml) is admitted by the hook, but `work-item validate` run by hand reports `Work item record not found` for it. The hook never runs validate for a request-only work item, so commits are unaffected."
+      - The hook mirrors the requestDocumentTitle regex of src/core/discovery.ts as a constant; a later change to that rule must be mirrored (TC-HEADING-REJECTIONS pins the four rejected variants).
+      - "The schema-validate repository gate fails before and after this change (WI-0071). TC-QUALITY-GATES as defined (typecheck, build, tests, WI-0049 validation) passes."
+      - Removal of an entire work-item directory or its request is not defined beyond the work-item.json deletion block (non-goal).
+      - Local hooks are client-side controls; local tests do not establish hosted enforcement, remote publication, or production readiness.
