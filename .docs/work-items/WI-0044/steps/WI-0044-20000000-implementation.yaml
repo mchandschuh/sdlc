@@ -78,7 +78,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -189,9 +189,9 @@ task:
       - "Add tests/work-item-summary.test.ts (new) implementing every WI-0044 test case against temporary git init repositories, each with an `// SDLC-TEST-CASE: <canonical id>` marker copying the test-case identifier exactly, never reading the repository's own .docs/work-items data."
       - Run yarn typecheck, yarn build, npm run test, schema validation of the new schema, WI-0044 validation, and the work-item summary smoke runs.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: "Added the read-only `sdlc work-item summary --work-item <id> [--json]` command: src/core/work-item-summary.ts selects work-item.json when it exists and work-item-request.md otherwise, extracts and normalizes the title and request, and wraps every plain line to 120 code points; src/cli/commands/work-item/summary.command.ts is discovered without a command-runner change; schemas/sdlc-cli-work-item-summary/v1 is the closed JSON response contract; SKILL.md lists the command; tests/work-item-summary.test.ts implements every executable WI-0044 test case. TC-QUALITY-GATES was reclassified as operational in the strategy. Partially implemented because the full test gate fails: tests/command-discovery.test.ts pins the list of command modules and needs the new module added, and that file is outside this task's ownedPaths; a scope request for it is open."
+      summary: "Added the read-only `sdlc work-item summary --work-item <id> [--json]` command: src/core/work-item-summary.ts selects work-item.json when it exists and work-item-request.md otherwise, extracts and normalizes the title and request, and wraps every plain line to 120 code points; src/cli/commands/work-item/summary.command.ts is discovered without a command-runner change; schemas/sdlc-cli-work-item-summary/v1 is the closed JSON response contract; SKILL.md lists the command; tests/work-item-summary.test.ts implements every executable WI-0044 test case. TC-QUALITY-GATES was reclassified as operational in the strategy. After the approved scope extension, tests/command-discovery.test.ts lists the new module, and its test is marked with the added strategy case WI-0044-10000000_TC-COMMAND-DISCOVERY; the full test suite passes."
       changes:
         - id: WI-0044-20000000_CHANGE-001
           type: production-code
@@ -222,6 +222,16 @@ task:
           type: documentation
           summary: "Strategy correction: WI-0044-10000000_TC-QUALITY-GATES is proven by running the repository gates and a smoke run against the live WI-0044 record, not by a vitest test (tests may not read the repository's own .docs/work-items data, and the case runs the test suite itself), so its procedure.executionMode changed from executable to operational. Without it, the pre-commit trace check reports REQUIRED_MARKER_MISSING for it when this task moves to implemented; WI-0046, WI-0057, and WI-0050 made the same correction. The case keeps its id, and no test case was added, removed, renamed, or weakened: its steps (including the all-schemas step), expected outcome, and pass criteria are unchanged, and the strategy task.status (complete) and result.status (defined) are unchanged. The case never had a marker."
           objectiveRefs: [WI-0044-20000000_OBJ-004]
+          paths: [.docs/work-items/WI-0044/steps/WI-0044-10000000-test-strategy.yaml]
+        - id: WI-0044-20000000_CHANGE-007
+          type: test-code
+          summary: "Updated tests/command-discovery.test.ts after the scope extension approved in c68ac9e: the pinned command-module list in `enumerates current command modules deterministically` gains cli/commands/work-item/summary.command.ts between start.command.ts and validate.command.ts. Because the implementer rules require every modified test to carry exactly one marker naming a case of this work item's strategy, the test also gains `// SDLC-TEST-CASE: WI-0044-10000000_TC-COMMAND-DISCOVERY` and its title is prefixed with that id; nothing else in the test changed. This goes slightly beyond the scope request's wording (`the only change: insert one entry`), the same pattern WI-0045 and WI-0051 used for this test."
+          objectiveRefs: [WI-0044-20000000_OBJ-001]
+          paths: [tests/command-discovery.test.ts]
+        - id: WI-0044-20000000_CHANGE-008
+          type: documentation
+          summary: "Strategy addition: WI-0044-10000000_TC-COMMAND-DISCOVERY (unit, required, executable), whose purpose begins `Added during implementation:`, proves the summary module is enumerated in deterministic discovery order. It is added to COV-001 (REQ-001, REQ-001-AC-001) and to minimumRequiredTestCaseRefs. Reason: the modified discovery test needs its own WI-0044 case for its marker, and no existing case targets enumerateCommandFiles. No existing case was changed, renamed, removed, or weakened; the strategy task.status (complete) and result.status (defined) are unchanged."
+          objectiveRefs: [WI-0044-20000000_OBJ-001]
           paths: [.docs/work-items/WI-0044/steps/WI-0044-10000000-test-strategy.yaml]
       testImplementations:
         - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-COMMAND-HELP
@@ -292,8 +302,12 @@ task:
           path: tests/work-item-summary.test.ts
           selector: WI-0044-10000000_TC-READ-ONLY leaves the repository unchanged after successful and failing runs
           traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-READ-ONLY"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-COMMAND-DISCOVERY
+          path: tests/command-discovery.test.ts
+          selector: WI-0044-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-COMMAND-DISCOVERY"
     verification:
-      status: failed
+      status: partial
       objectiveRefs: [WI-0044-20000000_OBJ-001, WI-0044-20000000_OBJ-002, WI-0044-20000000_OBJ-003, WI-0044-20000000_OBJ-004]
       tests:
         - id: WI-0044-20000000_EXEC-001
@@ -351,15 +365,15 @@ task:
           target: Typecheck and build in the WI-0044 worktree after the final source edit
           command: yarn typecheck && yarn build
           status: passed
-          result: Both exited 0.
+          result: "Both exited 0; rerun after the final edit (the discovery test and strategy addition), both exit 0."
         - id: WI-0044-20000000_EXEC-004
           type: cli-audit
           testCaseRefs:
             - WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALITY-GATES
           target: Complete test suite in the WI-0044 worktree after the final source edit
           command: yarn test
-          status: failed
-          result: "Rerun on the branch rebased onto master 9dde8c6: exit 1. Test files: 1 failed, 20 passed (21). Tests: 1 failed, 392 passed, 1 skipped (394). The one failure is tests/command-discovery.test.ts `dynamic command discovery > enumerates current command modules deterministically`: it pins the exact list of command modules (20 entries) and enumeration now returns 21 because of the new src/cli/commands/work-item/summary.command.ts. Updating that list is outside this task's ownedPaths; a scope request for that one file is open, and the gate must be rerun after it is approved and the list gains cli/commands/work-item/summary.command.ts."
+          status: passed
+          result: "Rerun after the final edit, on the branch based on master 9dde8c6 with tests/command-discovery.test.ts updated: exit 0. Test files: 21 passed (21). Tests: 393 passed, 1 skipped (394). The earlier failure (`enumerates current command modules deterministically`, 21 vs 20 modules) is resolved by CHANGE-007."
         - id: WI-0044-20000000_EXEC-005
           type: static
           testCaseRefs:
@@ -367,7 +381,7 @@ task:
           target: Schema registry gate in the WI-0044 worktree, the new schema alone, and the master baseline
           command: "schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); HOME=<empty dir> with the same command; schema-validate --root schemas schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json; and the registry command in the main checkout at master (cf5194d, then again at 9dde8c6)"
           status: failed
-          result: "The registry gate exits 1 on master cf5194d too: 19 FAIL and 48 PASS, from existing schemas (for example sdlc-cli-dependency-linearization, whose fields lack descriptions and examples). In the worktree with an empty HOME it exits 1 with exactly the same 19 FAIL lines and 49 PASS, the extra PASS being schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json. With the real HOME the worktree run shows 21 FAIL; the two extra (common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference) are `Duplicate local schema identifier` errors between the worktree's schemas and the main checkout's schemas, caused by the user's schema-validate configuration rather than by this change. The new schema alone passes (exit 0). Rerun after the rebase onto master 9dde8c6: master 19 FAIL, worktree 21 FAIL (the same two duplicate-identifier artifacts), no FAIL for the new schema; `schema-validate --root schemas schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json` prints PASS and exits 0."
+          result: "The registry gate exits 1 on master cf5194d too: 19 FAIL and 48 PASS, from existing schemas (for example sdlc-cli-dependency-linearization, whose fields lack descriptions and examples). In the worktree with an empty HOME it exits 1 with exactly the same 19 FAIL lines and 49 PASS, the extra PASS being schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json. With the real HOME the worktree run shows 21 FAIL; the two extra (common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference) are `Duplicate local schema identifier` errors between the worktree's schemas and the main checkout's schemas, caused by the user's schema-validate configuration rather than by this change. The new schema alone passes (exit 0). Rerun after the rebase onto master 9dde8c6: master 19 FAIL, worktree 21 FAIL (the same two duplicate-identifier artifacts), no FAIL for the new schema; `schema-validate --root schemas schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json` prints PASS and exits 0. Rerun after the final edit: worktree exit 1 with 21 FAIL (real HOME); with an empty HOME exit 1 with exactly the 19 FAIL lines of the main checkout's run at master (diff empty); the new schema PASS in both runs and alone (exit 0)."
         - id: WI-0044-20000000_EXEC-006
           type: cli-audit
           testCaseRefs:
@@ -375,7 +389,7 @@ task:
           target: Fresh-process smoke runs against the live WI-0044 record in the worktree build (a manual CLI audit, not an automated test)
           command: "node ./bin/cli.js work-item summary --work-item WI-0044; node ./bin/cli.js work-item summary --work-item WI-0044 --json, validated with schema-validate --root schemas --schema schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json --document <output>; line widths measured with Array.from"
           status: passed
-          result: "Plain run exit 0: 10 lines, longest 120 code points, first line `WI-0044: Add sdlc work-item summary --work-item <id>`. JSON run exit 0 with keys schema, workItemId, title, source, path, request, source work-item.json and path .docs/work-items/WI-0044/work-item.json; the output validates against the new schema (PASS, exit 0)."
+          result: "Rerun after the final edit with the same result. Plain run exit 0: 10 lines, longest 120 code points, first line `WI-0044: Add sdlc work-item summary --work-item <id>`. JSON run exit 0 with keys schema, workItemId, title, source, path, request, source work-item.json and path .docs/work-items/WI-0044/work-item.json; the output validates against the new schema (PASS, exit 0)."
         - id: WI-0044-20000000_EXEC-007
           type: inspection
           testCaseRefs:
@@ -384,8 +398,17 @@ task:
           command: Read the table in SKILL.md after the change
           status: passed
           result: "The table has the row `work-item summary | Print <id>: <title> and the request, read-only, wrapped to 120 characters per line; taken from work-item.json when it exists, otherwise from work-item-request.md. --json emits the unwrapped request.`, which matches the implemented behavior."
+        - id: WI-0044-20000000_EXEC-008
+          type: unit
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-COMMAND-DISCOVERY
+          target: tests/command-discovery.test.ts in the WI-0044 worktree, with and without the summary command module
+          command: "npx vitest run tests/command-discovery.test.ts, run twice: (a) with src/cli/commands/work-item/summary.command.ts moved out of the worktree; (b) after restoring it"
+          status: passed
+          result: "(a) Exit 1: 1 failed, 1 passed. WI-0044-10000000_TC-COMMAND-DISCOVERY fails because the enumeration lacks cli/commands/work-item/summary.command.ts; `loads valid descriptors and rejects duplicate command paths` passes either way because it uses its own temporary command directory, not the repository's modules. (b) Exit 0: 2 passed. The same test also passes in the full `yarn test` run (EXEC-004)."
     limitations:
-      - "The full test gate fails until tests/command-discovery.test.ts lists cli/commands/work-item/summary.command.ts; that file is outside the task's ownedPaths, so the task stays active and a scope request for exactly that file is open."
+      - "verification.status is partial only because EXEC-005 (the all-schemas registry gate) fails with the 19 failures that master has as well; every other gate and test passes."
+      - "tests/command-discovery.test.ts: WI-0045 and WI-0051 mark the same test `enumerates current command modules deterministically` with their own TC-COMMAND-DISCOVERY ids, so merging those branches with this one will conflict on the marker, the title, and adjacent list lines; one test can carry only one marker, so the integrator must resolve which work item's case keeps it (or split the test)."
       - "TC-QUALITY-GATES was reclassified from executable to operational (CHANGE-006); this is a strategy correction for the reviewer to confirm."
       - "The registry schema gate (all schemas, the fourth orchestrator gate) fails on master with 19 pre-existing failures (WI-0071/WI-0075). WI-0044_REQ_007_AC_002 requires only schema validation of the new response schema, which passes, but the TC-QUALITY-GATES step runs the whole registry and its pass criteria require it to exit 0, so that step cannot pass until master's schemas are fixed. Its steps were not narrowed; this is a finding for the reviewer."
       - "The context branch was started by running `sdlc work-item start` in a clean second checkout of master (git worktree add --force), because the main checkout holds unrelated uncommitted changes that this task must not stash or commit; the main checkout's branch, master SHA, and status were verified unchanged."
