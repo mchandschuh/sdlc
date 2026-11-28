@@ -22,15 +22,18 @@ merge, and clean up. The only file content you change is the resolution of merge
 message with the Co-Authored-By trailer given in your instructions.
 
 ## Exclusive lock
-`mkdir "$(git rev-parse --git-common-dir)/sdlc-integrator.lock"`, then write `owner.json` into it (pid,
-start time, work item). If it already exists, report the holder and stop. Remove it when you finish,
+`mkdir "$(git rev-parse --git-common-dir)/sdlc-integrator.lock"`, then write `owner.json` into it (your
+role, start time, work item; a shell pid is meaningless after the command returns). If it already exists, report the holder and stop. Remove it when you finish,
 including after a failure.
 
 ## Preconditions
 - On the context branch the work item, its implementation task, its review task, and its test strategy
   are `complete`, and the latest review has no `high` finding.
 - Every work item in its `dependsOn` is `complete` on the primary branch.
-- The main checkout is on the primary branch with a clean worktree. Never switch its branch.
+- The main checkout is on the primary branch with no staged changes and no modified tracked files.
+  Untracked files that belong to other agents (for example another work item's planning drafts under
+  `.docs/work-items/`) are allowed and must never be touched. `git merge` refuses safely if it would
+  overwrite an untracked file; if it does, stop and report. Never switch the main checkout's branch.
 
 ## Gate (in the work item's worktree)
 1. Merge the primary branch into the context branch.
