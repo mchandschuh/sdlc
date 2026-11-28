@@ -38,7 +38,8 @@ never assume.
 5. Isolation. Fixtures are temporary repositories or fakes. Nothing reads or copies the repository's own
    `.docs/work-items` data. Flag comparisons pinned to a baseline commit as maintenance risks.
 6. Executability. Each `executable` case can be written as one automated test carrying a single
-   `// SDLC-TEST-CASE: <id>` marker. Gate-only and audit cases are typed and labelled as such.
+   `// SDLC-TEST-CASE: <id>` marker. A case proven by running commands (quality gates, audits) must be
+   `executionMode: operational`; an `executable` gate case is a required finding.
 7. Identity and references. Canonical ids `<ID>-10000000_TC-<NAME>`, unique. Every fixtureRef, coverage
    entry, and minimumRequiredTestCaseRefs entry resolves. minimumRequiredTestCaseRefs holds every required
    case. The type, executionMode, and evidenceTier values are valid for the schema.

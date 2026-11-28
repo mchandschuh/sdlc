@@ -61,6 +61,8 @@ status past planned.
    negative cases: invalid input, missing target, error exit, no mutation on failure, boundaries. Tests
    use temporary repositories or fakes, never the repository's own `.docs` data, the user's HOME or
    configuration, the network, or real providers. Canonical ids are `<ID>-10000000_TC-<NAME>`.
+   A case proven by running commands (quality gates, audits) is `executionMode: operational`, never
+   `executable`: it is proven by a recorded command run in the implementation result, not by a marked test.
 5. Implementation task: planned, result null, depending on the strategy. Its objectives cite test cases
    as `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.
 6. Review task, and any further task types the repository uses: planned, depending on the implementation

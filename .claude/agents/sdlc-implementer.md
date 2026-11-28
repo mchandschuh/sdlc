@@ -71,9 +71,13 @@ implementation task `implemented` for the next review.
   reviewer. A test case that needs two tests becomes two test cases. Markers are never duplicated.
 
 ## Record
-- The implementation result: every change; one testImplementations entry per test case (testCaseRef,
-  path, selector, traceMarker), or the recorded evidence for manual and inspection cases; strategy
-  additions with their reasons; limitations.
+- The implementation result: every change; one testImplementations entry per executable test case
+  (testCaseRef, path, selector, traceMarker); for each operational, manual, or inspection case, a
+  `verification.tests` entry naming its testCaseRefs with the exact command or procedure, its status,
+  and its result (for quality gates: each command run after the final edit, its exit code, and test
+  counts); strategy additions with their reasons; limitations. Never write a test that only inspects Git
+  history or package scripts to stand in for running a gate.
+- Record the result as each task progresses, not only at the end.
 - Lifecycle: implementation task planned, then active, then implemented. Test strategy defined, then
   awaiting-review. You never set a task or the work item to `complete`; the reviewer does. Do not use
   `blocked` or `deferred`.

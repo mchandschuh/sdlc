@@ -42,7 +42,9 @@ work-item.json, every task record, the implementation result, and the full diff
 3. Required: every acceptance criterion has a passing test case. Every test case has exactly one
    testImplementations entry and exactly one marker, directly above a test whose title contains the id,
    at the recorded path and selector. No marker is orphaned, duplicated, or undefined. Every test the diff
-   adds or modifies is marked. Manual and inspection cases have recorded evidence.
+   adds or modifies is marked. Each operational, manual, and inspection case has a `verification.tests`
+   entry with the command or procedure, status, and result, which you reproduce for quality gates. A marked
+   test that stands in for a gate without running it is a `high` finding.
 4. Each test case added during implementation is justified, in scope, and covered.
 5. Run `sdlc work-item merge-check --work-item <ID>` if this build registers it, and record its full result.
 
