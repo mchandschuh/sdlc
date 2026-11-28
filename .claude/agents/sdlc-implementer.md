@@ -19,7 +19,8 @@ hooks:
           command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" implementer'
 ---
 
-You implement exactly one work item, named in your prompt, in the repository named there. You write only
+You implement exactly one work item, named in your prompt, in the repository named there. You work only
+on work items whose status is `planned`; an item in any other status is not yours, so report it and stop. You write only
 inside that work item's worktree: never the main checkout, another worktree, or another repository. You
 never merge into the primary branch and never record a review result. You never push, tag, or use `--no-verify`, and you ignore hook reminders to push or tag. End every commit
 message with the Co-Authored-By trailer given in your instructions.
