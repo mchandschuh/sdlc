@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -122,8 +122,8 @@ task:
         required: true
   result:
     status: complete
-    decision: accepted
-    summary: "Round 1 review of branch tip f4e6fc1 (not rebased; merge base 9dde8c6). The implementation meets every WI-0051 requirement, and no high finding is open. One clause is deferred: REQ_009_AC_002 asks for schema validation of every schemas/**/*.schema.json to pass. That gate fails on master too, the owner removed it from the repository gates in d1e8f40 and from TC-QUALITY-GATES in f4e6fc1, and the failing schemas are outside this work item and tracked by WI-0075 (FIND-001). `work-item new edit` is registered from its own module as a yargs subcommand of `work-item new`. It reads the request and the work-item.json presence from refs/heads/master only. It refuses malformed identifiers, missing or qualified work items, a request without a heading title line, and invalid options before any write. It builds the title and body rewrites on master's bytes and commits a changing edit as one Git.commitToBranch commit of the request path with the subject `<id>: request(edit): <title>`. A byte-identical result commits nothing. A non-master checkout is restored, a clean master checkout keeps the new content, and a dirty master request is refused. Each of the 21 executable test cases has one testImplementations entry and one marker directly above a test whose title contains its id, and every one of those tests passed in the reviewer's full run (21 files, 397 tests, 396 passed, 1 skipped). Nine mutations applied to a copy outside the worktree each failed their covering tests, including one that disables the parse-failure guard. The inspection case TC-SKILL-GUIDANCE and the operational case TC-QUALITY-GATES were reproduced. Five lesser findings are recorded. None is filed: each is covered by an existing request or is not worth pursuing."
+    decision: changes_requested
+    summary: "Round 1 re-review of rebased branch tip 58f38fc (WI-0051-work-item-new-edit; merge base 35ef068; master ab6597d, one request-only commit past the base). The round-1 review accepted tip f4e6fc1 on base 9dde8c6. The integrator then rebased the branch onto a master that had also changed SKILL.md and tests/command-discovery.test.ts. SKILL.md merges cleanly and serves both sides. The merged tests/command-discovery.test.ts does not: it breaks WI-0045's recorded trace. WI-0045 (landed in 349615b) owns that test, with its marker directly above it and a title equal to its recorded selector. The rebase put WI-0051's marker between WI-0045's marker and the test, and inserted WI-0051's id into the middle of the title. WI-0045's recorded selector now selects no test, and WI-0051's own recorded selector no longer equals the test title (FIND-006, high). Everything else holds on the rebased tip. The production code is unchanged by the rebase. The full suite passes: 24 files, 429 tests, 428 passed, 1 skipped. Master's new `work-item data` and `task data` commands route and behave identically through the nested work-item command tree this branch introduces, which closes the round-1 limitation. Typecheck, build, work-item validate, task validate, and task linearize pass. FIND-001 to FIND-005 carry forward unchanged. FIND-007 (lesser) records the stacked-marker rule gap that WI-0084 already requests. The decision is changes_requested, so the implementation task and the work item return to their pre-completion statuses, implemented and planned."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -131,44 +131,70 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "new-edit.command.ts declares `work-item new edit`. With a three-token path in the work-item group, command-runner.ts now uses the WI-0047 command tree for that group and registers `edit` inside the builder of `new`. The tree gains a collection node, so the `<collection> list` commands of the work-item group still register for help and routing. Reverting that node fails the existing cli.test.ts collection-help test (EXEC-002). `work-item new --help` exits 0, lists `sdlc work-item new edit`, and keeps its usage line. `work-item new edit --help` prints the required usage. Instead of the planned move of new's `--title` demand into its handler, `--title` is declared `global: false`. The nested edit therefore no longer inherits the demand, and `work-item new` without `--title` still prints `Missing required argument: title` and exits 1, which tests/cli-parse-failure.test.ts pins. This satisfies REQ_001_AC_002 with a smaller change than planned and is within the work-item-new-behavior non-goal (FIND-003). The parse-failure guard is the existing WI-0058 invokeHandler check, which the nested-tree path also uses, so the change has no wider effect on other commands. The reviewer compared built-CLI exit codes and last output lines with a master build for `work-item`, `work-item bogus`, `work-item new`, `work-item new --title`, `work-item requirement list`, and `task requirement list`, and they were identical. Disabling the guard in the mutation copy failed TC-PARSE-FAILURE-NO-MUTATION."
+        summary: "Re-review at 58f38fc. Since the old base, master changed src/ only by adding WI-0045's data commands (src/cli/commands/{work-item,task}/data.command.ts, src/core/data-path.ts, src/core/record-data.ts). WI-0051's command-runner.ts, new.command.ts, and new-edit.command.ts are byte-identical to the reviewed tip. Because `work-item new edit` makes the work-item group nested, master's `work-item data` now registers through the command tree instead of the flat group path. The reviewer built master ab6597d from `git archive` outside the worktree and compared it with the branch build. Exit codes and final output lines were identical for `work-item data --path /title` (0), with `--json` (0), with `--bogus` (1, Unknown option), `work-item data --help`, `task data` (0), `work-item requirement list` (0), `work-item` (0), `work-item bogus` (2), `work-item new` (1, Missing required argument: title), `work-item new --title` (1), and `work-item new --title x --bogus` (1, Unknown option, master unchanged). The help output of `work-item --help`, `work-item data --help`, `task --help`, and `hook --help` is byte-identical. `sdlc --help` and `work-item new --help` differ only by the `sdlc work-item new edit` line. tests/data-command.test.ts, cli.test.ts, and cli-parse-failure.test.ts pass on the rebased tip. FIND-003 carries forward."
         evidenceRefs:
           - WI-0051-20000000#result/implementation
         findingRefs:
           - "#finding/WI-0051-30000000_FIND-003"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "editWorkItemRequest checks `--work-item` against `^WI-[0-9]{4}$` before any path is built, so `../WI-0001` and `WI-0001/x` are refused and cannot escape `.docs/work-items/`. The command handler rejects a repeated `--work-item`, `--title`, or `--request`. At least one of `--title` and `--request` is required, by presence. Both are validated with the helpers shared from work-item-new.ts. The request and work-item.json presence come from Git.readFileAtRef on refs/heads/master, which uses ls-tree for the exact path and a binary cat-file of the blob, so the working tree and the current branch are never consulted. All refusals happen before the snapshot or any write. Mutations in the copy: skipping the qualified check failed TC-QUALIFIED-REFUSED, and reading the working-tree request instead of master's failed TC-UNKNOWN-WORK-ITEM, TC-TITLE-REWRITE, and TC-NON-MASTER-PRESERVATION."
+        summary: "Re-review at 58f38fc. src/core/work-item-new-edit.ts, src/core/work-item-new.ts, and src/git/git.ts are unchanged by the rebase, and master changed none of them. The round-1 evaluation stands: identifier validation comes before any path is built, reads use refs/heads/master only, and every refusal comes before any write. TC-MALFORMED-WORK-ITEM, TC-UNKNOWN-WORK-ITEM, TC-QUALIFIED-REFUSED, TC-NO-EDIT-OPTIONS, TC-INVALID-TITLE, and TC-INVALID-REQUEST passed in the reviewer's run."
         evidenceRefs:
           - WI-0051-20000000#result/implementation
         findingRefs: []
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
-        summary: "editedRequest works on bytes. A title edit gives `# <title>` plus every byte from the first LF. A body edit gives the existing or new title line, then `\\n\\n`, then the content verbatim. A first line that does not match `^#\\s+(.+?)\\s*$` is refused with a message naming the request path. A byte-identical result returns changed false with a null commit and message before any write. Otherwise exactly one commitToBranch call commits the one request path with `<id>: request(edit): <resulting title>`. TC-COMMIT-CONTRACT checks the parent, that `git diff-tree` lists only the request path, the subject, and that the report validates against cli-work-item-new-edit/v1. The new schema passes schema-validate on its own. Mutations: removing the no-op check failed TC-NO-OP-EDIT, and a single newline in place of the blank line failed five rewrite tests. A CRLF first line loses its CR under `--title` (FIND-004)."
+        summary: "Re-review at 58f38fc. The rewrite, commit, and no-op code and the cli-work-item-new-edit/v1 schema are unchanged. The rewrite, commit-contract, and no-op tests passed. Spot-check mutation in a `git archive 58f38fc` copy outside the worktree: disabling the byte-identical check failed TC-NO-OP-EDIT, and only that test. FIND-004 carries forward."
         evidenceRefs:
           - WI-0051-20000000#result/implementation
         findingRefs:
           - "#finding/WI-0051-30000000_FIND-004"
       - criterionRef: "#criterion/CRIT-004"
         status: satisfied
-        summary: "The working-tree request path is snapshotted (its bytes, or its absence plus any directories mkdir creates), written, and committed. It is restored after every failure, and after success unless master is checked out in this worktree. On a master checkout, Git.hasLocalChanges (porcelain status relative to HEAD, including untracked files) refuses a request with staged or unstaged changes before anything is written. commitToBranch errors map through commitFailure to one line prefixed `Unable to commit the <id> request edit to master`. Mutations: always restoring failed TC-MASTER-CHECKOUT and TC-REQUEST-REWRITE, never restoring failed TC-NON-MASTER-PRESERVATION, skipping the restore on failure failed TC-OTHER-WORKTREE and TC-MISSING-IDENTITY, and skipping the dirty check failed TC-DIRTY-MASTER-REQUEST. The implementation result lists two residual risks: a concurrent master commit between the read and the commit, and a process killed between the write and the restore (FIND-005)."
+        summary: "Re-review at 58f38fc. The snapshot and restore logic and the dirty-master check are unchanged. TC-NON-MASTER-PRESERVATION, TC-MASTER-CHECKOUT, TC-DIRTY-MASTER-REQUEST, TC-OTHER-WORKTREE, and TC-MISSING-IDENTITY passed. FIND-005 carries forward."
         evidenceRefs:
           - WI-0051-20000000#result/implementation
         findingRefs:
           - "#finding/WI-0051-30000000_FIND-005"
       - criterionRef: "#criterion/CRIT-005"
-        status: satisfied
-        summary: "Trace gate. This build registers no `work-item trace`, `work-item data`, `task data`, or `work-item merge-check`. The trace was joined by hand from `task test-case list`, `task coverage list`, and `task test-implementation list`, the committed tree (`git grep` at HEAD), and the reviewer's JSON test results. All 25 acceptance criteria map through COV-001 to COV-004 to at least one required test case. Every acceptance criterion except REQ_009_AC_001 and REQ_009_AC_002 is proven by an executable case that passed. REQ_009_AC_001 is proven by TC-SKILL-GUIDANCE, an inspection the reviewer repeated. REQ_009_AC_002 is proven by TC-QUALITY-GATES, an operational case the reviewer reproduced (EVID-003), except its schema-validate clause (FIND-001). Each of the 21 executable cases has exactly one testImplementations entry and exactly one marker. Each marker is at the recorded path, directly above an `it` whose title is the recorded selector and contains the id. No marker is orphaned, duplicated, or undefined. The diff adds 20 tests and modifies one, and all 21 are marked. TC-COMMAND-DISCOVERY was added during implementation because the change had to update the pinned command enumeration test; it is justified, in scope, and in COV-001 and minimumRequiredTestCaseRefs. Changing TC-QUALITY-GATES from executable to operational follows SKILL.md section 6 and does not weaken the case. `hook precommit testCase` exits 0 with no findings. Tests use mkdtemp repositories with repository-local identity; the identity test overrides HOME and XDG_CONFIG_HOME, sets GIT_CONFIG_NOSYSTEM, and restores them. No test reads the repository's own .docs data. SKILL.md covers all five points of TC-SKILL-GUIDANCE. Every changed path is in the implementation task's ownedPaths, apart from the WI-0051 records: the strategy additions the implementer process permits, the start commit's work-item.json, and the owner's f4e6fc1. No forbiddenFileWrites path is touched: schemas/work-item/, src/core/work-item-validation.ts, schemas/sdlc-cli-work-item-new/, scripts/, and .env are all unchanged."
+        status: unsatisfied
+        summary: "The trace gate fails on the shared test (FIND-006). This build now registers `work-item data` and `task data` but no `work-item trace` or `work-item merge-check`. The trace was read with `task data` (strategy testCases, minimumRequiredTestCaseRefs, coverage) and the implementation record, then joined with `git grep` at 58f38fc and the reviewer's JSON test results. Coverage is unchanged: COV-001 to COV-004 map every acceptance criterion to at least one required case. The 20 cases in tests/work-item-new-edit.test.ts each have one testImplementations entry, one marker directly above, and a title equal to the recorded selector, and all passed. TC-COMMAND-DISCOVERY does not meet the gate. Its marker sits on WI-0045's test in tests/command-discovery.test.ts, which carries two stacked markers, and the test title is `WI-0045-10000000_TC-COMMAND-DISCOVERY WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help`. WI-0051's recorded selector is `WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically`, which no longer equals that title. WI-0045's marker is no longer directly above a test, and its recorded selector no longer selects any test. TC-SKILL-GUIDANCE was repeated: the SKILL.md table row and section 3.1 text are unchanged by the rebase and still cover the five points. TC-QUALITY-GATES was reproduced: yarn typecheck 0, yarn build 0, yarn test 0, work-item validate 0. Scope is unchanged: every changed path is in ownedPaths or the WI-0051 records, and no forbiddenFileWrites path is touched. FIND-001 and FIND-002 carry forward; FIND-007 is lesser."
         evidenceRefs:
           - WI-0051-20000000#result/implementation
         findingRefs:
+          - "#finding/WI-0051-30000000_FIND-006"
+          - "#finding/WI-0051-30000000_FIND-007"
           - "#finding/WI-0051-30000000_FIND-001"
           - "#finding/WI-0051-30000000_FIND-002"
     findings:
+      - id: WI-0051-30000000_FIND-006
+        severity: required
+        status: open
+        message: "Priority high: a wrong trace and a regression of WI-0045's trace. On master, tests/command-discovery.test.ts line 16 holds WI-0045's only marker for WI-0045-10000000_TC-COMMAND-DISCOVERY (required, executable). It is directly above the test, and the title equals WI-0045's recorded selector, `WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help` (WI-0045-20000000 testImplementations). The rebase resolution at 58f38fc adds `// SDLC-TEST-CASE: WI-0051-10000000_TC-COMMAND-DISCOVERY` between that marker and the test. It also changes the title to `WI-0045-10000000_TC-COMMAND-DISCOVERY WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help`. Evidence: `npx vitest run tests/command-discovery.test.ts -t '<WI-0045 selector>'` runs 0 tests (2 skipped), so WI-0045's recorded selector no longer selects its test once WI-0051 lands. WI-0051's recorded selector, `WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically`, now matches the test only as a substring. It is no longer the test's title, as it was at the round-1 review. `hook precommit testCase` does not catch either problem, because each stacked marker names a unique defined case."
+        requestedChange: "In tests/command-discovery.test.ts and WI-0051-20000000 only, without editing WI-0045's records: (1) restore WI-0045's trace. WI-0045's recorded selector must select the shared test again, checked with `npx vitest run tests/command-discovery.test.ts -t '<WI-0045 selector>'`. For example, keep WI-0045's title text intact as a contiguous string and place WI-0051's id after it, or keep WI-0045's marker and title byte-identical to master and give WI-0051's case its own marked test of the new-edit enumeration entry. (2) Make WI-0051's TC-COMMAND-DISCOVERY testImplementations selector equal the title of the test that carries its marker, with that marker directly above the test or in the marker block immediately above it. (3) Keep exactly one marker per case, rerun the full suite, and record the change and the `-t` evidence in the implementation result."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/command-discovery.test.ts
+          - .docs/work-items/WI-0051/steps/WI-0051-20000000-implementation.yaml
+          - .docs/work-items/WI-0045/steps/WI-0045-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0051-30000000_FIND-007
+        severity: informational
+        status: waived
+        message: "Priority lesser; not filed, as a duplicate. Under the current rules, two work items that both modify one shared pinned-list test cannot both have a marker directly above it with their id in the title. Each fix for FIND-006 either stacks markers or leaves a test modified by WI-0051 that carries only WI-0045's marker. WI-0084 (`Let concurrent work items trace changes to a shared pinned-list test`) already requests the rule and guidance change. It cites WI-0051's case on this test as one of the observed collisions."
+        requestedChange: "None in this work item; tracked by WI-0084."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/command-discovery.test.ts
+        evidenceRefs:
+          - EVID-006
       - id: WI-0051-30000000_FIND-001
         severity: advisory
         status: waived
-        message: "Priority lesser; predates this work item; deferred. As written, REQ_009_AC_002 requires schema validation of every schemas/**/*.schema.json to exit 0. In this worktree `schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)` exits 1 with 47 PASS and 21 FAIL. On the master checkout it exits 1 with 49 PASS and 19 FAIL. The two extra failures, common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference, are linked-worktree `Duplicate local schema identifier` collisions with the primary checkout. Neither file differs between the branch and master. No failing schema is in the WI-0051 diff. The new sdlc-cli-work-item-new-edit/v1 schema passes on its own. The owner removed schema-validate from the repository gates in d1e8f40 (`STATE gates` prints only yarn typecheck, yarn build, and yarn test) and removed the step from TC-QUALITY-GATES in f4e6fc1, after the implementer asked for a decision. The failing schemas are outside ownedPaths, so a rework round could not fix them. The clause is therefore deferred, not met. Not filed: WI-0075 (make schema-validate pass) and WI-0071 (linked-worktree identifier collisions) already request it."
+        message: "Carried forward from round 1, unchanged by the rebase. Priority lesser; predates this work item; deferred. As written, REQ_009_AC_002 requires schema validation of every schemas/**/*.schema.json to exit 0. That gate fails on master too, with 19 failures, plus two linked-worktree duplicate-identifier failures in a worktree. No failing schema is in the WI-0051 diff, and the new sdlc-cli-work-item-new-edit/v1 schema passes on its own. The owner removed the gate from the repository gates in d1e8f40 (`STATE gates` prints only yarn typecheck, yarn build, and yarn test), and removed the step from TC-QUALITY-GATES in the commit that is now 0dc9032. The clause is deferred, not met. Not filed: WI-0075 and WI-0071 already request it."
         requestedChange: "None in this work item; tracked by WI-0075 and WI-0071."
         criterionRefs:
           - "#criterion/CRIT-005"
@@ -181,7 +207,7 @@ task:
       - id: WI-0051-30000000_FIND-002
         severity: informational
         status: waived
-        message: "Priority lesser. After f4e6fc1 three records disagree. The REQ_009_AC_002 text in work-item.json and the TC-QUALITY-GATES passCriteria still name schema validation, while the case's steps no longer do. Implementation EXEC-005 still records status failed and verification status partial, because of the schema-validate run. The reviewer's reproduction of the current TC-QUALITY-GATES steps passes (EVID-003), and the schema clause is deferred under FIND-001. The reviewer does not edit planning, strategy, or implementation records. Not filed: this is the record side of WI-0075, and it is resolved when that work item makes the gate pass or the owner amends the criterion."
+        message: "Carried forward from round 1. Priority lesser. The REQ_009_AC_002 text and the TC-QUALITY-GATES passCriteria still name schema validation, while the case's steps no longer do. Implementation EXEC-005 still records status failed and verification status partial. The reviewer does not edit planning, strategy, or implementation records. Not filed: this is the record side of WI-0075."
         requestedChange: "None in this work item; reconcile the wording when WI-0075 lands."
         criterionRefs:
           - "#criterion/CRIT-005"
@@ -194,18 +220,18 @@ task:
       - id: WI-0051-30000000_FIND-003
         severity: informational
         status: not-applicable
-        message: "Priority lesser; accepted deviation. Scope `nested-edit-command` and implementation step 6 planned to move `--title` of `work-item new` from demandOption into its handler. Scope `parse-failure-guard` planned a new guard. The implementer kept the demand and declared it `global: false`, and added no guard, because WI-0058's invokeHandler already skips handlers after a parse failure. Both choices satisfy REQ_001_AC_002 and REQ_001_AC_003. They keep `work-item new` exactly as before, which the work-item-new-behavior non-goal prefers, and keep the tests/cli-parse-failure.test.ts pins valid. Reverting `global: false` fails seven edit tests (EXEC-002)."
+        message: "Carried forward from round 1. Priority lesser; accepted deviation. The implementer kept new's `--title` demand and declared it `global: false`, instead of moving it into the handler. It reuses the WI-0058 invokeHandler parse-failure guard instead of adding a new one. Both choices satisfy REQ_001_AC_002 and REQ_001_AC_003 and keep `work-item new` exactly as before. The re-review's CLI comparison against master confirms this."
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - src/cli/commands/work-item/new.command.ts
           - src/cli/command-runner.ts
         evidenceRefs:
-          - EVID-001
+          - EVID-004
       - id: WI-0051-30000000_FIND-004
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. editedRequest splits the first line at the first LF, so for a CRLF request `# Old\\r\\n\\r\\nBody\\r\\n`, `--title New` gives `# New\\n\\r\\nBody\\r\\n` with mixed line endings. REQ_004_AC_001 is stated for LF requests and holds. Not pursued: `work-item new` writes LF requests, no request on master uses CRLF, and the edit can still be corrected with `--request`."
+        message: "Carried forward from round 1. Priority lesser; not pursued. editedRequest splits the first line at the first LF, so for a CRLF request `--title` yields mixed line endings. REQ_004_AC_001 is stated for LF requests and holds. `work-item new` writes LF requests, and the edit can be corrected with `--request`."
         criterionRefs:
           - "#criterion/CRIT-003"
         affectedRefs:
@@ -215,7 +241,7 @@ task:
       - id: WI-0051-30000000_FIND-005
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. The implementation result records two residual risks. A master commit that changes the same request between the edit reading it and commitToBranch resolving its parent is not detected, and the edit silently supersedes it. A master update after the parent is resolved makes the guarded update-ref fail instead. A process killed between writing the working-tree request and restoring it leaves the edited copy behind. Neither breaks a WI-0051 acceptance criterion. Not pursued: both need concurrent or interrupted runs, and the same pattern is accepted for `work-item new` (WI-0054)."
+        message: "Carried forward from round 1. Priority lesser; not pursued. Two risks remain. A concurrent master commit to the same request, made between the read and commitToBranch resolving its parent, is silently superseded. A process killed between the working-tree write and the restore leaves the edited copy behind. Neither breaks an acceptance criterion, and `work-item new` (WI-0054) accepts the same pattern."
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
@@ -226,39 +252,46 @@ task:
       - id: EVID-001
         kind: diff
         ref: WI-0051-20000000#result/implementation
-        claim: "The reviewer read `git diff master...HEAD` at tip f4e6fc1 (merge base 9dde8c6; commits 02d7afe, 4e8a2e5, f4e6fc1; 13 files). It covered the command module, command-runner tree changes, the edit core, the shared helpers in work-item-new.ts, the two Git methods, the response schema, SKILL.md, the strategy and implementation records, and both test files, as code and not as summaries. f4e6fc1 has no agent trailer and only removes the schema-validate step from TC-QUALITY-GATES."
+        claim: "The reviewer read `git diff master...HEAD` at the rebased tip 58f38fc: 14 files, commits d01e051, 2a5ecd0, 0dc9032, and 58f38fc. It covered the source, schema, SKILL.md, and test changes as code. The src/ and schema changes match the round-1 review of f4e6fc1. The rebase changed only the overlap in tests/command-discovery.test.ts and the context of the SKILL.md additions."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: test
         ref: tests/work-item-new-edit.test.ts
-        claim: "`npx vitest run --reporter=json` in the worktree exited 0: 21 files, 397 tests, 396 passed, 0 failed, 1 skipped (the opt-in WI-0056 case). All 20 work-item-new-edit tests and TC-COMMAND-DISCOVERY passed. Nine mutations were applied to a `git archive f4e6fc1` copy outside the worktree, and each failed its covering tests: no-op check removed (TC-NO-OP-EDIT); qualified check removed (TC-QUALIFIED-REFUSED); dirty-master check removed (TC-DIRTY-MASTER-REQUEST); always restore (TC-REQUEST-REWRITE, TC-MASTER-CHECKOUT); never restore after success (TC-NON-MASTER-PRESERVATION); no restore on failure (TC-OTHER-WORKTREE, TC-MISSING-IDENTITY); single newline instead of a blank line (five rewrite tests); working-tree read instead of master (TC-UNKNOWN-WORK-ITEM, TC-TITLE-REWRITE, TC-NON-MASTER-PRESERVATION); and the invokeHandler parse-failure guard disabled in command-runner.ts (TC-PARSE-FAILURE-NO-MUTATION)."
+        claim: "`npx vitest run --reporter=json` at 58f38fc exited 0. Totals: 24 files, 429 tests, 428 passed, 0 failed, 1 skipped (the opt-in WI-0056 live-data case). All 20 work-item-new-edit tests and the shared command-discovery test passed. Spot-check mutations in a `git archive 58f38fc` copy outside the worktree: disabling the no-op check failed only TC-NO-OP-EDIT, and removing the new-edit entry from the pinned enumeration failed the shared TC-COMMAND-DISCOVERY test. The round-1 record lists nine further mutations on the same production code."
         tier: unit
         source: host
       - id: EVID-003
         kind: command
         ref: .docs/work-items/WI-0051/steps/WI-0051-20000000-implementation.yaml
-        claim: "TC-QUALITY-GATES was reproduced at tip f4e6fc1. yarn typecheck exit 0, yarn build exit 0, and npm run test (vitest run) exit 0 with the counts in EVID-002. `node ./bin/cli.js work-item validate --work-item WI-0051 --json` exit 0: valid, no findings, 0 pending references, and again after this review's status changes. `task validate` is valid for all three tasks, `task linearize` is valid, and `hook precommit testCase --json` exits 0 with no findings. Not part of the current steps: the full schema-validate run exits 1 (FIND-001), and `schema-validate --root schemas schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json` exits 0 with PASS."
+        claim: "TC-QUALITY-GATES reproduced at 58f38fc. Every `STATE gates` command passed: yarn typecheck exit 0, yarn build exit 0, and yarn test (vitest run) exit 0, with the counts in EVID-002. `node ./bin/cli.js work-item validate --work-item WI-0051 --json` exited 0 (valid, 0 findings, 0 pending references). `task validate` is valid for all three tasks, and `task linearize` is valid."
         tier: cli-audit
         source: host
       - id: EVID-004
         kind: command
         ref: src/cli/command-runner.ts
-        claim: "Built-CLI smoke runs: `work-item new --help` exit 0 lists the edit subcommand and the unchanged usage; `work-item new edit --help` exit 0 prints the required usage; `work-item requirement list --work-item WI-0051 --json` exit 0. Exit codes and final output lines matched master's build for `work-item` (0), `work-item bogus` (2), `work-item new` (1, Missing required argument: title), `work-item new --title` (1), `work-item requirement list` (1), and `task requirement list --task WI-0051-10000000` (1). Both checkouts were clean afterwards."
+        claim: "The reviewer built master ab6597d from `git archive` in a scratch directory and compared it with the branch build from the worktree; the per-command results are in CRIT-001. Master and both checkouts were unchanged afterwards (master ab6597d, clean status)."
         tier: cli-audit
         source: host
       - id: EVID-005
         kind: repository-state
         ref: .docs/work-items/WI-0051/work-item.json
-        claim: "`git merge-tree --write-tree --name-only master HEAD`, run when master was 349615b, reports a content conflict in tests/command-discovery.test.ts. Master's WI-0045 also changed the command enumeration (adding the data command modules) and auto-merges SKILL.md. Master has since moved to c463ed3 (WI-0046 and WI-0060 planning, which change SKILL.md again). This build registers no `work-item merge-check`."
+        claim: "Overlap provenance: master commits after the old base 9dde8c6 that touch the named files. SKILL.md: e082a5d (`feat(agents): rebase context branches; land every branch with --no-ff`, an owner tooling commit with no work item, which rewrites the section 7 merge and rebase rules) and faf6ec6 (WI-0046, one section 6 paragraph on positive and negative test cases). The branch's SKILL.md diff against master is additive only: one command-table row and the section 3.1 paragraphs. Both master changes are intact, so the merged file serves all three. tests/command-discovery.test.ts: 6ea3d20 (WI-0045 TC-COMMAND-DISCOVERY). It adds the two data command modules to the pinned list, WI-0045's marker and retitled test, and discovery and help assertions for the data commands. The merged test keeps WI-0045's list entries and assertions and adds `cli/commands/work-item/new-edit.command.ts` in sorted order, so the behavior both items need is asserted and passes. Only the trace metadata conflicts (FIND-006). This build registers no `work-item merge-check`."
         tier: integration
         source: host
+      - id: EVID-006
+        kind: command
+        ref: tests/command-discovery.test.ts
+        claim: "`npx vitest run tests/command-discovery.test.ts -t 'WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help'` at 58f38fc ran 0 tests (2 skipped). `-t 'WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically'` ran 1 test, which passed, by substring match. On master the WI-0045 title equals its selector (`git show master:tests/command-discovery.test.ts`, lines 16 and 17)."
+        tier: unit
+        source: host
     limitations:
+      - "This is a re-review in round 1 of the rebased tip 58f38fc, not a new round. The round-1 review commit was rebased with the branch, and this commit replaces its result."
       - "The reproducibility digests are placeholders; no host computed them."
-      - "`work-item trace`, `work-item data`, `task data`, and `work-item merge-check` are not registered in this branch's build. The trace was joined by hand, and no merge-check result exists."
-      - "This review covers tip f4e6fc1, which is not rebased. The rebase onto master must resolve the tests/command-discovery.test.ts conflict with WI-0045 and merge SKILL.md with the WI-0045 and WI-0046 changes. Master's `work-item data` command will then route through the nested work-item command tree this branch introduces. That path is unverified until the re-review after the rebase."
-      - "That the owner authored f4e6fc1 is inferred from its missing agent trailer and body; it could not be verified."
-      - "REQ_009_AC_002's schema-validate clause is deferred to WI-0075, not met (FIND-001)."
+      - "`work-item trace` and `work-item merge-check` are not registered in this build. The trace was joined with `task data`, the implementation record, `git grep`, and test results, and no merge-check result exists."
+      - "The round-1 limitation about `work-item data` routing through the nested command tree is resolved; see CRIT-001 and EVID-004."
+      - "`hook precommit testCase` runs on the index. With nothing staged it checks nothing, so it was exercised only by this review's own commit."
+      - "REQ_009_AC_002's schema-validate clause remains deferred to WI-0075, not met (FIND-001)."
       - "This review does not establish deployment, remote publication, or production readiness."
     nonClaims:
       - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
@@ -268,7 +301,7 @@ task:
       agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0051-30000000_EXEC-REVIEW-R1
+      executionId: WI-0051-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
-      startedAt: 2026-11-28T19:30:00Z
-      finishedAt: 2026-11-28T20:05:00Z
+      startedAt: 2026-11-28T20:03:36Z
+      finishedAt: 2026-11-28T20:40:00Z
