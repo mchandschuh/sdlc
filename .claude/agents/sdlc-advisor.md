@@ -13,7 +13,7 @@ skills:
   - sdlc
 hooks:
   PreToolUse:
-    - matcher: "Bash|Edit|Write"
+    - matcher: "Bash|Edit|Write|NotebookEdit"
       hooks:
         - type: command
           command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" read-only --agent sdlc-advisor'
