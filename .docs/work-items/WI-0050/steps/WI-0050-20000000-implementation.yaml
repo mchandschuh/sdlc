@@ -4,7 +4,7 @@ taskUid: WI-0050-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_in_progress
 title: Remove the collection-list API
 objective: Delete the collection-list module, its two commands, their parameterized registration in the command runner, the sdlc-collection-list/v1 schema, and the collection-list tests; document the WI-0045 data-command replacement in SKILL.md; and implement every WI-0050 test case.
 references:
@@ -91,7 +91,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -197,4 +197,162 @@ task:
       - "Add tests/collection-list-removal.test.ts implementing every executable WI-0050 test case, each with exactly one `// SDLC-TEST-CASE: <canonical id>` marker (for example `// SDLC-TEST-CASE: WI-0050-10000000_TC-REPLACEMENT-MAPPING`): MODULE-FILES-REMOVED, NO-IMPORTERS, WORK-ITEM-COLLECTION-UNKNOWN, TASK-COLLECTION-UNKNOWN, HELP-SURFACES, PARAMETERIZED-PATH-REMOVED, SCHEMA-REMOVED, SCHEMA-DISCOVERY-INTACT, REPLACEMENT-MAPPING, REPLACEMENT-NEGATIVES, SKILL-TABLE, and COMMAND-REGRESSION. CLI cases call `main()` from src/cli/main.ts against temporary repositories created with mkdtemp and entered with process.chdir (restored in finally); runner cases call runDiscoveredCommands with synthetic modules in a temporary directory; static scans build their patterns from string fragments so the file does not match itself. No test reads this repository's .docs/work-items. TEST-INVENTORY (inspection) and QUALITY-GATES (operational) are evidenced in the result, not by markers."
       - "If a mapping row cannot be served by the merged WI-0045 commands or an existing command, do not extend WI-0045; mark the row in the result as an uncovered read with the exact failing invocation and stop for a decision before committing."
       - "Run `yarn typecheck`, `rm -rf dist`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0050 --json`; re-run the importer inventory (expected empty outside .docs) and `node ./bin/cli.js task -h` (expected no collection lines); confirm `git status` shows only owned paths changed; record the title diff, the ordering decisions, and the gate results in the result; and commit with the declared subject."
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "Removed the collection-list API: src/core/collection-list.ts, both `<collection> list` command modules, the sdlc-collection-list/v1 schema, the parameterized and per-collection registration in src/cli/command-runner.ts, and the 15 collection-list tests. SKILL.md now lists `work-item data` and `task data` and maps every former collection read to them, to client-side selection, or to `ref resolve`/`task linearize`. tests/collection-list-removal.test.ts implements every executable WI-0050 test case. Unfinished: three files outside ownedPaths still need changes (two agent definitions cite removed commands, and the WI-0056 inventory pins three removed test titles); a scope request names them."
+      changes:
+        - id: WI-0050-20000000_CHANGE-001
+          type: production-code
+          summary: Deleted src/core/collection-list.ts and the auto-discovered src/cli/commands/work-item/collection-list.command.ts and src/cli/commands/task/collection-list.command.ts. The importer inventory (git grep of the module name and its ten exports over src, tests, scripts, schemas, SKILL.md, README.md) matched exactly the importers named in the work-item scope before the change and is empty after it.
+          objectiveRefs:
+            - WI-0050-20000000_OBJ-001
+          paths:
+            - src/core/collection-list.ts
+            - src/cli/commands/work-item/collection-list.command.ts
+            - src/cli/commands/task/collection-list.command.ts
+        - id: WI-0050-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/command-runner.ts: removed the collectionNamesForCommand import, the parameterizedCommandMatches function, the parameterized parser block in runDiscoveredCommands, the isCollectionCommand exception in the group map (every command path containing `<` or `[` is now skipped), and the `${group} <collection> list` loop in the group builder. The root-command, flat group child, and nested registration paths, the fail() handler, and the parse-failure exit codes are unchanged; no replacement parameterized mechanism was added. rootHelpOrVersion was left as it was."
+          objectiveRefs:
+            - WI-0050-20000000_OBJ-002
+          paths:
+            - src/cli/command-runner.ts
+        - id: WI-0050-20000000_CHANGE-003
+          type: schema
+          summary: Deleted schemas/sdlc-collection-list/ (its only file, v1/sdlc-collection-list.schema.json). No schema referenced it; historical .docs records that mention it were not edited.
+          objectiveRefs:
+            - WI-0050-20000000_OBJ-003
+          paths:
+            - schemas/sdlc-collection-list/v1/sdlc-collection-list.schema.json
+        - id: WI-0050-20000000_CHANGE-004
+          type: test-code
+          summary: "Removed the collection-list import and exactly the 15 scoped tests from tests/cli.test.ts (matched by title; none carried an SDLC-TEST-CASE marker). Removed the two collection-list.command.ts entries from the pinned list in tests/command-discovery.test.ts (inside the WI-0045 TC-COMMAND-DISCOVERY test; its marker is unchanged). WI-0058 is complete on master, so tests/cli-parse-failure.test.ts lost only the synthetic `gamma/list.command.js` (`gamma <item> list`) entry of SYNTHETIC_COMMANDS, the `parameterized command` row of SHAPES (one it.each case in each of TC-RUNNER-SHAPES-REJECT and TC-RUNNER-SHAPES-VALID), and the two parameterized assertions at the end of TC-EXIT-CODES-UNCHANGED; every WI-0058 it title and SDLC-TEST-CASE marker remains."
+          objectiveRefs:
+            - WI-0050-20000000_OBJ-005
+          paths:
+            - tests/cli.test.ts
+            - tests/command-discovery.test.ts
+            - tests/cli-parse-failure.test.ts
+        - id: WI-0050-20000000_CHANGE-005
+          type: documentation
+          summary: "SKILL.md: replaced the `work-item <collection> list` and `task <collection> list` command-table rows with `work-item data` and `task data` rows (WI-0045 had not added them) and added a note after the table mapping work-item collections to `work-item data --path`, task-payload collections to `task data --path` without the former `/task` prefix, the acceptance-criterion, test-strategy requirement, and delivery artifact selections to client-side selection of the parent array (or `ref resolve` for a requirement), and the envelope `dependency` and `validation-procedure` collections to `ref resolve --ref <task-id> --json` or `task linearize`."
+          objectiveRefs:
+            - WI-0050-20000000_OBJ-004
+          paths:
+            - SKILL.md
+        - id: WI-0050-20000000_CHANGE-006
+          type: test-code
+          summary: "Added tests/collection-list-removal.test.ts: one marked test per executable WI-0050 test case (13). CLI cases call main() inside temporary Git repositories (FIX-TEMP-REPO, a schema-valid work-item v3 WI-0001 cloned from the stored WI-0055 fixture record with planned test-strategy, implementation, and delivery tasks; FIX-MAPPING-REPO, one work item and one task per task type with every former collection populated at its former registry path plus a request-only WI-0002). The 53-row mapping table was recorded from the registry before deletion. HOME points at an empty temporary directory, SDLC_CONFIG and XDG_CONFIG_HOME are unset, and Git runs with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1. Static scans read src/, tests/, scripts/, schemas/, .claude/agents/, SKILL.md, README.md, and tests/agent-definitions.test.ts only, and build the removed names from fragments."
+          objectiveRefs:
+            - WI-0050-20000000_OBJ-001
+            - WI-0050-20000000_OBJ-002
+            - WI-0050-20000000_OBJ-003
+            - WI-0050-20000000_OBJ-004
+            - WI-0050-20000000_OBJ-005
+          paths:
+            - tests/collection-list-removal.test.ts
+        - id: WI-0050-20000000_CHANGE-007
+          type: documentation
+          summary: "Strategy addition, made before its test was written: WI-0050_REQ_006 was added to work-item.json after the strategy was defined (commit 3b84e7f) and had no test case. Added to the WI-0050-10000000 strategy the inputs WI-0050-10000000_INPUT-REQ-006 and _INPUT-AC-014, requirements REQ-006 and REQ-006-AC-001, invariant WI-0050-10000000_INV-004, objective WI-0050-10000000_OBJ-006, the required executable test case WI-0050-10000000_TC-AGENT-DEFINITIONS (purpose begins \"Added during implementation:\"), coverage COV-006, and its minimumRequiredTestCaseRefs entry. No existing case was changed. The strategy task.status stays complete: it was committed complete at planning and complete has no outgoing transition, so awaiting-review is not reachable."
+          objectiveRefs:
+            - WI-0050-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0050/steps/WI-0050-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-MODULE-FILES-REMOVED
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-MODULE-FILES-REMOVED deletes the collection-list module and command files
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-MODULE-FILES-REMOVED"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-NO-IMPORTERS
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-NO-IMPORTERS finds no importer or caller of the removed collection-list exports
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-NO-IMPORTERS"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-WORK-ITEM-COLLECTION-UNKNOWN
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-WORK-ITEM-COLLECTION-UNKNOWN rejects former work-item collection invocations as unknown commands without side effects
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-WORK-ITEM-COLLECTION-UNKNOWN"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-TASK-COLLECTION-UNKNOWN
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-TASK-COLLECTION-UNKNOWN rejects former task collection invocations as unknown commands without side effects
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-TASK-COLLECTION-UNKNOWN"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-HELP-SURFACES
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-HELP-SURFACES lists no collection commands in any help output
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-HELP-SURFACES"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-PARAMETERIZED-PATH-REMOVED
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-PARAMETERIZED-PATH-REMOVED stops registering parameterized command paths in the runner
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-PARAMETERIZED-PATH-REMOVED"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-SCHEMA-REMOVED
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-SCHEMA-REMOVED deletes the collection-list schema and every live reference to it
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-SCHEMA-REMOVED"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-SCHEMA-DISCOVERY-INTACT
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-SCHEMA-DISCOVERY-INTACT keeps schema discovery, $ref resolution, and validation working after the schema removal
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-SCHEMA-DISCOVERY-INTACT"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-REPLACEMENT-MAPPING
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-REPLACEMENT-MAPPING reads every former collection through its documented replacement
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-REPLACEMENT-MAPPING"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-REPLACEMENT-NEGATIVES
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-REPLACEMENT-NEGATIVES fails replacement reads for absent or out-of-boundary selections
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-REPLACEMENT-NEGATIVES"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-SKILL-TABLE
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-SKILL-TABLE documents the replacement instead of the removed commands in SKILL.md
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-SKILL-TABLE"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-COMMAND-REGRESSION
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-COMMAND-REGRESSION keeps every remaining command discoverable and working
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-COMMAND-REGRESSION"
+        - testCaseRef: WI-0050-10000000#test-case/WI-0050-10000000_TC-AGENT-DEFINITIONS
+          path: tests/collection-list-removal.test.ts
+          selector: WI-0050-10000000_TC-AGENT-DEFINITIONS cites no removed collection-list command in the agent definitions
+          traceMarker: "SDLC-TEST-CASE: WI-0050-10000000_TC-AGENT-DEFINITIONS"
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0050-20000000_OBJ-001
+        - WI-0050-20000000_OBJ-002
+        - WI-0050-20000000_OBJ-003
+        - WI-0050-20000000_OBJ-004
+        - WI-0050-20000000_OBJ-005
+      tests:
+        - id: WI-0050-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-MODULE-FILES-REMOVED
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-NO-IMPORTERS
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-WORK-ITEM-COLLECTION-UNKNOWN
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-TASK-COLLECTION-UNKNOWN
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-HELP-SURFACES
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-PARAMETERIZED-PATH-REMOVED
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-SCHEMA-REMOVED
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-SCHEMA-DISCOVERY-INTACT
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-REPLACEMENT-MAPPING
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-REPLACEMENT-NEGATIVES
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-SKILL-TABLE
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-COMMAND-REGRESSION
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-AGENT-DEFINITIONS
+          target: tests/collection-list-removal.test.ts
+          command: npx vitest run tests/collection-list-removal.test.ts
+          status: failed
+          result: "With the change: 12 of 13 passed; TC-AGENT-DEFINITIONS fails because .claude/agents/sdlc-implementer.md and .claude/agents/sdlc-reviewer.md still cite `sdlc task test-case list`, `sdlc task coverage list`, `sdlc task test-implementation list`, and `sdlc work-item acceptance-criterion list` (outside ownedPaths; scope request pending). Fail-without-change, run with the whole test file written before any production file was touched: 10 failed and 3 passed. Failed: MODULE-FILES-REMOVED (src/core/collection-list.ts exists), NO-IMPORTERS (five importer files), WORK-ITEM- and TASK-COLLECTION-UNKNOWN (the former invocations exited 1 through the collection handler, not 2), HELP-SURFACES (`-h` listed collection lines), PARAMETERIZED-PATH-REMOVED (`gamma x list` ran its handler and exited 0), SCHEMA-REMOVED (schema directory exists), SKILL-TABLE (two `<collection> list` rows), COMMAND-REGRESSION (22 command files, not 20), and AGENT-DEFINITIONS (eight citations). Passed either way, as intended: SCHEMA-DISCOVERY-INTACT, REPLACEMENT-MAPPING, and REPLACEMENT-NEGATIVES exercise the schema registry and the WI-0045 replacement commands, which exist before and after the removal."
+        - id: WI-0050-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0050-10000000#test-case/WI-0050-10000000_TC-TEST-INVENTORY
+          target: "git diff 349615b (merge base) -- tests/, with tests/collection-list-removal.test.ts read in full"
+          command: "git diff $(git merge-base master HEAD) -- tests/ | grep -E '^-\\s+it(\\.each\\(.*\\))?\\(' ; git diff $(git merge-base master HEAD) -- tests/ | grep -E '^-.*SDLC-TEST-CASE'"
+          status: passed
+          result: "Exactly 15 it titles removed, all in tests/cli.test.ts and all named in the work-item scope: lists every registry-backed collection under its resource help; lists declarative work-item collections with human and lossless JSON projections; lists declarative task collections and preserves plain-string dependencies; indexes batch 02 to indexes batch 11 (ten tests); reports collection selection failures without fabricating items; preserves valid empty collections and reports constrained path failures. No SDLC-TEST-CASE marker removed. tests/cli-parse-failure.test.ts keeps every WI-0058 title and marker; only the gamma module, one SHAPES row, and two assertion lines were removed. The new test file reads only src/, tests/, scripts/, schemas/, .claude/agents/, SKILL.md, README.md, and tests/agent-definitions.test.ts of this repository, never .docs/work-items, and runs under the WI-0056 live-data guard."
+    limitations:
+      - "Unfinished, pending scope request: .claude/agents/sdlc-implementer.md and .claude/agents/sdlc-reviewer.md must replace their collection-list citations with `data` equivalents (WI-0050_REQ_006), and tests/live-work-items-guard.test.ts must drop the three removed tests from the closed WI-0056 inventory (41 to 38 definitions, 46 to 43 executions). Until then TC-AGENT-DEFINITIONS, the agent-definitions test `cites only sdlc commands that this build registers or that are listed as planned`, and WI-0056-10000000_TC-TITLES-AND-MARKERS fail."
+      - "TC-QUALITY-GATES has not passed yet: yarn typecheck and a clean yarn build exit 0, but yarn test fails the three tests above."
+      - "The second half of WI-0050_REQ_006_AC_001 already held before this work item: WI-0045 removed `sdlc task data` and `sdlc work-item data` from PLANNED_COMMANDS, so tests/agent-definitions.test.ts needs no change."
+      - "The implementation task's intent objectives do not reference TC-AGENT-DEFINITIONS; the case is traced by COV-006 in the strategy and by this result."
+      - "Modified tests owned by other work items keep their own markers: the WI-0045 TC-COMMAND-DISCOVERY test (pinned list) and the WI-0058 TC-RUNNER-SHAPES-REJECT, TC-RUNNER-SHAPES-VALID, and TC-EXIT-CODES-UNCHANGED tests carry no WI-0050 marker, because a test carries exactly one marker."
+      - "The former human projection of the collection commands (identifier, title, text columns) has no replacement; consumers read JSON."
