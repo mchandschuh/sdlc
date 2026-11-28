@@ -19,7 +19,7 @@ interface Classified {
 
 interface PreviewModule {
   classifyRepository(root: string): {
-    readonly locks: { readonly planner: unknown; readonly integrator: unknown };
+    readonly locks: { readonly integrator: unknown; readonly mainCheckout: unknown; readonly steward: unknown };
     readonly items: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly round?: number }>;
   };
 }
@@ -152,22 +152,39 @@ describe('sdlc-claude-entry dispatch preview', () => {
     expect((await classify(root))['WI-0006']).toEqual({ stage: 'blocked', round: undefined });
   });
 
-  it('reports held planner and integrator locks', async () => {
+  it('reports a held integrator lock and no planner lock', async () => {
     const root = await fixture();
-    await mkdir(join(root, '.git', 'sdlc-planner.lock'));
-    await writeFile(join(root, '.git', 'sdlc-planner.lock', 'owner.json'), JSON.stringify({ agent: 'sdlc-planner' }));
+    await mkdir(join(root, '.git', 'sdlc-integrator.lock'));
+    await writeFile(join(root, '.git', 'sdlc-integrator.lock', 'owner.json'), JSON.stringify({ agent: 'sdlc-integrator' }));
     const { classifyRepository } = await preview();
-    expect(classifyRepository(root).locks).toEqual({ planner: { agent: 'sdlc-planner' }, integrator: null });
+    const { locks } = classifyRepository(root);
+    // The steward lock lives in the sdlc repository itself, not the fixture, so it is not asserted here.
+    expect(locks).toMatchObject({ integrator: { agent: 'sdlc-integrator' }, mainCheckout: null });
+    expect(locks).not.toHaveProperty('planner');
   });
 
-  it('signs only actionable stages, so changes elsewhere do not wake the dispatcher', async () => {
+  it('signs only what the dispatcher acts on, so changes elsewhere do not wake it', async () => {
     const { actionableSignature } = await import(join(scripts, 'sdlc-dispatch-watch.mjs')) as { actionableSignature(report: unknown): string };
-    const base = { locks: { planner: null, integrator: null }, items: [{ workItemId: 'WI-0001', stage: 'plan' }, { workItemId: 'WI-0002', stage: 'blocked' }] };
+    const base = {
+      start: [{ workItemId: 'WI-0001', stage: 'plan', agent: 'sdlc-planner', model: 'opus' }],
+      items: [{ workItemId: 'WI-0001', stage: 'plan' }, { workItemId: 'WI-0002', stage: 'blocked' }],
+      attention: [] as unknown[],
+    };
+    const signature = actionableSignature(base);
     const blockedChanged = { ...base, items: [base.items[0], { workItemId: 'WI-0002', stage: 'in-progress' }] };
-    const actionableChanged = { ...base, items: [{ workItemId: 'WI-0001', stage: 'implement' }, base.items[1]] };
-    const lockChanged = { ...base, locks: { planner: {}, integrator: null } };
-    expect(actionableSignature(blockedChanged)).toBe(actionableSignature(base));
-    expect(actionableSignature(actionableChanged)).not.toBe(actionableSignature(base));
-    expect(actionableSignature(lockChanged)).not.toBe(actionableSignature(base));
+    const startChanged = { ...base, start: [{ ...base.start[0], stage: 'plan-revise', round: 2 }] };
+    const modelChanged = { ...base, start: [{ ...base.start[0], model: 'fable' }] };
+    const integratorStarts = { ...base, start: [...base.start, { workItemId: 'WI-0003', stage: 'integrate', agent: 'sdlc-integrator' }] };
+    const needsUser = { ...base, items: [base.items[0], { workItemId: 'WI-0002', stage: 'needs-user', reason: 'three review rounds' }] };
+    const staleLock = { ...base, attention: [{ kind: 'stale-lock', stage: 'needs-user', lock: 'integrator' }] };
+    const info = { ...base, attention: [{ kind: 'steward-baseline-missing', stage: 'info' }] };
+    expect(actionableSignature(blockedChanged), 'non-start item changed').toBe(signature);
+    expect(actionableSignature(startChanged), 'start entry stage and round').not.toBe(signature);
+    expect(actionableSignature(modelChanged), 'start entry model').not.toBe(signature);
+    // Releasing the integrator lock shows up as an integrator in the start list.
+    expect(actionableSignature(integratorStarts), 'integrator added to start').not.toBe(signature);
+    expect(actionableSignature(needsUser), 'item needs the user').not.toBe(signature);
+    expect(actionableSignature(staleLock), 'needs-user attention').not.toBe(signature);
+    expect(actionableSignature(info), 'info attention').toBe(signature);
   });
 });

@@ -141,7 +141,7 @@ describe('sdlc agent definitions', () => {
       const hooks = agent.frontmatter.hooks as { PreToolUse?: Array<{ matcher: string; hooks: Array<{ type: string; command: string }> }> };
       const entries = hooks?.PreToolUse ?? [];
       expect(entries, `${agent.file} PreToolUse`).toHaveLength(1);
-      expect(entries[0].matcher, `${agent.file} matcher`).toBe('Bash|Edit|Write');
+      expect(entries[0].matcher, `${agent.file} matcher`).toBe('Bash|Edit|Write|NotebookEdit');
       const command = entries[0].hooks[0].command;
       // The physical path of ~/.claude/agents is resolved by the shell first: Node normalizes `..`
       // before following symlinks, so a plain `agents/../hooks` path would miss the guard.
@@ -264,17 +264,24 @@ describe('sdlc agent guard', () => {
     }
   });
 
-  it('requires the planner lock and limits the planner to work-item records', async () => {
+  it('limits the planner to its planning worktree and its own work-item records', async () => {
     const { main } = await fixtureRepository();
-    const record = join(main, '.docs', 'work-items', 'WI-0002', 'work-item.json');
-    const write = (path: string) => runGuard('planner', { tool_name: 'Write', tool_input: { file_path: path }, cwd: main });
-    expect((await write(record)).status).toBe(2);
-    await mkdir(join(main, '.git', 'sdlc-planner.lock'));
-    expect((await write(record)).status).toBe(0);
-    expect((await write(join(main, 'src', 'a.ts'))).status).toBe(2);
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0002-planning', planning]);
+    const items = (root: string, ...path: string[]) => join(root, '.docs', 'work-items', ...path);
+    const write = (path: string, cwd = planning) => runGuard('planner', { tool_name: 'Write', tool_input: { file_path: path }, cwd });
+    expect((await write(items(planning, 'WI-0002', 'work-item.json'))).status).toBe(0);
+    expect((await write(items(main, 'WI-0002', 'work-item.json'), main)).status, 'main checkout').toBe(2);
+    expect((await write(items(planning, 'WI-0003', 'work-item.json'))).status, 'another work item').toBe(2);
+    expect((await write(items(planning, 'WI-0002', 'strategy-review', 'x.md'))).status, 'strategy-review findings').toBe(2);
+    expect((await write(join(planning, 'src', 'a.ts'))).status, 'source file').toBe(2);
+    const bash = (command: string, cwd: string) => runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd });
     for (const command of ['git switch -c WI-0002-x', 'sdlc work-item start --work-item WI-0002', 'git worktree add ../x WI-0002-x']) {
-      expect((await runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd: main })).status, command).toBe(2);
+      expect((await bash(command, main)).status, command).toBe(2);
     }
+    expect((await bash('git worktree add -b WI-0004-planning ../planning-4', main)).status, 'planning worktree add').toBe(0);
+    expect((await bash('git commit -m plan', planning)).status, 'commit in planning worktree').toBe(0);
+    expect((await bash('git commit -m plan', main)).status, 'commit in main checkout').toBe(2);
   });
 
   it('lets the integrator edit only files with unresolved merge conflicts', async () => {
@@ -289,7 +296,10 @@ describe('sdlc agent guard', () => {
     const edit = (path: string) => runGuard('integrator', { tool_name: 'Edit', tool_input: { file_path: path }, cwd: worktree });
     expect((await edit(join(worktree, 'README.md'))).status).toBe(0);
     expect((await edit(join(worktree, 'other.txt'))).status).toBe(2);
-    expect((await runGuard('integrator', { tool_name: 'Bash', tool_input: { command: 'git merge --no-ff WI-0001-feature' }, cwd: main })).status).toBe(0);
+    const merge = () => runGuard('integrator', { tool_name: 'Bash', tool_input: { command: 'git merge --no-ff WI-0001-feature' }, cwd: main });
+    expect((await merge()).status, 'merge into master without the integrator lock').toBe(2);
+    await mkdir(join(main, '.git', 'sdlc-integrator.lock'));
+    expect((await merge()).status, 'merge into master with the integrator lock').toBe(0);
   });
 
   it('limits the steward to agent definitions, hooks, and process reviews in the sdlc repository', async () => {
