@@ -1895,14 +1895,15 @@ describe('discovery commands', () => {
     expect(errors.at(-1)).toBe('Duplicate --work-item option.');
   });
 
-  it('documents the work-item inventory and normalized task option forms in command help', async () => {
+  // SDLC-TEST-CASE: WI-0042-10000000_TC-HELP-USAGE
+  it('WI-0042-10000000_TC-HELP-USAGE documents the work-item inventory and normalized task option forms in command help', async () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
     await expect(main(['work-item', 'list', '--help'])).resolves.toBe(0);
     await expect(main(['task', 'list', '--help'])).resolves.toBe(0);
 
-    expect(output).toContain('Usage: sdlc work-item list [--work-item <work-item>] [--json]');
+    expect(output).toContain('Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]');
     expect(output).toContain('Usage: sdlc task list --work-item <work-item> [--json]');
   });
 
