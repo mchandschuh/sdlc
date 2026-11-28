@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0061
+taskUid: WI-0061-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0061-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review work-item start worktree flow
+objective: Independently review the WI-0061 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0061/work-item.json
+  - .docs/work-items/WI-0061/steps/WI-0061-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0061/steps/WI-0061-20000000-implementation.yaml
+  - src/core/work-item-start.ts
+  - src/git/git.ts
+  - schemas/sdlc-work-item-start/v2/sdlc-work-item-start.schema.json
+  - SKILL.md
+  informational: []
+dependsOn:
+- WI-0061-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0061/steps/WI-0061-30000000-review.yaml
+  commitSubject: 'WI-0061: review(work-item): inspect start worktree flow'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: npm
+    arguments:
+    - run
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0061
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the primary commit and compare-and-swap, the branch and worktree creation, rollback and preconditions, idempotence, the response schema, SKILL.md, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0061-20000000
+      result:
+        ref: WI-0061-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: Start makes exactly one primary commit (status active, created true) through commitToBranch with an expected parent, validates the record first, never switches or dirties the main checkout, and fails cleanly on a moved tip.
+      purpose: Verify the user-given design.
+      required: true
+      evidenceRefs:
+      - WI-0061-20000000#result/implementation
+    - id: CRIT-002
+      statement: The branch is created at the start commit and the worktree at the default path; the report and message direct work there and match the v2 schema.
+      purpose: Verify branch and worktree creation.
+      required: true
+      evidenceRefs:
+      - WI-0061-20000000#result/implementation
+    - id: CRIT-003
+      statement: Every refusal and every post-commit failure leaves the repository unchanged, restart is a no-op or a clear error, and no dependency or task-status behavior was added.
+      purpose: Verify no mutation on failure and scope.
+      required: true
+      evidenceRefs:
+      - WI-0061-20000000#result/implementation
+    - id: CRIT-004
+      statement: Every executable test case has exactly one marker, operational and inspection cases have verification entries, tests use only temporary repositories, SKILL.md is updated, the needed implementer-definition change is recorded for WI-0067, the WI-0058 positive control keeps its marker and asserts the primary start commit, the context branch, the worktree, and HEAD on master, and the gates pass.
+      purpose: Verify traceability, guidance, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0061-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0061-20000000#result/implementation
+      purpose: Inspect the start rewrite, the Git helper change, the schema, the tests, and SKILL.md.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0061/steps/WI-0061-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
