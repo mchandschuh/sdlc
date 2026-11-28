@@ -362,8 +362,13 @@ export function decide(role, input, agent) {
   return undefined;
 }
 
-/** Record a blocked call in the orchestrator event log, as evidence for the steward. Best effort. */
+/**
+ * Record a blocked call in the orchestrator event log, as evidence for the steward. Best effort.
+ * Only a real hook invocation is recorded: Claude Code always sends `session_id` and `hook_event_name`.
+ * Input without either comes from a test or a manual run, and must not add events to a live log.
+ */
 function logBlock(role, agent, input, reason) {
+  if (typeof input?.session_id !== 'string' && typeof input?.hook_event_name !== 'string') return;
   try {
     const cwd = typeof input?.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd();
     const target = repository(cwd);
