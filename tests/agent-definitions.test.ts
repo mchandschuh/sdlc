@@ -260,8 +260,13 @@ describe('sdlc agent guard', () => {
     for (const role of ['implementer', 'reviewer']) {
       const intoMaster = await runGuard(role, { tool_name: 'Bash', tool_input: { command: `cd ${main} && git merge --no-ff WI-0001-feature` }, cwd: worktree });
       expect(intoMaster.status, `${role} merge into master`).toBe(2);
-      const fromMaster = await runGuard(role, { tool_name: 'Bash', tool_input: { command: 'git merge --ff-only master' }, cwd: worktree });
-      expect(fromMaster.status, `${role} merge master into branch`).toBe(0);
+    }
+    // The implementer may still run a merge on its own branch (the definitions ask it to rebase instead);
+    // the reviewer never merges, rebases, or cherry-picks.
+    const bash = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: worktree });
+    expect((await bash('implementer', 'git merge --ff-only master')).status, 'implementer merge master into branch').toBe(0);
+    for (const command of ['git merge --ff-only master', 'git rebase master', 'git cherry-pick HEAD~1']) {
+      expect((await bash('reviewer', command)).status, `reviewer: ${command}`).toBe(2);
     }
   });
 
@@ -285,6 +290,30 @@ describe('sdlc agent guard', () => {
     expect((await bash('git commit -m scope', planning)).status, 'commit on planning branch').toBe(2);
     for (const command of ['git merge master', 'git rebase master', 'git reset --hard HEAD~1', 'git switch master', 'git checkout -- src/a.ts', 'sdlc work-item start --work-item WI-0001']) {
       expect((await bash(command)).status, command).toBe(2);
+    }
+  });
+
+  it('lets agents rebase their own branch onto master, but never with the stash, -i, or --exec', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0002-planning', planning]);
+    const bash = (role: string, command: string, cwd: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd });
+    for (const role of ['implementer', 'integrator']) {
+      expect((await bash(role, 'git rebase master', worktree)).status, `${role} rebase in worktree`).toBe(0);
+      expect((await bash(role, 'GIT_EDITOR=true git rebase --continue', worktree)).status, `${role} continue`).toBe(0);
+      expect((await bash(role, 'git rebase -Xpatience master', worktree)).status, `${role} strategy option`).toBe(0);
+      for (const command of ['git rebase --autostash master', 'git rebase -i master', 'git rebase --interactive master', 'git rebase --exec "yarn test" master', 'git rebase -x true master']) {
+        expect((await bash(role, command, worktree)).status, `${role}: ${command}`).toBe(2);
+      }
+    }
+    expect((await bash('implementer', 'git rebase WI-0001-feature', main)).status, 'implementer rebasing master').toBe(2);
+    expect((await bash('planner', 'git rebase master', planning)).status, 'planner in its planning worktree').toBe(2);
+    expect((await bash('planner', 'git merge master', planning)).status, 'planner merges master into its planning branch').toBe(0);
+    expect((await bash('planner', 'git rebase master', worktree)).status, 'planner on a context branch').toBe(2);
+    expect((await bash('planner', 'git rebase master', main)).status, 'planner in the main checkout').toBe(2);
+    expect((await bash('planner', 'git cherry-pick HEAD', planning)).status, 'planner cherry-pick').toBe(2);
+    for (const role of ['reviewer', 'steward', 'scope-request-reviewer', 'strategy-reviewer', 'read-only']) {
+      expect((await bash(role, 'git rebase master', worktree)).status, `${role} rebase`).toBe(2);
     }
   });
 

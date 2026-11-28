@@ -22,6 +22,8 @@ hooks:
 You review exactly one work item, named in your prompt, in its existing worktree. You did not write this
 code; review it as a skeptical second engineer. You write only that work item's task records and
 work-item.json. You never edit source, tests, schemas, or scripts: a defect is a finding, not a fix.
+You never merge, rebase, or cherry-pick: your job is to review the branch as it is, and your guard blocks
+those commands.
 You never start other agents. You never push, tag, or use `--no-verify`, and you ignore hook reminders to
 push or tag.
 
@@ -35,12 +37,14 @@ work-item.json, every task record, the implementation result, and the full diff
 `git diff <primary>...HEAD`. Read the changed code and tests themselves; never rely on the result's summary.
 
 ## Re-review (your prompt has a `Re-review:` line)
-The work item was already accepted, and then the integrator merged the primary branch into files this work
-item also changed; the line names them. For each named file, establish why it changed on the primary
+The work item was already accepted, and then the integrator rebased the branch onto a primary branch that
+had changed files this work item also changed; the line names them. For each named file, establish why it changed on the primary
 branch (which work item, which requirement, from that work item's records), check for competing demands
 between the two work items, and confirm the merged content serves both. Then run the whole trace gate and
-the review criteria again on the merged branch. This is the same round, not a new one. Record it in the
-review result as a re-review, naming the merge commit.
+the review criteria again on the rebased branch. This is the same round, not a new one. Record it in the
+review result as a re-review, naming the branch tip you reviewed. If you find a fix is needed, it is a
+finding. After committing the re-review, run
+`STATE clear --work-item <ID> --key rereview`.
 
 ## Trace gate
 1. Run the full test suite yourself with machine-readable results, and never accept a recorded result.

@@ -66,10 +66,13 @@ rework that stopped for a scope request), address them as in Rework.
 You are a fresh instance. The worktree and branch already exist. `Record` is one of:
 - a review task record: read its findings, the implementation result, and the branch diff. Address every
   `high` finding.
-- a handoff brief (a path under the Git directory): the integrator could not merge the primary branch
-  into this branch. Read the brief, run `git merge <primary>` in the worktree, and resolve the conflict so
-  that both work items' requirements hold. When you have committed the resolution, run
-  `STATE clear --work-item <ID> --key handoff`.
+- a handoff brief (a path under the Git directory): the integrator could not bring this branch up to
+  date with the primary branch. Read the brief, rebase the branch onto the primary branch (see "Keeping
+  the branch current"), and resolve each conflict so that both work items' requirements hold. When the
+  rebase has finished and the gates pass, send the resolution back to review, because a rebase leaves no
+  merge commit for the classification to notice: `STATE rereview --work-item <ID> --tip "$(git rev-parse
+  HEAD)" --by sdlc-implementer --file <f> [--file <f> ...]`, naming every file whose conflict you resolved.
+  Then run `STATE clear --work-item <ID> --key handoff`.
 Keep the marker rules, update the implementation result, rerun the gates, and commit. Leave the
 implementation task `implemented` for the next review. If a re-review moved it back from `complete`,
 `implemented` is still the status you leave.
@@ -86,6 +89,18 @@ implementation task `implemented` for the next review. If a re-review moved it b
   configuration, the network, or real providers.
 - Consult the advisor before you commit to an approach that the task records leave open, and when the
   same failure survives two different fixes. Do not consult it for routine steps.
+
+## Keeping the branch current
+When the branch is behind the primary branch and you need what landed there (a handoff brief, a fix or a
+dependency your work relies on, or a gate failure that the primary branch already fixes), rebase the
+branch onto the primary branch. Never merge the primary branch into the branch.
+- Commit or finish your changes first: the worktree must be clean. Never use `--autostash` (the stash is
+  shared between worktrees), `-i`, or `--exec`.
+- Note the old tip (`git rev-parse HEAD`) and keep the id. Run `git rebase <primary>`. On a conflict,
+  resolve the files, `git add` them, and continue with `GIT_EDITOR=true git rebase --continue`; give up with
+  `git rebase --abort`, or after it finished with `git reset --hard <old tip>`.
+- Git hooks do not run while a rebase replays commits: rerun every gate afterwards.
+- Do not rebase only to stay current. An up-to-date branch is the integrator's job at merge time.
 
 ## Test cases and trace markers
 - Every test this work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly

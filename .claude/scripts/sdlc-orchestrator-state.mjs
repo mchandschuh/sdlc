@@ -23,7 +23,10 @@
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
-//   clear    --work-item <ID> --key <planning|handoff|scope|needs-user|all>
+//   rereview --work-item <ID> --tip <sha> --by <agent> --file <path> [--file <path> ...]
+//            The integrator rebased a reviewed branch onto a primary branch that changed these files too.
+//            Sends the item back to review until a review commit exists on top of <sha>.
+//   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|all>
 //
 //   scope-request --work-item <ID> --task <taskUid> --path <p> [--path <p> ...] --reason <text> --by <agent>
 //                 [--primary <branch>]
@@ -58,7 +61,7 @@ import {
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested'];
 const SCOPE_DECISIONS = ['approved', 'rejected'];
-const REPEATABLE = new Set(['path']);
+const REPEATABLE = new Set(['path', 'file']);
 
 class UsageError extends Error {}
 
@@ -226,7 +229,7 @@ const commands = {
   clear(root, options) {
     const id = workItem(options);
     const key = required(options, 'key');
-    const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], 'needs-user': ['needsUser'], all: null };
+    const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], rereview: ['reReview'], 'needs-user': ['needsUser'], all: null };
     if (!(key in keys)) throw new UsageError(`--key must be one of ${Object.keys(keys).join(', ')}`);
     const state = updateItemState(root, id, (current) => {
       if (keys[key] === null) return {};
@@ -237,6 +240,18 @@ const commands = {
     if (key === 'handoff' || key === 'all') rmSync(join(stateDirectory(root), 'handoffs', `${id}.md`), { force: true });
     logEvent(root, { type: 'clear', workItemId: id, key });
     print({ cleared: key, state, path: itemStatePath(root, id) });
+  },
+
+  rereview(root, options) {
+    const id = workItem(options);
+    const tip = required(options, 'tip');
+    if (!/^[0-9a-f]{7,64}$/u.test(tip)) throw new UsageError('--tip must be a commit id');
+    const files = options.file ?? [];
+    if (files.length === 0) throw new UsageError('missing --file; name every file both the primary branch and the work item changed');
+    const reReview = { tip, files, by: required(options, 'by'), at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, reReview }));
+    logEvent(root, { type: 'rereview', workItemId: id, ...reReview });
+    print(reReview);
   },
 
   'scope-request'(root, options) {

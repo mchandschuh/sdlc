@@ -634,10 +634,38 @@ git status --short --branch
 ```
 
 Merge only after the implementation, review, and validation gates pass. Switch
-to the declared primary branch before merging. Release tags belong only on the
-primary branch, and remote push is conditional on the configured remotes and
-passing primary-branch release checks. Do not tag or publish from a context
-branch.
+to the declared primary branch before merging. Every landing on the primary
+branch, of a context branch or a planning branch, is `git merge --no-ff
+<branch>`. Never fast-forward the primary branch: a merge commit records each
+landing.
+
+Bring a **context branch** that is behind the primary branch up to date by
+rebasing it onto the primary branch in its own worktree (`git rebase
+<primary>`). Never merge the primary branch into a context branch.
+- Start from a clean worktree. Do not use `--autostash` (the stash is shared
+  between worktrees), `-i`, or `--exec`; the agent guard blocks all three.
+- Note the old tip (`git rev-parse HEAD`) first. Resolve conflicts, `git add`
+  the files, and continue with `GIT_EDITOR=true git rebase --continue`. Give up
+  with `git rebase --abort`, or after the rebase has finished with
+  `git reset --hard <old tip>`.
+- Git hooks do not run while a rebase replays commits, so run every gate after
+  a rebase.
+- When the primary branch changed files that an already reviewed work item also
+  changes, the review has to be repeated after the rebase.
+
+**Planning branches are never rebased.** A strategy-review round names the
+planning commit it accepted, and `work-item.json` records the commit planning
+was based on. To bring a planning branch up to date, merge the primary branch
+into it (`git merge <primary>`); the planner then replaces its planning commit.
+
+Only implementers (rebasing their context branch), planners (merging the
+primary branch into their planning branch), and the integrator change branch
+history. Reviewers, including the strategy and scope-request reviewers, never
+merge, rebase, or cherry-pick: they review and commit only their own records.
+
+Release tags belong only on the primary branch, and remote push is conditional
+on the configured remotes and passing primary-branch release checks. Do not tag
+or publish from a context branch.
 
 ## 8. Validation and review
 

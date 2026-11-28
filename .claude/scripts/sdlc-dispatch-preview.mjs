@@ -136,6 +136,21 @@ function reviewHistory(order, implementationCommits, reviewCommits) {
   return { rounds, reviewedAfterImplementation: last === 'review', lastReview };
 }
 
+/**
+ * Files a re-review must cover. Branches are brought up to date by rebasing, which leaves no merge commit,
+ * so the integrator records the shared files and the rebased tip in the item state; the request stands
+ * until a review commit exists on top of that tip. Merges of the primary branch into the branch (the older
+ * practice) are still detected from the history.
+ */
+function reReviewFiles(root, primary, branch, lastReview, request, reviewCommits) {
+  if (request?.tip && Array.isArray(request.files) && request.files.length > 0) {
+    const onBranch = git(root, ['merge-base', '--is-ancestor', request.tip, branch]) !== undefined;
+    const reviewedSince = onBranch && lines(git(root, ['rev-list', `${request.tip}..${branch}`])).some((sha) => reviewCommits.has(sha));
+    if (!reviewedSince) return [...request.files].sort();
+  }
+  return lastReview ? mergedOverlap(root, primary, branch, lastReview) : [];
+}
+
 /** Files this work item changed on its branch that a later merge of the primary branch also changed. */
 function mergedOverlap(root, primary, branch, lastReview) {
   const merges = lines(git(root, ['rev-list', '--merges', `${lastReview}..${branch}`]));
@@ -178,9 +193,9 @@ function classifyBranch(root, primary, workItemId, record, branch, state, config
     return { stage: 'rework', round: rounds + 1, record: review.path, reason: `review round ${rounds} requested changes` };
   }
   if (workItem?.status === 'complete') {
-    const shared = lastReview ? mergedOverlap(root, primary, branch, lastReview) : [];
+    const shared = reReviewFiles(root, primary, branch, lastReview, state.reReview, reviewCommits);
     if (shared.length > 0) {
-      return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason: 'the primary branch was merged into files this work item changed after its last review' };
+      return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason: 'the primary branch changed files this work item also changed after its last review' };
     }
     return { stage: 'integrate', reason: 'work item is complete on its context branch' };
   }
@@ -353,7 +368,7 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
 function buildPrompt(root, primary, item) {
   const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
   if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
-  if (item.reReview) prompt.push(`Re-review: the primary branch was merged into ${item.sharedFiles.join(', ')}`);
+  if (item.reReview) prompt.push(`Re-review: the primary branch also changed ${item.sharedFiles.join(', ')}`);
   if (item.stage.startsWith('plan') || item.stage === 'strategy-review') prompt.push(`Planning branch: ${planningBranch(item.workItemId)}`);
   if (item.commit) prompt.push(`Commit: ${item.commit}`);
   if (item.record) prompt.push(`Record: ${item.record}`);
