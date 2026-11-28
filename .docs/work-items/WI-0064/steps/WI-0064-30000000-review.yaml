@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0064
+taskUid: WI-0064-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0064-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review dependency-aware work-item next
+objective: Independently review the WI-0064 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0064/work-item.json
+    - .docs/work-items/WI-0064/steps/WI-0064-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0064/steps/WI-0064-20000000-implementation.yaml
+    - src/cli/commands/work-item/next.command.ts
+    - src/core/work-item-dependencies.ts
+    - SKILL.md
+  informational:
+    - schemas/sdlc-cli-work-item-next/v1/sdlc-cli-work-item-next.schema.json
+dependsOn:
+  - WI-0064-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0064/steps/WI-0064-30000000-review.yaml
+  commitSubject: "WI-0064: review(work-item): inspect dependency-aware next"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0064
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the dependency-gated selection, the blocker report and exit codes, unchanged selection for dependency-free items, the v2 schema, SKILL.md, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0064-20000000
+      result:
+        ref: WI-0064-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: An item is selected only when every direct dependency returned by declaredDependencies is discovered as `complete`; missing, request-only, unreadable, self, and cyclic dependencies block; selection terminates; discovery order is unchanged.
+        purpose: Verify the selection rule.
+        required: true
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+      - id: CRIT-002
+        statement: Skipped items and their blockers are reported in JSON and human output, only for items before the selection, blockers never enter findings or change the exit code, and the nothing-ready message differs from the no-incomplete message.
+        purpose: Verify blocker reporting.
+        required: true
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+      - id: CRIT-003
+        statement: Request-only and dependency-free items select as before, the command is read-only, the v2 schema is closed and passes schema-validate, this work item does not change v1, and discovery, list output, work-item-dependencies.ts, validation, start, and task dependency code are unchanged.
+        purpose: Verify compatibility and scope.
+        required: true
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+      - id: CRIT-004
+        statement: Every executable test case has exactly one marker, operational and inspection cases have verification entries, tests use only temporary repositories, SKILL.md is updated, the schema gate gains no failure against the baseline, and the gates pass.
+        purpose: Verify traceability, guidance, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0064-20000000#result/implementation
+        purpose: Inspect the selection module, the command, the schema, the tests, and SKILL.md.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0064/steps/WI-0064-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

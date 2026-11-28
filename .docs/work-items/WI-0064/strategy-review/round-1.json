@@ -1,0 +1,87 @@
+{
+  "workItemId": "WI-0064",
+  "round": 1,
+  "commit": "bb4d57b7035bcc9618a573a9bc7f7b142f0bae74",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0064-10000000_TC-HUMAN-OUTPUT (WI-0064_REQ_002_AC_002)",
+      "problem": "Run 3 proves the distinct nothing-ready message only by 'the output does not contain `No incomplete work item found.` and contains a line ... (contains `dependenc`)'. The per-item skipped line required in the same run (it must contain WI-0001, WI-0009, and `missing`) will naturally read like 'WI-0001 waits on dependency WI-0009 (missing)', so it alone satisfies 'contains `dependenc`'. An implementation that prints the skipped lines and no nothing-ready message at all (printing nothing in place of `No incomplete work item found.`) passes run 3 while violating the AC clause 'prints a message stating that every remaining work item is waiting on dependencies'. The pass criteria also never pin 'one line per skipped item': extra lines per item are not rejected.",
+      "fix": "In TC-HUMAN-OUTPUT passCriteria, require for run 3 that the output has exactly two lines: the first is the skipped line for WI-0001 (contains WI-0001, WI-0009, `missing`), and the last line is a separate nothing-ready line that does not contain `WI-0001` or `WI-0009`, does not start with `Next work item:`, is not `No incomplete work item found.`, and contains `dependenc`. For runs 1 and 2, require that the number of output lines equals the number of skipped items plus one (run 1: 2 lines; run 2: 3 lines), with the `Next work item:` line last."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0064-10000000_TC-SKILL-GUIDANCE (WI-0064_REQ_005_AC_001)",
+      "problem": "Step 2 searches SKILL.md for `does not consult`, but the current sentence wraps across lines 383-384 ('`work-item next` does' / 'not consult work-item `dependsOn`'), so `grep -c 'does not consult' SKILL.md` already prints 0 today. The search cannot detect the obsolete sentence; the same wrap affects 'do / not enforce dependency completion'. Step 1's reading still covers the criterion, so this is advisory.",
+      "fix": "Change step 2 to search whitespace-normalized text, for example `tr -s ' \\n' ' ' < SKILL.md | grep -c 'does not consult'` (expect 0) and the same normalization for `do not enforce dependency completion` and `no \\`work-item linearize\\` command` (expect at least 1 each), and state the expected counts in passCriteria."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0064-10000000_TC-RESPONSE-SCHEMA-V2",
+      "problem": "The target names `validateAgainstSchema of src/core/work-item-validation.ts with schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json`. validateAgainstSchema(schemaPath, value, schemaRoot) passes `join(schemaRoot, 'schemas')` as the registry root and resolves schemaPath inside it, so its argument is relative to schemas/ (existing callers pass constants such as the list-response schema path without the `schemas/` prefix). Passing the cited path literally would look up schemas/schemas/... and every positive control would fail.",
+      "fix": "State in the target that the argument is `sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json` (relative to schemas/), as tests/work-item-list-filter.test.ts does for the list schema."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0064-10000000_TC-HUMAN-OUTPUT, WI-0064-10000000_TC-EXIT-CODES, WI-0064-10000000_TC-READ-ONLY, WI-0064-10000000_TC-RESPONSE-SCHEMA-V2",
+      "problem": "These cases run on 'the SKIPPED-REPORT run-1 repository', 'the SELF-AND-CYCLE run-2 repository', 'the SELECT-AFTER-DEPENDENCY repository', or validate 'the JSON responses of' other cases. FIX-NEXT-REPO says setup is per test, but the wording can be read as reusing another test's repository or captured output, which would make a case depend on another test's side effects and run order.",
+      "fix": "Add to FIX-NEXT-REPO that the named repository shapes are produced by shared builder functions in tests/work-item-next.test.ts, and that each case builds its own fresh repository and computes its own responses; reword the steps to 'a fresh repository built like ...'."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0064-10000000_TC-READ-ONLY (WI-0064_REQ_003_AC_002)",
+      "problem": "The snapshot excludes .git and uses `git for-each-ref`, which lists refs/heads and other refs but not HEAD. A change to HEAD (for example a symbolic switch) would not be detected, and limitations is empty.",
+      "fix": "Add `git symbolic-ref HEAD` and `git rev-parse HEAD` output to the snapshot, or record in limitations that HEAD and .git internals other than refs are not compared."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0064-10000000_TC-NOT-COMPLETE-STATUSES (WI-0064_REQ_001_AC_002)",
+      "problem": "The unreadable-record variant uses invalid JSON. A dependency whose work-item.json parses and says `status: \"complete\"` but is rejected by discoverWorkItems (for example a workItemId that does not match its directory, or no title) is not 'discovered' with status complete, so by the AC it must block. An implementation that reads dependency status straight from the file, as .claude/scripts/sdlc-dispatch-preview.mjs does, would treat it as complete and pass every listed variant.",
+      "fix": "Add a variant where WI-0002's work-item.json is valid JSON with status `complete` but workItemId `WI-0099`; pass criteria: WI-0001 is skipped with blockedBy `[{workItemId: \"WI-0002\", status: null}]` and findings contain the discovery finding for WI-0002."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0064-10000000_TC-RESPONSE-SCHEMA-V2 (WI-0064_REQ_004_AC_001)",
+      "problem": "The AC says every JSON response validates, but the positive controls include no response with non-empty `findings` and none from a self/cycle repository.",
+      "fix": "Add the EXIT-CODES run-2 response (non-empty findings) and the SELF-AND-CYCLE run-2 response to the validated real responses."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0064-10000000_TC-UNCHANGED-SELECTION (WI-0064_REQ_003)",
+      "problem": "The request says items without dependsOn 'behave as today', but no case pins the human output for a dependency-free selection; TC-HUMAN-OUTPUT only checks that the last line starts with `Next work item: <id>`.",
+      "fix": "In one UNCHANGED-SELECTION variant, also run without --json and require the output to be exactly one line, `Next work item: WI-0002  <status>  <title>` (two spaces between fields, as next.command.ts prints today)."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-5", "SR-7", "SR-8"],
+    "2": ["SR-6"],
+    "3": "pass",
+    "4": ["SR-3"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-4"]
+  },
+  "unverified": [
+    "The test suite, the build, and schema-validate were not run in this review; the planner's recorded results (376 passed, 48 PASS / 19 FAIL with an empty HOME) were not reproduced.",
+    "Did not inspect the config-json resolver to confirm that HOME, XDG_CONFIG_HOME, and SDLC_CONFIG are the only user-configuration inputs commandContext reads; FIX-NEXT-REPO isolates those three.",
+    "Did not check whether WI-0058-10000000_TC-READ-ONLY-VALID in tests/cli-parse-failure.test.ts stays green after the change; the planner's claim (schema id matched by prefix, exit 1 on findings) matches the code read."
+  ]
+}
