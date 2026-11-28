@@ -4,7 +4,7 @@ taskUid: WI-0042-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement work-item list filtering, sorting, and limiting
 objective: Add --status, --search, --sort, and --limit to sdlc work-item list, apply them after the --work-item selector in filter, sort, limit order, report an unknown --work-item, and implement every WI-0042 test case.
 references:
@@ -71,7 +71,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -160,7 +160,7 @@ task:
           - WI-0042-10000000#test-case/WI-0042-10000000_TC-JSON-CONTRACT
           - WI-0042-10000000#test-case/WI-0042-10000000_TC-UNFILTERED-REGRESSION
           - WI-0042-10000000#test-case/WI-0042-10000000_TC-HELP-USAGE
-          - WI-0042-10000000#test-case/WI-0042-10000000_TC-QUALITY-GATES
+          - WI-0042-10000000#test-case/WI-0042-10000000_TC-QUALITY-GATES-RUN
     ownedPaths:
       - src/cli/commands/work-item/list.command.ts
       - src/core/discovery.ts
@@ -181,4 +181,161 @@ task:
       - "Report `Work item not found: <id>` as a finding with exit code 1 when a well-formed --work-item has no directory; keep discovery findings and the plain and JSON output formats unchanged."
       - "Implement every WI-0042 test case with an `// SDLC-TEST-CASE: <canonical id>` marker that copies the canonical test-case identifier (for example `// SDLC-TEST-CASE: WI-0042-10000000_TC-SORT-THEN-LIMIT`), using the FIX-LIST-REPO temporary repository."
       - Run yarn typecheck, yarn build, npm run test, and work-item validate for WI-0042.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item list` accepts repeatable --status, --search, --sort, and --limit alongside --work-item. Option values are validated before discovery or output; the --work-item, --status, and --search filters apply first, then the numeric-aware identifier sort, then the limit. A well-formed --work-item without a work-item directory adds the finding `Work item not found: <id>` and exits 1. The cli-work-item-list/v1 contract and the plain line format are unchanged."
+      changes:
+        - id: WI-0042-20000000_CHANGE-001
+          type: production-code
+          summary: "Added src/core/work-item-list-filter.ts. parseWorkItemListOptions validates the raw values: duplicate --work-item, --limit, --search, or --sort is rejected as `Duplicate <option> option.`; a non-string value (for example --no-limit) is rejected; --work-item must match the work-item identifier pattern; --limit must be all digits and at least 1; each --status must be a work-item v3 status or written, and the error names the value and every accepted value; --search must be non-empty; --sort must be exactly asc or desc. applyWorkItemListOptions filters by --work-item, --status (values are alternatives), and --search, then sorts by identifier with localeCompare numeric order (reversed for desc), then slices to --limit. --search reads every regular file under .docs/work-items/<id>/ recursively as UTF-8 and matches a literal, case-sensitive substring. Discovery findings are kept unchanged."
+          objectiveRefs: [WI-0042-20000000_OBJ-001, WI-0042-20000000_OBJ-002, WI-0042-20000000_OBJ-003, WI-0042-20000000_OBJ-004, WI-0042-20000000_OBJ-005]
+          paths: [src/core/work-item-list-filter.ts]
+        - id: WI-0042-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/list.command.ts declares --status, --search, --sort, and --limit as string options, updates the usage line to `Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]`, validates the options before resolving the repository, and prints the filtered report in the existing JSON and plain formats."
+          objectiveRefs: [WI-0042-20000000_OBJ-005, WI-0042-20000000_OBJ-006]
+          paths: [src/cli/commands/work-item/list.command.ts]
+        - id: WI-0042-20000000_CHANGE-003
+          type: schema
+          summary: The items description of schemas/sdlc-cli-work-item-list/v1 now says items are in numeric-aware identifier order, ascending unless descending order is requested. No property, constraint, or version changed.
+          objectiveRefs: [WI-0042-20000000_OBJ-006]
+          paths: [schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json]
+        - id: WI-0042-20000000_CHANGE-004
+          type: test-code
+          summary: Added tests/work-item-list-filter.test.ts with the FIX-LIST-REPO temporary repository generated in code and one SDLC-TEST-CASE-marked test for each of 15 test cases. Updated the existing help test in tests/cli.test.ts to assert the new usage line; it now carries the TC-HELP-USAGE marker and id. No test reads the repository's own .docs/work-items data.
+          objectiveRefs: [WI-0042-20000000_OBJ-001, WI-0042-20000000_OBJ-002, WI-0042-20000000_OBJ-003, WI-0042-20000000_OBJ-004, WI-0042-20000000_OBJ-005, WI-0042-20000000_OBJ-006]
+          paths: [tests/work-item-list-filter.test.ts, tests/cli.test.ts]
+        - id: WI-0042-20000000_CHANGE-005
+          type: documentation
+          summary: "Review rework for WI-0042-30000000_FIND-001: the strategy case WI-0042-10000000_TC-QUALITY-GATES was typed executable although the gates are proven by running commands, and its marked test checked commit scope and package scripts instead of the gates. The case is replaced in the test-strategy record by WI-0042-10000000_TC-QUALITY-GATES-RUN, which keeps the title, type, steps, expected outcome, pass criteria, and evidence tier and changes procedure.executionMode to operational (as WI-0057 did for its quality-gate case), and COV-006 and minimumRequiredTestCaseRefs name the new id; the marked test and its SDLC-TEST-CASE line are removed from tests/work-item-list-filter.test.ts and its testImplementations entry is removed. A new id is used because the pre-commit trace check reports REQUIRED_MARKER_REMOVED when the only marker of a required case is removed while the case remains defined, whatever its executionMode (WI-0042-30000000_FIND-002). The strategy record's task.status and result.status are unchanged."
+          objectiveRefs: [WI-0042-20000000_OBJ-006]
+          paths: [.docs/work-items/WI-0042/steps/WI-0042-10000000-test-strategy.yaml, tests/work-item-list-filter.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-LIMIT-BOUNDARIES
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-LIMIT-BOUNDARIES caps results at --limit including boundary values"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-LIMIT-BOUNDARIES"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-LIMIT-INVALID
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-LIMIT-INVALID rejects zero, negative, non-integer, and repeated --limit values"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-LIMIT-INVALID"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-SELECTION
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-STATUS-SELECTION selects items by one or more --status values including written"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-STATUS-SELECTION"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-UNKNOWN
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-STATUS-UNKNOWN rejects unknown --status values"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-STATUS-UNKNOWN"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-NO-MATCH
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-STATUS-NO-MATCH returns an empty list for a valid status no item has"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-STATUS-NO-MATCH"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-CONTENT
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-SEARCH-CONTENT matches literal content in any file under the work-item directory"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-SEARCH-CONTENT"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-NO-MATCH
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-SEARCH-NO-MATCH returns an empty list when --search matches nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-SEARCH-NO-MATCH"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-INVALID
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-SEARCH-INVALID rejects empty and repeated --search values"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-SEARCH-INVALID"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-ORDER
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-SORT-ORDER orders items ascending by default and on asc, reversed on desc"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-SORT-ORDER"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-THEN-LIMIT
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-SORT-THEN-LIMIT applies --sort before --limit"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-SORT-THEN-LIMIT"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-INVALID
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-SORT-INVALID rejects unsupported and repeated --sort values"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-SORT-INVALID"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-FILTER-COMBINATIONS
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-FILTER-COMBINATIONS combines selector, status, search, sort, and limit"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-FILTER-COMBINATIONS"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-WORK-ITEM-UNKNOWN
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-WORK-ITEM-UNKNOWN reports unknown, malformed, and repeated --work-item selectors"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-WORK-ITEM-UNKNOWN"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-JSON-CONTRACT
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-JSON-CONTRACT keeps filtered JSON output conformant with cli-work-item-list/v1"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-JSON-CONTRACT"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-UNFILTERED-REGRESSION
+          path: tests/work-item-list-filter.test.ts
+          selector: "WI-0042-10000000_TC-UNFILTERED-REGRESSION keeps unfiltered listing, discovery findings, and read-only behavior unchanged"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-UNFILTERED-REGRESSION"
+        - testCaseRef: WI-0042-10000000#test-case/WI-0042-10000000_TC-HELP-USAGE
+          path: tests/cli.test.ts
+          selector: "WI-0042-10000000_TC-HELP-USAGE documents the work-item inventory and normalized task option forms in command help"
+          traceMarker: "SDLC-TEST-CASE: WI-0042-10000000_TC-HELP-USAGE"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0042-20000000_OBJ-001, WI-0042-20000000_OBJ-002, WI-0042-20000000_OBJ-003, WI-0042-20000000_OBJ-004, WI-0042-20000000_OBJ-005, WI-0042-20000000_OBJ-006]
+      tests:
+        - id: WI-0042-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-LIMIT-BOUNDARIES
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-SELECTION
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-UNKNOWN
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-NO-MATCH
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-CONTENT
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-NO-MATCH
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-ORDER
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-THEN-LIMIT
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-FILTER-COMBINATIONS
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-WORK-ITEM-UNKNOWN
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-JSON-CONTRACT
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-UNFILTERED-REGRESSION
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-HELP-USAGE
+          target: tests/work-item-list-filter.test.ts and the WI-0042 help test in tests/cli.test.ts, run before the production change
+          command: npx vitest run tests/work-item-list-filter.test.ts tests/cli.test.ts -t WI-0042 with src/ and the schema unchanged from 69ee760
+          status: passed
+          result: "Fail-without-change check passed: 13 of 16 tests failed before the production change (TC-LIMIT-BOUNDARIES, TC-STATUS-SELECTION, TC-STATUS-UNKNOWN, TC-STATUS-NO-MATCH, TC-SEARCH-CONTENT, TC-SEARCH-NO-MATCH, TC-SORT-ORDER, TC-SORT-THEN-LIMIT, TC-FILTER-COMBINATIONS, TC-WORK-ITEM-UNKNOWN, TC-JSON-CONTRACT, TC-UNFILTERED-REGRESSION, TC-HELP-USAGE). Three passed either way, as expected: TC-LIMIT-INVALID, TC-SEARCH-INVALID, and TC-SORT-INVALID, because strict yargs already rejected the then-unknown options with exit 1, an error naming the option, and empty stdout. After the change all 16 passed. The original run also included a seventeenth marked test for the former TC-QUALITY-GATES case, which passed either way; review rework removed it (CHANGE-005) and changed no other test."
+        - id: WI-0042-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-LIMIT-BOUNDARIES
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-LIMIT-INVALID
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-SELECTION
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-UNKNOWN
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-STATUS-NO-MATCH
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-CONTENT
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-NO-MATCH
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SEARCH-INVALID
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-ORDER
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-THEN-LIMIT
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-SORT-INVALID
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-FILTER-COMBINATIONS
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-WORK-ITEM-UNKNOWN
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-JSON-CONTRACT
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-UNFILTERED-REGRESSION
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-HELP-USAGE
+          target: Repository gates in the WI-0042 worktree after the final edit
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0042 --json
+          status: passed
+          result: "Rerun after the review rework (CHANGE-005): yarn typecheck and yarn build exited 0; npm run test exited 0 with 17 files and 348 tests, 347 passed and 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which runs only when SDLC_TEST_WITHOUT_LIVE_DATA=1 and is unchanged from master); a verbose run of the WI-0042 tests showed the 16 marked tests passing; work-item validate --work-item WI-0042 exited 0 and reported valid with no findings and no pending references; sdlc hook precommit testCase reported no findings for the staged rework commit. The first-round run had 349 tests (348 passed, 1 skipped) including the removed seventeenth test."
+        - id: WI-0042-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0042-10000000#test-case/WI-0042-10000000_TC-QUALITY-GATES-RUN
+          target: Repository quality commands and WI-0042 self-validation in the WI-0042 worktree after the final edit of the review rework
+          command: yarn typecheck; yarn build; npm run test; node ./bin/cli.js work-item validate --work-item WI-0042 --json
+          status: passed
+          result: "Each of the four commands ran separately and exited 0: yarn typecheck 0, yarn build 0, npm run test 0 (17 files, 347 passed, 1 skipped), and work-item validate --work-item WI-0042 0 with valid true and no findings. This is the operational evidence for TC-QUALITY-GATES-RUN; no source marker is expected for it."
+    limitations:
+      - The invalid-value cases for --limit, --search, and --sort also passed before the change, because yargs strict mode rejected the then-unknown options; they prove the new validation, not a behavior difference.
+      - --search reads each file as UTF-8 and does not follow symbolic links; binary content is not part of the fixture.
+      - Discovery findings for other work-item directories are still reported, with exit code 1, when filters or --work-item exclude those directories, as before the change.
+      - The quality-gate case is proven only by running the commands (EXEC-003), so it has no test and no marker. Its former id WI-0042-10000000_TC-QUALITY-GATES was retired at the reviewer's direction (WI-0042-30000000_FIND-001) and replaced by WI-0042-10000000_TC-QUALITY-GATES-RUN, because the pre-commit trace check blocks retyping a required case whose marker is removed (WI-0042-30000000_FIND-002, outside this work item).
+      - The fail-without-change check was not rerun for the review rework; the rework removed one test and changed no remaining test or production file, so the first-round result for the 16 remaining tests stands.
+      - The first step of the planned steps, moving the request-only listing test off the live WI-0042 record, was already satisfied on master (fd38596, then WI-0056); that test uses a temporary WI-0099 fixture and was not changed.
+      - Evidence is unit, CLI-audit, and integration tier in temporary repositories; it does not prove behavior on other platforms or remote publication.

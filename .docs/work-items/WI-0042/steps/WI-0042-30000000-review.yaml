@@ -4,7 +4,7 @@ taskUid: WI-0042-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0042-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review work-item list filtering, sorting, and limiting
 objective: Independently review the WI-0042 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,234 @@ task:
         ref: .docs/work-items/WI-0042/steps/WI-0042-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 2. The rework in 91e04c8 resolves the only required finding: the former TC-QUALITY-GATES case is replaced by the operational case TC-QUALITY-GATES-RUN, the marked test that could not observe the gates is gone, and no other test or production file changed. The list behaviour still meets every requirement, and the 16 executable test cases each have one implementation entry, one marker, and a passing test that fails when its behaviour is broken. The operational gate case was reproduced: yarn typecheck, yarn build, npm run test, and work-item validate exit 0. No required finding remains. The repository's schema-validate gate exits 1, but it fails on the same 19 schemas on master, the schema this work item changed passes, and it is filed as WI-0071 (FIND-008). The rework commit edited the strategy record outside the implementation task's owned paths at the round-1 reviewer's direction (FIND-009, not pursued)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Unchanged since round 1: src/core/work-item-list-filter.ts and list.command.ts are byte-identical between aac0e8f and 91e04c8. parseWorkItemListOptions runs before the repository is resolved or anything is printed; duplicate single-valued options, a non-digit or zero --limit, an unknown --status (the error lists every accepted value), an empty --search, a --sort other than asc or desc, and a malformed --work-item are each errors. In the round-2 mutation spot-check, accepting --limit 0 failed TC-LIMIT-INVALID. TC-LIMIT-INVALID, TC-STATUS-UNKNOWN, TC-SEARCH-INVALID, TC-SORT-INVALID, and TC-WORK-ITEM-UNKNOWN passed in the full run."
+        evidenceRefs:
+          - WI-0042-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0042-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "applyWorkItemListOptions filters by --work-item, --status, and --search, sorts with numeric localeCompare (reversed for desc), then slices to --limit. Round-2 mutations in a temporary export: moving the slice before the sort failed TC-SORT-THEN-LIMIT and TC-FILTER-COMBINATIONS; ignoring --status failed TC-STATUS-SELECTION, TC-STATUS-NO-MATCH, TC-FILTER-COMBINATIONS, and TC-UNFILTERED-REGRESSION; a case-insensitive search and a non-recursive search each failed TC-SEARCH-CONTENT. Search reads every regular file under the work-item directory with String.prototype.includes, so regular-expression characters are literal."
+        evidenceRefs:
+          - WI-0042-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "A well-formed --work-item without a directory adds `Work item not found: <id>` and the handler returns 1 for any finding; removing that finding failed TC-WORK-ITEM-UNKNOWN. An excluded known work item, a search without matches, and an unused status are empty successes in the tests. TC-JSON-CONTRACT validates five filtered shapes against cli-work-item-list/v1, whose diff changes only the items description. TC-UNFILTERED-REGRESSION compares unfiltered output with discovery and snapshots file bytes and Git status around every run. Round 1's byte-identical comparison of default output against the merge base still applies because no production file changed in the rework."
+        evidenceRefs:
+          - WI-0042-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0042-30000000_FIND-006"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "The trace is complete. 18 acceptance criteria map through the strategy's INPUT-AC entries and COV-001 to COV-006 to 17 test cases. Each of the 16 executable cases has exactly one testImplementations entry and exactly one marker in HEAD, directly above a test whose title contains the id, at the recorded path and selector, and each passed in the reviewer's run. TC-QUALITY-GATES-RUN is operational, has no marker or implementation entry, and its verification entry EXEC-003 was reproduced. No marker is orphaned, duplicated, or undefined; the retired id TC-QUALITY-GATES appears only in prose. Every test the diff adds (15) or modifies (1) is marked. No forbiddenFileWrites path is in the diff. The added case is justified by FIND-001, in scope, and covered by COV-006. One ownership deviation is recorded as FIND-009."
+        evidenceRefs:
+          - WI-0042-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0042-30000000_FIND-001"
+          - "#finding/WI-0042-30000000_FIND-002"
+          - "#finding/WI-0042-30000000_FIND-003"
+          - "#finding/WI-0042-30000000_FIND-004"
+          - "#finding/WI-0042-30000000_FIND-007"
+          - "#finding/WI-0042-30000000_FIND-008"
+          - "#finding/WI-0042-30000000_FIND-009"
+    findings:
+      - id: WI-0042-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: "Priority high in round 1 (wrong trace; a test that cannot fail for its case): TC-QUALITY-GATES was typed executable and traced to a marked test that ran no gate. Resolved in 91e04c8 as requested: the case is replaced by WI-0042-10000000_TC-QUALITY-GATES-RUN with procedure.executionMode operational, COV-006 and minimumRequiredTestCaseRefs name the new id, the marked test and its SDLC-TEST-CASE line are removed, the testImplementations entry is removed, and EXEC-003 records the four gate commands. The round-2 reviewer reran the gates: yarn typecheck 0, yarn build 0, npm run test 0 (17 files, 347 passed, 1 skipped), and work-item validate --work-item WI-0042 0 with valid true, no findings, and no pending references."
+        requestedChange: "None; resolved."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-list-filter.test.ts
+          - .docs/work-items/WI-0042/steps/WI-0042-10000000-test-strategy.yaml
+          - .docs/work-items/WI-0042/steps/WI-0042-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-004
+          - EVID-005
+          - EVID-008
+          - EVID-009
+      - id: WI-0042-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Priority lesser; predates this work item. REQUIRED_MARKER_REMOVED in src/core/test-case-correlation.ts blocks deleting the only marker of a minimum required test case whatever its executionMode, so a mis-typed executable case can only be retyped by replacing its id, as FIND-001's rework did. Filed on master as WI-0069 (2a3e9e2, `BUG: REQUIRED_MARKER_REMOVED ignores non-executable test cases`); not fixed in this work item."
+        requestedChange: "Outside this work item; tracked by WI-0069."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - src/core/test-case-correlation.ts
+          - SKILL.md
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0042-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not filed because WI-0067 on master already requests it. The implementation task went from planned to implemented in one commit without an active state. work-item.json said planned while the implementation was recorded; this review sets it to complete."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0042/work-item.json
+          - .docs/work-items/WI-0042/steps/WI-0042-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0042-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Commit 69ee760 corrects 14 procedure targets from the nonexistent src/cli.ts to src/cli/main.ts in the completed strategy and reuses the strategy's subject `define work-item list filtering`. The diff changes only target text, the body states exactly that, the subject is the one the strategy's governance declares for its owned path, and correcting it would require rewriting history."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0042/steps/WI-0042-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0042-30000000_FIND-005
+        severity: advisory
+        status: waived
+        message: "Priority lesser; not pursued. Implemented behaviour without a test case: a negated option (--no-limit, --no-status, --no-search) and a bare option are errors; --limit 007 is accepted as 7; a symbolic link inside a work-item directory is not followed by --search. Each is consistent with the acceptance criteria and was confirmed by CLI audit in round 1. The cases lie outside the reviewed strategy, and the only one whose regression would matter, following a link out of the work-item directory, is a small risk that does not justify a separate work item."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-list-filter.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0042-30000000_FIND-006
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A discovery finding for any work-item directory makes a filtered run exit 1 even when the filters exclude that directory. The same held for --work-item before the change, and the strategy states it as intended in TC-UNFILTERED-REGRESSION."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-list-filter.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0042-30000000_FIND-007
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. SKILL.md (the command table and the read-only examples) and README.md do not mention --status, --search, --sort, --limit, or the exit code 1 for an unknown --work-item. Neither file is in the work item's owned paths, nothing they say became false, the acceptance criterion asks only for the usage line, and SKILL.md directs agents to read command help, which is complete."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - SKILL.md
+          - README.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0042-30000000_FIND-008
+        severity: advisory
+        status: waived
+        message: "Priority lesser; predates this work item; filed as WI-0071 (f605e79). The repository gate `schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)` exits 1. With HOME pointed at an empty directory, the worktree and a git-archive export of master each fail the same 19 schemas (FIELD_MISSING_EXAMPLE, FIELD_MISSING_DESCRIPTION, EXAMPLE_INVALID, SCHEMA_COMPILE_ERROR, and others) and pass 48, and master has changed no schema since the merge base. The one schema this work item changed, schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json, passes. With the operator's home registry, which lists the primary checkout's schemas, the worktree run adds two duplicate-identifier compile errors. WI-0042_REQ_006_AC_004 does not name schema-validate. Round 1's EVID-006 statement that schema-validate passed every schema is contradicted by this rerun."
+        requestedChange: "Outside this work item; tracked by WI-0071."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - schemas/
+        evidenceRefs:
+          - EVID-010
+      - id: WI-0042-30000000_FIND-009
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The rework commit 91e04c8 carries the implementation task's commit subject but edits .docs/work-items/WI-0042/steps/WI-0042-10000000-test-strategy.yaml, which is owned by the test-strategy task, not by the implementation task's governance.ownedPaths. Round 1's statement that every changed path is owned by the task whose commit changed it no longer holds for this commit. The path is inside the work item, FIND-001 prescribed this route, the pre-commit trace check requires the definition change and the marker removal in one commit, and the commit body and CHANGE-005 disclose it. The strategy edit changes only the retired id, its executionMode, its purpose, and the two lists that name it."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0042/steps/WI-0042-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-007
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 1, at aac0e8f (merge base 063c7b3): git diff master...HEAD changed eight paths: the strategy record (14 target lines), the implementation record, work-item.json (context.branch.created only), the list response schema (items description only), list.command.ts, the new work-item-list-filter.ts, tests/cli.test.ts (the help test), and the new tests/work-item-list-filter.test.ts."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 1: a full vitest run with JSON results reported 349 tests: 348 passed, 1 skipped, 0 failed, including the since-removed TC-QUALITY-GATES test."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 1: CLI audit with spawned processes, 34 invalid or unknown-selector invocations and 11 valid ones in a fresh temporary repository, and byte-identical default plain, JSON, and --work-item output between builds of 063c7b3 and aac0e8f."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 1: 15 single mutations of work-item-list-filter.ts each failed at least one named WI-0042 test; the TC-QUALITY-GATES test passed with a type error present and failed outside a Git checkout."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 1: `sdlc hook precommit testCase` exited 1 with REQUIRED_MARKER_REMOVED when TC-QUALITY-GATES was retyped operational and its marker removed, and exited 0 when the case was replaced by a new operational id in the same staged change."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: validation
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 1: yarn typecheck and yarn build exited 0 at aac0e8f; work-item validate and task validate were valid. Its statement that schema-validate passed every schema is contradicted by EVID-010."
+        tier: cli-audit
+        source: host
+      - id: EVID-007
+        kind: diff
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 2, at 91e04c8: git diff master...HEAD (merge base 063c7b3) changes nine paths, the round-1 eight plus the review record. The rework commit 91e04c8 changes only the strategy record (the TC-QUALITY-GATES id, executionMode, and purpose, COV-006, and minimumRequiredTestCaseRefs), the implementation record, and tests/work-item-list-filter.test.ts (17 lines removed: the TC-QUALITY-GATES test and its marker). src/ and schemas/ are unchanged since aac0e8f. No forbiddenFileWrites path is in the diff and git diff --check is clean."
+        tier: inspection
+        source: repository
+      - id: EVID-008
+        kind: test
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 2: `npx vitest run --reporter=json` in the worktree reported 17 files and 348 tests: 347 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in), 0 failed; `npm run test` exited 0 with the same counts. A scripted join of the test-case, coverage, test-implementation, and verification-test collections, the work-item acceptance criteria, the markers found by git grep in HEAD, and the JSON results found, for each of the 16 executable cases, one entry, one marker on the line above a test whose title contains the id and equals the recorded selector at the recorded path, and status passed; no orphaned marker; TC-QUALITY-GATES-RUN operational with verification EXEC-003 passed; and every acceptance criterion covered."
+        tier: integration
+        source: host
+      - id: EVID-009
+        kind: test
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 2 mutation spot-check in a git-archive export of 91e04c8 outside the worktree: slice before sort failed TC-SORT-THEN-LIMIT and TC-FILTER-COMBINATIONS; no not-found finding failed TC-WORK-ITEM-UNKNOWN; case-insensitive search and non-recursive search each failed TC-SEARCH-CONTENT; accepting --limit 0 failed TC-LIMIT-INVALID; ignoring --status failed four tests. yarn typecheck 0, yarn build 0, work-item validate --work-item WI-0042 valid with no findings and 0 pending references, task validate valid for all three tasks, and task linearize valid."
+        tier: unit
+        source: host
+      - id: EVID-010
+        kind: validation
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 2 schema gate: schema-validate exited 1 in the worktree and in a git-archive export of master, with identical lists of 19 failing schemas when HOME points at an empty directory; schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json passed. The primary checkout at master also exits 1. Filed as WI-0071."
+        tier: cli-audit
+        source: host
+      - id: EVID-011
+        kind: repository-state
+        ref: WI-0042-20000000#result/implementation
+        claim: "Round 2 mergeability: git merge-tree --write-tree master HEAD (master cf5194d) reports no conflict. In an export of the merged tree, tsc --noEmit and tsc passed and vitest ran 365 tests: 363 passed, 1 skipped, 1 failed. The failure is `discovers repository information from nested files and directories`, which requires an origin remote that the export lacks; it passes in the worktree."
+        tier: integration
+        source: host
+    limitations:
+      - "This build registers no work-item trace, task data, work-item data, or work-item merge-check command. The trace was joined by hand from the collection commands, and merge-check was not run; git merge-tree and a test run of the merged export are the only mergeability evidence."
+      - "The repository schema gate fails on master and on this branch alike (FIND-008, WI-0071), so it cannot show that this branch introduces no schema regression beyond the one changed schema, which passes."
+      - "The round-2 mutation check covers six chosen mutations; round 1 covered fifteen. The fail-without-change result for the 16 remaining tests was not rerun because no test or production file other than the removed test changed in the rework."
+      - "Tests and audits ran on one Linux host with the repository's default locale."
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+      - "It does not approve the WI-0056 and WI-0058 quality-gate tests on master, which were not under review."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0042-30000000_EXEC-REVIEW-R2
+      status: succeeded
+      startedAt: 2026-11-28T17:05:19Z
+      finishedAt: 2026-11-28T17:20:00Z

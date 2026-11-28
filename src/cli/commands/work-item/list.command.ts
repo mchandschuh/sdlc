@@ -1,22 +1,32 @@
 import type { SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { discoverWorkItems, WORK_ITEM_LIST_SCHEMA } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
+import { applyWorkItemListOptions, parseWorkItemListOptions } from '../../../core/work-item-list-filter.js';
+
+const USAGE = 'Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]';
 
 export default function createWorkItemListCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
     command: 'work-item list',
     describe: 'List .docs/work-items/*',
     builder: (argv) => argv
-      .usage('Usage: sdlc work-item list [--work-item <work-item>] [--json]')
+      .usage(USAGE)
       .option('work-item', { type: 'string', describe: 'Limit output to one work-item ID' })
+      .option('status', { type: 'string', describe: 'Include only items with this status (repeatable; work-item statuses or written)' })
+      .option('search', { type: 'string', describe: 'Include only items whose directory content contains this literal, case-sensitive text' })
+      .option('sort', { type: 'string', describe: 'Order by work-item ID: asc (default) or desc' })
+      .option('limit', { type: 'string', describe: 'List at most this many items, after filtering and sorting' })
       .option('json', { type: 'boolean', default: false, describe: 'Emit JSON output' }),
     handler: async (argv) => {
-      if (Array.isArray(argv.workItem)) throw new Error('Duplicate --work-item option.');
+      const options = parseWorkItemListOptions({
+        workItem: argv.workItem,
+        status: argv.status,
+        search: argv.search,
+        sort: argv.sort,
+        limit: argv.limit,
+      });
       const context = await resolveCommandContext();
-      const discovered = await discoverWorkItems(context.repositoryRoot);
-      const report = typeof argv.workItem === 'string'
-        ? { ...discovered, items: discovered.items.filter((item) => item.workItemId === argv.workItem) }
-        : discovered;
+      const report = await applyWorkItemListOptions(context.repositoryRoot, await discoverWorkItems(context.repositoryRoot), options);
       if (argv.json === true) console.log(JSON.stringify({ schema: WORK_ITEM_LIST_SCHEMA, ...report }, null, 2));
       else {
         console.log('Work items:');
