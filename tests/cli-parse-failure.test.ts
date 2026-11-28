@@ -438,7 +438,7 @@ describe('exit codes, unknown subcommands, help, and version', () => {
     for (const args of [[], ['--help'], ['-h']]) {
       const result = await run(args, root);
       expect(result.code).toBe(0);
-      expect(result.stdout[0]).toBe('Usage: sdlc [options]');
+      expect(result.stdout[0]).toBe('Usage: sdlc <command> [options]');
     }
     for (const args of [['work-item', 'new', '--help'], ['work-item', 'new', '--title', 'x', '--help']]) {
       const result = await run(args, root);

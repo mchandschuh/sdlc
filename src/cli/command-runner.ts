@@ -2,6 +2,7 @@ import yargs from 'yargs/yargs';
 import type { ArgumentsCamelCase, Argv } from 'yargs';
 import type { SdlcCommandContext, SdlcCommandModule } from './command-types.js';
 import { commandMatchesArguments, discoverCommands } from './command-discovery.js';
+import { createHelpCatalog, helpRequestPath, helpRequestUsage, ROOT_HELP_PATH, type HelpCatalog } from './help.js';
 
 function rootHelpOrVersion(args: readonly string[]): boolean {
   if (args.length === 0) return true;
@@ -34,13 +35,13 @@ function commandTree(group: string, commands: readonly SdlcCommandModule[]): Com
 
 type NodeHandler = (module: SdlcCommandModule, argv: ArgumentsCamelCase<Record<string, unknown>>) => Promise<void>;
 
-function registerCommandNode(argv: Argv<any>, node: CommandNode, run: NodeHandler): void {
+function registerCommandNode(argv: Argv<any>, node: CommandNode, path: string, run: NodeHandler): void {
   argv.command(
     node.name,
     node.module?.describe ?? `${node.name} commands`,
     (childArgv: Argv<any>) => {
-      const built = node.module ? node.module.builder(childArgv) : childArgv;
-      for (const child of node.children.values()) registerCommandNode(built, child, run);
+      const built = (node.module ? node.module.builder(childArgv) : childArgv).usage(helpRequestUsage(path));
+      for (const child of node.children.values()) registerCommandNode(built, child, `${path} ${child.name}`, run);
       return built.showHelpOnFail(false);
     },
     async (handlerArgv: ArgumentsCamelCase<Record<string, unknown>>) => {
@@ -88,16 +89,20 @@ export async function runDiscoveredCommands(
   schemaRegistryRoot: string,
   version: string,
 ): Promise<number | undefined> {
-  const context: SdlcCommandContext = { schemaRegistryRoot };
+  let catalog: HelpCatalog | undefined;
+  const context: SdlcCommandContext = { schemaRegistryRoot, renderHelp: (path) => catalog!.render(path) };
   const commands = await discoverCommands(moduleUrl, context);
+  catalog = createHelpCatalog(commands);
+  const help = catalog;
 
   let exitCode = 0;
   let parseFailed = false;
   let suppressNextFailureUsage = false;
+  let outputEntries = 0;
   const parser = yargs(args)
     .scriptName('sdlc')
     .exitProcess(false)
-    .usage('Usage: sdlc [options]')
+    .usage(helpRequestUsage(ROOT_HELP_PATH))
     .wrap(160)
     .help()
     .showHelpOnFail(false)
@@ -130,7 +135,7 @@ export async function runDiscoveredCommands(
     const nested = groupCommands.some((command) => !command.command.includes('<') && command.command.split(/\s+/u).length > 2);
     if (nested) {
       // Nested groups (for example `hook precommit testCase`) register one yargs command per path token.
-      registerCommandNode(parser, commandTree(group, groupCommands), async (module, argv) => {
+      registerCommandNode(parser, commandTree(group, groupCommands), group, async (module, argv) => {
         exitCode = await invokeHandler(module, argv, () => parseFailed) ?? exitCode;
       });
       continue;
@@ -140,7 +145,7 @@ export async function runDiscoveredCommands(
       parser.command(
         rootCommand.command,
         rootCommand.describe,
-        rootCommand.builder as any,
+        ((argv: Argv<any>) => rootCommand.builder(argv).usage(helpRequestUsage(rootCommand.command))) as any,
         async (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
           exitCode = await invokeHandler(rootCommand, argv, () => parseFailed) ?? exitCode;
         },
@@ -151,13 +156,13 @@ export async function runDiscoveredCommands(
       group,
       `${group} commands`,
       (groupArgv) => {
-        groupArgv.showHelpOnFail(false);
+        groupArgv.usage(helpRequestUsage(group)).showHelpOnFail(false);
         for (const command of groupCommands) {
           const child = command.command.split(/\s+/u).slice(1).join(' ');
           groupArgv.command(
             child,
             command.describe,
-            (childArgv) => command.builder(childArgv).showHelpOnFail(false),
+            (childArgv) => command.builder(childArgv).usage(helpRequestUsage(command.command)).showHelpOnFail(false),
             async (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
               exitCode = await invokeHandler(command, argv, () => parseFailed) ?? exitCode;
             },
@@ -165,29 +170,31 @@ export async function runDiscoveredCommands(
         }
         return groupArgv;
       },
-      () => undefined,
+      (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
+        // A bare group (`sdlc task`) prints its group help; nothing else reaches the group handler without output.
+        if (!parseFailed && outputEntries === 0 && argv._.length === 1) console.log(help.render(group));
+      },
     );
   }
-  parser.epilogue([
-    '',
-    'Resolved commands:',
-    ...commands.map((command) => `  sdlc ${command.command}  ${command.describe}`),
-  ].join('\n'));
   if (args.length === 0) {
-    const help = await parser.getHelp();
-    for (const line of help.replace(/^sdlc \[command\]/u, 'Usage: sdlc [options]').split('\n')) console.log(line);
+    for (const line of help.render(ROOT_HELP_PATH).split('\n')) console.log(line);
   }
   else {
     const originalLog = console.log;
     const splitHelpOutput = args.includes('-h') || args.includes('--help');
     console.log = (...values: unknown[]) => {
-      if (splitHelpOutput && values.length === 1 && typeof values[0] === 'string' && values[0].includes('\n')) {
-        for (const line of values[0].split('\n')) originalLog(line);
-      } else originalLog(...values);
+      outputEntries += 1;
+      // yargs prints the help of the tagged context it selected; print the rendered help of that path instead.
+      const requested = values.length === 1 && typeof values[0] === 'string' ? helpRequestPath(values[0]) : undefined;
+      const output = requested !== undefined ? [help.render(requested)] : values;
+      if (splitHelpOutput && output.length === 1 && typeof output[0] === 'string' && output[0].includes('\n')) {
+        for (const line of output[0].split('\n')) originalLog(line);
+      } else originalLog(...output);
     };
     const originalError = console.error;
     try {
       console.error = (...values: unknown[]) => {
+        outputEntries += 1;
         if (suppressNextFailureUsage && values.length === 1 && typeof values[0] === 'string' && values[0].startsWith('Usage: sdlc ')) {
           suppressNextFailureUsage = false;
           return;

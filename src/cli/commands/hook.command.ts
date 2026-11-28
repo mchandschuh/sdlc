@@ -1,15 +1,16 @@
-import type { SdlcCommandContext, SdlcCommandModule } from '../command-types.js';
+import type { GroupHelp, SdlcCommandContext, SdlcCommandModule } from '../command-types.js';
 
-const USAGE = 'Usage: sdlc hook <command>\n\nCommands:\n  sdlc hook precommit  Git pre-commit hook checks';
+export const HELP: GroupHelp = { kind: 'group', path: 'hook', summary: 'Run the checks that the Git hooks of an sdlc repository call.' };
 
-/** `sdlc hook`: a facade group over Git hook checks; it performs no check itself. */
-export default function createHookCommand(_context: SdlcCommandContext): SdlcCommandModule {
+/** `sdlc hook`: a facade group over Git hook checks; run bare, it prints its group help on stderr and exits 2. */
+export default function createHookCommand(context: SdlcCommandContext): SdlcCommandModule {
   return {
     command: 'hook',
-    describe: 'Git hook checks',
-    builder: (argv) => argv.usage('Usage: sdlc hook <command>'),
+    describe: HELP.summary,
+    help: HELP,
+    builder: (argv) => argv,
     handler: () => {
-      console.error(USAGE);
+      console.error(context.renderHelp?.(HELP.path) ?? `Usage: sdlc ${HELP.path} <command> [options]`);
       return 2;
     },
     parseFailureExitCode: 2,

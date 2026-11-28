@@ -165,7 +165,7 @@ describe('CLI interface', () => {
 
     await expect(main([argument])).resolves.toBe(0);
 
-    expect(output.join('\n')).toContain('Usage: sdlc [options]');
+    expect(output.join('\n')).toContain('Usage: sdlc <command> [options]');
     expect(output.join('\n')).toContain('-h, --help');
     expect(output.join('\n')).toContain('-v, --version');
   });
@@ -283,7 +283,7 @@ describe('CLI interface', () => {
 
     await expect(main([])).resolves.toBe(0);
 
-    expect(output.join('\n')).toContain('Usage: sdlc [options]');
+    expect(output.join('\n')).toContain('Usage: sdlc <command> [options]');
   });
 
   it('fails with a stable message for an unknown option', async () => {
@@ -307,7 +307,7 @@ describe('CLI interface', () => {
     await expect(main(['ref', 'validate', '--help'])).resolves.toBe(0);
     expect(output.join('\n')).toContain('Usage: sdlc ref validate --ref <reference>');
     await expect(main(['ref', 'validate'])).resolves.toBe(1);
-    expect(errors.at(-1)).toBe('Usage: sdlc ref validate --ref <reference>');
+    expect(errors.at(-1)).toBe('Usage: sdlc ref validate --ref <reference> [--json]');
     await expect(main(['ref', 'validate', '--ref', '#not-a-reference'])).resolves.toBe(1);
     const invalid = JSON.parse(output.at(-1)!) as { valid: boolean; findings: string[] };
     expect(invalid.valid).toBe(false);
@@ -315,8 +315,8 @@ describe('CLI interface', () => {
   });
 
   it.each([
-    ['ref resolve', 'Usage: sdlc ref resolve --ref <reference> [--depth [positive-integer]] [--json]'],
-    ['ref migrate-task-local-up', 'Usage: sdlc ref migrate-task-local-up [--path <path> | --work-item <work-item-id>] [--json]'],
+    ['ref resolve', 'Usage: sdlc ref resolve --ref <reference> [--depth <positive-integer>] [--json]'],
+    ['ref migrate-task-local-up', 'Usage: sdlc ref migrate-task-local-up (--path <path> | --work-item <work-item-id>) [--json]'],
   ])('exposes generated help for %s', async (command, usage) => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
@@ -1294,7 +1294,7 @@ describe('discovery commands', () => {
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
 
     await expect(main(['stat'])).resolves.toBe(1);
-    expect(errors.at(-1)).toBe('Usage: sdlc stat --path <file-path>');
+    expect(errors.at(-1)).toBe('Usage: sdlc stat --path <file-path> [--json]');
     await expect(main(['stat', '--path', 'README.md', '--path', 'package.json'])).resolves.toBe(1);
     expect(errors.at(-1)).toBe('Duplicate --path option.');
     await expect(main(['stat', '--path', '/tmp/outside'])).resolves.toBe(1);
@@ -1456,8 +1456,8 @@ describe('discovery commands', () => {
     await expect(main(['work-item', 'list', '--help'])).resolves.toBe(0);
     await expect(main(['task', 'list', '--help'])).resolves.toBe(0);
 
-    expect(output).toContain('Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>] [--sort <asc|desc>] [--limit <number>]');
-    expect(output).toContain('[--json]');
+    expect(output).toContain('Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>]');
+    expect(output).toContain('       [--sort <asc|desc>] [--limit <number>] [--json]');
     expect(output).toContain('Usage: sdlc task list --work-item <work-item> [--json]');
   });
 
