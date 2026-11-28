@@ -15,6 +15,7 @@ const temporaryDirectories: string[] = [];
 
 const EXPECTED_AGENTS = [
   'sdlc-advisor',
+  'sdlc-claude-entry',
   'sdlc-implementer',
   'sdlc-integrator',
   'sdlc-planner',
@@ -22,7 +23,7 @@ const EXPECTED_AGENTS = [
   'sdlc-steward',
   'sdlc-strategy-reviewer',
 ];
-const FRONTMATTER_KEYS = new Set(['name', 'description', 'tools', 'disallowedTools', 'model', 'effort', 'color', 'skills', 'hooks']);
+const FRONTMATTER_KEYS = new Set(['name', 'description', 'tools', 'disallowedTools', 'model', 'effort', 'color', 'skills', 'hooks', 'initialPrompt']);
 // Every agent declares its own model. `inherit` is not allowed: an agent must never run on whatever model
 // the launching session happens to use.
 const MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku']);
@@ -39,6 +40,7 @@ const PLANNED_COMMANDS = new Set([
   'sdlc work-item merge',
   'sdlc work-item data',
   'sdlc task data',
+  'sdlc work-item dispatch',
 ]);
 
 interface AgentDefinition {

@@ -18,7 +18,7 @@ export const ROLES = ['read-only', 'planner', 'implementer', 'reviewer', 'integr
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
 const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
-const STEWARD_PATHS = ['.claude/agents', '.claude/hooks', '.docs/process-reviews'];
+const STEWARD_PATHS = ['.claude/agents', '.claude/hooks', '.claude/scripts', '.docs/process-reviews'];
 const WORK_ITEMS = '.docs/work-items';
 
 // Never allowed for any role.
