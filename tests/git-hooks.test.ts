@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 import { defineReferencedTestCases } from './support/test-strategy-fixture.js';
+import { copyStoredWorkItemFixture } from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
 const installerSource = join(process.cwd(), 'scripts/install.mjs');
@@ -14,7 +15,6 @@ const cliSource = join(process.cwd(), 'bin/cli.js');
 const distSource = join(process.cwd(), 'dist');
 const schemasSource = join(process.cwd(), 'schemas');
 const packageSource = join(process.cwd(), 'package.json');
-const workItemSource = join(process.cwd(), '.docs/work-items/WI-0032');
 const DOCUMENTED_GIT_HOOKS = [
   'applypatch-msg',
   'pre-applypatch',
@@ -285,7 +285,7 @@ describe('unified Git hook dispatcher', () => {
     await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
     await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
     await mkdir(join(root, '.docs/work-items'), { recursive: true });
-    await cp(workItemSource, join(root, '.docs/work-items/WI-0032'), { recursive: true });
+    await copyStoredWorkItemFixture(root, 'WI-0032');
     await defineReferencedTestCases(root, 'WI-0032');
     const implementationTaskPath = join(root, '.docs/work-items/WI-0032/steps/WI-0032-10000000-implementation.yaml');
     const implementationTask = await readFile(implementationTaskPath, 'utf8');
