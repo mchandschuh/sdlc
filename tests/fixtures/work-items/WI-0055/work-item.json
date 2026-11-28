@@ -1,0 +1,196 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0055",
+  "status": "complete",
+  "title": "Add work-item dependsOn to work-item v3",
+  "type": "feature",
+  "objective": "Let a work item declare the work items it depends on through an optional work-item v3 `dependsOn` array, and make `sdlc work-item validate` resolve every entry to its work-item definition and report malformed, duplicate, self, unresolvable, and cyclic dependencies.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0055-work-item-depends-on",
+      "created": true,
+      "rationale": "Isolates the additive work-item schema property and its validation from master until tests and validation pass."
+    }
+  },
+  "baseline": "091bdeac0f7d216a2a726fb7164e06366fe04a4d",
+  "request": {
+    "source": "conversation",
+    "text": "Work items cannot currently declare which other work items must be completed before they can be processed.\nschemas/work-item/v3 sets additionalProperties: false and has no dependsOn property, so recording a dependency\nfails validation and the pre-commit hook.\n\nAdd an optional `dependsOn: [\"WI-####\", ...]` array to work-item v3 (additive; existing work items stay valid\nand an absent array means no dependencies). `sdlc work-item validate --work-item <id>` must report a finding\nwhen an entry is malformed, duplicated, names the work item itself, names a work item that does not exist in\nthe repository, or participates in a dependency cycle reachable from the validated work item.\n\nThis mirrors the task-level `dependsOn` contract: dependencies are explicit and are never inferred from\nidentifiers, ordering, or prose. Computing a cross-work-item linear order (a `work-item linearize` command)\nis not part of this work item.",
+    "sha256": "ed428162957a01b5efda8e80f5ee784740fd3c4b2ef45e7f3dfa1119656d7de7"
+  },
+  "scope": [
+    {
+      "name": "work-item-depends-on-schema",
+      "description": "Add an optional `dependsOn` array of unique work-item identifiers to schemas/work-item/v3/work-item.schema.json, with description and examples, without making it required.",
+      "reason": "work-item v3 forbids additional properties, so a dependency cannot be recorded today."
+    },
+    {
+      "name": "dependency-target-resolution",
+      "description": "Resolve each work-item `dependsOn` entry in src/core/work-item-validation.ts as a work-item reference to its work-item.json definition, reporting self references and entries that do not resolve.",
+      "reason": "A dependency is only meaningful when it names an existing, qualified work item."
+    },
+    {
+      "name": "dependency-cycle-detection",
+      "description": "Traverse declared work-item dependencies from the validated work item and report every cycle reachable from it, with the cycle path.",
+      "reason": "A cycle makes the dependent work items impossible to order or complete."
+    },
+    {
+      "name": "dependency-documentation",
+      "description": "Document work-item dependencies in SKILL.md next to the task dependency guidance.",
+      "reason": "Agents follow SKILL.md; dependencies must be declared explicitly and never inferred."
+    },
+    {
+      "name": "dependency-tests",
+      "description": "Add positive and negative schema, resolution, cycle, and regression tests in tests/cli.test.ts or a focused test file.",
+      "reason": "The behavior must be proven before planning records start using dependsOn."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "work-item-linearization",
+      "description": "Do not add a `work-item linearize` or `work-item next` command, or any cross-work-item ordering output.",
+      "reason": "The request excludes computing a linear order; it is a separate follow-up.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependency-enforcement",
+      "description": "Do not block `work-item start`, merges, or hooks on dependency completion status; only validate declarations.",
+      "reason": "Whether incomplete dependencies block processing is a separate policy decision.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "src/core/work-item-start.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "schema-version-or-task-contract-changes",
+      "description": "Do not create work-item v4, migrate existing work items, or change the task-envelope `dependsOn` contract.",
+      "reason": "The change is additive to v3 and existing records stay valid unchanged.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/v2/",
+        "schemas/sdlc-task-envelope/",
+        ".docs/work-items/WI-0001/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0055_REQ_001",
+        "name": "optional-depends-on-property",
+        "description": "work-item v3 must accept an optional `dependsOn` array of unique strings matching `^[A-Z]{1,10}-[0-9]+$`, where an absent property means no dependencies.",
+        "reason": "Dependencies must be recordable without breaking any existing work-item record.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0055_REQ_001_AC_001",
+            "description": "Every existing work-item.json on master validates with the same result before and after the schema change."
+          },
+          {
+            "id": "WI-0055_REQ_001_AC_002",
+            "description": "A work item with `dependsOn: []`, or with `dependsOn` listing one or more existing qualified work items, passes schema validation."
+          },
+          {
+            "id": "WI-0055_REQ_001_AC_003",
+            "description": "A non-array `dependsOn`, a non-string entry, an entry that does not match the identifier pattern, and a duplicated entry each produce a schema finding and make the work item invalid."
+          }
+        ]
+      },
+      {
+        "id": "WI-0055_REQ_002",
+        "name": "dependency-target-resolution",
+        "description": "`sdlc work-item validate --work-item <id>` must resolve every `dependsOn` entry as a work-item reference to its work-item.json definition and report entries that cannot be resolved or name the validated work item.",
+        "reason": "A dependency on a missing or unqualified work item cannot be ordered or satisfied.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0055_REQ_002_AC_001",
+            "description": "Each resolvable entry appears in the validation references as a resolved target reference at `$.dependsOn[<index>]`."
+          },
+          {
+            "id": "WI-0055_REQ_002_AC_002",
+            "description": "An entry naming a work item with no directory, and an entry naming a request-only work item without work-item.json, each produce an unresolved target finding that names the entry and makes the work item invalid."
+          },
+          {
+            "id": "WI-0055_REQ_002_AC_003",
+            "description": "An entry equal to the validated work item's own workItemId produces a self-dependency finding and makes the work item invalid."
+          }
+        ]
+      },
+      {
+        "id": "WI-0055_REQ_003",
+        "name": "dependency-cycle-detection",
+        "description": "Validation must traverse declared work-item dependencies from the validated work item and report each cycle reachable from it, naming the cycle path.",
+        "reason": "Cyclic dependencies make the involved work items impossible to sequence.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0055_REQ_003_AC_001",
+            "description": "A two-item cycle (A depends on B, B depends on A) and a three-item cycle (A→B→C→A) are each reported when validating A, with the cycle path in the finding, and A is invalid."
+          },
+          {
+            "id": "WI-0055_REQ_003_AC_002",
+            "description": "A cycle that does not include A but is reachable from it (A→B, B→C, C→B) is reported when validating A."
+          },
+          {
+            "id": "WI-0055_REQ_003_AC_003",
+            "description": "An acyclic diamond (A→B, A→C, B→D, C→D) and a linear chain produce no cycle finding, and a shared dependency is read once per validation, so an unreadable shared dependency record (D) is reported exactly once."
+          }
+        ]
+      },
+      {
+        "id": "WI-0055_REQ_004",
+        "name": "dependency-guidance",
+        "description": "SKILL.md must describe work-item `dependsOn`: dependencies are declared explicitly with canonical work-item identifiers, are never inferred from identifiers, order, or prose, and are validated by `work-item validate`.",
+        "reason": "Agents and maintainers rely on SKILL.md to record dependencies correctly.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0055_REQ_004_AC_001",
+            "description": "The SKILL.md dependency section covers work-item dependsOn, the validation findings, and states that ordering across work items is not yet computed by the CLI."
+          }
+        ]
+      },
+      {
+        "id": "WI-0055_REQ_005",
+        "name": "regression-and-gates",
+        "description": "Existing validation behavior must remain unchanged for work items without dependsOn, and repository quality gates must pass.",
+        "reason": "work-item validate gates every pre-commit; a regression would block all work-item commits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0055_REQ_005_AC_001",
+            "description": "Existing tests pass, and the validation output schema still accepts the report for work items with and without dependsOn."
+          },
+          {
+            "id": "WI-0055_REQ_005_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0055 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0055/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an optional work-item schema property and new validation findings without changing existing contracts.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
