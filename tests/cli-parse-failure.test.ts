@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -8,10 +8,13 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli/main.js';
 import { runDiscoveredCommands } from '../src/cli/command-runner.js';
+import { storedWorkItemFixtures } from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryDirectories: string[] = [];
+/** A planned work-item v3 record that `work-item start` can start; below WI-0099 so `work-item new` still allocates WI-0100. */
+const STARTABLE_WORK_ITEM = 'WI-0098';
 
 interface SyntheticCall {
   readonly command: string;
@@ -30,7 +33,7 @@ afterEach(async () => {
 });
 
 async function temporaryDirectory(prefix: string): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), prefix));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), prefix)));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -89,6 +92,16 @@ async function mutationRepository(): Promise<string> {
     '  - "#objective/OBJ-001"',
     '',
   ].join('\n'));
+  const startable = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, any>;
+  delete startable.dependsOn;
+  startable.workItemId = STARTABLE_WORK_ITEM;
+  startable.status = 'planned';
+  startable.repository = { root, authority: 'local' };
+  startable.context.mergeTarget = { branch: 'master' };
+  startable.context.branch = { name: `${STARTABLE_WORK_ITEM}-fixture`, created: false, rationale: 'Fixture context branch.' };
+  startable.stepsPath = `.docs/work-items/${STARTABLE_WORK_ITEM}/steps/`;
+  await mkdir(join(root, '.docs', 'work-items', STARTABLE_WORK_ITEM), { recursive: true });
+  await writeFile(join(root, '.docs', 'work-items', STARTABLE_WORK_ITEM, 'work-item.json'), `${JSON.stringify(startable, null, 2)}\n`);
   await git(root, ['add', '--', '.']);
   await git(root, ['commit', '--quiet', '-m', 'fixture']);
   return root;
@@ -210,7 +223,7 @@ describe('runner handler registration paths', () => {
 
 const MUTATING_UNKNOWN_OPTION: ReadonlyArray<readonly string[]> = [
   ['work-item', 'new', '--title', 't', '--bogus'],
-  ['work-item', 'start', '--work-item', 'WI-0099', '--bogus'],
+  ['work-item', 'start', '--work-item', STARTABLE_WORK_ITEM, '--bogus'],
   ['ref', 'migrate-task-local-up', '--work-item', 'WI-0099', '--bogus'],
   ['ref', 'migrate-task-local-up', '--path', '.docs', '--bogus'],
   ['ref', 'migrate-work-item-up', '--work-item', 'WI-0099', '--bogus'],
@@ -218,7 +231,7 @@ const MUTATING_UNKNOWN_OPTION: ReadonlyArray<readonly string[]> = [
 
 const MUTATING_EXTRA_POSITIONAL: ReadonlyArray<readonly string[]> = [
   ['work-item', 'new', '--title', 't', 'extra'],
-  ['work-item', 'start', '--work-item', 'WI-0099', 'extra'],
+  ['work-item', 'start', '--work-item', STARTABLE_WORK_ITEM, 'extra'],
   ['ref', 'migrate-task-local-up', '--path', '.docs', 'extra'],
   ['ref', 'migrate-work-item-up', '--work-item', 'WI-0099', 'extra'],
 ];
@@ -233,7 +246,7 @@ describe('mutating commands', () => {
 
     expect(result).toEqual({ code: 1, stdout: [], stderr: ['Unknown option: --bogus'] });
     expect(await snapshot(root)).toEqual(before);
-    expect(await readdir(join(root, '.docs', 'work-items'))).toEqual(['WI-0099']);
+    expect((await readdir(join(root, '.docs', 'work-items'))).sort()).toEqual([STARTABLE_WORK_ITEM, 'WI-0099']);
   });
 
   // SDLC-TEST-CASE: WI-0058-10000000_TC-MUTATING-UNKNOWN-OPTION
@@ -273,8 +286,16 @@ describe('mutating commands', () => {
     expect((await git(created, ['log', '-1', '--format=%s', 'master'])).trim()).toBe('WI-0100: request: t');
 
     const started = await mutationRepository();
-    expect((await run(['work-item', 'start', '--work-item', 'WI-0099'], started)).code).toBe(0);
-    expect((await git(started, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('WI-0099-fixture');
+    const worktree = `${started}-${STARTABLE_WORK_ITEM}-fixture`;
+    temporaryDirectories.push(worktree);
+    const startedBefore = (await git(started, ['rev-parse', 'master'])).trim();
+    expect((await run(['work-item', 'start', '--work-item', STARTABLE_WORK_ITEM], started)).code).toBe(0);
+    expect((await git(started, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('master');
+    const startCommit = (await git(started, ['rev-parse', 'master'])).trim();
+    expect((await git(started, ['rev-parse', 'master^'])).trim()).toBe(startedBefore);
+    expect((await git(started, ['log', '-1', '--format=%s', 'master'])).trim()).toBe(`${STARTABLE_WORK_ITEM}: chore(work-item): start processing branch`);
+    expect((await git(started, ['rev-parse', `refs/heads/${STARTABLE_WORK_ITEM}-fixture`])).trim()).toBe(startCommit);
+    expect(await git(started, ['worktree', 'list', '--porcelain'])).toContain(`worktree ${worktree}\nHEAD ${startCommit}\nbranch refs/heads/${STARTABLE_WORK_ITEM}-fixture`);
 
     for (const args of [
       ['ref', 'migrate-task-local-up', '--work-item', 'WI-0099'],
@@ -310,7 +331,7 @@ describe('mutating commands', () => {
     const cases: ReadonlyArray<readonly [readonly string[], string]> = [
       [['work-item', 'new', '--title', 'a', '--title', 'b'], 'Duplicate --title option.'],
       [['work-item', 'new', '--title', 'a', '--request', 'r', '--request', 's'], 'Duplicate --request option.'],
-      [['work-item', 'start', '--work-item', 'WI-0099', '--work-item', 'WI-0099'], 'Duplicate --work-item option.'],
+      [['work-item', 'start', '--work-item', STARTABLE_WORK_ITEM, '--work-item', STARTABLE_WORK_ITEM], 'Duplicate --work-item option.'],
       [['ref', 'migrate-task-local-up', '--path', '.docs', '--path', '.docs'], 'Duplicate --path option.'],
       [['ref', 'migrate-work-item-up', '--work-item', 'WI-0099', '--work-item', 'WI-0099'], 'Duplicate --work-item option.'],
     ];
