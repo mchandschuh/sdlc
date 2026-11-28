@@ -1,29 +1,47 @@
 #!/usr/bin/env node
-// Interim, read-only dispatch classifier for sdlc-claude-entry.
+// Interim dispatch classifier for sdlc-claude-entry.
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-dispatch-preview.mjs [--repository <path>] [--primary <branch>]
 //
-// Classifies every work item of one repository into the stage that needs an agent next. It reads only
-// committed Git objects (the primary branch and each work item's context branch), never the working tree,
-// so another agent's uncommitted drafts never change the result. It is replaced by
-// `sdlc work-item dispatch --json` once that command is registered.
+// Classifies every work item of one repository into the stage that needs an agent next, then applies the
+// configured caps, the claims and the locks to produce `start`: the exact agents the dispatcher starts
+// now, each with its complete prompt. The dispatcher decides nothing.
+//
+// Work-item facts come only from committed Git objects (the primary branch, each planning branch and each
+// context branch), never from a working tree, so another agent's uncommitted edits never change the
+// result. Facts Git cannot carry (claims, locks, flags, upgrade and send-back requests) come from the
+// orchestrator state in the Git common directory; see sdlc-orchestrator-lib.mjs.
+// Strategy-review rounds and verdicts are committed on the planning branch and read from there.
+//
+// It is replaced by `sdlc work-item dispatch --json` once that command is registered.
 
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import YAML from 'yaml';
+import {
+  entryOwner, git, isStale, listClaims, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
+  readStewardState, repositoryRoot,
+} from './sdlc-orchestrator-lib.mjs';
 
-export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v1';
-export const MAX_REVIEW_ROUNDS = 3;
+export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
+export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'needs-user'];
 const WORK_ITEMS = '.docs/work-items';
+export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 
-function git(root, args) {
-  try {
-    return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-  } catch {
-    return undefined;
-  }
+// Start order: finish what is closest to done first, so worktrees and caps are freed early.
+const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
+const ROLE_OF_STAGE = {
+  plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
+  implement: 'implementer', rework: 'implementer', resume: 'implementer',
+  review: 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator', steward: 'steward',
+};
+const AGENT_OF_ROLE = {
+  planner: 'sdlc-planner', strategyReviewer: 'sdlc-strategy-reviewer', implementer: 'sdlc-implementer',
+  reviewer: 'sdlc-reviewer', integrator: 'sdlc-integrator', steward: 'sdlc-steward',
+};
+
+export function planningBranch(workItemId) {
+  return `${workItemId}-planning`;
 }
 
 function refExists(root, ref) {
@@ -34,9 +52,12 @@ function show(root, ref, path) {
   return git(root, ['show', `${ref}:${path}`]);
 }
 
-function listNames(root, ref, directory) {
-  const output = git(root, ['ls-tree', '--name-only', `${ref}:${directory}`]);
+function lines(output) {
   return output === undefined ? [] : output.split('\n').filter(Boolean);
+}
+
+function listNames(root, ref, directory) {
+  return lines(git(root, ['ls-tree', '--name-only', `${ref}:${directory}`]));
 }
 
 function readJson(root, ref, path) {
@@ -49,7 +70,7 @@ function readJson(root, ref, path) {
   }
 }
 
-/** Task envelopes of one work item at `ref`, keyed by taskType (the first task of each type wins). */
+/** Every task envelope of one work item at `ref`, grouped by taskType, in file-name order. */
 function tasksAt(root, ref, workItemId) {
   const directory = `${WORK_ITEMS}/${workItemId}/steps`;
   const tasks = new Map();
@@ -64,82 +85,262 @@ function tasksAt(root, ref, workItemId) {
       continue;
     }
     const type = envelope?.taskType;
-    if (typeof type === 'string' && !tasks.has(type)) tasks.set(type, { path: `${directory}/${name}`, envelope });
+    if (typeof type !== 'string') continue;
+    if (!tasks.has(type)) tasks.set(type, []);
+    tasks.get(type).push({ path: `${directory}/${name}`, envelope });
   }
   return tasks;
 }
 
-/** Commits on `branch` (excluding those reachable from `primary`) that changed `path`, newest first. */
-function commitsTouching(root, primary, branch, path) {
-  const output = git(root, ['log', '--format=%H', `${primary}..${branch}`, '--', path]);
-  return output === undefined ? [] : output.split('\n').filter(Boolean);
-}
-
+/** Position of every commit on `branch` that is not on `primary`, oldest first. */
 function commitOrder(root, primary, branch) {
-  const output = git(root, ['rev-list', '--reverse', `${primary}..${branch}`]);
   const order = new Map();
-  (output ?? '').split('\n').filter(Boolean).forEach((sha, index) => order.set(sha, index));
+  lines(git(root, ['rev-list', '--reverse', `${primary}..${branch}`])).forEach((sha, index) => order.set(sha, index));
   return order;
 }
 
-function lockHolder(root, name) {
-  const commonDirectory = git(root, ['rev-parse', '--git-common-dir'])?.trim();
-  if (!commonDirectory) return null;
-  const lock = resolve(root, commonDirectory, name);
-  if (!existsSync(lock)) return null;
-  try {
-    return JSON.parse(readFileSync(resolve(lock, 'owner.json'), 'utf8'));
-  } catch {
-    return {};
-  }
+function commitsTouching(root, primary, branch, paths) {
+  if (paths.length === 0) return new Set();
+  return new Set(lines(git(root, ['log', '--format=%H', `${primary}..${branch}`, '--', ...paths])));
 }
 
-function classifyBranch(root, primary, workItemId, record, branch) {
+/** `changes-requested`, `changes_requested` and `Changes Requested` are the same decision. */
+function normalizeDecision(decision) {
+  return typeof decision === 'string' ? decision.trim().toLowerCase().replace(/[\s-]+/gu, '_') : undefined;
+}
+
+/**
+ * Review history of a context branch. A round is a run of review commits: a second commit in the same
+ * round, or a re-review after merging the primary branch, does not start a new round. Only an
+ * implementation commit in between does.
+ */
+function reviewHistory(order, implementationCommits, reviewCommits) {
+  let rounds = 0;
+  let implementedSinceReview = true;
+  let last;
+  let lastReview;
+  for (const sha of order.keys()) {
+    if (reviewCommits.has(sha)) {
+      // A commit that touches both records is the reviewer completing the tasks: a review commit.
+      if (implementedSinceReview) rounds += 1;
+      implementedSinceReview = false;
+      last = 'review';
+      lastReview = sha;
+    } else if (implementationCommits.has(sha)) {
+      implementedSinceReview = true;
+      last = 'implementation';
+    }
+  }
+  return { rounds, reviewedAfterImplementation: last === 'review', lastReview };
+}
+
+/** Files this work item changed on its branch that a later merge of the primary branch also changed. */
+function mergedOverlap(root, primary, branch, lastReview) {
+  const merges = lines(git(root, ['rev-list', '--merges', `${lastReview}..${branch}`]));
+  if (merges.length === 0) return [];
+  const own = new Set(lines(git(root, ['log', '--no-merges', '--format=', '--name-only', `${primary}..${branch}`])));
+  const shared = new Set();
+  for (const merge of merges) {
+    for (const file of lines(git(root, ['diff', '--name-only', `${merge}^1`, merge]))) if (own.has(file)) shared.add(file);
+  }
+  return [...shared].sort();
+}
+
+function classifyBranch(root, primary, workItemId, record, branch, state, config) {
   const workItem = readJson(root, branch, `${WORK_ITEMS}/${workItemId}/work-item.json`) ?? record;
-  if (workItem?.status === 'complete') return { stage: 'integrate', reason: 'work item is complete on its context branch' };
   const tasks = tasksAt(root, branch, workItemId);
-  const implementation = tasks.get('implementation');
-  const review = tasks.get('review');
-  const implementationStatus = implementation?.envelope?.task?.status;
-  const decision = review?.envelope?.task?.result?.decision;
-  const reviewCommits = review ? commitsTouching(root, primary, branch, review.path) : [];
-  const implementationCommits = implementation ? commitsTouching(root, primary, branch, implementation.path) : [];
+  const implementations = [...(tasks.get('implementation') ?? []), ...(tasks.get('rework') ?? [])];
+  const reviews = tasks.get('review') ?? [];
   const order = commitOrder(root, primary, branch);
-  const latest = (commits) => (commits.length === 0 ? -1 : Math.max(...commits.map((sha) => order.get(sha) ?? -1)));
-  const reviewedAfterImplementation = reviewCommits.length > 0 && latest(reviewCommits) > latest(implementationCommits);
-  const rounds = reviewCommits.length;
+  const implementationCommits = commitsTouching(root, primary, branch, implementations.map((task) => task.path));
+  const reviewCommits = commitsTouching(root, primary, branch, reviews.map((task) => task.path));
+  const { rounds, reviewedAfterImplementation, lastReview } = reviewHistory(order, implementationCommits, reviewCommits);
 
+  // The decision of the review record that was committed last.
+  let review;
+  let reviewPosition = -1;
+  for (const task of reviews) {
+    const position = Math.max(-1, ...[...commitsTouching(root, primary, branch, [task.path])].map((sha) => order.get(sha) ?? -1));
+    if (position >= reviewPosition) {
+      reviewPosition = position;
+      review = task;
+    }
+  }
+  const decision = normalizeDecision(review?.envelope?.task?.result?.decision);
+
+  if (state.handoff) {
+    return { stage: 'rework', round: Math.max(rounds, 1), record: state.handoff.briefPath, reason: `handed to an implementer: ${state.handoff.reason ?? 'no reason recorded'}` };
+  }
   if (reviewedAfterImplementation && decision === 'changes_requested') {
-    if (rounds >= MAX_REVIEW_ROUNDS) return { stage: 'needs-user', round: rounds, reason: `review round ${rounds} still requests changes` };
-    return { stage: 'rework', round: rounds + 1, reason: `review round ${rounds} requested changes`, findings: review.path };
+    if (rounds >= config.reviewRounds) return { stage: 'needs-user', round: rounds, reason: `review round ${rounds} still requests changes` };
+    return { stage: 'rework', round: rounds + 1, record: review.path, reason: `review round ${rounds} requested changes` };
   }
-  if (implementationStatus === 'implemented' && !reviewedAfterImplementation) {
-    return { stage: 'review', round: rounds + 1, reason: 'implementation task is implemented and not yet reviewed' };
+  if (workItem?.status === 'complete') {
+    const shared = lastReview ? mergedOverlap(root, primary, branch, lastReview) : [];
+    if (shared.length > 0) {
+      return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason: 'the primary branch was merged into files this work item changed after its last review' };
+    }
+    return { stage: 'integrate', reason: 'work item is complete on its context branch' };
   }
-  return { stage: 'in-progress', reason: `implementation task is ${implementationStatus ?? 'missing'}` };
+  const statuses = implementations.map((task) => task.envelope?.task?.status);
+  const implemented = statuses.length > 0 && statuses.every((status) => status === 'implemented');
+  if (implemented && !reviewedAfterImplementation) {
+    return { stage: 'review', round: rounds + 1, reason: 'implementation is implemented and not yet reviewed' };
+  }
+  return { stage: 'in-progress', reason: `implementation task is ${statuses.length === 0 ? 'missing' : statuses.join(', ')}` };
 }
 
-/** Classify every work item of `root`. Pure with respect to committed Git state. */
+/** A written work item (request only on the primary branch): where is its planning? */
+function classifyPlanning(root, primary, workItemId, state, config) {
+  const branch = planningBranch(workItemId);
+  const ref = `refs/heads/${branch}`;
+  const planning = state.planning ?? {};
+  const upgradeModel = config.planner.upgradeModel !== config.planner.model ? config.planner.upgradeModel : undefined;
+  const upgraded = (extra) => (upgradeModel && (planning.upgraded === true || extra) ? { model: upgradeModel, upgraded: true } : {});
+
+  if (planning.status === 'upgrade-requested') {
+    return { stage: 'plan', branch, ...upgraded(true), reason: `planner requested an upgrade: ${planning.reason ?? 'no reason recorded'}` };
+  }
+  const exists = refExists(root, ref);
+  const ahead = exists && git(root, ['rev-list', '--count', `${primary}..${ref}`])?.trim() !== '0';
+  if (!ahead) return { stage: 'plan', ...(exists ? { branch } : {}), ...upgraded(false), reason: 'work item is written (request only)' };
+
+  // Strategy-review findings are committed on the planning branch by the strategy reviewer, one file per
+  // round. A round is current when it names the newest commit that changed the planning records.
+  const base = `${WORK_ITEMS}/${workItemId}`;
+  const reviewDirectory = `${base}/${STRATEGY_REVIEWS}`;
+  const rounds = listNames(root, ref, reviewDirectory)
+    .map((name) => /^round-([0-9]+)\.json$/u.exec(name)?.[1])
+    .filter(Boolean)
+    .map(Number)
+    .sort((left, right) => left - right);
+  const round = rounds.at(-1) ?? 0;
+  if (planning.status === 'revise-requested') {
+    if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning was sent back after round ${round}: ${planning.reason ?? 'no reason recorded'}` };
+    return { stage: 'plan-revise', branch, round: round + 1, ...upgraded(false), reason: `planning was sent back: ${planning.reason ?? 'no reason recorded'}` };
+  }
+  const contentTip = git(root, ['log', '-1', '--format=%H', `${primary}..${ref}`, '--', base, `:(exclude)${reviewDirectory}`])?.trim();
+  if (!contentTip) return { stage: 'plan', branch, ...upgraded(false), reason: 'planning branch exists without committed planning records; resume it' };
+  const findingsPath = `${reviewDirectory}/round-${round}.json`;
+  const findings = round > 0 ? readJson(root, ref, findingsPath) : undefined;
+  if (!findings || findings.commit !== contentTip) {
+    if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning changed after strategy round ${round}, the last round allowed` };
+    return { stage: 'strategy-review', branch, round: round + 1, commit: contentTip, reason: `strategy round ${round + 1} awaits review` };
+  }
+  if (findings.verdict === 'accept') return { stage: 'plan-integrate', branch, round, commit: contentTip, reason: `strategy accepted in round ${round}` };
+  if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `strategy review round ${round} still returns revise` };
+  return {
+    stage: 'plan-revise', branch, round: round + 1, record: findingsPath,
+    ...upgraded(round >= config.planner.upgradeAfterFailedRounds), reason: `strategy review round ${round} returned revise`,
+  };
+}
+
+function collectOwnedPaths(value, found) {
+  if (Array.isArray(value)) {
+    for (const entry of value) collectOwnedPaths(entry, found);
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, entry] of Object.entries(value)) {
+      if (key === 'ownedPaths' && Array.isArray(entry)) {
+        for (const path of entry) {
+          const text = typeof path === 'string' ? path : path?.path;
+          if (typeof text === 'string' && text.length > 0) found.add(text.replace(/\/+$/u, ''));
+        }
+      } else {
+        collectOwnedPaths(entry, found);
+      }
+    }
+  }
+}
+
+function ownedPaths(root, ref, workItemId) {
+  const found = new Set();
+  for (const task of tasksAt(root, ref, workItemId).get('implementation') ?? []) collectOwnedPaths(task.envelope, found);
+  return [...found];
+}
+
+function pathsOverlap(left, right) {
+  return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
+}
+
+/**
+ * ownedPaths of the planning branch of `workItemId` that overlap a work item whose plan reached the
+ * primary branch after this planning branch was cut: plans the planner could not have seen.
+ */
+export function planningOverlap(root, primary, workItemId) {
+  const ref = `refs/heads/${planningBranch(workItemId)}`;
+  const base = git(root, ['merge-base', primary, ref])?.trim();
+  if (!base) return { base: null, overlaps: [], error: 'no merge base between the primary branch and the planning branch' };
+  const own = ownedPaths(root, ref, workItemId);
+  const overlaps = [];
+  for (const other of listNames(root, primary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name) && name !== workItemId).sort()) {
+    const path = `${WORK_ITEMS}/${other}/work-item.json`;
+    const record = readJson(root, primary, path);
+    if (!record || record.status === 'complete') continue;
+    if (git(root, ['cat-file', '-e', `${base}:${path}`]) !== undefined) continue;
+    const paths = own.filter((mine) => ownedPaths(root, primary, other).some((theirs) => pathsOverlap(mine, theirs)));
+    if (paths.length > 0) overlaps.push({ workItemId: other, paths });
+  }
+  return { base, ownedPaths: own, overlaps };
+}
+
+function buildPrompt(root, primary, item) {
+  const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
+  if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
+  if (item.reReview) prompt.push(`Re-review: the primary branch was merged into ${item.sharedFiles.join(', ')}`);
+  if (item.stage.startsWith('plan') || item.stage === 'strategy-review') prompt.push(`Planning branch: ${planningBranch(item.workItemId)}`);
+  if (item.commit) prompt.push(`Commit: ${item.commit}`);
+  if (item.record) prompt.push(`Record: ${item.record}`);
+  if (item.upgraded) prompt.push('Scope: upgraded');
+  if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
+  return prompt.join('\n');
+}
+
+/** Classify every work item of `root` and decide what to start. */
 export function classifyRepository(root, options = {}) {
+  const config = options.config ?? loadConfig(root);
   const fallbackPrimary = options.primary ?? (refExists(root, 'refs/heads/master') ? 'master' : 'main');
+  const entry = entryOwner(root);
+  const claims = listClaims(root).map((claim) => ({ ...claim, stale: isStale(claim, entry) }));
+  const claimOf = new Map(claims.map((claim) => [claim.workItemId, claim]));
+  const attention = [];
   const items = [];
+  const completed = [];
+
   for (const workItemId of listNames(root, fallbackPrimary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name)).sort()) {
     const base = `${WORK_ITEMS}/${workItemId}`;
-    const files = listNames(root, fallbackPrimary, base);
     const record = readJson(root, fallbackPrimary, `${base}/work-item.json`);
+    const state = readItemState(root, workItemId);
+    const claim = claimOf.get(workItemId);
+    let push = (item) => {
+      const result = { workItemId, ...item };
+      if (state.needsUser) {
+        Object.assign(result, { stage: 'needs-user', reason: `flagged by ${state.needsUser.by ?? 'an agent'}: ${state.needsUser.reason ?? 'no reason recorded'}` });
+      } else if (claim?.stale) {
+        Object.assign(result, { stage: 'needs-user', reason: `stale claim: ${claim.agent} (${claim.stage}) was started ${claim.at} by an entry session that is gone` });
+      } else if (claim) {
+        result.claimedBy = claim.agent;
+      }
+      items.push(result);
+    };
+
     if (record === undefined) {
-      if (files.includes('work-item-request.md')) items.push({ workItemId, stage: 'plan', reason: 'work item is written (request only)' });
+      if (listNames(root, fallbackPrimary, base).includes('work-item-request.md')) push(classifyPlanning(root, fallbackPrimary, workItemId, state, config));
       continue;
     }
     if (record === null) {
-      items.push({ workItemId, stage: 'needs-user', reason: 'work-item.json is not valid JSON on the primary branch' });
+      push({ stage: 'needs-user', reason: 'work-item.json is not valid JSON on the primary branch' });
       continue;
     }
     const title = typeof record.title === 'string' ? record.title : undefined;
     const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
-    if (record.status === 'complete') continue;
+    const pushItem = push;
+    push = (item) => pushItem(primary === fallbackPrimary ? item : { ...item, primaryBranch: primary });
+    if (record.status === 'complete') {
+      completed.push(workItemId);
+      continue;
+    }
     if (record.status !== 'planned' && record.status !== 'active') {
-      items.push({ workItemId, title, stage: 'other', reason: `status ${record.status} is outside the dispatch lifecycle` });
+      push({ title, stage: 'other', reason: `status ${record.status} is outside the dispatch lifecycle` });
       continue;
     }
     const dependsOn = Array.isArray(record.dependsOn) ? record.dependsOn : [];
@@ -147,30 +348,98 @@ export function classifyRepository(root, options = {}) {
     const branch = record.context?.branch?.name;
     const branchRef = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
     if (branchRef && refExists(root, branchRef) && git(root, ['rev-list', '--count', `${primary}..${branchRef}`])?.trim() !== '0') {
-      const classified = classifyBranch(root, primary, workItemId, record, branchRef);
+      const classified = classifyBranch(root, primary, workItemId, record, branchRef, state, config);
       if (classified.stage === 'rework' && incomplete.length > 0) {
-        items.push({ workItemId, title, branch, stage: 'blocked', reason: `rework waits on dependencies: ${incomplete.join(', ')}`, dependsOn: incomplete });
+        push({ title, branch, stage: 'blocked', reason: `rework waits on dependencies: ${incomplete.join(', ')}`, dependsOn: incomplete });
+      } else if (classified.stage === 'in-progress' && !claim) {
+        push({ title, branch, stage: 'resume', reason: `${classified.reason}, and no agent holds the work item` });
       } else {
-        items.push({ workItemId, title, branch, ...classified });
+        push({ title, branch, ...classified });
       }
       continue;
     }
     if (record.status !== 'planned') {
-      items.push({ workItemId, title, stage: 'in-progress', reason: `status is ${record.status} with no branch commits` });
+      push({ title, stage: 'in-progress', reason: `status is ${record.status} with no branch commits` });
       continue;
     }
     if (incomplete.length > 0) {
-      items.push({ workItemId, title, stage: 'blocked', reason: `dependencies not complete: ${incomplete.join(', ')}`, dependsOn: incomplete });
+      push({ title, stage: 'blocked', reason: `dependencies not complete: ${incomplete.join(', ')}`, dependsOn: incomplete });
       continue;
     }
-    items.push({ workItemId, title, stage: 'implement', reason: dependsOn.length === 0 ? 'planned; no dependencies' : 'planned; dependencies complete' });
+    push({ title, stage: 'implement', reason: dependsOn.length === 0 ? 'planned; no dependencies' : 'planned; dependencies complete' });
   }
+
+  // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
+  const locks = { integrator: lockOwner(root, 'integrator'), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
+  const integratorRunning = claims.some((claim) => !claim.stale && ROLE_OF_STAGE[claim.stage] === 'integrator');
+  const staleLock = (name, owner, reason) => attention.push({ kind: 'stale-lock', stage: 'needs-user', lock: name, owner, reason });
+  if (locks.integrator && (isStale(locks.integrator, entry) || (entry !== null && !integratorRunning))) {
+    staleLock('integrator', locks.integrator, 'the integrator lock is held but no integrator is running in this session');
+  }
+  if (locks.mainCheckout) {
+    const age = Date.now() - Date.parse(locks.mainCheckout.at ?? '');
+    if (isStale(locks.mainCheckout, entry) || !(age < MAIN_CHECKOUT_LOCK_MAX_AGE_MS)) {
+      staleLock('main-checkout', locks.mainCheckout, 'the main-checkout lock should be held for seconds, and its holder is gone or it is over 15 minutes old');
+    }
+  }
+  if (locks.steward && locks.steward.repository === root && isStale(locks.steward, entry)) {
+    staleLock('steward', locks.steward, 'the steward lock was taken by an entry session of this repository that is gone');
+  }
+  for (const claim of claims) {
+    if (claim.stale && !items.some((item) => item.workItemId === claim.workItemId)) {
+      attention.push({ kind: 'stale-claim', stage: 'needs-user', workItemId: claim.workItemId, owner: claim, reason: `stale claim on ${claim.workItemId} by ${claim.agent}` });
+    }
+  }
+
+  // Steward: due after `stewardEvery` work items completed on the primary branch since the last review.
+  const covered = readStewardState()?.covered?.[root];
+  const uncovered = Array.isArray(covered) ? completed.filter((id) => !covered.includes(id)) : [];
+  const steward = { every: config.stewardEvery, baseline: Array.isArray(covered), completed: completed.length, completedSinceReview: uncovered, due: uncovered.length >= config.stewardEvery };
+  if (!steward.baseline) attention.push({ kind: 'steward-baseline-missing', stage: 'info', reason: 'no steward baseline for this repository; scripts/launch.mjs creates one' });
+
+  // Start list: caps, claims and locks applied.
+  const running = {};
+  for (const claim of claims) {
+    const role = ROLE_OF_STAGE[claim.stage];
+    if (role) running[role] = (running[role] ?? 0) + 1;
+  }
+  const start = [];
+  const candidates = items
+    .filter((item) => START_ORDER.includes(item.stage) && !claimOf.has(item.workItemId))
+    .sort((left, right) => START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage) || left.workItemId.localeCompare(right.workItemId, 'en', { numeric: true }));
+  for (const item of candidates) {
+    const role = ROLE_OF_STAGE[item.stage];
+    if ((running[role] ?? 0) >= config.caps[role]) continue;
+    if (role === 'integrator' && locks.integrator) continue;
+    running[role] = (running[role] ?? 0) + 1;
+    start.push({
+      workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
+      ...(item.model ? { model: item.model } : {}), prompt: buildPrompt(root, item.primaryBranch ?? fallbackPrimary, item),
+    });
+  }
+  if (steward.due && !locks.steward && !claimOf.has('steward')) {
+    start.push({
+      workItemId: 'steward', stage: 'steward', agent: AGENT_OF_ROLE.steward,
+      prompt: [`Repository: ${root}`, `Primary branch: ${fallbackPrimary}`, 'Stage: steward', `Completed since the last review: ${uncovered.join(', ')}`].join('\n'),
+    });
+  }
+
+  const counts = {};
+  for (const item of items) counts[item.stage] = (counts[item.stage] ?? 0) + 1;
   return {
     schema: DISPATCH_PREVIEW_SCHEMA,
     repository: root,
     primaryBranch: fallbackPrimary,
-    locks: { planner: lockHolder(root, 'sdlc-planner.lock'), integrator: lockHolder(root, 'sdlc-integrator.lock') },
+    entry,
+    caps: config.caps,
+    locks,
+    claims,
+    steward,
+    counts,
+    attention,
     items,
+    start,
+    completed,
   };
 }
 
@@ -182,7 +451,7 @@ function option(argv, name) {
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const argv = process.argv.slice(2);
   const start = option(argv, 'repository') ?? process.cwd();
-  const root = git(start, ['rev-parse', '--show-toplevel'])?.trim();
+  const root = repositoryRoot(start);
   if (!root) {
     console.error(`Not inside a Git repository: ${start}`);
     process.exit(1);

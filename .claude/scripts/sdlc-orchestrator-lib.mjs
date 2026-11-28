@@ -1,0 +1,257 @@
+// Shared configuration and runtime-state helpers for the sdlc orchestrator
+// (scripts/launch.mjs, sdlc-dispatch-preview.mjs, sdlc-orchestrator-state.mjs, sdlc-agent-guard.mjs).
+//
+// Configuration: <sdlc>/.claude/sdlc-orchestrator.json, merged over DEFAULT_CONFIG. launch.mjs applies
+// its command-line overrides and writes the effective result into the target repository's Git common
+// directory, where every script and agent reads it.
+//
+// Runtime state lives in the target repository's Git common directory, never in a working tree:
+//   sdlc-orchestrator/config.json       effective configuration for this repository
+//   sdlc-orchestrator/entry.lock/       held by launch.mjs for the life of the session (real pid)
+//   sdlc-orchestrator/claims/<ID>.json  one running agent per work item
+//   sdlc-orchestrator/items/<ID>.json   per-item facts Git cannot carry (upgrade and send-back requests,
+//                                       handoffs, needs-user flags)
+//   sdlc-orchestrator/handoffs/<ID>.md  the brief for an implementer a branch was handed to
+//   sdlc-orchestrator/events.jsonl      append-only event log (evidence for the steward)
+//   sdlc-integrator.lock/               one integrator per repository
+//   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
+//   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
+
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
+export const CONFIG_FILE = join(SDLC_ROOT, '.claude', 'sdlc-orchestrator.json');
+export const STEWARD_STATE_FILE = join(SDLC_ROOT, '.docs', 'process-reviews', 'state.json');
+export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable'];
+export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
+export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
+
+export const DEFAULT_CONFIG = {
+  caps: { planner: 1, strategyReviewer: 1, implementer: 2, reviewer: 1, integrator: 1 },
+  planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
+  advisor: 'fable',
+  stewardEvery: 5,
+  reviewRounds: 3,
+  strategyRounds: 3,
+  staleLock: 'needs-user',
+  gates: ['yarn typecheck', 'yarn build', 'yarn test'],
+  commitTrailer: '',
+};
+
+export function git(directory, args) {
+  try {
+    return execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    return undefined;
+  }
+}
+
+export function repositoryRoot(start) {
+  return git(start, ['rev-parse', '--show-toplevel'])?.trim();
+}
+
+export function commonDirectory(root) {
+  const value = git(root, ['rev-parse', '--git-common-dir'])?.trim();
+  return value ? resolve(root, value) : undefined;
+}
+
+export function stateDirectory(root) {
+  const common = commonDirectory(root);
+  if (!common) throw new Error(`Not inside a Git repository: ${root}`);
+  return join(common, 'sdlc-orchestrator');
+}
+
+/** undefined when the file is missing, null when it is not valid JSON. */
+export function readJsonFile(path) {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export function writeJsonFile(path, value) {
+  mkdirSync(resolve(path, '..'), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
+  renameSync(temporary, path);
+}
+
+function isObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Merge `override` over `base`: objects merge key by key, everything else (arrays included) is replaced. */
+export function mergeConfig(base, override) {
+  if (!isObject(override)) return structuredClone(base);
+  const result = structuredClone(base);
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined) continue;
+    result[key] = isObject(value) && isObject(result[key]) ? mergeConfig(result[key], value) : structuredClone(value);
+  }
+  return result;
+}
+
+export function validateConfig(config) {
+  const errors = [];
+  const positive = (value) => Number.isInteger(value) && value >= 1;
+  for (const key of Object.keys(config)) if (!(key in DEFAULT_CONFIG)) errors.push(`unknown key "${key}"`);
+  for (const key of Object.keys(config.caps ?? {})) if (!(key in DEFAULT_CONFIG.caps)) errors.push(`unknown key "caps.${key}"`);
+  for (const key of Object.keys(config.planner ?? {})) if (!(key in DEFAULT_CONFIG.planner)) errors.push(`unknown key "planner.${key}"`);
+  for (const role of Object.keys(DEFAULT_CONFIG.caps)) {
+    if (!positive(config.caps?.[role])) errors.push(`caps.${role} must be an integer of at least 1`);
+  }
+  if (config.caps?.integrator !== 1) errors.push('caps.integrator must be 1: one integrator per repository is an invariant');
+  for (const key of ['model', 'upgradeModel']) {
+    if (!MODEL_ALIASES.includes(config.planner?.[key])) errors.push(`planner.${key} must be one of ${MODEL_ALIASES.join(', ')}`);
+  }
+  if (!positive(config.planner?.upgradeAfterFailedRounds)) errors.push('planner.upgradeAfterFailedRounds must be an integer of at least 1');
+  if (config.advisor !== 'off' && (typeof config.advisor !== 'string' || config.advisor.length === 0)) errors.push('advisor must be a model alias, a model id, or "off"');
+  for (const key of ['stewardEvery', 'reviewRounds', 'strategyRounds']) {
+    if (!positive(config[key])) errors.push(`${key} must be an integer of at least 1`);
+  }
+  if (config.staleLock !== 'needs-user') errors.push('staleLock supports only "needs-user"');
+  if (!Array.isArray(config.gates) || config.gates.some((gate) => typeof gate !== 'string' || gate.length === 0)) errors.push('gates must be an array of command strings');
+  if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
+  return errors;
+}
+
+/** DEFAULT_CONFIG overlaid with <sdlc>/.claude/sdlc-orchestrator.json. Throws when the file is not valid JSON. */
+export function loadFileConfig() {
+  const file = readJsonFile(CONFIG_FILE);
+  if (file === null) throw new Error(`${CONFIG_FILE} is not valid JSON`);
+  return mergeConfig(DEFAULT_CONFIG, file ?? {});
+}
+
+/** The effective configuration of `root`: what launch.mjs wrote, else the file configuration. */
+export function loadConfig(root) {
+  const effective = readJsonFile(join(stateDirectory(root), 'config.json'));
+  return isObject(effective) ? mergeConfig(DEFAULT_CONFIG, effective) : loadFileConfig();
+}
+
+export function isAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+/** The owner record of the running entry session, with `alive`; null when no entry lock exists. */
+export function entryOwner(root) {
+  const lock = join(stateDirectory(root), 'entry.lock');
+  if (!existsSync(lock)) return null;
+  const owner = readJsonFile(join(lock, 'owner.json')) ?? {};
+  return { ...owner, alive: isAlive(owner?.pid) };
+}
+
+/**
+ * A record written under an entry session is stale when that session is gone: its pid is dead, or a
+ * different entry session now holds the repository. Records written without an entry session (the
+ * agent was started by hand) cannot be judged and are treated as live.
+ */
+export function isStale(record, entry) {
+  if (!Number.isInteger(record?.entryPid)) return false;
+  if (!isAlive(record.entryPid)) return true;
+  return entry !== null && Number.isInteger(entry.pid) && entry.pid !== record.entryPid;
+}
+
+function lockDirectory(root, name) {
+  if (!LOCK_NAMES.includes(name)) throw new Error(`unknown lock "${name}"; expected one of ${LOCK_NAMES.join(', ')}`);
+  const repository = name === 'steward' ? SDLC_ROOT : root;
+  const common = commonDirectory(repository);
+  if (!common) throw new Error(`Not inside a Git repository: ${repository}`);
+  return join(common, `sdlc-${name}.lock`);
+}
+
+/** null when the lock is free; otherwise its owner record (possibly empty). */
+export function lockOwner(root, name) {
+  let lock;
+  try {
+    lock = lockDirectory(root, name);
+  } catch {
+    return null;
+  }
+  if (!existsSync(lock)) return null;
+  return readJsonFile(join(lock, 'owner.json')) ?? {};
+}
+
+/** Atomic: returns { acquired: true } or { acquired: false, owner }. */
+export function acquireLock(root, name, owner) {
+  const lock = lockDirectory(root, name);
+  mkdirSync(resolve(lock, '..'), { recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch (error) {
+    if (error?.code === 'EEXIST') return { acquired: false, owner: readJsonFile(join(lock, 'owner.json')) ?? {} };
+    throw error;
+  }
+  const record = { ...owner, repository: root, entryPid: entryOwner(root)?.pid ?? null, at: new Date().toISOString() };
+  writeJsonFile(join(lock, 'owner.json'), record);
+  return { acquired: true, owner: record };
+}
+
+export function releaseLock(root, name) {
+  const lock = lockDirectory(root, name);
+  const held = existsSync(lock);
+  rmSync(lock, { recursive: true, force: true });
+  return held;
+}
+
+export function listClaims(root) {
+  const directory = join(stateDirectory(root), 'claims');
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory)
+    .filter((name) => name.endsWith('.json'))
+    .sort()
+    .map((name) => readJsonFile(join(directory, name)))
+    .filter(isObject);
+}
+
+export function claimPath(root, workItemId) {
+  return join(stateDirectory(root), 'claims', `${workItemId}.json`);
+}
+
+export function itemStatePath(root, workItemId) {
+  return join(stateDirectory(root), 'items', `${workItemId}.json`);
+}
+
+export function readItemState(root, workItemId) {
+  const state = readJsonFile(itemStatePath(root, workItemId));
+  return isObject(state) ? state : {};
+}
+
+export function updateItemState(root, workItemId, change) {
+  const state = readItemState(root, workItemId);
+  const next = change(state) ?? state;
+  if (Object.keys(next).length === 0) rmSync(itemStatePath(root, workItemId), { force: true });
+  else writeJsonFile(itemStatePath(root, workItemId), next);
+  return next;
+}
+
+/** Best effort: the event log must never break the operation that writes to it. */
+export function logEvent(root, event) {
+  try {
+    const directory = stateDirectory(root);
+    mkdirSync(directory, { recursive: true });
+    appendFileSync(join(directory, 'events.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+  } catch {
+    // ignored
+  }
+}
+
+/** { reviewedAt, covered: { "<repository root>": ["WI-0001", ...] } }, or undefined when never written. */
+export function readStewardState() {
+  const state = readJsonFile(STEWARD_STATE_FILE);
+  return isObject(state) ? state : undefined;
+}
