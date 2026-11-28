@@ -1,0 +1,259 @@
+#!/usr/bin/env node
+// Reads and changes the orchestrator's runtime state in a repository's Git common directory.
+// Agents and the dispatcher use this instead of mkdir/rm, so every state change is atomic, logged and
+// written the same way. It never touches a working tree, an index or a ref.
+//
+// Usage: node <sdlc>/.claude/scripts/sdlc-orchestrator-state.mjs <command> [--repository <path>] [options]
+//
+//   config [--key <name>]                 Print the effective configuration (or one top-level key).
+//   gates                                 Print the gate commands, one per line, in order.
+//   status                                Print the entry session, claims, locks and per-item state.
+//
+//   claim   --work-item <ID|steward> --stage <stage> --agent <name> [--round <n>]
+//   release --work-item <ID|steward>
+//   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>]
+//   unlock  --name <integrator|main-checkout|steward>
+//
+//   planning --work-item <ID> --status <drafting|upgrade-requested|revise-requested>
+//            [--tier <routine|moderate|high>] [--reason <text>]
+//            drafting clears an earlier request; upgrade-requested relaunches the planner on the upgrade
+//            model; revise-requested sends an accepted plan back to the planner (for example on overlap).
+//   overlap  --work-item <ID> [--primary <branch>]     ownedPaths overlap with plans merged since the
+//                                                      planning branch was cut. Exit 3 when any overlap.
+//   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
+//                                                      read from standard input.
+//   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
+//   clear    --work-item <ID> --key <planning|handoff|needs-user|all>
+//
+//   event --type <name> [--work-item <ID>] [--agent <name>] [--detail <text>]   Append to the event log.
+//   steward-baseline                      Record this repository's completed work items as already reviewed,
+//                                         only if it has no baseline yet (used by scripts/launch.mjs).
+//
+// Exit codes: 0 done; 1 usage or state error; 2 lock or claim is held by someone else; 3 overlap found.
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { classifyRepository, planningOverlap } from './sdlc-dispatch-preview.mjs';
+import {
+  acquireLock, claimPath, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner, logEvent,
+  readJsonFile, readStewardState, releaseLock, repositoryRoot, stateDirectory, STEWARD_STATE_FILE, updateItemState,
+  writeJsonFile,
+} from './sdlc-orchestrator-lib.mjs';
+
+const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
+const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested'];
+
+class UsageError extends Error {}
+
+function parse(argv) {
+  const options = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (!token.startsWith('--')) throw new UsageError(`unexpected argument "${token}"`);
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith('--')) throw new UsageError(`option ${token} needs a value`);
+    options[token.slice(2)] = value;
+    index += 1;
+  }
+  return options;
+}
+
+function required(options, name) {
+  const value = options[name];
+  if (value === undefined || value.length === 0) throw new UsageError(`missing --${name}`);
+  return value;
+}
+
+function workItem(options, allowSteward = false) {
+  const id = required(options, 'work-item');
+  if (!(WORK_ITEM_ID.test(id) || (allowSteward && id === 'steward'))) throw new UsageError(`"${id}" is not a work-item identifier`);
+  return id;
+}
+
+function integer(options, name) {
+  const value = Number(required(options, name));
+  if (!Number.isInteger(value) || value < 1) throw new UsageError(`--${name} must be an integer of at least 1`);
+  return value;
+}
+
+function stdin() {
+  try {
+    return readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function print(value) {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+const commands = {
+  config(root, options) {
+    const config = loadConfig(root);
+    print(options.key === undefined ? config : config[options.key] ?? null);
+  },
+
+  gates(root) {
+    for (const gate of loadConfig(root).gates) console.log(gate);
+  },
+
+  status(root) {
+    const directory = join(stateDirectory(root), 'items');
+    const items = {};
+    if (existsSync(directory)) {
+      for (const name of readdirSync(directory).filter((file) => file.endsWith('.json')).sort()) items[name.slice(0, -5)] = readJsonFile(join(directory, name));
+    }
+    print({
+      repository: root,
+      entry: entryOwner(root),
+      claims: listClaims(root),
+      locks: Object.fromEntries(LOCK_NAMES.map((name) => [name, lockOwner(root, name)])),
+      items,
+    });
+  },
+
+  claim(root, options) {
+    const id = workItem(options, true);
+    const path = claimPath(root, id);
+    const record = {
+      workItemId: id, stage: required(options, 'stage'), agent: required(options, 'agent'),
+      ...(options.round !== undefined ? { round: integer(options, 'round') } : {}),
+      entryPid: entryOwner(root)?.pid ?? null, at: new Date().toISOString(),
+    };
+    mkdirSync(resolve(path, '..'), { recursive: true });
+    const existing = readJsonFile(path);
+    if (existing) {
+      print({ claimed: false, heldBy: existing });
+      return 2;
+    }
+    writeJsonFile(path, record);
+    logEvent(root, { type: 'claim', ...record });
+    print({ claimed: true, claim: record });
+    return 0;
+  },
+
+  release(root, options) {
+    const id = workItem(options, true);
+    const path = claimPath(root, id);
+    const existing = readJsonFile(path);
+    rmSync(path, { force: true });
+    logEvent(root, { type: 'release', workItemId: id, agent: existing?.agent, stage: existing?.stage });
+    print({ released: existing !== undefined, claim: existing ?? null });
+  },
+
+  lock(root, options) {
+    const name = required(options, 'name');
+    const result = acquireLock(root, name, { owner: required(options, 'owner'), ...(options['work-item'] ? { workItemId: options['work-item'] } : {}) });
+    logEvent(root, { type: result.acquired ? 'lock' : 'lock-refused', lock: name, owner: options.owner, heldBy: result.acquired ? undefined : result.owner });
+    print(result);
+    return result.acquired ? 0 : 2;
+  },
+
+  unlock(root, options) {
+    const name = required(options, 'name');
+    const released = releaseLock(root, name);
+    logEvent(root, { type: 'unlock', lock: name });
+    print({ released });
+  },
+
+  planning(root, options) {
+    const id = workItem(options);
+    const status = required(options, 'status');
+    if (!PLANNING_STATUSES.includes(status)) throw new UsageError(`--status must be one of ${PLANNING_STATUSES.join(', ')}`);
+    if (status === 'upgrade-requested' || status === 'revise-requested') required(options, 'reason');
+    const state = updateItemState(root, id, (current) => {
+      const planning = { ...(current.planning ?? {}), status, at: new Date().toISOString() };
+      if (options.tier !== undefined) planning.tier = options.tier;
+      if (options.reason !== undefined) planning.reason = options.reason;
+      else if (status === 'drafting') delete planning.reason;
+      if (status === 'upgrade-requested') planning.upgraded = true;
+      return { ...current, planning };
+    });
+    logEvent(root, { type: 'planning', workItemId: id, ...state.planning });
+    print(state.planning);
+  },
+
+  overlap(root, options) {
+    const id = workItem(options);
+    const primary = options.primary ?? classifyRepository(root).primaryBranch;
+    const result = planningOverlap(root, primary, id);
+    print(result);
+    if (result.error) return 1;
+    return result.overlaps.length > 0 ? 3 : 0;
+  },
+
+  handoff(root, options) {
+    const id = workItem(options);
+    const reason = required(options, 'reason');
+    const brief = stdin().trim();
+    if (brief.length === 0) throw new UsageError('the brief for the implementer must be given on standard input');
+    const briefPath = join(stateDirectory(root), 'handoffs', `${id}.md`);
+    mkdirSync(resolve(briefPath, '..'), { recursive: true });
+    writeFileSync(briefPath, `${brief}\n`);
+    const state = updateItemState(root, id, (current) => ({ ...current, handoff: { reason, briefPath, at: new Date().toISOString() } }));
+    logEvent(root, { type: 'handoff', workItemId: id, reason });
+    print(state.handoff);
+  },
+
+  flag(root, options) {
+    const id = workItem(options);
+    const needsUser = { by: required(options, 'by'), reason: required(options, 'reason'), at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, needsUser }));
+    logEvent(root, { type: 'flag', workItemId: id, ...needsUser });
+    print(needsUser);
+  },
+
+  clear(root, options) {
+    const id = workItem(options);
+    const key = required(options, 'key');
+    const keys = { planning: ['planning'], handoff: ['handoff'], 'needs-user': ['needsUser'], all: null };
+    if (!(key in keys)) throw new UsageError(`--key must be one of ${Object.keys(keys).join(', ')}`);
+    const state = updateItemState(root, id, (current) => {
+      if (keys[key] === null) return {};
+      const next = { ...current };
+      for (const name of keys[key]) delete next[name];
+      return next;
+    });
+    if (key === 'handoff' || key === 'all') rmSync(join(stateDirectory(root), 'handoffs', `${id}.md`), { force: true });
+    logEvent(root, { type: 'clear', workItemId: id, key });
+    print({ cleared: key, state, path: itemStatePath(root, id) });
+  },
+
+  event(root, options) {
+    const event = { type: required(options, 'type') };
+    if (options['work-item']) event.workItemId = options['work-item'];
+    if (options.agent) event.agent = options.agent;
+    if (options.detail) event.detail = options.detail;
+    logEvent(root, event);
+  },
+
+  'steward-baseline'(root) {
+    const state = readStewardState() ?? { reviewedAt: null, covered: {} };
+    state.covered ??= {};
+    if (Array.isArray(state.covered[root])) {
+      print({ created: false, repository: root, covered: state.covered[root].length });
+      return;
+    }
+    state.covered[root] = [...classifyRepository(root).completed].sort();
+    writeJsonFile(STEWARD_STATE_FILE, state);
+    logEvent(root, { type: 'steward-baseline', covered: state.covered[root].length });
+    print({ created: true, repository: root, covered: state.covered[root].length, file: STEWARD_STATE_FILE });
+  },
+};
+
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+  const [name, ...rest] = process.argv.slice(2);
+  try {
+    if (!name || !(name in commands)) throw new UsageError(`unknown command "${name ?? ''}"; expected one of ${Object.keys(commands).join(', ')}`);
+    const options = parse(rest);
+    const start = options.repository ?? process.cwd();
+    const root = repositoryRoot(start);
+    if (!root) throw new UsageError(`not inside a Git repository: ${start}`);
+    delete options.repository;
+    process.exitCode = commands[name](root, options) ?? 0;
+  } catch (error) {
+    console.error(`sdlc-orchestrator-state: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
