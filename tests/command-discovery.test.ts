@@ -1,17 +1,20 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { discoverCommands, enumerateCommandFiles } from '../src/cli/command-discovery.js';
+import { main } from '../src/cli/main.js';
 
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
 describe('dynamic command discovery', () => {
-  it('enumerates current command modules deterministically', async () => {
+  // SDLC-TEST-CASE: WI-0045-10000000_TC-COMMAND-DISCOVERY
+  it('WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help', async () => {
     const files = await enumerateCommandFiles(new URL('../src/cli/main.ts', import.meta.url).href);
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
       'cli/commands/hook.command.ts',
@@ -24,17 +27,41 @@ describe('dynamic command discovery', () => {
       'cli/commands/repository/info.command.ts',
       'cli/commands/stat.command.ts',
       'cli/commands/task/collection-list.command.ts',
+      'cli/commands/task/data.command.ts',
       'cli/commands/task/linearize.command.ts',
       'cli/commands/task/list.command.ts',
       'cli/commands/task/next.command.ts',
       'cli/commands/task/validate.command.ts',
       'cli/commands/work-item/collection-list.command.ts',
+      'cli/commands/work-item/data.command.ts',
       'cli/commands/work-item/list.command.ts',
       'cli/commands/work-item/new.command.ts',
       'cli/commands/work-item/next.command.ts',
       'cli/commands/work-item/start.command.ts',
       'cli/commands/work-item/validate.command.ts',
     ]);
+
+    const commands = await discoverCommands(new URL('../src/cli/main.ts', import.meta.url).href, { schemaRegistryRoot: process.cwd() });
+    const paths = commands.map((command) => command.command);
+    expect(paths).toContain('work-item data');
+    expect(paths).toContain('task data');
+
+    const help = async (args: readonly string[]): Promise<string> => {
+      const output: string[] = [];
+      const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { output.push(values.join(' ')); });
+      try {
+        await expect(main(args), args.join(' ')).resolves.toBe(0);
+      } finally {
+        log.mockRestore();
+      }
+      return output.join('\n');
+    };
+    expect(await help(['work-item', '--help'])).toMatch(/sdlc work-item data\s/u);
+    expect(await help(['task', '--help'])).toMatch(/sdlc task data\s/u);
+    const workItemDataHelp = await help(['work-item', 'data', '--help']);
+    for (const option of ['--work-item', '--path', '--repository-root', '--json']) expect(workItemDataHelp).toContain(option);
+    const taskDataHelp = await help(['task', 'data', '--help']);
+    for (const option of ['--task', '--path', '--repository-root', '--json']) expect(taskDataHelp).toContain(option);
   });
 
   it('loads valid descriptors and rejects duplicate command paths', async () => {

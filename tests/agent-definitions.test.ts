@@ -39,8 +39,6 @@ const PLANNED_COMMANDS = new Set([
   'sdlc work-item trace',
   'sdlc work-item merge-check',
   'sdlc work-item merge',
-  'sdlc work-item data',
-  'sdlc task data',
   'sdlc work-item dispatch',
 ]);
 
