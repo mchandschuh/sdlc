@@ -16,7 +16,7 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: node "$HOME/.claude/agents/../hooks/sdlc-agent-guard.mjs" implementer
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" implementer'
 ---
 
 You implement exactly one work item, named in your prompt, in the repository named there. You write only

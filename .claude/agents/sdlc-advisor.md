@@ -16,7 +16,7 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: node "$HOME/.claude/agents/../hooks/sdlc-agent-guard.mjs" read-only
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" read-only'
 ---
 
 You are consulted on one escalation, described in your prompt. You investigate with read-only commands and
