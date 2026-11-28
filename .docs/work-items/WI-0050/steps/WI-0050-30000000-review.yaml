@@ -4,7 +4,7 @@ taskUid: WI-0050-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0050-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review collection-list API removal
 objective: Independently review the WI-0050 implementation against its requirements, non-goals, ordering constraints, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -138,4 +138,205 @@ task:
         ref: .docs/work-items/WI-0050/steps/WI-0050-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of tip 9460d1b (merge base 349615b). The decision is accepted. The WI-0050 implementation meets all eight criteria and has no high finding. The collection-list module, both command modules, the schema, the runner's parameterized and per-collection registration, and the 15 collection-list tests are removed. Former collection invocations exit 2 like a never-registered sibling and change nothing. No help output lists them. Each of the 53 former registrations, which the reviewer compared mechanically with the registry on 349615b, reads through its documented replacement. SKILL.md and the implementer and reviewer agent definitions now name the data commands. The reviewer reran typecheck, a clean build, and the full suite (396 tests, 395 passed, 1 skipped, 0 failed; all 13 WI-0050 tests passed). The reviewer also reran work-item validate, task validate, and task linearize, joined the trace by hand, reproduced the inspection and operational cases, and ran three mutation sets in copies outside the worktree. One mutation survives: removing the runner's `<`/`[` skip line. That gap, recorded as FIND-001, predates this work item and has no consumer today. Seven findings are advisory or informational, and none was filed. FIND-006 warns of an integration risk: TC-COMMAND-REGRESSION pins the command list, so it fails if WI-0044's new summary command lands before WI-0050 is rebased, or WI-0044 fails if WI-0050 lands first. WI-0084 already covers the underlying problem. FIND-007 records the competing WI-0060 runner plan."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "src/core/collection-list.ts, src/cli/commands/work-item/collection-list.command.ts, src/cli/commands/task/collection-list.command.ts, and schemas/sdlc-collection-list/ are absent at 9460d1b and from a freshly built dist/. `git grep` for the module name and its ten exports over src, tests, scripts, .claude, SKILL.md, and README.md finds no import and no use of an export. The only matches are the word collection-list in the header comment, describe and it titles, and one comment of tests/collection-list-removal.test.ts, plus the inventory comment of tests/live-work-items-guard.test.ts. SKILL.md names the removed commands once, in the sentence that says they were removed. The result's importer inventory (CHANGE-001) matches the scope's list of importers on e3dcb88 and names no addition. TC-MODULE-FILES-REMOVED, TC-NO-IMPORTERS (with its planted-import control), and TC-SCHEMA-REMOVED passed in the reviewer's full run. All three fail when the merge-base source files are restored in a copy (EVID-003)."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The runner diff removes the collectionNamesForCommand import, parameterizedCommandMatches, the parameterized parser block, the isCollectionCommand exception, and the `${group} <collection> list` loop. It also adds one comment. The root, flat-child, and nested registration code, the fail() handler, invokeHandler, and the exit codes are untouched, and src/cli/command-discovery.ts and src/cli/command-types.ts are not in the diff. TC-WORK-ITEM-COLLECTION-UNKNOWN and TC-TASK-COLLECTION-UNKNOWN snapshot file hashes, `git status --porcelain --ignored`, every ref, and HEAD around ten former invocations. Each invocation exits 2 with empty stdout and the same two-line stderr shape as `nosuch list`. A fresh `node ./bin/cli.js task test-case list` exits 2 with `Unknown arguments: ...` and the help hint. TC-PARAMETERIZED-PATH-REMOVED runs synthetic `alpha run` (exit 0, one call) and rejects `gamma x list` (exit 2, no call). It fails when the old runner is restored. With only the `<`/`[` skip line removed, it still passes, and `gamma item list` then runs the handler (FIND-001)."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0050-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "After `rm -rf dist && yarn build`, dist/cli/commands/{task,work-item} hold no collection-list module. `node ./bin/cli.js -h`, `work-item -h`, `task -h`, and `work-item requirement list -h` exit 0. None has a `<collection>` or `sdlc (work-item|task) <name> list` line. The group help lists `sdlc work-item data` and `sdlc task data`, and root help lists both. TC-HELP-SURFACES asserts the same through main() and failed on the restored old code."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "The MAPPING table has 53 unique (document type, collection) rows: 4 work-item, 2 task-envelope, and 47 task-data rows. A script extracted (document type, name, collectionPath) from src/core/collection-list.ts on 349615b and compared it with the table. The registry has 51 single-path entries plus the multi-line test-strategy `requirement` and delivery `artifact` (phase variants) entries. All 53 rows match. Every replacement is `work-item data`, `task data` with the `/task` prefix dropped, or `ref resolve` / `task linearize`, as documented. No WI-0045 file changed. In the fixture, each collection holds two items with ids unique to that collection, so a cross-wired path fails the deep-equality check. The filtered rows are checked against their parent arrays, which also hold the unselected items. TC-REPLACEMENT-NEGATIVES pins a non-zero exit, non-empty stderr, and empty stdout for `/dependsOn`, an absent `/intent/questions`, and a request-only work item. Both tests pass before and after the removal by design, because the replacement commands exist in both states. No read is uncovered. The SKILL.md table rows and the note after the table match the tested mapping, and TC-SKILL-TABLE fails on the merge-base SKILL.md."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "TC-SCHEMA-DISCOVERY-INTACT passed. It checks that discoverReferenceSchemas returns no sdlc-collection-list path, that every schema JSON parses, and that every relative-file `$ref` target exists. It also runs `ref validate` for a work item, a requirement, and a task, and `work-item validate` of a qualified fixture, all valid with no findings. `git diff --name-only master...HEAD` touches no .docs path outside WI-0050, and no other work item's record, request, or design note changed."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-006"
+        status: satisfied
+        summary: "Reproduced TC-TEST-INVENTORY against merge base 349615b. Exactly 15 `it` lines are removed, all in tests/cli.test.ts and all named in the scope, and no SDLC-TEST-CASE line is removed. Thirteen tests are added, all marked. WI-0058 is merged. tests/cli-parse-failure.test.ts lost only the `gamma/list.command.js` synthetic module, the `parameterized command` SHAPES row, and two TC-EXIT-CODES-UNCHANGED assertion lines. Every WI-0058 title and marker remains, and the result records this (CHANGE-004). WI-0056 is merged. tests/live-work-items-guard.test.ts lost the three INVENTORY entries of removed tests, and its counts went from 41/46 to 38/43. That change came through the approved scope request 9921373 (CHANGE-009). The new test file builds its fixtures in mkdtemp repositories and reads tests/fixtures, not .docs/work-items. It runs under the WI-0056 guard setup file. The reviewer also ran the whole suite in a git-archive copy with .docs/work-items deleted. Every test passed except one cli.test.ts case that requires an `origin` remote, which the copy lacks."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0050-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-007"
+        status: satisfied
+        summary: "The trace was joined from `work-item data --path /requirements/items`, `task data --path /result` (strategy), `task data --path /result/implementation/testImplementations`, the committed markers, and the JSON test results. All 14 acceptance criteria map through strategy requirements to COV-001 through COV-006. All 15 test cases are minimum-required and covered. Each of the 13 executable cases has exactly one testImplementations entry and exactly one marker at tests/collection-list-removal.test.ts, directly above an `it` whose title equals the recorded selector. All 13 passed. No WI-0050 marker is orphaned, duplicated, or undefined. Modified tests of other work items keep their owners' markers: WI-0045 TC-COMMAND-DISCOVERY, the WI-0058 cases, and WI-0056 TC-SUITE-GUARD-CLEAN. TC-TEST-INVENTORY (inspection) and TC-QUALITY-GATES (operational) carry verification.tests entries, and the reviewer reproduced both. The pinned command list equals the merge-base list minus the two collection-list files. TC-AGENT-DEFINITIONS was added during implementation for WI-0050_REQ_006, which planning added after the strategy was defined (3b84e7f). The addition is justified, in scope, and covered by COV-006, and its test fails on the merge-base agent definitions."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0050-30000000_FIND-002"
+          - "#finding/WI-0050-30000000_FIND-003"
+          - "#finding/WI-0050-30000000_FIND-005"
+          - "#finding/WI-0050-30000000_FIND-006"
+      - criterionRef: "#criterion/CRIT-008"
+        status: satisfied
+        summary: "The branch adds no alias, forwarding command, parameterized mechanism, or collection registry. It changes no forbiddenFileWrites path: src/core/data-path.ts, src/core/record-data.ts, both data.command.ts files, schemas/sdlc-cli-data/, src/cli/command-discovery.ts, src/cli/command-types.ts, other work items' directories, and .env are untouched. Every changed path is inside an owning task's ownedPaths. The three agent and guard-test paths were added by the approved scope request 9921373, which changed only the two ownedPaths lists. The strategy record was edited under the implementer's added-during-implementation rule (FIND-002). The work-item.json change is the `context.branch.created` start commit. Nothing was pushed or tagged. The agent-definition edits change only the trace-data fallback sentence, and one rewrapped line is long (FIND-004)."
+        evidenceRefs:
+          - WI-0050-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0050-30000000_FIND-002"
+          - "#finding/WI-0050-30000000_FIND-004"
+          - "#finding/WI-0050-30000000_FIND-007"
+    findings:
+      - id: WI-0050-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Lesser. In a copy of 9460d1b, deleting the line `if (command.command.includes('<') || command.command.includes('[')) continue;` from src/cli/command-runner.ts leaves every runner, discovery, CLI, and WI-0050 test passing. Without that line the runner registers a synthetic `gamma <item> list` module under a mangled child name: `gamma item list --name n` and `gamma item --name n` exit 0 and call the handler, while `gamma x list` still exits 2. TC-PARAMETERIZED-PATH-REMOVED asserts only `gamma x list`, exactly as WI-0050_REQ_002_AC_003 specifies, so the acceptance criterion and the code are met. The test also fails when the old runner is restored. The skip line predates WI-0050 (on 349615b it skipped every non-collection parameterized path), so the gap is not new. Not pursued: no `<`/`[` command module exists, so nothing is exposed. The fix is one assertion, and any future parameterized command would need its own registration and tests. A search of the open work items found none that covers it. WI-0051's records do not mention parameterized paths, and WI-0060 mentions only the parameterized collection parser that WI-0050 removes (FIND-007). Its value does not justify a work item."
+        requestedChange: "Optional, outside this work item: also assert that `gamma item list` and `gamma item` are rejected in the synthetic-runner test."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/cli/command-runner.ts
+          - tests/collection-list-removal.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0050-30000000_FIND-002
+        severity: informational
+        status: open
+        message: "The implementation commit 12e83d4 added to the strategy record, which the strategy task owns, the inputs, requirements, invariant, objective, test case, coverage, and minimum-required entry for WI-0050_REQ_006. The diff only adds lines. This follows the implementer's added-during-implementation rule: the case's purpose begins `Added during implementation:`, and CHANGE-007 discloses it. The strategy status stayed complete. Not pursued: this is the sanctioned process."
+        criterionRefs:
+          - "#criterion/CRIT-006"
+          - "#criterion/CRIT-007"
+          - "#criterion/CRIT-008"
+        affectedRefs:
+          - .docs/work-items/WI-0050/steps/WI-0050-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0050-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "Lesser. The implementation task's intent inputs and objectives, and its verification.objectiveRefs, do not reference WI-0050_REQ_006 or TC-AGENT-DEFINITIONS. The case is traced through strategy COV-006, a testImplementations entry, and EXEC-001, and the result lists the omission as a limitation. Not pursued: the trace is complete without it, and the intent is a planning artifact."
+        criterionRefs:
+          - "#criterion/CRIT-007"
+        affectedRefs:
+          - .docs/work-items/WI-0050/steps/WI-0050-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0050-30000000_FIND-004
+        severity: advisory
+        status: open
+        message: "Lesser, style. In .claude/agents/sdlc-reviewer.md, the edited trace-data step leaves line 55 at 175 characters, while the surrounding paragraph wraps near 110. Other lines in the agent definitions already exceed 110 (19, 41, and implementer line 18), and no test enforces a width. Not pursued: cosmetic."
+        criterionRefs:
+          - "#criterion/CRIT-008"
+        affectedRefs:
+          - .claude/agents/sdlc-reviewer.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0050-30000000_FIND-005
+        severity: informational
+        status: open
+        message: "`schema-validate --root schemas <every *.schema.json>` exits 1 on the branch and on the main checkout at master. It is not among the gates `STATE gates` prints (typecheck, build, test). The branch removes all of the removed schema's FAIL lines. Its remaining differences from master are duplicate-identifier errors that occur only in linked worktrees, which resolve schemas from the main checkout. Not pursued: the failures predate this work item, and the open requests WI-0071 (`BUG: schema-validate gate fails on master and in worktrees`) and WI-0075 (`Ensure schema-validate passes on schemas directory`) own them."
+        criterionRefs:
+          - "#criterion/CRIT-007"
+        affectedRefs:
+          - schemas/
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0050-30000000_FIND-006
+        severity: advisory
+        status: open
+        message: "Lesser, integration risk. TC-COMMAND-REGRESSION pins the exact 20 command files with toEqual. That duplicates the pinned list in tests/command-discovery.test.ts, so a work item that adds a command must now edit a second, WI-0050-owned test. `git diff --name-only master...WI-0044-work-item-summary -- src/cli/commands` shows that WI-0044, now in re-review, adds src/cli/commands/work-item/summary.command.ts. Whichever of WI-0044 and WI-0050 lands second will fail TC-COMMAND-REGRESSION after its rebase, with no textual conflict to warn the integrator. The test is deterministic and meets WI-0050_REQ_005_AC_001 as written, which asks for exactly this comparison. Not refiled: WI-0084 (`Let concurrent work items trace changes to a shared pinned-list test`, request-only on master) already asks how concurrent work items extend shared pinned lists, including deriving the expected list. This test is one more instance of that problem."
+        requestedChange: "Integration: after the second of WI-0044 and WI-0050 rebases, add `cli/commands/work-item/summary.command.ts` to the TC-COMMAND-REGRESSION list, through rework or a scope request on whichever work item lands second. Long term: WI-0084."
+        criterionRefs:
+          - "#criterion/CRIT-007"
+        affectedRefs:
+          - tests/collection-list-removal.test.ts
+          - tests/command-discovery.test.ts
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0050-30000000_FIND-007
+        severity: informational
+        status: open
+        message: "Competing plans in open work items, recorded for the dispatcher and integrator. (a) WI-0060, now being implemented, plans in its implementation step to route help through every registration route of src/cli/command-runner.ts, including the `parameterized collection parser`. It also plans to `print the generic collection help for <group> <unregistered name> list --help`. WI-0050 removes that parser and every collection registration, so whichever of the two lands second must reconcile src/cli/command-runner.ts and WI-0060's help cases. (b) WI-0083 (request-only) asks to add `work-item data` and `task data` to the SKILL.md command table and to the read-only examples, with their path contract. WI-0050 adds the two table rows and a mapping note, but not the read-only examples or the JSON Pointer and output-mode contract. WI-0083's planning should start from the merged table. Not a WI-0050 defect. Not pursued: both work items already exist."
+        criterionRefs:
+          - "#criterion/CRIT-008"
+        affectedRefs:
+          - src/cli/command-runner.ts
+          - SKILL.md
+        evidenceRefs:
+          - EVID-006
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0050-20000000#result/implementation
+        claim: "`git diff master...HEAD` at 9460d1b (merge base 349615b) changes 16 paths. Three source files and one schema are deleted, and src/cli/command-runner.ts, SKILL.md, two agent definitions, and five test files are edited or added. The rest are the WI-0050 work-item.json (start commit) and the strategy and implementation records. No path is under a forbiddenFileWrites entry. `git diff --check` is clean. Both implementation commits carry all eight required body sections. The scope commit 9921373 adds three paths to the two ownedPaths lists and nothing else."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0050-20000000#result/implementation
+        claim: "Run by the reviewer at 9460d1b. yarn typecheck exit 0. rm -rf dist, then yarn build exit 0. `npx vitest run --reporter=json` exit 0: 396 tests, 395 passed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), 0 failed; all 13 WI-0050 tests passed. `yarn test` exit 0 with the same counts. `node ./bin/cli.js work-item validate --work-item WI-0050 --json` exit 0, valid, 0 findings, 0 pending references. task validate is valid for all three tasks, and task linearize is valid (10000000, 20000000, 30000000). This build registers `work-item data` and `task data` but neither `work-item trace` nor `work-item merge-check`. schema-validate exits 1 as on master (FIND-005)."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0050-20000000#result/implementation
+        claim: "Mutations in git-archive copies outside the worktree. (1) Restoring the merge-base command-runner.ts, collection-list.ts, and both command modules fails 8 of 13 new tests: MODULE-FILES-REMOVED, NO-IMPORTERS, both COLLECTION-UNKNOWN cases, HELP-SURFACES, PARAMETERIZED-PATH-REMOVED, SCHEMA-REMOVED, and COMMAND-REGRESSION. (2) Restoring the merge-base SKILL.md and sdlc-reviewer.md fails SKILL-TABLE and AGENT-DEFINITIONS. (3) Deleting only the `<`/`[` skip line in the runner fails no test, comparing the four runner and CLI test files with and without the mutation: the same three environment failures appear in both runs. An extra assertion shows `gamma item list` then runs the handler (FIND-001). These results agree with the implementer's fail-without-change record, which tested the whole file before the production change; the schema-directory and agent cases also failed there."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0050-20000000#result/implementation
+        claim: "A script compared the registry in src/core/collection-list.ts on 349615b with the MAPPING table in tests/collection-list-removal.test.ts. The 51 single-line entries plus the multi-line test-strategy `requirement` (kind filter) and delivery `artifact` (phase variants) entries equal the table's 53 (document type, collection, former path) triples. The fresh built CLI shows no collection lines in the four help outputs, and `task test-case list` exits 2."
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: test
+        ref: WI-0050-20000000#result/implementation
+        claim: "The whole suite was run in a git-archive copy of 9460d1b, committed once into a fresh repository and compiled, with .docs/work-items deleted. 394 tests passed, 1 was skipped, and 1 failed: `discovers repository information from nested files and directories`, which requires an `origin` remote that the scratch repository lacks. All 13 WI-0050 tests passed without live work-item data."
+        tier: integration
+        source: agent
+      - id: EVID-006
+        kind: repository-state
+        ref: WI-0050-20000000#result/implementation
+        claim: "On the main checkout at master b59eac9: `git diff --name-only master...WI-0044-work-item-summary -- src/cli/commands tests/command-discovery.test.ts` lists src/cli/commands/work-item/summary.command.ts and tests/command-discovery.test.ts. `STATE status` records a WI-0044 re-review with files [SKILL.md]. The WI-0060 implementation step names the `parameterized collection parser` route and the generic collection help. The WI-0083 and WI-0084 requests read as quoted in FIND-006 and FIND-007. The WI-0051 records do not mention parameterized or `<item>` paths. WI-0071 and WI-0075 are request-only schema-validate work items."
+        tier: inspection
+        source: repository
+    limitations:
+      - "The opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA test (SDLC_TEST_WITHOUT_LIVE_DATA=1) was not run, because it adds a linked worktree to the shared repository. EVID-005 is the reviewer's substitute, run in a scratch repository without an origin remote. Its one failure comes from that environment."
+      - "The full-suite run of mutation (3) was made in a git-archive copy without history or origin, which has unrelated environment failures. The claim that no test detects the mutation rests on the four runner and CLI test files, run with and without the mutation, not on a clean full-suite diff."
+      - "Master has moved past the merge base 349615b and has changed SKILL.md (other sections) since then. This review covers the branch as it is. The integrator's rebase decides whether a re-review is needed."
+      - "This build registers neither `work-item trace` nor `work-item merge-check`, so no merge-check result exists. The trace was joined by hand."
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - "The test strategy was reviewed only for the WI-0050_REQ_006 additions made on this branch. Its status was complete before implementation and was left as it is."
+      - "The WI-0045 data commands were exercised only as replacement reads. Their own contract belongs to WI-0045 and was not re-reviewed."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0050-30000000_EXEC-REVIEW
+      status: succeeded
+      startedAt: 2026-11-28T20:10:58Z
+      finishedAt: 2026-11-28T20:35:00Z
