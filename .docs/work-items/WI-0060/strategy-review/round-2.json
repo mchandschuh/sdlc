@@ -1,0 +1,81 @@
+{
+  "workItemId": "WI-0060",
+  "round": 2,
+  "commit": "225688d87821edd7c26065287a306488f610d5f7",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-18",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0060-20000000 ownedPaths and step 1 / WI-0060-10000000_TC-COMMAND-CHARACTERIZATION masking / WI-0060-10000000_TC-ERROR-USAGE-MATCHES-HELP / WI-0060_REQ_005_AC_005",
+      "problem": "Master moved after this planning base (9dde8c6). It now includes the WI-0045 merge (349615b), which adds the modules src/cli/commands/task/data.command.ts and src/cli/commands/work-item/data.command.ts. The strategy characterizes and documents every module discovered at the implementation base, so both modules will be in scope, but the implementation task does not own either file. TC-METADATA-COMPLETE and TC-COVERAGE-GUARD therefore cannot pass without a scope request. There are four more effects. (a) On master, tests/command-discovery.test.ts is a forbidden path that REQ_005_AC_005 says must stay unchanged and pass. It now asserts help text: `work-item --help` and `task --help` output, captured through console.log, must match /sdlc work-item data\\s/ and /sdlc task data\\s/, and `<group> data --help` must contain each option name. The new renderer's Commands-section format and its output channel are therefore constrained by a test WI-0060 may not edit. (b) tests/data-command.test.ts asserts `Usage: sdlc work-item data --work-item <work-item>` and `Usage: sdlc task data --task <task-identifier>` with toContain, and the implementation task does not own it. (c) Both data handlers throw `--path requires a non-empty JSON path. ${USAGE}`, which embeds a usage line in the middle of an entry. The mask in TC-COMMAND-CHARACTERIZATION replaces only entries that start with `Usage: sdlc `, and TC-ERROR-USAGE-MATCHES-HELP selects only rows that have a placeholder. An embedded usage line is therefore neither masked nor checked against help. As a result, rendering that usage line from metadata breaks the characterization unless the bytes stay identical, while leaving it hard-coded passes every case even though it violates REQ_001's single-source rule. (d) Implementation step 1 says 'Merge current master first' and 'If you merge master again later'. Since e082a5d, SKILL.md on master says a context branch is rebased onto the primary branch and that the primary branch is never merged into it. No case becomes unpassable for every implementation, so this is advisory, but the implementer will hit all of these at once.",
+      "fix": "Merge master into the planning branch as SKILL.md section 7 directs for planning branches, then revise. Add src/cli/commands/task/data.command.ts and src/cli/commands/work-item/data.command.ts to both ownedPaths lists of WI-0060-20000000. Add tests/data-command.test.ts to both lists if its usage assertions must change, and record in REQ_005_AC_005 and TC-EXISTING-TESTS-HELP-ONLY that it is an existing test file whose help assertions may change. State in the implementation steps that group help must keep listing `sdlc <group> <command>` followed by whitespace and must print through console.log, so that the forbidden tests/command-discovery.test.ts keeps passing. Extend the mask and the usage-match selection to a `Usage: sdlc ` line embedded after other text in an entry: either mask from `Usage: sdlc ` to the end of the entry and record that the row has a placeholder, or require such messages to print the usage block as a separate entry while the remaining text stays unchanged. Replace 'merge master' in implementation step 1 with 'rebase onto master', and keep the requirement to re-run TC-CHARACTERIZATION-AT-BASELINE whenever the base changes."
+    },
+    {
+      "id": "SR-19",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0060-10000000_TC-EXIT-STATUS-DOCUMENTED / FIX-STAGED-MARKER (hook precommit testCase)",
+      "problem": "`hook precommit testCase` returns 1 when its correlation report has findings (src/cli/commands/hook/precommit-test-case.command.ts: `return report.valid ? 0 : 1`). Its rows cover only three outcomes. The FIX-STAGED-MARKER row stages a marker of a defined test case, so it is valid and exits 0. The clean FIX-CLI-REPO row stages nothing and exits 0. The unknown-option row exits 2. Because TC-EXIT-STATUS-DOCUMENTED requires the documented statuses to equal the observed statuses, the help for this command must leave out exit 1, which it really produces, or the test fails. The findings path also has no negative row of its own. This existed in round 1, so it is advisory.",
+      "fix": "Add a findings row for `hook precommit testCase`, in text and --json form, in a copy of FIX-STAGED-MARKER (or a FIX-STAGED-MARKER variant). Stage an added marker that names a test-case id the WI-0902 strategy does not define, or stage a second marker for the same test case. Capture the exit 1 and the masked output at the base, and assert that the index snapshot is unchanged."
+    },
+    {
+      "id": "SR-20",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0060-10000000_TC-REQUIRED-MARKERS / WI-0060-10000000_TC-COMMAND-CHARACTERIZATION",
+      "problem": "TC-REQUIRED-MARKERS requires, per expanded path, 'an omission row on that path' for every documented required option, and fails a path that has none. Its step 1 parenthetical lists only the collection paths whose required set differs from the representative's (`work-item acceptance-criterion list` without --requirement, `task requirement list` without --kind). TC-COMMAND-CHARACTERIZATION adds the missing --task and --work-item rows only for the two representative paths. Every other task collection path (for example `task objective list`) documents --task as required and has no omission row, and so do `work-item scope list` and `work-item non-goal list` for --work-item. Taken literally, the case fails until the implementer adds about 50 rows that the row table does not mention. The other reading lets the representative's row stand in, which contradicts 'on that path'.",
+      "fix": "Choose one reading and state it in both cases. Preferred: the row table holds, for every expanded collection path, one row per documented required option that omits only that option (generated from collectionNamesForCommand() and the per-path metadata), captured at the base. Alternative: state that a collection path whose required set equals the representative's reuses the representative's omission row, and relax the pass criteria to match."
+    },
+    {
+      "id": "SR-21",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0060_REQ_002 / WI-0060-10000000_TC-REQUIRED-MARKERS (under-marking)",
+      "problem": "Every check covers over-marking: a documented required option must fail when omitted, and no success row may omit one. No case fails when an option the command cannot run without is not documented as required. For example, `task list` would pass with --work-item marked optional, because the missing --work-item row exits 1 without consulting the markers. REQ_002 asks help to document exactly the required inputs, but REQ_002_AC_002 states only the over-marking direction, so this is advisory.",
+      "fix": "In TC-REQUIRED-MARKERS, also assert that every characterization row labelled as a missing-required-input row omits an option that its path documents as required or conditionally required. Assert too that every option that is absent from all of a path's success rows is either documented as optional and exercised by an optional-omission success row, or documented as required."
+    },
+    {
+      "id": "SR-22",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0060-10000000_TC-HELP-TRIGGER-MATRIX / WI-0060-10000000_TC-COMMAND-CHARACTERIZATION (single-entry masking)",
+      "problem": "The mask replaces one console entry that starts with `Usage: sdlc ` with one placeholder. At the base, bare `hook` and `hook precommit` print their usage text as one console.error entry, which becomes one placeholder. REQ_004_AC_002 now requires them to print their full group help on stderr. If the implementer prints that help line by line, as the base runner already does for --help output (command-runner.ts splits multi-line help into one console.log call per line), only the first line is masked. The bare-group rows, and any error-path row whose usage block is longer than one line, would then fail the characterization. The literal decides the outcome, but the strategy never states the constraint.",
+      "fix": "State in TC-COMMAND-CHARACTERIZATION and TC-BARE-GROUPS, and in implementation steps 5 and 6, that every error-path usage block and the stderr group help of a bare facade group are written as one console entry. Alternatively, define the mask over the whole usage block or help text rather than over a single entry."
+    },
+    {
+      "id": "SR-23",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0060_REQ_004_AC_001 / WI-0060-10000000_TC-HELP-TRIGGER-MATRIX (`<path> -- --help`)",
+      "problem": "REQ_004_AC_001 lists `<path> -- --help` among the non-help controls, written like `<path> --bogus`, which the matrix runs for every expanded path. The matrix runs it for only one path that accepts no positionals. The help routing is reworked separately on each registration route (root command, flat groups, parameterized collection parser, nested hook tree). A route that detects --help by scanning argv, as the base runner's `args.includes('--help')` output split already does, would treat `-- --help` as a help request on an untested route and still pass.",
+      "fix": "Run `<path> -- --help` for every expanded path, or at least for one path on each registration route: `stat`, `task list`, `task test-case list`, `work-item requirement list`, and `hook precommit testCase`. Capture the exit status and the masked output at the base."
+    },
+    {
+      "id": "SR-24",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-CLI-REPO setup and teardown",
+      "problem": "FIX-CLI-REPO builds WI-0902 from the stored WI-0032 records 'with ids, branch names, and repository.root rewritten as tests/work-item-dependencies.test.ts does'. That test only clones the WI-0055 work-item.json template. It does not rewrite task records. The WI-0032 records carry WI-0032 in taskUid, workItemId, references, and `#test-case/` ids, and its work-item.json declares mergeTarget main with created true. The precedent for copying WI-0032 is tests/git-hooks.test.ts (copyStoredWorkItemFixture plus defineReferencedTestCases). The teardown also removes 'any worktree the start row created', but startWorkItem (src/core/work-item-start.ts) only runs `git switch -c` and creates no worktree.",
+      "fix": "Either keep the id WI-0032 and copy it with copyStoredWorkItemFixture() from tests/support/work-item-fixture-repository.ts, or state that every occurrence of `WI-0032` in the copied work-item.json and steps/*.yaml is replaced with `WI-0902` before defineReferencedTestCases(root, 'WI-0902') runs. Drop the worktree clause from the teardown, or say it is a no-op safeguard."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-20", "SR-21", "SR-23"],
+    "2": ["SR-19"],
+    "3": "pass",
+    "4": ["SR-18", "SR-24"],
+    "5": "pass",
+    "6": ["SR-22"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The user direction during planning to drop nodejs-common is still not recorded in the repository. The request text asks to move sdlc to nodejs-common's CLI system, and the planning commit itself flags this as unresolved for the user to confirm. TC-NO-NODEJS-COMMON-CLI, the nodejs-common-adoption non-goal, and the objective depend on that direction.",
+    "The planner's baseline probes, which the planning commit records, were not re-executed by this review. They cover: the help-trigger classification of every `<path> --bogus --help` and `<path> <valid options> --help`, `<group> --bogus` and `<group> bogus`, `task bogus list` and `work-item bogus list`, the version forms on every route, the git-archive FIX-BASELINE-SOURCE build and vitest run, and whether process.stdout.columns is assignable under vitest.",
+    "The WI-0045 effects in SR-18 were read from master source with git show and git grep. The strategy was not executed against master.",
+    "Whether `--help <group>` prints the group help or the root help at the base, which decides the golden target in TC-HELP-TRIGGER-GOLDEN, was not checked. The captured literal decides it.",
+    "`node ./bin/cli.js work-item validate --work-item WI-0060 --json` run in the planning worktree's existing build reported valid, 0 unresolved and 6 pending references. The build was not refreshed first."
+  ]
+}
