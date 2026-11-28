@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -139,7 +139,10 @@ describe('sdlc agent definitions', () => {
       expect(entries, `${agent.file} PreToolUse`).toHaveLength(1);
       expect(entries[0].matcher, `${agent.file} matcher`).toBe('Bash|Edit|Write');
       const command = entries[0].hooks[0].command;
-      const match = /^node "\$HOME\/\.claude\/agents\/\.\.\/hooks\/sdlc-agent-guard\.mjs" ([a-z-]+)$/u.exec(command);
+      // The physical path of ~/.claude/agents is resolved by the shell first: Node normalizes `..`
+      // before following symlinks, so a plain `agents/../hooks` path would miss the guard.
+      const prefix = 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" ';
+      const match = command.startsWith(prefix) ? /^([a-z-]+)$/u.exec(command.slice(prefix.length)) : null;
       expect(match, `${agent.file} guard command: ${command}`).not.toBeNull();
       expect(ROLES, `${agent.file} guard role`).toContain(match?.[1]);
     }
@@ -182,6 +185,24 @@ describe('sdlc agent guard', () => {
       }
       const allowed = await runGuard(role, { tool_name: 'Bash', tool_input: { command: 'git status --short && git tag --list' }, cwd: main });
       expect(allowed.status, `${role}: read-only git`).toBe(0);
+    }
+  });
+
+  it('runs through a symlinked ~/.claude/agents directory using each definition\'s exact hook command', async () => {
+    const { main } = await fixtureRepository();
+    const home = await mkdtemp(join(tmpdir(), 'sdlc-agent-guard-home-'));
+    temporaryDirectories.push(home);
+    await mkdir(join(home, '.claude'));
+    await symlink(agentsDirectory, join(home, '.claude', 'agents'), 'dir');
+    for (const agent of await loadAgents()) {
+      const hooks = agent.frontmatter.hooks as { PreToolUse: Array<{ hooks: Array<{ command: string }> }> };
+      const command = hooks.PreToolUse[0].hooks[0].command;
+      const run = (input: unknown) => new Promise<number>((resolveStatus) => {
+        const child = execFile('sh', ['-c', command], { env: { ...process.env, HOME: home } }, (error) => resolveStatus(error ? Number((error as { code?: number }).code) : 0));
+        child.stdin?.end(JSON.stringify(input));
+      });
+      expect(await run({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: main }), `${agent.file} blocks`).toBe(2);
+      expect(await run({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: main }), `${agent.file} allows`).toBe(0);
     }
   });
 
