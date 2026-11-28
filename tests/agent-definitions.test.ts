@@ -23,7 +23,9 @@ const EXPECTED_AGENTS = [
   'sdlc-strategy-reviewer',
 ];
 const FRONTMATTER_KEYS = new Set(['name', 'description', 'tools', 'disallowedTools', 'model', 'effort', 'color', 'skills', 'hooks']);
-const MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku', 'inherit']);
+// Every agent declares its own model. `inherit` is not allowed: an agent must never run on whatever model
+// the launching session happens to use.
+const MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku']);
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
 /**
