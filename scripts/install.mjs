@@ -155,13 +155,40 @@ async function installSkill(directory) {
   return { path, target: source, status };
 }
 
+/**
+ * Link ~/.claude/agents to this repository's .claude/agents directory so the sdlc agents are
+ * available in every repository. Runs by default; --no-agents disables it. An existing real
+ * directory or file is never replaced: it is reported as skipped so the install still succeeds.
+ */
+async function installAgents() {
+  if (process.argv.includes('--no-agents')) return { status: 'disabled' };
+  const source = resolve(import.meta.dirname, '..', '.claude', 'agents');
+  if (!existsSync(source)) return { status: 'skipped', reason: `Agent definitions ${source} do not exist.` };
+  const home = process.env.HOME;
+  if (!home) throw new Error('HOME is required to install ~/.claude/agents.');
+  const path = resolve(home, '.claude', 'agents');
+  const existing = await lstatOrNull(path);
+  let status = 'created';
+  if (existing) {
+    if (!existing.isSymbolicLink()) return { path, target: source, status: 'skipped', reason: `Refusing to replace non-symlink ${path}.` };
+    const current = resolve(dirname(path), await readlink(path));
+    if (current === source) return { path, target: source, status: 'unchanged' };
+    await unlink(path);
+    status = 'replaced';
+  }
+  await mkdir(dirname(path), { recursive: true });
+  await symlink(source, path, 'dir');
+  return { path, target: source, status };
+}
+
 try {
   const skillDirectory = optionValue(process.argv.slice(2), 'skill');
   const root = repositoryRoot();
   const config = await installConfig();
   const hooks = process.argv.includes('--hooks') ? await installHooks(root) : [];
   const skill = skillDirectory ? await installSkill(skillDirectory) : null;
-  console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill }, null, 2));
+  const agents = await installAgents();
+  console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents }, null, 2));
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');
   process.exitCode = 1;
