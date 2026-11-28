@@ -4,7 +4,7 @@ taskUid: WI-0057-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0057-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review request text reference exemption
 objective: Independently review the WI-0057 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,147 @@ task:
         ref: .docs/work-items/WI-0057/steps/WI-0057-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: Round 1. The WI-0057 implementation meets all four criteria and has no blocking finding. Reference discovery skips exactly `$.request.text` of work-item.json by path equality; every other work-item path, every task path, and dependsOn are reported as before; validation does not touch work-item-request.md; and the corpus audit differs only for WI-0043. The reviewer reran the gates, six mutations, and both operational cases. Five advisory findings are recorded and left open; none blocks acceptance, and one was filed as WI-0068.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: discoverReferenceFindings returns before any classification when the walker path is in excludedPaths (Set.has, exact equality), and only the work-item.json call in validateWorkItem passes the set, which holds `$.request.text` alone. On the source at 9992a4f a generated record with request text "#", "## Details\n\nBody text.", "# Title", "#bogus WI-9999#nothing", or the WI-0043 shape is invalid with exactly one finding, the syntax finding at `$.request.text`; a resolvable reference as request text counts [1,1,0,0,0]; a missing-target reference is invalid with counts [1,0,0,1,0]. On 8a449e8 all eight variants are valid with counts [0,0,0,0,0] and no `$.request.text` entry. With the call-site argument removed, 8 of the 10 new tests fail; TC-REQUEST-FILE-IGNORED passes either way and TC-SKILL-GUIDANCE fails when SKILL.md is reverted. The recorded reason for the TC-OUTPUT-SCHEMA failure is inaccurate (FIND-002).
+        evidenceRefs:
+          - WI-0057-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0057-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The diff does not touch looksLikeReference, the reference-field list, validateTask, or dependsOn validation. Mutations confirm the negative tests can fail: exempting task records fails TC-TASK-FIELDS-UNCHANGED, matching the key name `text` fails TC-OTHER-TEXT-PATHS, exempting only hash-prefixed request text fails TC-REFERENCE-LIKE-REQUEST-TEXT, and a heading-content rule fails TC-HEADING-REQUEST-TEXT and TC-REFERENCE-LIKE-REQUEST-TEXT. TC-DEPENDS-ON-UNCHANGED asserts `$.dependsOn[0]` resolved and `$.dependsOn[1]` unresolved. The asserted path `$.task.intent.objectiveRefs[0]` follows from where the fixture places the list, which the strategy limitation for that case allows. A mutation exempting the whole `$.request` subtree passes all ten tests (FIND-003); the committed code does not do that."
+        evidenceRefs:
+          - WI-0057-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0057-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "No module reachable from validateWorkItem names work-item-request.md; only discoverWorkItems and work-item-new do, and validation imports neither. A runtime probe that wraps node:fs, node:fs/promises, and node:child_process recorded 319 to 321 calls during validateWorkItem in each of four runs on a fixture with a hostile request file, and no call whose path or argument list names that file, while its control reads were detected. The reviewer rebuilt the CLI from the source at 9992a4f and at 8a449e8 and validated all 59 work items of the worktree with each: the complete reports of 58 are identical, and WI-0043 differs only by the removed `$.request.text` finding and reference, with counts [1,0,1,1,0] to [0,0,0,0,0]. Read-only against the master checkout at 3dd5949, WI-0043 is invalid with that single finding before the fix and valid with exit code 0 after it."
+        evidenceRefs:
+          - WI-0057-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: All 12 acceptance criteria are covered by COV-001 to COV-004. The 10 marked tests each have one testImplementations entry and one SDLC-TEST-CASE marker directly above a test whose title is the recorded selector, and each passed in the reviewer's full run (17 files, 342 passed, 1 skipped, 0 failed; the skipped test is the WI-0056 opt-in case). TC-LIVE-AUDIT and TC-QUALITY-GATES are operational cases with recorded runs, which the reviewer reproduced. Fixtures are generated temporary repositories, and the live-data guard reported no access. The SKILL.md statement is in the named section and is accurate. The response-schema assertion can fail (a broken report yields findings). yarn typecheck, yarn build, and WI-0057 validation exit 0. The changed paths hit no forbiddenFileWrites entry; the one path outside the implementation task's ownedPaths is the strategy record (FIND-001).
+        evidenceRefs:
+          - WI-0057-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0057-30000000_FIND-001"
+          - "#finding/WI-0057-30000000_FIND-004"
+          - "#finding/WI-0057-30000000_FIND-005"
+    findings:
+      - id: WI-0057-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "The implementation commit 8a449e8 changed procedure.executionMode of TC-LIVE-AUDIT and TC-QUALITY-GATES from executable to operational in the test-strategy record, a path owned by the strategy task and not by the implementation task. The two-line change does not alter what must be proven: both cases are recorded command runs, the TC-LIVE-AUDIT purpose already said so, SKILL.md section 6 prescribes operational for such cases, and a marked vitest test could not implement either (the live-data guard, and a suite that runs itself). No case was added, removed, or weakened, the change is recorded as CHANGE-004, and the reviewer reproduced both cases. Not pursued: moving the edit to a separate strategy commit would change attribution only."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0057/steps/WI-0057-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+      - id: WI-0057-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "The implementation result says TC-OUTPUT-SCHEMA fails without the change on an assertion that nothing is reported at `$.request.text`. That test has no such assertion; it fails because the valid flags are [false, true, false] instead of [true, true, false]. The count of failing tests is correct. Not pursued: a wording error in recorded evidence, corrected here."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0057/steps/WI-0057-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0057-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: 'No test would detect an exemption widened to the whole `$.request` subtree: with that mutation all ten tests pass. Separately, the walker joins keys with a dot, so a root property literally named "request.text" has the path `$.request.text` and is exempt. Not pursued: the committed code compares by exact equality, the strategy did not require a sibling-path case, and in both situations the schema already rejects the record (source is a constant, sha256 is 64 hex digits, and both objects are closed), so no reference error can be hidden in a valid record.'
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/work-item-request-text.test.ts
+          - src/core/work-item-validation.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0057-30000000_FIND-004
+        severity: advisory
+        status: open
+        message: "The committed history moves the implementation task from planned to implemented without an active state, and work-item.json stayed planned while the task was implemented. Nothing enforces the planned, active, implemented order today. Not filed: WI-0067 already asks that the implementer mark the work item active, and the launching agent reports that enforcement of task transitions is planned; the reviewer found no record of that plan in the repository under the name taskTransition."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0057/steps/WI-0057-20000000-implementation.yaml
+          - .docs/work-items/WI-0057/work-item.json
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0057-30000000_FIND-005
+        severity: advisory
+        status: open
+        message: "The new fixture runs git with the inherited environment, so the user's global Git configuration affects it: with a HOME whose .gitconfig sets commit.gpgsign, 9 of the 10 new tests and 11 of the 12 tests in tests/work-item-dependencies.test.ts fail. The pattern predates WI-0057; it is the one used by tests/support/work-item-fixture-repository.ts and tests/work-item-dependencies.test.ts, and the strategy fixture specifies only a local identity. A fix in this file alone would leave the suite equally exposed, so it was filed as WI-0068 (request commit bbf1b33 on master)."
+        requestedChange: "Handle in WI-0068: isolate every Git process started by the test suite from global and system Git configuration through one central mechanism."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-request-text.test.ts
+        evidenceRefs:
+          - EVID-005
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0057-20000000#result/implementation
+        claim: "The diff from the branch point with master to 8a449e8 changes six paths: the strategy, implementation, and work-item records of WI-0057, SKILL.md, src/core/work-item-validation.ts, and tests/work-item-request-text.test.ts. None is under a forbiddenFileWrites entry. The source change is one constant, one optional parameter, one early return, and one call-site argument; the implementation task intent is unchanged."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0057-20000000#result/implementation
+        claim: "Run by the reviewer at 8a449e8: yarn typecheck and yarn build exit 0; npx vitest run with the JSON reporter exits 0 with 17 files and 343 tests, 342 passed, 1 skipped, 0 failed; work-item validate for WI-0057 exits 0 and is valid with no pending reference; task list, task linearize, and task validate for the three tasks are valid. The trace join of acceptance criteria, coverage, test cases, testImplementations, markers, and results found no gap."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0057-20000000#result/implementation
+        claim: In a copy of 8a449e8 outside the worktree, six source mutations and a SKILL.md revert were applied one at a time to the new test file. Removing the call-site argument fails 8 tests; exempting task records, matching the key name, requiring a hash prefix, and a heading-content rule each fail the test that covers them; reverting SKILL.md fails TC-SKILL-GUIDANCE; exempting the whole `$.request` subtree fails none. The unmutated copy passes 10 of 10.
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0057-20000000#result/implementation
+        claim: CLIs built from the source at 9992a4f and at 8a449e8 validated all 59 work items of the worktree through --repository-root. Comparing complete reports with temporary paths normalized, 58 are identical and WI-0043 differs only by its `$.request.text` finding and reference. Against the master checkout at 3dd5949, WI-0043 is invalid before the fix and valid after it. The status of the worktree and of the master checkout was unchanged by these runs.
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: test
+        ref: WI-0057-20000000#result/implementation
+        claim: In the same copy, with HOME pointing at a directory whose .gitconfig sets commit.gpgsign = true and gpg.program = /bin/false, tests/work-item-request-text.test.ts and tests/work-item-dependencies.test.ts fail 20 of 22 tests with "gpg failed to sign the data".
+        tier: integration
+        source: agent
+    limitations:
+      - The full suite passed in two runs at a load average of 2 to 3; the timeouts the implementer saw under heavy load were not reproduced and are not ruled out. WI-0062 covers suite performance.
+      - Master is ahead of the branch point by the WI-0067 request, a change to tests/agent-definitions.test.ts, and the WI-0068 request, none of which is on this branch; no path overlaps. The suite on the integrated tree is for the integrator to run.
+      - The request-file probe sees only calls made through node:fs, node:fs/promises, and node:child_process; it cannot see what a spawned process reads. An earlier version of the probe that also matched buffer arguments flagged one readSync on a file descriptor in one of three runs; no open call named the request file, so that match came from the previous content of a reused buffer.
+      - This sdlc build registers no work-item trace, task data, or work-item merge-check command. The trace was joined by hand from the collection list commands, and no such check was run.
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - The test strategy record was not re-reviewed beyond the two executionMode lines changed on this branch; its status was complete before implementation and was left as it is.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0057-30000000_EXEC-REVIEW
+      status: succeeded
+      startedAt: 2026-11-28T02:28:00Z
+      finishedAt: 2026-11-28T02:47:29Z

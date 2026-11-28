@@ -4,7 +4,7 @@ taskUid: WI-0057-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Exempt request text from work-item reference discovery
 objective: Skip reference discovery at exactly `$.request.text` of the validated work-item.json, keep every other work-item and task reference check unchanged, document the behavior in SKILL.md, record the one-off corpus audit, and implement every WI-0057 test case.
 references:
@@ -70,7 +70,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -161,4 +161,141 @@ task:
       - Run the new tests against the unchanged src/core/work-item-validation.ts and record which fail (fail-without-change check), then restore the change.
       - Run the TC-LIVE-AUDIT after-pass, compare, and record the commands and the per-work-item differences in the result.
       - Run the gates and record the results.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: work-item validate no longer discovers, resolves, reports, or counts references at exactly `$.request.text` of the validated work-item.json. discoverReferenceFindings takes an optional set of excluded walker paths compared by exact equality, and only the work-item.json call in validateWorkItem passes `{$.request.text}`; validateTask, dependsOn validation, looksLikeReference, and the reference-field list are unchanged. SKILL.md states the exemption, and tests/work-item-request-text.test.ts implements every executable WI-0057 test case against generated temporary repositories.
+      changes:
+        - id: WI-0057-20000000_CHANGE-001
+          type: production-code
+          summary: "Added WORK_ITEM_EXCLUDED_REFERENCE_PATHS (exactly `$.request.text`) and an optional `excludedPaths: ReadonlySet<string>` parameter to discoverReferenceFindings that returns before any classification when the walker path is in the set; the work-item.json call in validateWorkItem passes the set and the task call passes none."
+          objectiveRefs:
+            - WI-0057-20000000_OBJ-001
+            - WI-0057-20000000_OBJ-002
+          paths:
+            - src/core/work-item-validation.ts
+        - id: WI-0057-20000000_CHANGE-002
+          type: test-code
+          summary: "Added tests/work-item-request-text.test.ts: the FIX-REQUEST-TEXT-REPO fixture (temporary Git repository with WI-0001 and WI-0002 generated in code, WI-0003 and its task written per test, request.sha256 recomputed) and one marked test per executable test case plus the TC-SKILL-GUIDANCE phrase guard. The TC-TASK-FIELDS-UNCHANGED objectiveRefs list is placed at `$.task.intent.objectiveRefs`, so its asserted finding path is `$.task.intent.objectiveRefs[0]`."
+          objectiveRefs:
+            - WI-0057-20000000_OBJ-001
+            - WI-0057-20000000_OBJ-002
+            - WI-0057-20000000_OBJ-003
+            - WI-0057-20000000_OBJ-004
+          paths:
+            - tests/work-item-request-text.test.ts
+        - id: WI-0057-20000000_CHANGE-003
+          type: documentation
+          summary: 'Added a statement to the "Dependencies, references, and ordering" section of SKILL.md: work-item validate does not discover or resolve references in `$.request.text` of work-item.json or in work-item-request.md, request text is copied verbatim including a leading heading, and every other work-item and task field keeps its reference validation.'
+          objectiveRefs:
+            - WI-0057-20000000_OBJ-004
+          paths:
+            - SKILL.md
+        - id: WI-0057-20000000_CHANGE-004
+          type: documentation
+          summary: "Strategy correction noted at planning: TC-LIVE-AUDIT and TC-QUALITY-GATES are recorded command runs, not vitest tests (a vitest test may not read the live .docs/work-items), so their procedure.executionMode changed from executable to operational. No test case was added, removed, renamed, or weakened; the strategy task.status (complete) and result.status (defined) are unchanged."
+          objectiveRefs:
+            - WI-0057-20000000_OBJ-001
+            - WI-0057-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0057/steps/WI-0057-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-HEADING-REQUEST-TEXT
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-HEADING-REQUEST-TEXT validates request text that begins with Markdown headings
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-HEADING-REQUEST-TEXT"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-REFERENCE-LIKE-REQUEST-TEXT
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-REFERENCE-LIKE-REQUEST-TEXT neither resolves nor counts reference-like request text
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-REFERENCE-LIKE-REQUEST-TEXT"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-LEGACY-REQUEST-SHAPE
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-LEGACY-REQUEST-SHAPE validates a record with the WI-0043 request shape
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-LEGACY-REQUEST-SHAPE"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-OTHER-WORK-ITEM-FIELDS
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-OTHER-WORK-ITEM-FIELDS keeps reporting malformed references in other work-item fields
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-OTHER-WORK-ITEM-FIELDS"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-OTHER-TEXT-PATHS
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-OTHER-TEXT-PATHS keeps reporting text keys at paths other than request text
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-OTHER-TEXT-PATHS"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-TASK-FIELDS-UNCHANGED
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-TASK-FIELDS-UNCHANGED keeps reporting references in task records, including a task path equal to request text
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-TASK-FIELDS-UNCHANGED"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-DEPENDS-ON-UNCHANGED
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-DEPENDS-ON-UNCHANGED keeps resolving work-item dependsOn references
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-DEPENDS-ON-UNCHANGED"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-REQUEST-FILE-IGNORED
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-REQUEST-FILE-IGNORED ignores work-item-request.md content during validation
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-REQUEST-FILE-IGNORED"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-SKILL-GUIDANCE
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-SKILL-GUIDANCE documents the request-text exemption in the SKILL.md references section
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-SKILL-GUIDANCE"
+        - testCaseRef: WI-0057-10000000#test-case/WI-0057-10000000_TC-OUTPUT-SCHEMA
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0057-10000000_TC-OUTPUT-SCHEMA keeps validation reports conformant with sdlc-work-item-validation/v2
+          traceMarker: "SDLC-TEST-CASE: WI-0057-10000000_TC-OUTPUT-SCHEMA"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0057-20000000_OBJ-001
+        - WI-0057-20000000_OBJ-002
+        - WI-0057-20000000_OBJ-003
+        - WI-0057-20000000_OBJ-004
+      tests:
+        - id: WI-0057-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-HEADING-REQUEST-TEXT
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-REFERENCE-LIKE-REQUEST-TEXT
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-LEGACY-REQUEST-SHAPE
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-OTHER-WORK-ITEM-FIELDS
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-OTHER-TEXT-PATHS
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-TASK-FIELDS-UNCHANGED
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-DEPENDS-ON-UNCHANGED
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-REQUEST-FILE-IGNORED
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-OUTPUT-SCHEMA
+          target: tests/work-item-request-text.test.ts
+          command: npx vitest run tests/work-item-request-text.test.ts
+          status: passed
+          result: 'With the change, 10 of 10 tests pass. Fail-without-change: run against the unchanged src/core/work-item-validation.ts and SKILL.md, 9 of 10 failed. HEADING-REQUEST-TEXT and LEGACY-REQUEST-SHAPE failed with the syntax finding "No registered reference schema matched the supplied reference." at `$.request.text`; REFERENCE-LIKE-REQUEST-TEXT failed because `$.request.text` was reported and resolved; OTHER-WORK-ITEM-FIELDS, OTHER-TEXT-PATHS, TASK-FIELDS-UNCHANGED, DEPENDS-ON-UNCHANGED, and OUTPUT-SCHEMA failed only on their assertions that nothing is reported at `$.request.text` of the work item (their request text begins with a hash sign); their assertions that the other paths, the task paths, and dependsOn are still reported hold before and after the change. SKILL-GUIDANCE failed on the missing SKILL.md statement, not on production code. REQUEST-FILE-IGNORED passed either way because validation never read work-item-request.md; it pins that boundary.'
+        - id: WI-0057-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-REFERENCE-LIKE-REQUEST-TEXT
+          target: validateWorkItem with the work-item.json call-site argument temporarily removed
+          command: tsx /tmp/wi0057-audit/prefix.mts <worktree> (one-off script outside the repository, generated temporary repository; the change was restored afterwards)
+          status: passed
+          result: "Pre-fix counts [referenceCount, validReferenceCount, invalidReferenceCount, unresolvedReferenceCount, pendingReferenceCount]: plain text [0,0,0,0,0] valid; resolvable request text [1,1,0,0,0] valid with a resolved `$.request.text` target reference; missing-target request text [1,0,0,1,0] invalid with an unresolved `$.request.text` target finding. With the fix both reference-like variants report [0,0,0,0,0] and are valid, as TC-REFERENCE-LIKE-REQUEST-TEXT asserts."
+        - id: WI-0057-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-LIVE-AUDIT
+          target: node ./bin/cli.js work-item validate --work-item <id> --json for every .docs/work-items/<id>/work-item.json in the WI-0057 worktree
+          command: yarn build; node /tmp/wi0057-audit/audit.mjs <worktree> before.json (unchanged source at 9992a4f); apply the change; yarn build; node /tmp/wi0057-audit/audit.mjs <worktree> after.json; compare valid, sorted findings (temporary paths normalized), references, and the five counts per work item
+          status: passed
+          result: 59 work items with work-item.json audited before and after. 58 are identical. WI-0043 differs only by the removed `$.request.text` syntax reference ("# Support work-item-request.md in sdlc work-item list results\n\n") and its finding "No registered reference schema matched the supplied reference."; its counts changed from [1,0,1,1,0] to [0,0,0,0,0]. WI-0043 stays valid=false on the context branch only because of its branch-policy finding (current branch is not master or WI-0043-work-item-list-request-records), which is identical before and after.
+        - id: WI-0057-20000000_EXEC-004
+          type: inspection
+          testCaseRefs:
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md "Dependencies, references, and ordering" section
+          status: passed
+          result: The paragraph before the `ref resolve` paragraph states that `work-item validate` does not discover or resolve references in `$.request.text` of `work-item.json` or in `work-item-request.md`, that request text is copied verbatim including a leading heading, and that every other work-item and task field keeps its reference validation. The TC-SKILL-GUIDANCE test guards the phrases.
+        - id: WI-0057-20000000_EXEC-005
+          type: cli-audit
+          testCaseRefs:
+            - WI-0057-10000000#test-case/WI-0057-10000000_TC-QUALITY-GATES
+          command: yarn typecheck && yarn build && npm run test && node ./bin/cli.js work-item validate --work-item WI-0057 --json
+          status: passed
+          result: "yarn typecheck and yarn build exited 0. npm run test exited 0: 17 test files, 342 tests passed and 1 skipped (343), including the 10 tests of tests/work-item-request-text.test.ts. node ./bin/cli.js work-item validate --work-item WI-0057 --json exited 0 with valid=true and no findings."
+    limitations:
+      - "TC-REQUEST-FILE-IGNORED proves only the observable boundary: an implementation that read work-item-request.md without changing the report would not be detected."
+      - The live audit covers the 59 work-item records present on the context branch when it ran; branch-policy findings for other v3 work items appear there identically before and after.
+      - Earlier full-suite runs at a host load average of 40 to 60 (other agents running) failed with load-induced timeouts and ENOTEMPTY cleanup errors in unrelated test files; the same suite passed with --no-file-parallelism and then with plain npm run test once the load dropped. A load-induced failure is not a regression of this change, but it can recur on a loaded host.
+      - Local tests and audits do not establish remote publication or production readiness.
