@@ -4,7 +4,7 @@ taskUid: WI-0049-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0049-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the request-only pre-commit exemption
 objective: Independently review the WI-0049 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,226 @@ task:
         ref: .docs/work-items/WI-0049/steps/WI-0049-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1, second re-review, of the rebased tip b8d0733 (base c463ed3). The decision stays accepted. After the first re-review accepted 2605cc0 (base 349615b), the integrator rebased the branch onto c463ed3 and named SKILL.md. Measured from the last reviewed base 349615b, SKILL.md is the only overlapping file, so the named file is complete. Master changed it in faf6ec6 (WI-0046, WI-0046_REQ_004: a section 6 paragraph on positive and negative test cases, reviewed and accepted in WI-0046-30000000). git range-diff shows all four branch commits unchanged (=), so the rebase applied without conflict and the code, tests, and records are byte-identical to the reviewed ones. The two demands do not compete: WI-0046 adds a paragraph in section 6, and WI-0049 changes section 3.3 and the section 7 pre-commit bullet. `git diff master HEAD -- SKILL.md` holds only the two WI-0049 hunks, so the WI-0046 paragraph is preserved, and its statement that the hooks do not check polarity stays true, because WI-0049 adds no polarity check. On b8d0733 the reviewer reran typecheck, build, and the full suite (421 tests, 420 passed, 1 skipped, 0 failed, all 12 WI-0049 tests passed), work-item validate, task validate, task linearize, the testCase hook, and the trace join, and spot-checked one mutation. No high finding. FIND-008 is now filed as WI-0085. First re-review text follows. Round 1, re-review of the rebased tip 71486e9 (base 349615b). The decision stays accepted. Round 1 accepted 016168c (base 6e94bb6). The branch was then rebased twice: onto 9dde8c6, with a hand-resolved conflict in scripts/git_hooks.mjs, and onto 349615b. Measured from the reviewed base, master changed two files that this work item also changes: SKILL.md (8b48ae1, 9dde8c6, e082a5d) and scripts/git_hooks.mjs (9dde8c6). The integrator's re-review request named only SKILL.md (FIND-008). These master commits carry no work-item id, so their commit bodies are the only record of their intent. 9dde8c6 allows planning commits on <ID>-planning branches, 8b48ae1 adds scope requests, and e082a5d rebases context branches. git range-diff shows that only the implementation commit changed. Its request-only classification now runs after master's planning-branch check, and SKILL.md says 'also classifies' instead of 'first classifies'. The tests and src/core/work-item-validation.ts changes are byte-identical to the accepted ones. In a scratch repository, the merged hook enforces both demands. A request-only edit on a planning branch is admitted. An outside path on a planning branch is blocked. A modified steps record without work-item.json is blocked on and off a planning branch. On a planning branch the block message comes from the CLI, not from the hook's own line (FIND-007). On the rebased tip the reviewer reran typecheck, build, and the full suite (412 tests, 411 passed, 1 skipped, 0 failed, all 12 WI-0049 tests passed), work-item validate, task validate, and the trace join, and spot-checked one mutation. No high finding. Round 1 text follows. The WI-0049 implementation meets all four criteria and has no blocking finding. The hook classifies request-only work items from the index, checks the request heading, blocks staged work-item.json deletions, and replaces the task-processing ENOENT with a one-line block. work-item validate and task validate report the three missing-record cases with one stderr line, exit 1, and no stdout. The reviewer reran the gates, joined the trace by hand, reproduced the operational and inspection cases, and ran eight mutations; seven fail at least one marked test, and the eighth passes and is recorded as FIND-006. Six findings are advisory or informational; two were filed as WI-0079 and WI-0080."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "classifyRequestOnlyWorkItems runs first in preCommit() and decides from `git ls-files -z -- .docs/work-items/<id>/` (the index) whether exactly the request is indexed. It decides the deletion from `git diff --cached --diff-filter=D --no-renames`. Request-only IDs are skipped in the task-processing loop and filtered out of the validation loop, and the cliPath line is unchanged. TC-REAL-CLI-REQUEST-EDIT reproduces the reported defect with the real CLI. Mutations: adding `--others` to ls-files fails TC-INDEX-CLASSIFICATION. Removing the validation-loop filter fails six of the nine hook tests, including REAL-CLI-REQUEST-EDIT, VALIDATION-SKIPPED, and MIXED-COMMIT. Re-review at 71486e9: the classification runs after master's planning-branch path check and before the task-processing loop. The request-only skip in that loop and the validation-loop filter are unchanged. Removing the task-processing skip in a copy of 71486e9 fails TC-EXTRA-FILES-NOT-EXEMPT (the steps deletion that leaves only the request). On WI-0001-planning in a scratch repository, a request-only edit commits with one notice line. Second re-review at b8d0733: scripts/git_hooks.mjs is unchanged by the rebase (range-diff =), and the four classification tests passed in the reviewer's full run."
+        evidenceRefs:
+          - WI-0049-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The heading check applies the requestDocumentTitle regex from src/core/discovery.ts to the first line of the staged blob. The deletion block covers both `git rm` and `git rm --cached`. A directory with any other indexed file is not request-only, and a modified or deleted task record in it now blocks with one line instead of an uncaught readFileSync ENOENT. The tests assert that blocked commits leave HEAD, the index, and the worktree unchanged. Mutations: dropping the heading check fails TC-HEADING-REJECTIONS. Limiting the deletion block to files missing from the worktree fails TC-WORK-ITEM-JSON-DELETION-BLOCKED. Removing the task-processing guard fails TC-EXTRA-FILES-NOT-EXEMPT. Exempting any directory that contains the request fails TC-QUALIFIED-STILL-VALIDATED and TC-EXTRA-FILES-NOT-EXEMPT. The deletion-block remediation can discard worktree edits (FIND-002), and one assertion does not identify which component prints the block (FIND-006). Re-review at 71486e9: master's planning-branch rule still blocks paths outside .docs/work-items/<ID>/ before the classification runs. On an <ID>-planning branch, master skips the planning work item's own task records in the task-processing loop. A modified steps record without work-item.json there is therefore blocked by work-item validate (`Work item record not found: <path>` plus `Work-item validation failed`), not by the hook's one-line message (FIND-007). It is still blocked, names the path, and prints no ENOENT or stack trace. Second re-review at b8d0733: the hook is unchanged. In a git-archive copy, replacing the heading check with a no-op fails TC-HEADING-REJECTIONS while TC-REAL-CLI-REQUEST-EDIT still passes (EVID-012)."
+        evidenceRefs:
+          - WI-0049-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0049-30000000_FIND-002"
+          - "#finding/WI-0049-30000000_FIND-006"
+          - "#finding/WI-0049-30000000_FIND-007"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "validateWorkItem checks existsSync(work-item.json) before reading it and throws missingWorkItemRecordError. That function returns `Work item not found: <id>` when the directory is missing, the request-only message when the directory holds only work-item-request.md, and `Work item record not found: <path>` otherwise. No code path reports such a work item as valid. In fresh processes of the built CLI, work-item validate (plain and --json) and task validate (plain and --json) for a request-only work item, plus the record-not-found and not-found cases, each exit 1 with 0 bytes of stdout and exactly one stderr line without ENOENT. A qualified work item still produces a v2-conformant report (TC-VALIDATE-QUALIFIED-UNCHANGED). Removing the request-only branch fails TC-VALIDATE-REQUEST-ONLY-RESPONSE. Re-review at 71486e9: src/core/work-item-validation.ts changes exactly as it did at 016168c, and the three CLI tests pass. Second re-review at b8d0733: the file is unchanged by the rebase, and the three CLI tests passed in the reviewer's full run."
+        evidenceRefs:
+          - WI-0049-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "The 14 acceptance criteria map through the strategy inputs to COV-001 to COV-004. Each of the 12 executable cases has exactly one testImplementations entry and one SDLC-TEST-CASE marker, placed directly above a test whose title is the recorded selector at the recorded path. All 12 passed in the reviewer's full run. The diff adds 12 tests, all marked, and edits no existing test. TC-SKILL-GUIDANCE (inspection) and TC-QUALITY-GATES (operational) carry verification.tests entries, which the reviewer reproduced. SKILL.md section 3.3 and the section 7 pre-commit bullet state all four required points. No forbiddenFileWrites path is touched, and the WI-0053 cliPath line and the WI-0057 reference code are unchanged. The fixtures are temporary repositories, built inline. The only path outside the implementation task's ownedPaths, apart from the work-item start commit, is the strategy record (FIND-001). The new tests inherit the user's Git configuration (FIND-004) and leave temporary repositories behind (FIND-003). The schema-validate gate fails as it does on master (FIND-005). Re-review at 71486e9: the trace was joined again with `work-item data` and `task data`, which now exist, plus the markers in the committed tree and the JSON results of the reviewer's full run. All 14 acceptance criteria map to covering cases. Each of the 12 executable cases has exactly one testImplementations entry and one marker directly above the test with the recorded selector, and passed. TC-SKILL-GUIDANCE and TC-QUALITY-GATES carry verification.tests entries, and the reviewer reproduced both. The diff still adds exactly 12 tests, all marked, and changes no existing test. SKILL.md section 3.3 sits beside master's planning-branch paragraph without contradicting it. In section 7, the request-only sub-bullets follow master's planning-branch sentence, and the four required points are all present. The effective `STATE gates` list is now typecheck, build, and test, and all three pass, so FIND-005 no longer applies to the gates. The changed paths are the same nine as at round 1, all owned or explained (FIND-001), and none is under a forbiddenFileWrites entry. The effective re-review scope came from the integrator's overlap rule (FIND-008). Second re-review at b8d0733: the trace was joined again (EVID-011) with no gap: all 14 acceptance criteria map to covering cases, the 12 executable cases each have one testImplementations entry and one marker directly above the test with the recorded selector at the recorded path, and all 12 passed; no WI-0049 marker is duplicated, orphaned, or undefined. The diff still adds exactly 12 tests, all marked. TC-SKILL-GUIDANCE was reproduced on the merged SKILL.md: section 3.3 and the section 7 pre-commit bullet state all four required points, and the WI-0046 section 6 paragraph sits unchanged beside them. The same nine paths are changed, none under a forbiddenFileWrites entry."
+        evidenceRefs:
+          - WI-0049-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0049-30000000_FIND-001"
+          - "#finding/WI-0049-30000000_FIND-003"
+          - "#finding/WI-0049-30000000_FIND-004"
+          - "#finding/WI-0049-30000000_FIND-005"
+          - "#finding/WI-0049-30000000_FIND-008"
+    findings:
+      - id: WI-0049-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Implementation commit 76626ee changed procedure.executionMode of TC-QUALITY-GATES from executable to operational in the test-strategy record. That record is owned by the strategy task, not by the implementation task. The one-line change alters nothing that must be proven: the case is a recorded command run, a marked vitest test would recurse into the suite, SKILL.md section 6 prescribes operational for gate cases, and the change is disclosed as CHANGE-006. The reviewer reproduced the gates. The WI-0057 review accepted the same correction (WI-0057-30000000_FIND-001). Not pursued: sdlc-planner.md and sdlc-strategy-reviewer.md now require operational for gate cases, so the cause is already addressed."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0049/steps/WI-0049-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0049-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "The work-item.json deletion block tells the user to run `git restore --staged --worktree -- <path>`. With --staged, git restores both the index and the worktree from HEAD. In the `git rm --cached` case, which the block also covers, the file is still in the worktree and may hold uncommitted edits, and the suggested command overwrites them. Reproduced in a temporary repository: an edited, `git rm --cached` file returned to its committed content after that command. Which commits are blocked is correct; only the remediation text is at fault. Filed as WI-0079 (request commit 3eee5b2 on master)."
+        requestedChange: "Handle in WI-0079: suggest a remediation that unstages the deletion without discarding worktree content."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0049-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "tests/git-hooks.test.ts never removes its temporary repositories. That pattern predates WI-0049 (createRepository), and WI-0049 extends it with createRealCliRepository, which copies dist/ and schemas/ (about 2.3 MB) at three call sites per run. /tmp held 1584 such directories, 51 MB of them from the real-CLI fixture. This does not affect correctness or determinism. Filed as WI-0080 (request commit d406bc7 on master)."
+        requestedChange: "Handle in WI-0080: remove every temporary repository after its test."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0049-30000000_FIND-004
+        severity: advisory
+        status: open
+        message: "The new hook tests run `git commit` with the inherited environment, so the user's global Git configuration (for example commit.gpgsign or a global hooksPath) affects them. This is the existing pattern of tests/git-hooks.test.ts, and the sdlc CLI itself reads no HOME data. Not refiled: WI-0068 (request-only on master) asks for central isolation of all test Git processes from global and system configuration."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0049-30000000_FIND-005
+        severity: informational
+        status: open
+        message: "`STATE gates` prints four gates, including `schema-validate --root schemas ...`, which exits 1 with 21 FAIL schemas in this worktree. The criterion that every gate passes is therefore not literally met. This branch changes no schema. The FAIL list is identical to the list in another worktree (sdlc-WI-0062-planning at master 6550b6e). The main checkout on master reports 19, because in worktrees two schemas also hit duplicate identifiers resolved from the main checkout. The gate was removed from .claude/sdlc-orchestrator.json on master in d1e8f40. The effective state config (.git/sdlc-orchestrator/config.json, written at 12:05 before that commit) still lists it. Not refiled: WI-0071 and WI-0075 own the schema-validate failures; the stale effective config is reported to the dispatcher."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - schemas/
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0049-30000000_FIND-006
+        severity: advisory
+        status: open
+        message: "In TC-EXTRA-FILES-NOT-EXEMPT, the modified-steps assertion checks only that the output names .docs/work-items/WI-0011/work-item.json, without ENOENT or a stack frame. A mutation that skips the new task-processing guard (`continue`) still passes, because the CLI's record-not-found line also names the path. Removing the guard outright fails the test. The committed code prints the hook's own single line and returns before the CLI runs, so the acceptance criterion is met by the code. Not pursued: the protected behavior (blocked, defined message, no stack trace) holds under both variants, and pinning the source of the message adds little."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0049-30000000_FIND-007
+        severity: advisory
+        status: open
+        message: "Re-review (lesser). Master 9dde8c6 skips an <ID>-planning branch's own task records in the task-processing loop. So on WI-0002-planning, a modified steps record of a directory without work-item.json is not caught by WI-0049's one-line hook message. The commit is instead blocked by work-item validate with two lines: `Work item record not found: .docs/work-items/WI-0002/work-item.json` and `Work-item validation failed for WI-0002. Commit blocked.` The SKILL.md section 7 sentence 'A modified or deleted task record in such a directory blocks the commit with one line naming the missing work-item.json' is therefore inexact on a planning branch. Both work items' demands hold: planning revises its own records, and the commit is blocked with a defined message that names the path and contains no ENOENT or stack trace. WI-0049_REQ_003_AC_002 does not address planning branches. Not pursued: the sentence is inexact only in the line count on one branch kind, and correcting it adds little."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - SKILL.md
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-009
+      - id: WI-0049-30000000_FIND-008
+        severity: advisory
+        status: open
+        message: "Re-review (lesser, process). Integrator step 3 intersects `git diff --name-only <old base> <primary>` with the work item's files, where <old base> is the base just before the current rebase. Round 1 accepted base 6e94bb6. The branch was then rebased onto 9dde8c6, which stopped on a conflict in the implementation commit (reflog 0c22155, `rebase (continue)`), with no review afterwards. The integrator then rebased from 9dde8c6 onto 349615b and recorded `rereview` with files [SKILL.md] only. Measured from the reviewed base, the overlap is SKILL.md and scripts/git_hooks.mjs, and the second file holds the hand-resolved conflict. This review covered both files. A reviewer that read only the named files would have missed the conflict resolution. Worth filing: overlap should be measured from the last accepted review's base. The first re-review could not file it (its `sdlc work-item new` was refused by that session's permission system). The second re-review found no duplicate among the open requests and filed it as WI-0085 (request commit ab6597d on master). In the second re-review the named file was complete: from the last reviewed base 349615b, SKILL.md is the only overlap."
+        requestedChange: "Outside WI-0049: compute the re-review overlap from the base of the last accepted review (or always re-review files whose rebase conflicts were resolved by hand), in .claude/agents/sdlc-integrator.md and the orchestrator state script."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .claude/agents/sdlc-integrator.md
+        evidenceRefs:
+          - EVID-007
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0049-20000000#result/implementation
+        claim: "`git diff master...HEAD` at 76626ee (merge base 6e94bb6) changes eight paths: the WI-0049 work-item.json (context.branch.created from work-item start), the strategy and implementation records, SKILL.md, scripts/git_hooks.mjs, src/core/work-item-validation.ts, tests/git-hooks.test.ts, and the new tests/work-item-validate-request-only.test.ts. None is under a forbiddenFileWrites entry. The cliPath line and the reference modules are unchanged. The implementation commit body carries all eight required sections."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0049-20000000#result/implementation
+        claim: "Run by the reviewer at 76626ee: yarn typecheck exit 0; yarn build exit 0; yarn test with the vitest JSON reporter exit 0, 362 tests, 361 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, an opt-in case of another work item), 0 failed; all 12 WI-0049 marked tests passed. node ./bin/cli.js work-item validate --work-item WI-0049 --json exit 0, valid, no findings, no pending references. task validate is valid for all three tasks, and task linearize is valid. schema-validate exits 1 with the same 21 FAIL lines as master in a worktree (FIND-005). This build registers no `work-item trace`, `task data`, `work-item data`, or `work-item merge-check` command. The trace was joined by hand from `task test-case list`, `task test-implementation list`, `task coverage list`, and `work-item acceptance-criterion list`, the markers in the committed tree, and the JSON test results. The join found no gap."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0049-20000000#result/implementation
+        claim: "In a copy of 76626ee outside the worktree, mutations were applied one at a time. Each of the following fails its covering test: ls-files --others (INDEX-CLASSIFICATION); heading check removed (HEADING-REJECTIONS); deletion block limited to worktree-missing files (WORK-ITEM-JSON-DELETION-BLOCKED); task-processing guard removed (EXTRA-FILES-NOT-EXEMPT); request-only branch in missingWorkItemRecordError removed (VALIDATE-REQUEST-ONLY-RESPONSE). Removing the validation-loop filter fails six hook tests. Exempting any directory that contains the request fails QUALIFIED-STILL-VALIDATED and EXTRA-FILES-NOT-EXEMPT. A guard that skips instead of blocking passes EXTRA-FILES-NOT-EXEMPT (FIND-006). The recorded fail-without-change result (10 of 12 new tests fail on the old code, and two regression guards pass either way) agrees with these results."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0049-20000000#result/implementation
+        claim: "Fresh processes of the built bin/cli.js against a scratch repository, with stdout and stderr captured separately, each exit 1 with 0 bytes of stdout and one stderr line without ENOENT: work-item validate --json, work-item validate, task validate --json, and task validate for request-only WI-0001; work-item validate for WI-0002 (request and steps, no work-item.json); work-item validate for absent WI-0009. The messages match SKILL.md section 3.3."
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: WI-0049-20000000#result/implementation
+        claim: "In a temporary repository, after committing w.json, editing it, and running `git rm --cached w.json`, the command `git restore --staged --worktree -- w.json` restored the committed content and discarded the edit."
+        tier: integration
+        source: agent
+      - id: EVID-006
+        kind: repository-state
+        ref: WI-0049-20000000#result/implementation
+        claim: "After the reviewer's runs, /tmp held 1584 directories matching sdlc-git-hooks-* or sdlc-request-only-real-cli-*. The real-CLI fixture directories alone total 51 MB."
+        tier: inspection
+        source: host
+      - id: EVID-007
+        kind: repository-state
+        ref: WI-0049-20000000#result/implementation
+        claim: "Re-review. The branch reflog shows the accepted review commit 016168c, then a merge of master that was abandoned, then a rebase onto 9dde8c6 with `rebase (continue)` on the implementation commit (0c22155, tip fbac4d5), then a rebase onto 349615b (tip 71486e9). `comm -12 <(git diff --name-only 6e94bb6 master | sort) <(git diff --name-only master...HEAD | sort)` gives SKILL.md and scripts/git_hooks.mjs. The master commits that changed them since 6e94bb6 are 8b48ae1 (SKILL.md, scope requests), 9dde8c6 (SKILL.md and scripts/git_hooks.mjs, planning-branch commits), and e082a5d (SKILL.md, rebase policy). None carries a work-item id or task records, so their commit bodies were read as the statement of intent. The orchestrator state records reReview {tip 71486e9, files [SKILL.md], by sdlc-integrator}."
+        tier: inspection
+        source: repository
+      - id: EVID-008
+        kind: diff
+        ref: WI-0049-20000000#result/implementation
+        claim: "Re-review. `git range-diff 6e94bb6..016168c master..HEAD` shows the start and review commits unchanged (=) and only the implementation commit changed (!). The only changes are the context lines from master's planning-branch code and text, the classification call placed after `planningWorkItem` and the planning path check, and the SKILL.md wording 'It also classifies' in place of 'It first classifies'. The +/- lines of `git diff 6e94bb6..016168c -- tests src` and `git diff master...HEAD -- tests src` are identical. `git diff master...HEAD -- tests` adds 12 `it(` blocks and removes none. `git diff master HEAD -- SKILL.md` contains only WI-0049 hunks, so every master change to SKILL.md is preserved."
+        tier: inspection
+        source: repository
+      - id: EVID-009
+        kind: command
+        ref: WI-0049-20000000#result/implementation
+        claim: "Re-review. In a scratch repository with bin/cli.js, dist/, schemas/, and the hook scripts copied from 71486e9 and hooks installed with a scratch HOME, on branch WI-0001-planning: editing the request of request-only WI-0001 exits 0 with the request-only notice. Staging that edit together with other.txt exits 1 with master's planning-branch message naming other.txt. On WI-0002-planning, modifying a committed steps record of WI-0002 (request and steps, no work-item.json) exits 1 with `Work item record not found: .docs/work-items/WI-0002/work-item.json` and `Work-item validation failed for WI-0002. Commit blocked.` On a non-planning branch, the same change exits 1 with the hook's line `Task processing for WI-0002 is staged, but .docs/work-items/WI-0002/work-item.json does not exist. ... Commit blocked.`"
+        tier: integration
+        source: agent
+      - id: EVID-010
+        kind: validation
+        ref: WI-0049-20000000#result/implementation
+        claim: "Re-review, run by the reviewer at 71486e9. yarn typecheck exit 0. yarn build exit 0. `npx vitest run --reporter=json` (the `yarn test` command with a JSON reporter) exit 0: 412 tests, 411 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in), 0 failed. All 12 WI-0049 marked tests passed, as did master's tests/planning-branch-commits.test.ts. `node ./bin/cli.js work-item validate --work-item WI-0049 --json` exit 0, valid, 0 findings, 0 pending references. task validate is valid for all three tasks, task linearize is valid, and `sdlc hook precommit testCase` passes. The trace was joined from `work-item data --path /requirements/items`, `task data` for the strategy /intent and /result and the implementation /result, the committed markers, and the JSON results. The join found no gap. `work-item merge-check` and `work-item trace` are not registered (`Unknown arguments`). Mutation in a git-archive copy of 71486e9: removing `if (requestOnly.has(workItemId)) continue;` from the task-processing loop fails TC-EXTRA-FILES-NOT-EXEMPT."
+        tier: cli-audit
+        source: agent
+      - id: EVID-011
+        kind: validation
+        ref: WI-0049-20000000#result/implementation
+        claim: "Second re-review, run by the reviewer at b8d0733 (base c463ed3). The branch reflog shows the first re-review commit 2605cc0 rebased onto c463ed3 as b8d0733, and orchestrator state records reReview {tip b8d0733, files [SKILL.md], by sdlc-integrator}. `git diff --name-only 349615b c463ed3` intersected with `git diff --name-only master...HEAD` gives SKILL.md only; the master commit that changed it is faf6ec6 (WI-0046, WI-0046_REQ_004_AC_001, review WI-0046-30000000 accepted). `git range-diff 349615b..2605cc0 c463ed3..b8d0733` marks all four commits `=`. `git diff master HEAD -- SKILL.md` has two hunks, both WI-0049's. yarn typecheck exit 0; yarn build exit 0; `npx vitest run --reporter=json` (the `yarn test` command with a JSON reporter) exit 0: 421 tests, 420 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in), 0 failed; all 12 WI-0049 marked tests passed. `node ./bin/cli.js work-item validate --work-item WI-0049 --json` exit 0, valid, 0 findings, 0 pending references; task validate valid for all three tasks; task linearize valid; `sdlc hook precommit testCase` reports no staged marker changes. The trace was joined from `work-item data --path /requirements/items`, `task data` for the strategy /intent and /result and the implementation /result, `git grep` of the committed markers, and the JSON results; it found no gap. `work-item merge-check` and `work-item trace` are not registered (`Unknown arguments`)."
+        tier: cli-audit
+        source: agent
+      - id: EVID-012
+        kind: test
+        ref: WI-0049-20000000#result/implementation
+        claim: "Second re-review. In a git-archive copy of b8d0733 outside the worktree, the heading check line in classifyRequestOnlyWorkItems was replaced with a no-op. `npx vitest run tests/git-hooks.test.ts -t 'TC-HEADING-REJECTIONS|TC-REAL-CLI-REQUEST-EDIT'` then failed TC-HEADING-REJECTIONS (the commit with a malformed heading was admitted) and passed TC-REAL-CLI-REQUEST-EDIT."
+        tier: integration
+        source: agent
+    limitations:
+      - "Round 1 statement, now superseded: master had moved past the merge base 6e94bb6 to d406bc7, and none of its paths overlapped this branch. The re-review at 71486e9 (base 349615b) covers the two overlapping files, SKILL.md and scripts/git_hooks.mjs, and the full suite on the rebased tree."
+      - "The execution receipt describes the second re-review. The round 1 execution, WI-0049-30000000_EXEC-REVIEW, ran from 2026-11-28T17:44:00Z to 17:58:00Z, and the first re-review, WI-0049-30000000_EXEC-REREVIEW, was committed at 2026-11-28T19:55:08Z; both succeeded."
+      - "Second re-review: because range-diff shows every commit unchanged, the code and test review of the earlier rounds was carried forward, not repeated line by line. The fail-without-change proof was spot-checked with one mutation."
+      - "Re-review: the hand-resolved conflict of the rebase onto 9dde8c6 was judged from its result (range-diff and the merged code), not from a record of the resolution. The intermediate tip fbac4d5 was not gated separately."
+      - "Re-review: the fail-without-change proof was spot-checked with one mutation on the rebased tree. The round 1 mutations ran against 016168c, and the tests and the validation source are byte-identical since then."
+      - "The fail-without-change runs used mutations of the new code in a copy, not a full rebuild of the old code. The full old-code result is the implementer's record, and it agrees with the mutations."
+      - "The heading check mirrors the discovery regex as a constant. Equivalence was checked by reading both rules, not by a shared test."
+      - "At round 1 this build registered no work-item trace, task data, or work-item merge-check command. At 71486e9 it registers task data and work-item data, but still neither work-item trace nor work-item merge-check, so no merge-check result exists."
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - "The test strategy record was not re-reviewed beyond the one executionMode line changed on this branch. Its status was complete before implementation and was left as it is."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0049-30000000_EXEC-REREVIEW-2
+      status: succeeded
+      startedAt: 2026-11-28T20:00:43Z
+      finishedAt: 2026-11-28T20:08:00Z
