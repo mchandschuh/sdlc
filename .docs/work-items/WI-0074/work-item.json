@@ -1,0 +1,147 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0074",
+  "status": "complete",
+  "title": "BUG: agent-tooling tests fail on master after the 80313d9 agent revamp",
+  "type": "bugfix",
+  "objective": "Align the agent-tooling tests and definitions with the orchestrator and guard behavior introduced by commit 80313d9, while keeping the fix limited to the agent definitions, agent guard/dispatch behavior covered by the request, and the two named test files. The completed change updates stale planner, integrator, lock, dispatch-report, and NotebookEdit expectations, and adds NotebookEdit coverage to the advisor guard matcher. Validation shows the targeted tests and complete repository test suite pass.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0074-agent-tooling-test-fixes",
+      "created": false,
+      "rationale": "The requested review fix was applied in the existing master checkout without creating or switching to a context branch, and the user explicitly requested no commit."
+    }
+  },
+  "baseline": "80328784ae764bb71c424db0d79629ddff544e9e",
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\n`yarn test` fails on master 80313d9 with 5 failures, all in agent-tooling tests:\n\n- tests/agent-definitions.test.ts > wires every agent to the guard hook with a role the guard knows\n  (sdlc-claude-entry.md matcher: expected 'Bash|Edit|Write', received 'Bash|Edit|Write|NotebookEdit')\n- tests/agent-definitions.test.ts > requires the planner lock and limits the planner to work-item records\n  (expected exit 0 after creating .git/sdlc-planner.lock, received 2)\n- tests/agent-definitions.test.ts > lets the integrator edit only files with unresolved merge conflicts\n  (expected 0, received 2)\n- tests/claude-entry-dispatch.test.ts > reports held planner and integrator locks\n  (lock shape mismatch)\n- tests/claude-entry-dispatch.test.ts > signs only actionable stages, so changes elsewhere do not wake the dispatcher\n  (TypeError: Cannot read properties of undefined (reading 'map'))\n\nCommit 80313d9 (\"tooling: Revamp agent definitions after Fable 5.2 review\") changed\n.claude/agents/*, .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/sdlc-dispatch-preview.mjs and\nadded the orchestrator state/lock scripts, but changed no test. The tests were last changed in 8c5ba42.\nThe introducing commit is inferred from history, not proven by a run of 80313d9^.\nThis blocks every integrator gate (yarn test must pass), e.g. WI-0042.\n\n## Required behavior\n\nThe agent tooling and its tests agree, and `yarn test` passes on master. Decide for each failure\nwhether the test is stale (the new orchestrator lock mechanism, NotebookEdit matcher, dispatch preview\nshape) or the tooling regressed, and fix that side.\n\n## Scope limits\n\nOnly .claude/agents, .claude/hooks, .claude/scripts and the two test files named above. No change to\nthe sdlc CLI, schemas, or work-item records. The schema-validate gate failure is WI-0071, not this item.\n",
+    "sha256": "a94579f26efb744473577de9ec9c39f4a912323b7544f31276b98bf0e74325f6"
+  },
+  "scope": [
+    {
+      "name": "agent-definition-guard-matcher",
+      "description": "Keep every agent definition's PreToolUse guard matcher aligned with the supported Bash, Edit, Write, and NotebookEdit tool set, including the read-only advisor definition.",
+      "reason": "The agent revamp added NotebookEdit-aware guard handling and the advisor was the remaining stale definition."
+    },
+    {
+      "name": "agent-guard-tests",
+      "description": "Update the agent guard tests for the orchestrator lock model, planning-worktree restrictions, and integrator conflict-edit behavior.",
+      "reason": "The guard no longer follows the obsolete planner-lock assumptions and now enforces the revised worktree and conflict rules."
+    },
+    {
+      "name": "dispatch-preview-tests",
+      "description": "Update dispatch preview tests for the current lock report, start entries, attention entries, and actionable signature inputs.",
+      "reason": "The dispatcher report shape changed during the agent revamp and the tests must assert the behavior the dispatcher actually consumes."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "cli-and-schema-changes",
+      "description": "Do not change the sdlc CLI, schemas, or unrelated work-item behavior.",
+      "reason": "The request explicitly limits the repair to agent tooling and the two named test files.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "schema-validate-follow-up",
+      "description": "Do not address the separate schema-validate gate failure attributed to WI-0071.",
+      "reason": "That failure is explicitly outside WI-0074 scope.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-delivery",
+      "description": "Do not commit, push, tag, or modify remote/provider state as part of this work item.",
+      "reason": "The user requested the completed record and fixes for review without a commit.",
+      "forbiddenFileWrites": [
+        ".git/"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0074_REQ_001",
+        "name": "agent-tooling-contract",
+        "description": "Agent definitions and the guard hook must agree on the supported tool matcher and role behavior after the 80313d9 revamp.",
+        "reason": "A stale definition causes the agent-definition test to fail and leaves the advisor outside the standardized NotebookEdit guard coverage.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0074_REQ_001_AC_001",
+            "description": "The agent-definition test confirms every discovered agent has one valid guard hook with the current Bash|Edit|Write|NotebookEdit matcher and a role known by the guard."
+          },
+          {
+            "id": "WI-0074_REQ_001_AC_002",
+            "description": "The advisor definition retains its read-only guard role while declaring the current NotebookEdit-inclusive matcher."
+          }
+        ]
+      },
+      {
+        "id": "WI-0074_REQ_002",
+        "name": "guard-and-lock-behavior",
+        "description": "Agent guard tests must reflect the current planner worktree, integrator conflict, and orchestrator lock behavior without weakening the guard rules.",
+        "reason": "The old tests assert removed planner-lock semantics and pre-revamp integrator behavior rather than the current safety boundaries.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0074_REQ_002_AC_001",
+            "description": "The agent guard tests pass for planner writes in its own planning worktree, rejection of main-checkout and unrelated work-item writes, permitted planning-worktree operations, and rejection of main-checkout commits."
+          },
+          {
+            "id": "WI-0074_REQ_002_AC_002",
+            "description": "The agent guard tests pass for integrator edits limited to unresolved merge-conflict files and for the required integrator lock before changing the primary branch."
+          }
+        ]
+      },
+      {
+        "id": "WI-0074_REQ_003",
+        "name": "dispatch-report-contract",
+        "description": "Dispatch preview and watch tests must assert the current report shape and wake-up signature semantics.",
+        "reason": "The dispatch preview now exposes actionable starts and attention entries instead of the former lock-only test shape.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0074_REQ_003_AC_001",
+            "description": "Dispatch preview tests pass for current integrator lock and main-checkout lock reporting, with no obsolete planner-lock field assertion."
+          },
+          {
+            "id": "WI-0074_REQ_003_AC_002",
+            "description": "The actionable signature changes for start-entry changes and needs-user attention, remains stable for unrelated blocked-item changes and informational attention, and does not throw for the current report shape."
+          }
+        ]
+      },
+      {
+        "id": "WI-0074_REQ_004",
+        "name": "repository-validation",
+        "description": "The targeted agent-tooling tests, full test suite, typecheck, and build must pass after the final fix.",
+        "reason": "The failing test gate blocks integrator delivery and the fix must not introduce a TypeScript or broader suite regression.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0074_REQ_004_AC_001",
+            "description": "`yarn vitest run tests/agent-definitions.test.ts tests/claude-entry-dispatch.test.ts --reporter=verbose` exits 0 with 20 tests passing."
+          },
+          {
+            "id": "WI-0074_REQ_004_AC_002",
+            "description": "`yarn test --reporter=verbose`, `yarn typecheck`, and `yarn build` exit 0; the full suite reports 349 passed and 1 skipped."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0074/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "This is a test and agent-definition alignment bugfix with no intended public CLI or schema contract change.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if final changes are larger or more breaking than expected."
+  }
+}
