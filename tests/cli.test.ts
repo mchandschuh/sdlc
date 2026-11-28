@@ -16,16 +16,30 @@ import { buildDependencyGraph } from '../src/core/dependency-graph.js';
 import { repositoryInfo } from '../src/core/repository.js';
 import { commandContext, resolveSdlcConfig } from '../src/core/configuration.js';
 import { defineReferencedTestCases } from './support/test-strategy-fixture.js';
+import {
+  acceptanceCriterionId,
+  copyStoredWorkItemFixture,
+  createReferenceFixtureRepository,
+  createWorkItemFixtureRepository,
+  FIXTURE_GLOBAL_REPOSITORY_ID,
+  removeFixtureRepository,
+  requirementId,
+  writeFixtureWorkItems,
+} from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
 
+/** The package root; captured at module load because tests change the working directory. */
+const packageRoot = process.cwd();
+
 /**
- * Copy the WI-0026 work item and the package sources into a temporary root, defining the
- * test cases WI-0026 references so the copy validates as a complete work item.
+ * Copy the stored WI-0026 fixture work item and the package sources into a temporary root,
+ * defining the test cases WI-0026 references so the copy validates as a complete work item.
  */
 async function workItem26Fixture(prefix: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), prefix));
-  for (const entry of ['.docs/work-items/WI-0026', 'schemas', '.cline', 'src', 'tests']) {
+  await copyStoredWorkItemFixture(root, 'WI-0026');
+  for (const entry of ['schemas', '.cline', 'src', 'tests']) {
     await cp(join(process.cwd(), entry), join(root, entry), { recursive: true });
   }
   for (const entry of ['package.json', 'tsconfig.json', 'README.md', 'yarn.lock']) {
@@ -50,6 +64,20 @@ async function inDirectory<T>(directory: string, callback: () => Promise<T>): Pr
     return await callback();
   } finally {
     process.chdir(originalCwd);
+  }
+}
+
+/**
+ * Run a callback with the working directory inside a temporary reference fixture repository
+ * (see REFERENCE_FIXTURE_WORK_ITEMS). Commands such as `ref`, `stat`, `work-item list`, and
+ * `task list` have no repository option, so the test enters the fixture instead of the checkout.
+ */
+async function inReferenceFixture<T>(callback: (root: string) => Promise<T>, directory = '.'): Promise<T> {
+  const root = await createReferenceFixtureRepository();
+  try {
+    return await inDirectory(join(root, directory), () => callback(root));
+  } finally {
+    await removeFixtureRepository(root);
   }
 }
 
@@ -313,7 +341,7 @@ describe('CLI interface', () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['ref', 'validate', '--ref', ref])).resolves.toBe(0);
+    await expect(inReferenceFixture(() => main(['ref', 'validate', '--ref', ref]))).resolves.toBe(0);
 
     const report = JSON.parse(output.join('\n')) as { valid: boolean; matches: Array<{ schemaId: string }> };
     expect(report.valid).toBe(true);
@@ -324,24 +352,26 @@ describe('CLI interface', () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['ref', 'validate', '--ref', 'WI-0026-10000000_OBJ-001', '--json'])).resolves.toBe(0);
-    const validation = JSON.parse(output.at(-1)!) as { valid: boolean; globalResourceId: string; repositoryRoot: string; fullPath: string; repositoryPath: string };
-    expect(validation).toEqual(expect.objectContaining({
-      valid: true,
-      globalResourceId: 'sdlc://repo/github.com%2Fmchandschuh%2Fsdlc/WI-0026-10000000#objective/WI-0026-10000000_OBJ-001',
-      repositoryRoot: process.cwd(),
-      fullPath: join(process.cwd(), '.docs/work-items/WI-0026/steps/WI-0026-10000000-repository-identifier-implementation.yaml'),
-      repositoryPath: '.docs/work-items/WI-0026/steps/WI-0026-10000000-repository-identifier-implementation.yaml',
-    }));
+    await inReferenceFixture(async (root) => {
+      await expect(main(['ref', 'validate', '--ref', 'WI-0026-10000000_OBJ-001', '--json'])).resolves.toBe(0);
+      const validation = JSON.parse(output.at(-1)!) as { valid: boolean; globalResourceId: string; repositoryRoot: string; fullPath: string; repositoryPath: string };
+      expect(validation).toEqual(expect.objectContaining({
+        valid: true,
+        globalResourceId: `sdlc://repo/${FIXTURE_GLOBAL_REPOSITORY_ID}/WI-0026-10000000#objective/WI-0026-10000000_OBJ-001`,
+        repositoryRoot: root,
+        fullPath: join(root, '.docs/work-items/WI-0026/steps/WI-0026-10000000-repository-identifier-implementation.yaml'),
+        repositoryPath: '.docs/work-items/WI-0026/steps/WI-0026-10000000-repository-identifier-implementation.yaml',
+      }));
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0026-10000000_OBJ-001', '--json'])).resolves.toBe(0);
-    const resolution = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { globalResourceId: string; repositoryPath: string; data: { id: string } } };
-    expect(resolution.valid).toBe(true);
-    expect(resolution.resolution).toEqual(expect.objectContaining({
-      globalResourceId: validation.globalResourceId,
-      repositoryPath: validation.repositoryPath,
-      data: expect.objectContaining({ id: 'WI-0026-10000000_OBJ-001' }),
-    }));
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0026-10000000_OBJ-001', '--json'])).resolves.toBe(0);
+      const resolution = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { globalResourceId: string; repositoryPath: string; data: { id: string } } };
+      expect(resolution.valid).toBe(true);
+      expect(resolution.resolution).toEqual(expect.objectContaining({
+        globalResourceId: validation.globalResourceId,
+        repositoryPath: validation.repositoryPath,
+        data: expect.objectContaining({ id: 'WI-0026-10000000_OBJ-001' }),
+      }));
+    });
   });
 
   it('validates an external repository without a local schemas directory when explicitly selected', async () => {
@@ -482,38 +512,75 @@ describe('CLI interface', () => {
 
   // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-DYNAMIC-REFERENCES
   it('validates every root example from every marked reference schema', async () => {
-    const schemas = await discoverReferenceSchemas(process.cwd());
+    const schemas = await discoverReferenceSchemas(packageRoot);
     expect(schemas.length).toBeGreaterThan(0);
-    for (const schema of schemas) {
-      expect(schema.examples.length, `${schema.path} must provide examples`).toBeGreaterThan(0);
-      for (const example of schema.examples) {
-        const output: string[] = [];
-        vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-        await expect(main(['ref', 'validate', '--ref', example])).resolves.toBe(0);
-        const report = JSON.parse(output.at(-1)!) as { valid: boolean; matches: Array<{ schemaId: string }> };
-        expect(report.valid, `${schema.path} example ${example}`).toBe(true);
-        expect(report.matches.some((match) => match.schemaId === schema.id), `${schema.path} example ${example}`).toBe(true);
-        vi.restoreAllMocks();
+    await inReferenceFixture(async () => {
+      for (const schema of schemas) {
+        expect(schema.examples.length, `${schema.path} must provide examples`).toBeGreaterThan(0);
+        for (const example of schema.examples) {
+          const output: string[] = [];
+          vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+          await expect(main(['ref', 'validate', '--ref', example])).resolves.toBe(0);
+          const report = JSON.parse(output.at(-1)!) as { valid: boolean; matches: Array<{ schemaId: string }> };
+          expect(report.valid, `${schema.path} example ${example}`).toBe(true);
+          expect(report.matches.some((match) => match.schemaId === schema.id), `${schema.path} example ${example}`).toBe(true);
+          vi.restoreAllMocks();
+        }
       }
-    }
+    });
   });
 
   it('confirms work-item.json is the authoritative requirement declaration source', async () => {
     const repositoryRoot = process.cwd();
-    const workItemFiles = (await filesUnder(join(repositoryRoot, '.docs', 'work-items')))
-      .filter((path) => path.endsWith('/work-item.json'));
-    expect(workItemFiles.length).toBeGreaterThan(0);
-    for (const path of workItemFiles) {
-      const workItem = JSON.parse(await readFile(path, 'utf8')) as { requirements?: { items?: Array<{ id?: string }> } };
-      expect(Array.isArray(workItem.requirements?.items), path).toBe(true);
-      for (const requirement of workItem.requirements!.items!) expect(requirement.id, path).toMatch(/^[A-Z]{1,10}-[0-9]+_REQ_[0-9]{3,}$/u);
+    /** Audit a work-item corpus; returns one `<repository path>: <rule>` entry per violation. */
+    async function auditRequirementDeclarations(corpusRoot: string): Promise<{ workItemCount: number; violations: string[] }> {
+      const violations: string[] = [];
+      const relative = (path: string): string => path.slice(corpusRoot.length + 1);
+      const files = await filesUnder(join(corpusRoot, '.docs', 'work-items'));
+      const workItemFiles = files.filter((path) => path.endsWith('/work-item.json'));
+      for (const path of workItemFiles) {
+        const workItem = JSON.parse(await readFile(path, 'utf8')) as { requirements?: { items?: Array<{ id?: string }> } };
+        if (!Array.isArray(workItem.requirements?.items)) {
+          violations.push(`${relative(path)}: requirements.items is not an array`);
+          continue;
+        }
+        for (const requirement of workItem.requirements.items) {
+          if (!/^[A-Z]{1,10}-[0-9]+_REQ_[0-9]{3,}$/u.test(String(requirement.id))) violations.push(`${relative(path)}: malformed requirement id ${requirement.id}`);
+        }
+      }
+      for (const path of files.filter((candidate) => candidate.endsWith('.yaml') || candidate.endsWith('.yml'))) {
+        const task = YAML.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+        if (Object.hasOwn(task, 'requirements')) violations.push(`${relative(path)}: task declares root requirements`);
+      }
+      return { workItemCount: workItemFiles.length, violations: violations.sort() };
     }
 
-    const taskFiles = (await filesUnder(join(repositoryRoot, '.docs', 'work-items')))
-      .filter((path) => path.endsWith('.yaml') || path.endsWith('.yml'));
-    for (const path of taskFiles) {
-      const task = YAML.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
-      expect(Object.hasOwn(task, 'requirements'), path).toBe(false);
+    // FIX-AUDIT-CORPUS: valid records only.
+    const corpus = await createWorkItemFixtureRepository({
+      prefix: 'sdlc-requirement-audit-',
+      workItems: [
+        { id: 'WI-0001', requirements: 2, tasks: [{ orderKey: '10000000', taskType: 'implementation' }, { orderKey: '20000000', taskType: 'validation' }] },
+        { id: 'WI-0002', requirements: 1, tasks: [{ orderKey: '10000000', taskType: 'review' }] },
+      ],
+    });
+    try {
+      const valid = await auditRequirementDeclarations(corpus);
+      expect(valid.workItemCount).toBeGreaterThan(0);
+      expect(valid.violations).toEqual([]);
+
+      // One violating record per rule.
+      await writeFixtureWorkItems(corpus, [
+        { id: 'WI-0090', requirements: [{ id: 'WI-0090_REQ_01', name: 'malformed', description: 'Malformed id.', reason: 'Violation.', acceptanceCriteria: [] }] },
+        { id: 'WI-0091', tasks: [{ orderKey: '10000000', taskType: 'implementation' }] },
+      ]);
+      const rootRequirementsTask = join(corpus, '.docs', 'work-items', 'WI-0091', 'steps', 'WI-0091-10000000-implementation.yaml');
+      await writeFile(rootRequirementsTask, YAML.stringify({ ...YAML.parse(await readFile(rootRequirementsTask, 'utf8')) as Record<string, unknown>, requirements: { items: [] } }));
+      expect((await auditRequirementDeclarations(corpus)).violations).toEqual([
+        '.docs/work-items/WI-0090/work-item.json: malformed requirement id WI-0090_REQ_01',
+        '.docs/work-items/WI-0091/steps/WI-0091-10000000-implementation.yaml: task declares root requirements',
+      ]);
+    } finally {
+      await removeFixtureRepository(corpus);
     }
 
     const requirementSchemaFiles = (await filesUnder(join(repositoryRoot, 'schemas')))
@@ -549,57 +616,65 @@ describe('CLI interface', () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0007'])).resolves.toBe(0);
-    const workItem = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { fullPath: string; repositoryPath: string; format: string; data: { workItemId: string } } };
-    expect(workItem.valid).toBe(true);
-    expect(workItem.resolution.fullPath).toBe(join(process.cwd(), '.docs/work-items/WI-0007/work-item.json'));
-    expect(workItem.resolution.repositoryPath).toBe('.docs/work-items/WI-0007/work-item.json');
-    expect(workItem.resolution.format).toBe('json');
-    expect(workItem.resolution.data.workItemId).toBe('WI-0007');
+    await inReferenceFixture(async (root) => {
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0007'])).resolves.toBe(0);
+      const workItem = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { fullPath: string; repositoryPath: string; format: string; data: { workItemId: string } } };
+      expect(workItem.valid).toBe(true);
+      expect(workItem.resolution.fullPath).toBe(join(root, '.docs/work-items/WI-0007/work-item.json'));
+      expect(workItem.resolution.repositoryPath).toBe('.docs/work-items/WI-0007/work-item.json');
+      expect(workItem.resolution.format).toBe('json');
+      expect(workItem.resolution.data.workItemId).toBe('WI-0007');
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0007-10000000'])).resolves.toBe(0);
-    const task = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { fullPath: string; repositoryPath: string; format: string; data: { taskUid: string } } };
-    expect(task.valid).toBe(true);
-    expect(task.resolution.fullPath).toBe(join(process.cwd(), '.docs/work-items/WI-0007/steps/WI-0007-10000000-implementation.yaml'));
-    expect(task.resolution.repositoryPath).toBe('.docs/work-items/WI-0007/steps/WI-0007-10000000-implementation.yaml');
-    expect(task.resolution.format).toBe('yaml');
-    expect(task.resolution.data.taskUid).toBe('WI-0007-10000000');
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0007-10000000'])).resolves.toBe(0);
+      const task = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { fullPath: string; repositoryPath: string; format: string; data: { taskUid: string } } };
+      expect(task.valid).toBe(true);
+      expect(task.resolution.fullPath).toBe(join(root, '.docs/work-items/WI-0007/steps/WI-0007-10000000-implementation.yaml'));
+      expect(task.resolution.repositoryPath).toBe('.docs/work-items/WI-0007/steps/WI-0007-10000000-implementation.yaml');
+      expect(task.resolution.format).toBe('yaml');
+      expect(task.resolution.data.taskUid).toBe('WI-0007-10000000');
+    });
   });
 
   it('resolves a bare requirement identifier from authoritative work-item.json data', async () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    const before = await readFile('.docs/work-items/WI-0023/work-item.json', 'utf8');
+    await inReferenceFixture(async (root) => {
+      const workItemPath = join(root, '.docs', 'work-items', 'WI-0023', 'work-item.json');
+      const before = await readFile(workItemPath, 'utf8');
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0023_REQ_001'])).resolves.toBe(0);
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0023_REQ_001'])).resolves.toBe(0);
 
-    const requirement = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { repositoryPath: string; format: string; data: { id: string; name: string; description: string; reason: string; acceptanceCriteria: unknown[] } } };
-    expect(requirement.valid).toBe(true);
-    expect(requirement.resolution.repositoryPath).toBe('.docs/work-items/WI-0023/work-item.json');
-    expect(requirement.resolution.format).toBe('json');
-    expect(requirement.resolution.data).toEqual(expect.objectContaining({
-      id: 'WI-0023_REQ_001',
-      name: 'requirement-authority',
-      description: expect.any(String),
-      reason: expect.any(String),
-      acceptanceCriteria: expect.any(Array),
-    }));
-    expect(await readFile('.docs/work-items/WI-0023/work-item.json', 'utf8')).toBe(before);
+      const requirement = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { repositoryPath: string; format: string; data: { id: string; name: string; description: string; reason: string; acceptanceCriteria: unknown[] } } };
+      expect(requirement.valid).toBe(true);
+      expect(requirement.resolution.repositoryPath).toBe('.docs/work-items/WI-0023/work-item.json');
+      expect(requirement.resolution.format).toBe('json');
+      expect(requirement.resolution.data).toEqual(expect.objectContaining({
+        id: 'WI-0023_REQ_001',
+        name: 'requirement-authority',
+        description: expect.any(String),
+        reason: expect.any(String),
+        acceptanceCriteria: expect.any(Array),
+      }));
+      expect(await readFile(workItemPath, 'utf8')).toBe(before);
+    });
   });
 
   it('resolves a bare acceptance-criterion identifier from authoritative work-item.json data', async () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    const before = await readFile('.docs/work-items/WI-0002/work-item.json', 'utf8');
+    await inReferenceFixture(async (root) => {
+      const workItemPath = join(root, '.docs', 'work-items', 'WI-0002', 'work-item.json');
+      const before = await readFile(workItemPath, 'utf8');
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0002_REQ_001_AC_001'])).resolves.toBe(0);
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0002_REQ_001_AC_001'])).resolves.toBe(0);
 
-    const criterion = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { repositoryPath: string; format: string; data: { id: string; description: string } } };
-    expect(criterion.valid).toBe(true);
-    expect(criterion.resolution.repositoryPath).toBe('.docs/work-items/WI-0002/work-item.json');
-    expect(criterion.resolution.format).toBe('json');
-    expect(criterion.resolution.data).toEqual(expect.objectContaining({ id: 'WI-0002_REQ_001_AC_001', description: expect.any(String) }));
-    expect(await readFile('.docs/work-items/WI-0002/work-item.json', 'utf8')).toBe(before);
+      const criterion = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { repositoryPath: string; format: string; data: { id: string; description: string } } };
+      expect(criterion.valid).toBe(true);
+      expect(criterion.resolution.repositoryPath).toBe('.docs/work-items/WI-0002/work-item.json');
+      expect(criterion.resolution.format).toBe('json');
+      expect(criterion.resolution.data).toEqual(expect.objectContaining({ id: 'WI-0002_REQ_001_AC_001', description: expect.any(String) }));
+      expect(await readFile(workItemPath, 'utf8')).toBe(before);
+    });
   });
 
   it.each(['WI-0002_REQ_001_AC_01', 'WI-0002_REQ_001_AC_ABC'])('rejects malformed bare acceptance-criterion identifier %s', async (ref) => {
@@ -610,16 +685,10 @@ describe('CLI interface', () => {
   });
 
   it('resolves a bare requirement identifier from a nested repository CWD', async () => {
-    const nested = join(process.cwd(), '.docs', 'work-items', 'WI-0023', 'steps');
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    const originalCwd = process.cwd();
-    try {
-      process.chdir(nested);
-      await expect(main(['ref', 'resolve', '--ref', 'WI-0023_REQ_002'])).resolves.toBe(0);
-    } finally {
-      process.chdir(originalCwd);
-    }
+    const nested = join('.docs', 'work-items', 'WI-0023', 'steps');
+    await expect(inReferenceFixture(() => main(['ref', 'resolve', '--ref', 'WI-0023_REQ_002']), nested)).resolves.toBe(0);
     const requirement = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { repositoryPath: string; data: { id: string } } };
     expect(requirement.valid).toBe(true);
     expect(requirement.resolution.repositoryPath).toBe('.docs/work-items/WI-0023/work-item.json');
@@ -666,51 +735,57 @@ describe('CLI interface', () => {
   });
 
   it('resolves work-item-local and task-qualified selectors and reports unsupported scopes', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0007#work-item.json#requirement/WI-0007_REQ_001'])).resolves.toBe(0);
-    const requirement = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { data: { id: string } } };
-    expect(requirement.valid).toBe(true);
-    expect(requirement.resolution.data.id).toBe('WI-0007_REQ_001');
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0007#work-item.json#requirement/WI-0007_REQ_001'])).resolves.toBe(0);
+      const requirement = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { data: { id: string } } };
+      expect(requirement.valid).toBe(true);
+      expect(requirement.resolution.data.id).toBe('WI-0007_REQ_001');
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0007-10000000#result/R-001'])).resolves.toBe(0);
-    const result = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { repositoryPath: string; data: { status: string } } };
-    expect(result.valid).toBe(true);
-    expect(result.resolution.repositoryPath).toContain('WI-0007-10000000-implementation.yaml');
-    expect(result.resolution.data.status).toBeDefined();
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0007-10000000#result/R-001'])).resolves.toBe(0);
+      const result = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { repositoryPath: string; data: { status: string } } };
+      expect(result.valid).toBe(true);
+      expect(result.resolution.repositoryPath).toContain('WI-0007-10000000-implementation.yaml');
+      expect(result.resolution.data.status).toBeDefined();
 
-    await expect(main(['ref', 'resolve', '--ref', '#objective/OBJ-001'])).resolves.toBe(1);
-    const local = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: null; findings: string[] };
-    expect(local.valid).toBe(false);
-    expect(local.resolution).toBeNull();
-    expect(local.findings[0]).toContain('migration');
+      await expect(main(['ref', 'resolve', '--ref', '#objective/OBJ-001'])).resolves.toBe(1);
+      const local = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: null; findings: string[] };
+      expect(local.valid).toBe(false);
+      expect(local.resolution).toBeNull();
+      expect(local.findings[0]).toContain('migration');
+    });
   });
 
   it('resolves explicit task-local intent/result JSON paths and rejects unrooted local paths', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['ref', 'resolve', '--ref', 'WI-0007-10000000#result/implementation/changes/CHANGE-001'])).resolves.toBe(0);
-    const qualified = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { data: { id: string } } };
-    expect(qualified.valid).toBe(true);
-    expect(qualified.resolution.data.id).toBe('CHANGE-001');
+      await expect(main(['ref', 'resolve', '--ref', 'WI-0007-10000000#result/implementation/changes/CHANGE-001'])).resolves.toBe(0);
+      const qualified = JSON.parse(output.at(-1)!) as { valid: boolean; resolution: { data: { id: string } } };
+      expect(qualified.valid).toBe(true);
+      expect(qualified.resolution.data.id).toBe('CHANGE-001');
 
-    await expect(main(['ref', 'resolve', '--ref', '#objective/OBJ-001'])).resolves.toBe(1);
-    const legacy = JSON.parse(output.at(-1)!) as { valid: boolean; findings: string[] };
-    expect(legacy.valid).toBe(false);
-    expect(legacy.findings[0]).toContain('migration');
+      await expect(main(['ref', 'resolve', '--ref', '#objective/OBJ-001'])).resolves.toBe(1);
+      const legacy = JSON.parse(output.at(-1)!) as { valid: boolean; findings: string[] };
+      expect(legacy.valid).toBe(false);
+      expect(legacy.findings[0]).toContain('migration');
+    });
   });
 
   it('accepts canonical hyphen task identifiers and rejects pipe-separated task references', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['ref', 'validate', '--ref', 'WI-0007-10000000#result/R-001'])).resolves.toBe(0);
-    expect((JSON.parse(output.at(-1)!) as { valid: boolean }).valid).toBe(true);
+      await expect(main(['ref', 'validate', '--ref', 'WI-0007-10000000#result/R-001'])).resolves.toBe(0);
+      expect((JSON.parse(output.at(-1)!) as { valid: boolean }).valid).toBe(true);
 
-    await expect(main(['ref', 'validate', '--ref', 'WI-0007|10000000#result/R-001'])).resolves.toBe(1);
-    expect((JSON.parse(output.at(-1)!) as { valid: boolean }).valid).toBe(false);
+      await expect(main(['ref', 'validate', '--ref', 'WI-0007|10000000#result/R-001'])).resolves.toBe(1);
+      expect((JSON.parse(output.at(-1)!) as { valid: boolean }).valid).toBe(false);
+    });
   });
 
   it('migrates recognized task-local references within the selected path and reports replacements', async () => {
@@ -1136,67 +1211,73 @@ describe('CLI interface', () => {
     }
 
     const schemas = [] as Array<{ id: string; examples: string[] }>;
-    for (const path of await schemaFiles(join(process.cwd(), 'schemas'))) {
+    for (const path of await schemaFiles(join(packageRoot, 'schemas'))) {
       const schema = JSON.parse(await readFile(path, 'utf8')) as { ['x-sdlc-reference-type']?: boolean; $id?: string; examples?: unknown };
       if (schema['x-sdlc-reference-type'] === true) schemas.push({ id: schema.$id!, examples: schema.examples as string[] });
     }
     expect(schemas.length).toBeGreaterThan(0);
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    for (const schema of schemas) {
-      expect(schema.examples.length, `${schema.id} must provide examples`).toBeGreaterThan(0);
-      for (const example of schema.examples) {
-        output.length = 0;
-        await expect(main(['ref', 'validate', '--ref', example])).resolves.toBe(0);
-        const report = JSON.parse(output.join('\n')) as { valid: boolean; matches: Array<{ schemaId: string }> };
-        expect(report.valid).toBe(true);
-        expect(report.matches.some((match) => match.schemaId === schema.id)).toBe(true);
+    await inReferenceFixture(async () => {
+      for (const schema of schemas) {
+        expect(schema.examples.length, `${schema.id} must provide examples`).toBeGreaterThan(0);
+        for (const example of schema.examples) {
+          output.length = 0;
+          await expect(main(['ref', 'validate', '--ref', example])).resolves.toBe(0);
+          const report = JSON.parse(output.join('\n')) as { valid: boolean; matches: Array<{ schemaId: string }> };
+          expect(report.valid).toBe(true);
+          expect(report.matches.some((match) => match.schemaId === schema.id)).toBe(true);
+        }
       }
-    }
+    });
   });
 });
 
 describe('discovery commands', () => {
   it('returns one stable stat envelope for tracked text, JSON, and YAML files', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    const paths = ['README.md', 'package.json', '.docs/work-items/WI-0001/work-item.json'];
-    const reports: Array<Record<string, unknown>> = [];
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+      const paths = ['README.md', 'package.json', '.docs/work-items/WI-0001/work-item.json'];
+      const reports: Array<Record<string, unknown>> = [];
 
-    for (const path of paths) {
-      output.length = 0;
-      await expect(main(['stat', '--path', path])).resolves.toBe(0);
-      reports.push(JSON.parse(output.join('\n')) as Record<string, unknown>);
-    }
+      for (const path of paths) {
+        output.length = 0;
+        await expect(main(['stat', '--path', path])).resolves.toBe(0);
+        reports.push(JSON.parse(output.join('\n')) as Record<string, unknown>);
+      }
 
-    expect(reports.map((report) => Object.keys(report))).toEqual([Object.keys(reports[0]!), Object.keys(reports[0]!), Object.keys(reports[0]!)]);
-    for (const report of reports) {
-      expect(report.schema).toBe('sdlc/stat/v1');
-      expect(report.tracked).toBe(true);
-      expect(report.objectKind).toBe('file');
-      expect(report.stat).toEqual(expect.objectContaining({ size: expect.any(Number), mtime: expect.any(String), mode: expect.any(Number) }));
-    }
-    expect(reports[0]).toEqual(expect.objectContaining({ ref: null, objectType: 'file', objectSchemaPath: null }));
-    expect(reports[1]).toEqual(expect.objectContaining({ ref: null, objectType: 'file', objectSchemaPath: null }));
-    expect(reports[2]).toEqual(expect.objectContaining({
-      ref: 'WI-0001#work-item.json#work-item/WI-0001',
-      objectType: 'work-item',
-      objectSchemaPath: 'schemas/work-item/v2/work-item.schema.json',
-    }));
+      expect(reports.map((report) => Object.keys(report))).toEqual([Object.keys(reports[0]!), Object.keys(reports[0]!), Object.keys(reports[0]!)]);
+      for (const report of reports) {
+        expect(report.schema).toBe('sdlc/stat/v1');
+        expect(report.tracked).toBe(true);
+        expect(report.objectKind).toBe('file');
+        expect(report.stat).toEqual(expect.objectContaining({ size: expect.any(Number), mtime: expect.any(String), mode: expect.any(Number) }));
+      }
+      expect(reports[0]).toEqual(expect.objectContaining({ ref: null, objectType: 'file', objectSchemaPath: null }));
+      expect(reports[1]).toEqual(expect.objectContaining({ ref: null, objectType: 'file', objectSchemaPath: null }));
+      expect(reports[2]).toEqual(expect.objectContaining({
+        ref: 'WI-0001#work-item.json#work-item/WI-0001',
+        objectType: 'work-item',
+        objectSchemaPath: 'schemas/work-item/v2/work-item.schema.json',
+      }));
+    });
   });
 
   it('returns object identity and schema metadata for task envelopes', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['stat', '--path', '.docs/work-items/WI-0007/steps/WI-0007-10000000-implementation.yaml'])).resolves.toBe(0);
+      await expect(main(['stat', '--path', '.docs/work-items/WI-0007/steps/WI-0007-10000000-implementation.yaml'])).resolves.toBe(0);
 
-    const report = JSON.parse(output.join('\n')) as Record<string, unknown>;
-    expect(report).toEqual(expect.objectContaining({
-      ref: 'WI-0007#steps/WI-0007-10000000-implementation.yaml#task/WI-0007-10000000',
-      objectType: 'task',
-      objectSchemaPath: 'schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json',
-    }));
+      const report = JSON.parse(output.join('\n')) as Record<string, unknown>;
+      expect(report).toEqual(expect.objectContaining({
+        ref: 'WI-0007#steps/WI-0007-10000000-implementation.yaml#task/WI-0007-10000000',
+        objectType: 'task',
+        objectSchemaPath: 'schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json',
+      }));
+    });
   });
 
   it('rejects invalid stat options and untracked or escaping paths', async () => {
@@ -1223,63 +1304,71 @@ describe('discovery commands', () => {
   });
 
   it('lists work items from the repository in deterministic order', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['work-item', 'list', '--work-item', 'WI-0001', '--json'])).resolves.toBe(0);
+      await expect(main(['work-item', 'list', '--work-item', 'WI-0001', '--json'])).resolves.toBe(0);
 
-    const report = JSON.parse(output.join('\n')) as { schema: string; items: Array<{ workItemId: string; path: string }> };
-    expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1');
-    expect(report.items.map((item) => item.workItemId)).toEqual(['WI-0001']);
-    expect(report.items[0]?.path).toBe('.docs/work-items/WI-0001/work-item.json');
+      const report = JSON.parse(output.join('\n')) as { schema: string; items: Array<{ workItemId: string; path: string }> };
+      expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1');
+      expect(report.items.map((item) => item.workItemId)).toEqual(['WI-0001']);
+      expect(report.items[0]?.path).toBe('.docs/work-items/WI-0001/work-item.json');
+    });
   });
 
   it('lists selected work-item tasks from its declared steps path', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['task', 'list', '--work-item', 'WI-0001', '--json'])).resolves.toBe(0);
+      await expect(main(['task', 'list', '--work-item', 'WI-0001', '--json'])).resolves.toBe(0);
 
-    const report = JSON.parse(output.join('\n')) as { schema: string; workItemId: string; items: Array<{ taskUid: string; path: string }> };
-    expect(report.schema).toBe('sdlc-task-list/v1');
-    expect(report.workItemId).toBe('WI-0001');
-    expect(report.items.map((item) => item.taskUid)).toEqual([
-      'WI-0001-10000000',
-      'WI-0001-20000000',
-      'WI-0001-30000000',
-      'WI-0001-40000000',
-    ]);
-    expect(report.items[0]?.path).toBe('.docs/work-items/WI-0001/steps/WI-0001-10000000-implementation.yaml');
+      const report = JSON.parse(output.join('\n')) as { schema: string; workItemId: string; items: Array<{ taskUid: string; path: string }> };
+      expect(report.schema).toBe('sdlc-task-list/v1');
+      expect(report.workItemId).toBe('WI-0001');
+      expect(report.items.map((item) => item.taskUid)).toEqual([
+        'WI-0001-10000000',
+        'WI-0001-20000000',
+        'WI-0001-30000000',
+        'WI-0001-40000000',
+      ]);
+      expect(report.items[0]?.path).toBe('.docs/work-items/WI-0001/steps/WI-0001-10000000-implementation.yaml');
+    });
   });
 
   it('lists declarative work-item collections with human and lossless JSON projections', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['work-item', 'requirement', 'list', '--work-item', 'WI-0036'])).resolves.toBe(0);
-    expect(output.join('\n')).toContain('WI-0036_REQ_001');
-    expect(output.join('\n')).toContain('declarative-collection-indexes');
+      await expect(main(['work-item', 'requirement', 'list', '--work-item', 'WI-0036'])).resolves.toBe(0);
+      expect(output.join('\n')).toContain('WI-0036_REQ_001');
+      expect(output.join('\n')).toContain('declarative-collection-indexes');
 
-    output.length = 0;
-    await expect(main(['work-item', 'acceptance-criterion', 'list', '--work-item', 'WI-0036', '--requirement', 'WI-0036_REQ_001', '--json'])).resolves.toBe(0);
-    const report = JSON.parse(output.join('\n')) as { schema: string; collection: string; data: Array<Record<string, unknown>>; source: { format: string } };
-    expect(report).toEqual(expect.objectContaining({
-      schema: 'https://schemas.handschuh.dev/sdlc/collection-list/v1',
-      collection: 'acceptance-criterion',
-      source: expect.objectContaining({ format: 'json' }),
-    }));
-    expect(report.data[0]).toEqual(expect.objectContaining({ id: 'WI-0036_REQ_001_AC_001', description: expect.any(String) }));
+      output.length = 0;
+      await expect(main(['work-item', 'acceptance-criterion', 'list', '--work-item', 'WI-0036', '--requirement', 'WI-0036_REQ_001', '--json'])).resolves.toBe(0);
+      const report = JSON.parse(output.join('\n')) as { schema: string; collection: string; data: Array<Record<string, unknown>>; source: { format: string } };
+      expect(report).toEqual(expect.objectContaining({
+        schema: 'https://schemas.handschuh.dev/sdlc/collection-list/v1',
+        collection: 'acceptance-criterion',
+        source: expect.objectContaining({ format: 'json' }),
+      }));
+      expect(report.data[0]).toEqual(expect.objectContaining({ id: 'WI-0036_REQ_001_AC_001', description: expect.any(String) }));
+    });
   });
 
   it('lists declarative task collections and preserves plain-string dependencies', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['task', 'dependency', 'list', '--task', 'WI-0036-20000000', '--json'])).resolves.toBe(0);
-    const report = JSON.parse(output.join('\n')) as { schema: string; data: unknown[]; findings: string[] };
-    expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/collection-list/v1');
-    expect(report.data).toEqual(['WI-0036-11000000']);
-    expect(report.findings).toEqual([]);
+      await expect(main(['task', 'dependency', 'list', '--task', 'WI-0036-20000000', '--json'])).resolves.toBe(0);
+      const report = JSON.parse(output.join('\n')) as { schema: string; data: unknown[]; findings: string[] };
+      expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/collection-list/v1');
+      expect(report.data).toEqual(['WI-0036-11000000']);
+      expect(report.findings).toEqual([]);
+    });
   });
 
   it('indexes batch 02 decomposition and research collections through the generic boundary', async () => {
@@ -1670,14 +1759,16 @@ describe('discovery commands', () => {
   });
 
   it('reports collection selection failures without fabricating items', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await inReferenceFixture(async () => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
-    await expect(main(['work-item', 'acceptance-criterion', 'list', '--work-item', 'WI-0036', '--json'])).resolves.toBe(1);
-    const report = JSON.parse(output.join('\n')) as { valid: boolean; data: unknown[]; findings: string[] };
-    expect(report.valid).toBe(false);
-    expect(report.data).toEqual([]);
-    expect(report.findings[0]).toContain('requires --requirement');
+      await expect(main(['work-item', 'acceptance-criterion', 'list', '--work-item', 'WI-0036', '--json'])).resolves.toBe(1);
+      const report = JSON.parse(output.join('\n')) as { valid: boolean; data: unknown[]; findings: string[] };
+      expect(report.valid).toBe(false);
+      expect(report.data).toEqual([]);
+      expect(report.findings[0]).toContain('requires --requirement');
+    });
   });
 
   it('preserves valid empty collections and reports constrained path failures', async () => {
@@ -1904,11 +1995,6 @@ describe('discovery commands', () => {
       expect(schema.additionalProperties).toBe(false);
       expect(schema.examples?.length ?? 0).toBeGreaterThan(0);
     }
-    const contract = await readFile(join(process.cwd(), '.docs/work-items/WI-0038/phase-2-dependency-graph-contract.md'), 'utf8');
-    expect(contract).toContain('only dependency source is explicit `dependsOn` data');
-    expect(contract).toContain('No graph SHA-256 or linearization SHA-256 values are required in Phase 2.');
-    expect(contract).toContain('Phase 3 must extend `task next`');
-    expect(contract).toContain('Phase 3 must extend `work-item next`');
     const completeness = await readFile(join(process.cwd(), '.docs/agentic-completeness-phases.md'), 'utf8');
     expect(completeness).toContain('graph from explicit `dependsOn` references only');
     expect(completeness).toContain('initial deterministic `work-item next` selector');
@@ -1978,23 +2064,74 @@ describe('discovery commands', () => {
       const schema = JSON.parse(readFileSync(path, 'utf8')) as { $id?: string; properties?: { status?: { enum?: string[] } } };
       if (schema.$id && schema.properties?.status?.enum) lifecycleStatuses.set(schema.$id, new Set(schema.properties.status.enum));
     }
-    const invalid: string[] = [];
-    for (const path of await filesUnder(join(process.cwd(), '.docs', 'work-items'))) {
-      if (!path.endsWith('.yaml')) continue;
-      const document = YAML.parse(await readFile(path, 'utf8')) as Record<string, any>;
-      if (!document.taskType || !document.task?.taskSchema) continue;
-      const allowed = lifecycleStatuses.get(document.task.taskSchema);
-      if (!allowed?.has(document.task.status)) invalid.push(`${path}: ${document.task.status}`);
-      expect(document.processingStatus).toMatch(/^processing_|^unprocessed$/u);
-      if (document.task.status === 'planned') {
-        expect(document.task.result === undefined || document.task.result === null || (typeof document.task.result === 'object' && Object.keys(document.task.result).length === 0), path).toBe(true);
+    expect(lifecycleStatuses.size).toBeGreaterThan(0);
+
+    /** Audit every task record of a corpus; returns one `<repository path>: <rule>` entry per violation. */
+    async function auditTaskStatuses(corpusRoot: string): Promise<{ taskCount: number; violations: string[] }> {
+      const violations: string[] = [];
+      let taskCount = 0;
+      for (const path of await filesUnder(join(corpusRoot, '.docs', 'work-items'))) {
+        if (!path.endsWith('.yaml')) continue;
+        const document = YAML.parse(await readFile(path, 'utf8')) as Record<string, any>;
+        if (!document.taskType || !document.task?.taskSchema) continue;
+        taskCount += 1;
+        const name = path.slice(corpusRoot.length + 1);
+        const allowed = lifecycleStatuses.get(document.task.taskSchema);
+        if (!allowed?.has(document.task.status)) violations.push(`${name}: status ${document.task.status} is outside its task contract`);
+        if (!/^processing_|^unprocessed$/u.test(String(document.processingStatus))) violations.push(`${name}: invalid processingStatus ${document.processingStatus}`);
+        const result = document.task.result;
+        if (document.task.status === 'planned' && !(result === undefined || result === null || (typeof result === 'object' && Object.keys(result).length === 0))) {
+          violations.push(`${name}: planned task has a non-empty result`);
+        }
+        if (result && typeof result === 'object' && 'status' in result && (typeof document.task.status !== 'string' || typeof result.status !== 'string')) {
+          violations.push(`${name}: result status is not a string`);
+        }
       }
-      if (document.task.result && typeof document.task.result === 'object' && 'status' in document.task.result) {
-        expect(typeof document.task.status).toBe('string');
-        expect(typeof document.task.result.status).toBe('string');
-      }
+      return { taskCount, violations: violations.sort() };
     }
-    expect(invalid).toEqual([]);
+
+    // FIX-AUDIT-CORPUS: one valid planned record and one valid record per further status, for every task contract.
+    const taskTypes = [...lifecycleStatuses.keys()].map((id) => /\/sdlc\/task-([a-z-]+)\/v1$/u.exec(id)?.[1]).filter((type): type is string => type !== undefined).sort();
+    expect(taskTypes.length).toBe(lifecycleStatuses.size);
+    const corpus = await createWorkItemFixtureRepository({
+      prefix: 'sdlc-task-status-audit-',
+      workItems: [{
+        id: 'WI-0001',
+        tasks: taskTypes.flatMap((taskType, index) => {
+          const statuses = [...lifecycleStatuses.get(`https://schemas.handschuh.dev/sdlc/task-${taskType}/v1`)!];
+          return statuses.map((status, statusIndex) => ({
+            orderKey: `${String(10 + index).padStart(2, '0')}${String(statusIndex).padStart(2, '0')}0000`,
+            taskType,
+            name: `${taskType}-${status}`,
+            status,
+            processingStatus: status === 'planned' ? 'unprocessed' : 'processing_in_progress',
+            ...(status === 'planned' ? {} : { result: { status: 'recorded' } }),
+          }));
+        }),
+      }],
+    });
+    try {
+      const valid = await auditTaskStatuses(corpus);
+      expect(valid.taskCount).toBe([...lifecycleStatuses.values()].reduce((count, statuses) => count + statuses.size, 0));
+      expect(valid.violations).toEqual([]);
+
+      // One violating record per rule.
+      await writeFixtureWorkItems(corpus, [{
+        id: 'WI-0090',
+        tasks: [
+          { orderKey: '10000000', taskType: 'implementation', name: 'status-outside-contract', status: 'not-a-status', processingStatus: 'processing_in_progress' },
+          { orderKey: '20000000', taskType: 'implementation', name: 'invalid-processing-status', status: 'active', processingStatus: 'done' },
+          { orderKey: '30000000', taskType: 'implementation', name: 'planned-with-result', status: 'planned', result: { status: 'implemented' } },
+        ],
+      }]);
+      expect((await auditTaskStatuses(corpus)).violations).toEqual([
+        '.docs/work-items/WI-0090/steps/WI-0090-10000000-status-outside-contract.yaml: status not-a-status is outside its task contract',
+        '.docs/work-items/WI-0090/steps/WI-0090-20000000-invalid-processing-status.yaml: invalid processingStatus done',
+        '.docs/work-items/WI-0090/steps/WI-0090-30000000-planned-with-result.yaml: planned task has a non-empty result',
+      ]);
+    } finally {
+      await removeFixtureRepository(corpus);
+    }
   });
 
   it('covers the declared lifecycle vocabulary and result policy for every task type', async () => {
@@ -2119,32 +2256,54 @@ describe('discovery commands', () => {
 
   // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-DYNAMIC-REFERENCES
   it('exercises every marked reference schema example through complete work-item validation', async () => {
-    const examples = [...new Set((await discoverReferenceSchemas(process.cwd())).flatMap((schema) => schema.examples))];
+    const examples = [...new Set((await discoverReferenceSchemas(packageRoot)).flatMap((schema) => schema.examples))];
     expect(examples.length).toBeGreaterThan(0);
-    const locallyResolvable = new Map<string, string>();
-    for (const example of examples) {
-      const resolved = await resolveReference(process.cwd(), process.cwd(), example);
-      if (resolved.valid && resolved.resolution) locallyResolvable.set(example, resolved.resolution.repositoryPath.split('/').slice(0, 3).join('/'));
-    }
-    expect(locallyResolvable.size).toBeGreaterThan(0);
+    // The schema examples that name a target defined by the fixture work items below. The set is asserted
+    // exactly, so an example that stops resolving, or a new resolvable example, fails the test.
+    const locallyResolvable = [
+      requirementId('WI-0001', 1),
+      'WI-0002',
+      acceptanceCriterionId('WI-0002', 1, 1),
+      'WI-0003',
+      'WI-0003-10000000',
+      requirementId('WI-0023', 5),
+      acceptanceCriterionId('WI-0025', 4, 2),
+    ].sort();
 
-    const root = await mkdtemp(join(tmpdir(), 'sdlc-dynamic-reference-boundary-'));
-    await execFileAsync('git', ['-C', root, 'init', '--quiet']);
-    for (const directory of new Set(locallyResolvable.values())) {
-      await cp(join(process.cwd(), directory), join(root, directory), { recursive: true });
-    }
-    await writeResolutionWorkItem(root, 'WI-0099', [
-      { orderKey: '10000000', taskType: 'implementation', status: 'planned', intent: { examples: examples.map((ref) => ({ ref })) } },
-    ]);
+    const root = await createWorkItemFixtureRepository({
+      prefix: 'sdlc-dynamic-reference-boundary-',
+      workItems: [
+        { id: 'WI-0001' },
+        { id: 'WI-0002' },
+        { id: 'WI-0003', tasks: [{ orderKey: '10000000', taskType: 'implementation' }] },
+        { id: 'WI-0023', requirements: 5 },
+        { id: 'WI-0025', requirements: 4, acceptanceCriteriaPerRequirement: 2 },
+      ],
+    });
+    try {
+      await writeResolutionWorkItem(root, 'WI-0099', [
+        { orderKey: '10000000', taskType: 'implementation', status: 'planned', intent: { examples: examples.map((ref) => ({ ref })) } },
+      ]);
 
-    const report = await validateWorkItem(root, 'WI-0099', undefined, process.cwd());
-    for (const [index, example] of examples.entries()) {
-      const finding = report.references.find((reference) => reference.path === `$.task.intent.examples[${index}].ref`);
-      expect(finding, example).toBeDefined();
-      expect(finding?.value).toBe(example);
-      expect(finding?.syntaxValid, `${example}: ${finding?.reason}`).toBe(true);
-      expect(finding?.category, example).not.toBe('syntax');
-      if (locallyResolvable.has(example)) expect(finding?.resolved, `${example}: ${finding?.reason}`).toBe(true);
+      // Without a task context, exactly the fixture-defined targets resolve.
+      const resolvedWithoutContext: string[] = [];
+      for (const example of examples) {
+        const resolved = await resolveReference(root, packageRoot, example);
+        if (resolved.valid && resolved.resolution) resolvedWithoutContext.push(example);
+      }
+      expect(resolvedWithoutContext.sort()).toEqual(locallyResolvable);
+
+      const report = await validateWorkItem(root, 'WI-0099', undefined, packageRoot);
+      for (const [index, example] of examples.entries()) {
+        const finding = report.references.find((reference) => reference.path === `$.task.intent.examples[${index}].ref`);
+        expect(finding, example).toBeDefined();
+        expect(finding?.value).toBe(example);
+        expect(finding?.syntaxValid, `${example}: ${finding?.reason}`).toBe(true);
+        expect(finding?.category, example).not.toBe('syntax');
+        if (locallyResolvable.includes(example)) expect(finding?.resolved, `${example}: ${finding?.reason}`).toBe(true);
+      }
+    } finally {
+      await removeFixtureRepository(root);
     }
   });
 
@@ -2318,20 +2477,23 @@ describe('discovery commands', () => {
   });
 
   it('lists all work items without a selector in plain and JSON forms', async () => {
-    const output: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
-    const before = await readFile('.docs/work-items/WI-0001/work-item.json', 'utf8');
+    await inReferenceFixture(async (root) => {
+      const output: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+      const workItemPath = join(root, '.docs', 'work-items', 'WI-0001', 'work-item.json');
+      const before = await readFile(workItemPath, 'utf8');
 
-    await expect(main(['work-item', 'list'])).resolves.toBe(0);
-    expect(output.join('\n')).toContain('Work items:');
-    expect(output.join('\n')).toContain('WI-0001');
-    output.length = 0;
+      await expect(main(['work-item', 'list'])).resolves.toBe(0);
+      expect(output.join('\n')).toContain('Work items:');
+      expect(output.join('\n')).toContain('WI-0001');
+      output.length = 0;
 
-    await expect(main(['work-item', 'list', '--json'])).resolves.toBe(0);
-    const report = JSON.parse(output.join('\n')) as { schema: string; items: Array<{ workItemId: string }> };
-    expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1');
-    expect(report.items.map((item) => item.workItemId)).toContain('WI-0001');
-    expect(await readFile('.docs/work-items/WI-0001/work-item.json', 'utf8')).toBe(before);
+      await expect(main(['work-item', 'list', '--json'])).resolves.toBe(0);
+      const report = JSON.parse(output.join('\n')) as { schema: string; items: Array<{ workItemId: string }> };
+      expect(report.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-list/v1');
+      expect(report.items.map((item) => item.workItemId)).toContain('WI-0001');
+      expect(await readFile(workItemPath, 'utf8')).toBe(before);
+    });
   });
 
   it('lists request-only work items from their Markdown heading in plain and JSON forms', async () => {
@@ -2419,7 +2581,7 @@ describe('discovery commands', () => {
     const errors: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
 
-    await expect(main(['task', 'list', '--work-item', 'WI-9999'])).resolves.toBe(1);
+    await expect(inReferenceFixture(() => main(['task', 'list', '--work-item', 'WI-9999']))).resolves.toBe(1);
     expect(errors).toEqual(['Work item not found: WI-9999']);
 
     const root = await mkdtemp(join(tmpdir(), 'sdlc-malformed-'));

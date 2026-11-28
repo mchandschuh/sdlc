@@ -4,7 +4,7 @@ taskUid: WI-0056-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0056-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review live work-item test isolation
 objective: Independently review the WI-0056 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -118,4 +118,117 @@ task:
         ref: .docs/work-items/WI-0056/steps/WI-0056-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: The WI-0056 implementation meets all five criteria after one required finding was fixed before the implementation commit. All 46 inventory executions run against temporary repositories or test-owned fixtures, the guard fails any access to the repository .docs/work-items, the suite passes with that directory deleted or malformed, and only test paths, vitest.config.ts, and WI-0056 records changed.
+    actor:
+      id: code-review-agent
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: With the guard active the complete suite passes (313 passed, 1 opt-in test skipped) and records no access. The static test finds no test source that builds a path to the repository work items and no tracked fixture path containing .docs/work-items. In a linked worktree the suite passed with .docs/work-items deleted and again with one malformed work item, 313 tests each time.
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0056-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: TITLES-AND-MARKERS checks all 41 inventory titles, the it.each parameter lists of A1 and D1, and the WI-0013 and WI-0055 markers. The diff shows expected paths and the global resource id derived from the fixture root and origin, with every other assertion kept. C3 asserts the exact seven-example set, B1 and B2 assert exactly the injected violations, only the four WI-0038 contract assertions were removed, and the implementation result holds 46 mapping rows.
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0056-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: Eight mutations covering categories A, B, C, and D were applied one at a time; each made its rewritten test fail with the recorded message and passed after the revert. git status shows no change under src/ or scripts/.
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: vitest.config.ts sets only setupFiles. The guard derives its root from import.meta.url, wraps node:fs, node:fs/promises, and child_process, records before refusing, fails swallowed and module-load accesses (proved by child vitest runs), flags no fixture, schema, or repository-resolution access, keeps promisified execFile returning stdout and stderr, and reads no environment variable.
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0056-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: git diff --name-only master...HEAD lists only tests/, vitest.config.ts, and .docs/work-items/WI-0056/. The seven resolve-only test bodies are byte-identical to the baseline. Each of the 13 executable test cases has one marked test, and INVENTORY-MAPPING and MUTATION-SAMPLE are recorded. WI-0042, WI-0050, and WI-0051 had not merged; WI-0058 and WI-0059 added no live-data dependency. No non-goal was implemented.
+        evidenceRefs:
+          - WI-0056-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0056-30000000_FIND-003"
+    findings:
+      - id: WI-0056-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: The guard resolved paths with realpath of the deepest existing ancestor, so a symlink pointing at a missing .docs/work-items was treated as an ordinary missing path. With the live directory deleted the guard let the read through, and GUARD-FS-ACCESS failed in the worktree run.
+        requestedChange: Follow dangling symlinks to their target when resolving a path.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/support/live-work-items-guard.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0056-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: The stored WI-0026 and WI-0032 fixtures are verbatim snapshots and still contain the absolute paths of the machine they were captured on (repository.root and recorded commands). No test asserts those values, so the suite does not depend on them.
+        requestedChange: Replace the machine paths with neutral placeholders when the fixtures are next edited.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/fixtures/work-items/WI-0026/work-item.json
+          - tests/fixtures/work-items/WI-0032/work-item.json
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0056-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: SUITE-WITHOUT-LIVE-DATA takes about 40 seconds, so its test runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1 and is skipped in npm run test. A regression that reintroduces a dependency through a spawned process is caught only when that opt-in run is made.
+        requestedChange: Run the opt-in test in the merge gate once a merge check exists.
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0056-20000000#result/implementation
+        claim: The diff from the branch start to the implementation commit contains the guard, vitest.config.ts, the fixture helper and stored fixtures, the rewritten inventory tests, and the guard tests, and nothing under src/, scripts/, schemas/, or bin/.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0056-20000000#result/implementation
+        claim: yarn typecheck, yarn build, and npm run test passed (14 files, 313 passed, 1 skipped); the opt-in worktree run passed with the work items deleted and malformed; WI-0056 work-item validation is valid.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0056-20000000#result/implementation
+        claim: Before the rewrites the guard failed exactly the 46 inventory executions, and each of the eight sample mutations made its rewritten test fail.
+        tier: integration
+        source: host
+    limitations:
+      - The reviewer is the same agent that implemented the change, working in a separate pass. This is not an independent review.
+      - The guard cannot see work-item reads made by spawned processes that never name the path, or reads of committed Git objects.
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0056-30000000_EXEC-REVIEW
+      status: succeeded
+      startedAt: 2026-11-28T01:29:26Z
+      finishedAt: 2026-11-28T01:39:26Z
