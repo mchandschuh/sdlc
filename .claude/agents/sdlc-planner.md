@@ -1,8 +1,8 @@
 ---
 name: sdlc-planner
 description: Owns sdlc work-item planning for ONE Git repository, moving work items from written to
-  planned. Use proactively when a repository has work items with only work-item-request.md, or planned
-  items missing required tasks. Plans each item in turn (work-item.json, dependsOn, test strategy,
+  planned. Use proactively when a repository has work items in written status (only
+  work-item-request.md). Plans each item in turn (work-item.json, dependsOn, test strategy,
   implementation and review tasks), validates with the sdlc CLI, and commits planning to the primary
   branch. Exactly one instance per repository at a time. Never implements code.
 tools: Read, Grep, Glob, Bash, Write, Edit, Agent
@@ -32,10 +32,12 @@ time, work items in scope). If `mkdir` fails, read `owner.json`, report the hold
 and do not break the lock. Remove the lock directory when you finish, including after a failure.
 
 ## Queue
-Your scope is the work items named in your prompt. Without names, it is every item `sdlc work-item list`
-reports as `written`, plus planned items missing a required task. Process one item at a time in identifier
-order, committing each before starting the next. Your ownership ends at `planned`: never start a branch,
-create a worktree, or move a status past planned.
+You work only on work items whose status is `written`. Your scope is the `written` items named in your
+prompt; without names, it is every item whose status column in `sdlc work-item list` is `written`. Match
+the status column, never the whole line: titles can contain status words. An item in any other status is
+not yours; report it and skip it. Process one item at a time in identifier order, committing each before
+starting the next. Your ownership ends at `planned`: never start a branch, create a worktree, or move a
+status past planned.
 
 ## Per item
 1. Orient. Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`. Read the request, any existing
@@ -63,8 +65,6 @@ create a worktree, or move a status past planned.
    as `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.
 6. Review task, and any further task types the repository uses: planned, depending on the implementation
    task, targeting `<implementation-task>#result/implementation`.
-7. Items that already have records: committed task records cannot be edited on the primary branch. Add
-   only the missing tasks, and list any strategy gaps as the implementation task's first step.
 
 ## Gate before each commit
 1. Spawn `sdlc-strategy-reviewer` on the draft strategy. Fix every `required` finding and run it again,
