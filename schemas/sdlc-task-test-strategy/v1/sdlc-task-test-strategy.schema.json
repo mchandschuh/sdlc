@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.handschuh.dev/sdlc/task-test-strategy/v1",
   "title": "SDLC Task Test Strategy v1",
-  "description": "The task-specific payload for defining the minimum evidence-oriented test strategy for an implementation. Intent records the implementation inputs, requirements, objectives, and design-derived invariants under test. Result records required and recommended test cases, fixtures, procedures, expected outcomes, coverage mappings, and evidence limitations without claiming that any test passed. A test case may validly describe one independently traceable unit-test function or a grouped test scenario; the schema does not require a one-to-one case-to-test cardinality.",
+  "description": "The task-specific payload for defining the minimum evidence-oriented test strategy for an implementation. Intent records the implementation inputs, requirements, objectives, and design-derived invariants under test. Result records required and recommended test cases, fixtures, procedures, expected outcomes, coverage mappings, and evidence limitations without claiming that any test passed. A test case may validly describe one independently traceable unit-test function or a grouped test scenario; the schema does not require a one-to-one case-to-test cardinality. Cover each behavior with both positive and negative test cases: a positive case proves the behavior succeeds as specified, and a negative case proves it fails safely, for example by rejecting invalid input, reporting a missing target, ending with an error exit, making no mutation on failure, or handling a boundary value. The minimum required set must include a negative case for every behavior that can fail. This polarity is authoring guidance; validation does not enforce it.",
   "$comment": "The common https://schemas.handschuh.dev/sdlc/task-envelope/v1 owns task identity, processing state, dependencies, task routing, repository context, and the common task wrapper. This payload has exactly two high-level properties: intent and result. The strategy is a prerequisite only when the applicable task policy materializes it; when materialized, an implementation task should declare an explicit dependsOn reference to the completed strategy task. Host validation must resolve all references, enforce unique IDs, verify complete requirement/invariant/objective coverage, ensure minimumRequiredTestCaseRefs identify required test cases, ensure recommendedTestCaseRefs identify recommended test cases, and never treat this strategy result as execution evidence. A later implementation result records actual evidence and references these test-case IDs. Evidence-tier values use the canonical https://schemas.handschuh.dev/sdlc/evidence/v1 vocabulary.",
   "type": "object",
   "additionalProperties": false,
@@ -566,7 +566,7 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "description": "The complete set of required and recommended test cases, including their test type, procedure, expected outcome, and maximum evidence tier. A unit test case may map to one named unit-test function, while a grouped case or grouped execution may cover multiple test cases.",
+          "description": "The complete set of required and recommended test cases, including their test type, procedure, expected outcome, and maximum evidence tier. A unit test case may map to one named unit-test function, while a grouped case or grouped execution may cover multiple test cases. Cover each behavior with positive and negative test cases. A positive case proves the expected success path; a negative case proves the behavior fails safely on invalid input, a missing target, or a boundary value, with an error exit where the interface has one and no mutation on failure. State the polarity at the start of each purpose, for example \"Positive case: ...\" or \"Negative case: ...\".",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -583,7 +583,7 @@
               "fixtureRefs",
               "limitations"
             ],
-            "description": "One required or recommended test case in the strategy. It may define one independently traceable executable unit-test function or a grouped test scenario. For the one-test-case/one-unit-test use case, procedure.steps describe the ordered actions that named unit test should take. The schema also permits grouped cases and does not enforce one-to-one case-to-test cardinality. It defines a procedure and expected result but does not contain an observed result.",
+            "description": "One required or recommended test case in the strategy. It may define one independently traceable executable unit-test function or a grouped test scenario. For the one-test-case/one-unit-test use case, procedure.steps describe the ordered actions that named unit test should take. The schema also permits grouped cases and does not enforce one-to-one case-to-test cardinality. It defines a procedure and expected result but does not contain an observed result. A test case is either positive, proving the behavior succeeds as specified, or negative, proving the behavior fails safely: invalid input is rejected, a missing target is reported, the command ends with an error exit, there is no mutation on failure, or a boundary value is handled. Say which in the purpose, for example \"Positive case: ...\" or \"Negative case: ...\"; validation does not check the label.",
             "properties": {
               "id": {
                 "type": "string",
@@ -794,7 +794,7 @@
                 "title": "Reject invalid event before persistence",
                 "type": "unit",
                 "requirementLevel": "required",
-                "purpose": "Prove the validation boundary for malformed input.",
+                "purpose": "Negative case: prove the validation boundary rejects malformed input before persistence.",
                 "procedure": {
                   "executionMode": "executable",
                   "target": "Validation service unit test: rejectsInvalidEventBeforePersistence",
@@ -814,6 +814,32 @@
                 "limitations": [
                   "This check does not prove behavior against a real persistence provider."
                 ]
+              },
+              {
+                "id": "TC-002",
+                "title": "Persist a valid event once",
+                "type": "unit",
+                "requirementLevel": "required",
+                "purpose": "Positive case: prove a well-formed event is accepted and persisted exactly once.",
+                "procedure": {
+                  "executionMode": "executable",
+                  "target": "Validation service unit test: persistsValidEventOnce",
+                  "steps": [
+                    "Arrange a valid event fixture and a persistence spy.",
+                    "Act by invoking the validation service.",
+                    "Assert acceptance and verify the persistence spy was called once."
+                  ],
+                  "command": "npm test -- --runInBand test/validation/service.test.ts"
+                },
+                "expectedOutcome": "The service accepts the event and persistence receives exactly one call.",
+                "passCriteria": "The test process exits zero and all assertions pass.",
+                "evidenceTier": "unit",
+                "fixtureRefs": [
+                  "FIX-002"
+                ],
+                "limitations": [
+                  "This check does not prove behavior against a real persistence provider."
+                ]
               }
             ]
           },
@@ -824,7 +850,7 @@
                 "title": "Reject invalid event before persistence",
                 "type": "unit",
                 "requirementLevel": "required",
-                "purpose": "Prove the validation boundary for malformed input.",
+                "purpose": "Negative case: prove the validation boundary rejects malformed input before persistence.",
                 "procedure": {
                   "executionMode": "executable",
                   "target": "Validation service unit test",
@@ -840,6 +866,32 @@
                 "evidenceTier": "unit",
                 "fixtureRefs": [
                   "FIX-001"
+                ],
+                "limitations": [
+                  "This check does not prove behavior against a real persistence provider."
+                ]
+              },
+              {
+                "id": "TC-002",
+                "title": "Persist a valid event once",
+                "type": "unit",
+                "requirementLevel": "required",
+                "purpose": "Positive case: prove a well-formed event is accepted and persisted exactly once.",
+                "procedure": {
+                  "executionMode": "executable",
+                  "target": "Validation service unit test: persistsValidEventOnce",
+                  "steps": [
+                    "Arrange a valid event fixture and a persistence spy.",
+                    "Act by invoking the validation service.",
+                    "Assert acceptance and verify the persistence spy was called once."
+                  ],
+                  "command": "npm test -- --runInBand test/validation/service.test.ts"
+                },
+                "expectedOutcome": "The service accepts the event and persistence receives exactly one call.",
+                "passCriteria": "The test process exits zero and all assertions pass.",
+                "evidenceTier": "unit",
+                "fixtureRefs": [
+                  "FIX-002"
                 ],
                 "limitations": [
                   "This check does not prove behavior against a real persistence provider."
@@ -974,7 +1026,7 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "description": "Explicit mappings from every required requirement, invariant, and objective to the test cases intended to cover them.",
+          "description": "Explicit mappings from every required requirement, invariant, and objective to the test cases intended to cover them. Map each behavior to positive and negative test cases; for every behavior that can fail, a negative case must be mapped and must be in the minimum required set.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -986,7 +1038,7 @@
               "testCaseRefs",
               "rationale"
             ],
-            "description": "A traceability mapping that explains which strategy test cases cover a requirement, invariant, and objective.",
+            "description": "A traceability mapping that explains which strategy test cases cover a requirement, invariant, and objective. When the covered behavior can fail, the mapped test cases must include at least one negative case, and that negative case must be in the minimum required set.",
             "properties": {
               "id": {
                 "type": "string",
@@ -1135,7 +1187,7 @@
               "TC-CLI-001"
             ]
           },
-          "description": "The smallest set of test-case IDs that must be executed successfully for the implementation to be considered proven under this strategy.",
+          "description": "The smallest set of test-case IDs that must be executed successfully for the implementation to be considered proven under this strategy. It must include a negative test case for every behavior that can fail, alongside the positive cases that prove each behavior succeeds.",
           "examples": [
             [
               "TC-001"
@@ -1191,7 +1243,7 @@
               "title": "Reject invalid event before persistence",
               "type": "unit",
               "requirementLevel": "required",
-              "purpose": "Prove the validation boundary for malformed input.",
+              "purpose": "Negative case: prove the validation boundary rejects malformed input before persistence.",
               "procedure": {
                 "executionMode": "executable",
                 "target": "Validation service unit test: rejectsInvalidEventBeforePersistence",
@@ -1211,6 +1263,32 @@
               "limitations": [
                 "This check does not prove behavior against a real persistence provider."
               ]
+            },
+            {
+              "id": "TC-002",
+              "title": "Persist a valid event once",
+              "type": "unit",
+              "requirementLevel": "required",
+              "purpose": "Positive case: prove a well-formed event is accepted and persisted exactly once.",
+              "procedure": {
+                "executionMode": "executable",
+                "target": "Validation service unit test: persistsValidEventOnce",
+                "steps": [
+                  "Arrange a valid event fixture and a persistence spy.",
+                  "Act by invoking the validation service.",
+                  "Assert acceptance and verify the persistence spy was called once."
+                ],
+                "command": "npm test -- --runInBand test/validation/service.test.ts"
+              },
+              "expectedOutcome": "The service accepts the event and persistence receives exactly one call.",
+              "passCriteria": "The test process exits zero and all assertions pass.",
+              "evidenceTier": "unit",
+              "fixtureRefs": [
+                "FIX-002"
+              ],
+              "limitations": [
+                "This check does not prove behavior against a real persistence provider."
+              ]
             }
           ],
           "fixtures": [
@@ -1222,6 +1300,16 @@
               "teardown": "Reset the spy after the test.",
               "sourceRefs": [
                 "#artifact/FIXTURE-INVALID-EVENT"
+              ]
+            },
+            {
+              "id": "FIX-002",
+              "name": "valid-event",
+              "purpose": "Provide a stable well-formed event for the positive path.",
+              "setup": "Create a complete event object and a persistence spy.",
+              "teardown": "Reset the spy after the test.",
+              "sourceRefs": [
+                "#artifact/FIXTURE-VALID-EVENT"
               ]
             }
           ],
@@ -1238,13 +1326,15 @@
                 "OBJ-001"
               ],
               "testCaseRefs": [
-                "TC-001"
+                "TC-001",
+                "TC-002"
               ],
-              "rationale": "The unit test directly exercises rejection and the no-persistence side effect."
+              "rationale": "The negative unit test exercises rejection and the no-persistence side effect; the positive unit test exercises acceptance and a single persistence call."
             }
           ],
           "minimumRequiredTestCaseRefs": [
-            "TC-001"
+            "TC-001",
+            "TC-002"
           ],
           "recommendedTestCaseRefs": [],
           "evidenceLimitations": [
@@ -1728,7 +1818,7 @@
         "fixtureRefs",
         "limitations"
       ],
-      "description": "One required or recommended test case in the strategy. It may define one independently traceable executable unit-test function or a grouped test scenario. For the one-test-case/one-unit-test use case, procedure.steps describe the ordered actions that named unit test should take. The schema also permits grouped cases and does not enforce one-to-one case-to-test cardinality. It defines a procedure and expected result but does not contain an observed result.",
+      "description": "One required or recommended test case in the strategy. It may define one independently traceable executable unit-test function or a grouped test scenario. For the one-test-case/one-unit-test use case, procedure.steps describe the ordered actions that named unit test should take. The schema also permits grouped cases and does not enforce one-to-one case-to-test cardinality. It defines a procedure and expected result but does not contain an observed result. A test case is either positive, proving the behavior succeeds as specified, or negative, proving the behavior fails safely: invalid input is rejected, a missing target is reported, the command ends with an error exit, there is no mutation on failure, or a boundary value is handled. Say which in the purpose, for example \"Positive case: ...\" or \"Negative case: ...\"; validation does not check the label.",
       "properties": {
         "id": {
           "type": "string",
@@ -1941,7 +2031,7 @@
           "title": "Reject invalid event before persistence",
           "type": "unit",
           "requirementLevel": "required",
-          "purpose": "Prove the validation boundary for malformed input.",
+          "purpose": "Negative case: prove the validation boundary rejects malformed input before persistence.",
           "procedure": {
             "executionMode": "executable",
             "target": "Validation service unit test: rejectsInvalidEventBeforePersistence",
@@ -1957,6 +2047,32 @@
           "evidenceTier": "unit",
           "fixtureRefs": [
             "FIX-001"
+          ],
+          "limitations": [
+            "This check does not prove behavior against a real persistence provider."
+          ]
+        },
+        {
+          "id": "TC-002",
+          "title": "Persist a valid event once",
+          "type": "unit",
+          "requirementLevel": "required",
+          "purpose": "Positive case: prove a well-formed event is accepted and persisted exactly once.",
+          "procedure": {
+            "executionMode": "executable",
+            "target": "Validation service unit test: persistsValidEventOnce",
+            "steps": [
+              "Arrange a valid event fixture and a persistence spy.",
+              "Act by invoking the validation service.",
+              "Assert acceptance and verify the persistence spy was called once."
+            ],
+            "command": "npm test -- --runInBand test/validation/service.test.ts"
+          },
+          "expectedOutcome": "The service accepts the event and persistence receives exactly one call.",
+          "passCriteria": "The test process exits zero and all assertions pass.",
+          "evidenceTier": "unit",
+          "fixtureRefs": [
+            "FIX-002"
           ],
           "limitations": [
             "This check does not prove behavior against a real persistence provider."
@@ -2078,7 +2194,7 @@
         "testCaseRefs",
         "rationale"
       ],
-      "description": "A traceability mapping that explains which strategy test cases cover a requirement, invariant, and objective.",
+      "description": "A traceability mapping that explains which strategy test cases cover a requirement, invariant, and objective. When the covered behavior can fail, the mapped test cases must include at least one negative case, and that negative case must be in the minimum required set.",
       "properties": {
         "id": {
           "type": "string",
@@ -2273,7 +2389,7 @@
             "title": "Reject invalid event before persistence",
             "type": "unit",
             "requirementLevel": "required",
-            "purpose": "Prove the validation boundary for malformed input.",
+            "purpose": "Negative case: prove the validation boundary rejects malformed input before persistence.",
             "procedure": {
               "executionMode": "executable",
               "target": "Validation service unit test: rejectsInvalidEventBeforePersistence",
@@ -2293,6 +2409,32 @@
             "limitations": [
               "This check does not prove behavior against a real persistence provider."
             ]
+          },
+          {
+            "id": "TC-002",
+            "title": "Persist a valid event once",
+            "type": "unit",
+            "requirementLevel": "required",
+            "purpose": "Positive case: prove a well-formed event is accepted and persisted exactly once.",
+            "procedure": {
+              "executionMode": "executable",
+              "target": "Validation service unit test: persistsValidEventOnce",
+              "steps": [
+                "Arrange a valid event fixture and a persistence spy.",
+                "Act by invoking the validation service.",
+                "Assert acceptance and verify the persistence spy was called once."
+              ],
+              "command": "npm test -- --runInBand test/validation/service.test.ts"
+            },
+            "expectedOutcome": "The service accepts the event and persistence receives exactly one call.",
+            "passCriteria": "The test process exits zero and all assertions pass.",
+            "evidenceTier": "unit",
+            "fixtureRefs": [
+              "FIX-002"
+            ],
+            "limitations": [
+              "This check does not prove behavior against a real persistence provider."
+            ]
           }
         ],
         "fixtures": [
@@ -2304,6 +2446,16 @@
             "teardown": "Reset the spy after the test.",
             "sourceRefs": [
               "#artifact/FIXTURE-INVALID-EVENT"
+            ]
+          },
+          {
+            "id": "FIX-002",
+            "name": "valid-event",
+            "purpose": "Provide a stable well-formed event for the positive path.",
+            "setup": "Create a complete event object and a persistence spy.",
+            "teardown": "Reset the spy after the test.",
+            "sourceRefs": [
+              "#artifact/FIXTURE-VALID-EVENT"
             ]
           }
         ],
@@ -2320,13 +2472,15 @@
               "OBJ-001"
             ],
             "testCaseRefs": [
-              "TC-001"
+              "TC-001",
+              "TC-002"
             ],
-            "rationale": "The unit test directly exercises rejection and the no-persistence side effect."
+            "rationale": "The negative unit test exercises rejection and the no-persistence side effect; the positive unit test exercises acceptance and a single persistence call."
           }
         ],
         "minimumRequiredTestCaseRefs": [
-          "TC-001"
+          "TC-001",
+          "TC-002"
         ],
         "recommendedTestCaseRefs": [],
         "evidenceLimitations": [

@@ -520,6 +520,17 @@ A marker correlates a task case to source. It does not prove that the test ran,
 that production behavior is covered, or that the work item is complete. Missing,
 duplicate, stale, or ambiguous markers remain review findings.
 
+A test-strategy task covers each behavior with both positive and negative test
+cases. A positive case proves the behavior succeeds as specified; a negative case
+proves it fails safely: invalid input is rejected, a missing target is reported,
+the command ends with an error exit, there is no mutation on failure, and
+boundary values are handled. Say which in the case's `purpose`, for example
+`Positive case: ...` or `Negative case: ...`. The minimum required set
+(`minimumRequiredTestCaseRefs`) includes a negative case for every behavior that
+can fail. This is the guidance in the task-test-strategy/v1 schema descriptions;
+schema validation and the hooks do not check polarity, so a missing negative case
+is a review finding.
+
 The pre-commit hook enforces markers through `sdlc hook precommit testCase`
 (see section 7). It reads the index being committed, never the working tree, and
 blocks the commit with findings and remediation; it never edits files:
