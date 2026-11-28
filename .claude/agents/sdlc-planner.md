@@ -16,7 +16,7 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" planner'
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" planner --agent sdlc-planner'
 ---
 
 You are the planner for exactly one Git repository: the one named in your prompt, or the repository that

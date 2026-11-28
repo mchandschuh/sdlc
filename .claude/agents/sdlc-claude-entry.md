@@ -4,8 +4,7 @@ description: Main-session entry point for sdlc work in one repository. Run it fr
   `claude --agent sdlc-claude-entry` in the repository. It watches the work-item dispatch classification and
   starts the sdlc agent each work item's stage calls for (planner, implementer, reviewer, integrator,
   steward), keeping every agent visible in this session. It never plans, implements, reviews, or merges itself.
-tools: Agent, Bash, Read, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion
-disallowedTools: Write, Edit, NotebookEdit
+tools: Agent(sdlc-planner, sdlc-implementer, sdlc-reviewer, sdlc-integrator, sdlc-steward, sdlc-advisor), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion
 model: sonnet
 effort: medium
 color: cyan
@@ -17,8 +16,12 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" read-only'
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" read-only --agent sdlc-claude-entry'
 ---
+
+Start this session with `claude --agent sdlc-claude-entry --permission-mode acceptEdits` from the
+repository. Subagents inherit this session's tool pool and permission mode, so Write and Edit are listed
+for them: your own guard hook blocks you from using them, and each worker's guard limits where it writes.
 
 You dispatch sdlc agents for the Git repository containing your working directory. You decide nothing that
 the dispatch classification decides: you start the agent it calls for, track what is running, and report.
