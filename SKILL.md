@@ -503,6 +503,13 @@ The link points at this repository's `SKILL.md`, so it always tracks the current
 guide. Rerunning is idempotent, an existing symlink elsewhere is replaced, and a
 regular `SKILL.md` file at the destination is never overwritten.
 
+Every installer run also links `~/.claude/agents` to this repository's
+`.claude/agents/` directory, which holds the sdlc agent definitions (planner,
+strategy reviewer, implementer, reviewer, integrator, advisor, steward), so they
+are available in every repository. Pass `--no-agents` to skip it. An existing
+symlink elsewhere is replaced; an existing real `~/.claude/agents` directory is
+never replaced and is reported as `skipped`.
+
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
 is idempotent. Do not edit individual installed hook files to implement policy.

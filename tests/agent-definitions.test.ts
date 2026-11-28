@@ -1,0 +1,256 @@
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it } from 'vitest';
+import YAML from 'yaml';
+import { discoverCommands } from '../src/cli/command-discovery.js';
+
+const execFileAsync = promisify(execFile);
+const repositoryRoot = resolve(import.meta.dirname, '..');
+const agentsDirectory = join(repositoryRoot, '.claude', 'agents');
+const guardPath = join(repositoryRoot, '.claude', 'hooks', 'sdlc-agent-guard.mjs');
+const temporaryDirectories: string[] = [];
+
+const EXPECTED_AGENTS = [
+  'sdlc-advisor',
+  'sdlc-implementer',
+  'sdlc-integrator',
+  'sdlc-planner',
+  'sdlc-reviewer',
+  'sdlc-steward',
+  'sdlc-strategy-reviewer',
+];
+const FRONTMATTER_KEYS = new Set(['name', 'description', 'tools', 'disallowedTools', 'model', 'effort', 'color', 'skills', 'hooks']);
+const MODELS = new Set(['fable', 'opus', 'sonnet', 'haiku', 'inherit']);
+const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+/**
+ * Commands the definitions may cite before this build registers them. Each is used conditionally
+ * ("if this build registers it"). Remove an entry when its command lands; a command that is neither
+ * registered nor listed here fails the suite, so removing a CLI command forces the definitions to change.
+ */
+const PLANNED_COMMANDS = new Set([
+  'sdlc work-item trace',
+  'sdlc work-item merge-check',
+  'sdlc work-item merge',
+  'sdlc work-item data',
+  'sdlc task data',
+]);
+
+interface AgentDefinition {
+  readonly file: string;
+  readonly frontmatter: Record<string, unknown>;
+  readonly body: string;
+}
+
+async function loadAgents(): Promise<AgentDefinition[]> {
+  const files = (await readdir(agentsDirectory)).filter((file) => file.endsWith('.md')).sort();
+  return Promise.all(files.map(async (file) => {
+    const text = await readFile(join(agentsDirectory, file), 'utf8');
+    const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/u.exec(text);
+    if (!match) throw new Error(`${file} has no YAML frontmatter`);
+    return { file, frontmatter: YAML.parse(match[1]) as Record<string, unknown>, body: match[2] };
+  }));
+}
+
+/** Command paths this build registers, with collection placeholders expanded to a pattern. */
+async function registeredCommands(): Promise<RegExp[]> {
+  const commands = await discoverCommands(new URL('../src/cli/main.ts', import.meta.url).href, { schemaRegistryRoot: repositoryRoot });
+  return commands.map((command) => {
+    const tokens = command.command.split(/\s+/u).filter((token) => !token.startsWith('[') && !token.startsWith('-'));
+    const pattern = tokens.map((token) => (token.startsWith('<') ? '[a-z][a-z-]*' : token.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))).join(' ');
+    return new RegExp(`^sdlc ${pattern}$`, 'u');
+  });
+}
+
+/** `sdlc <group> <subcommand...>` invocations cited in inline code, without options or placeholders. */
+function citedCommands(body: string): string[] {
+  const cited = new Set<string>();
+  for (const code of body.matchAll(/`([^`\n]*)`/gu)) {
+    const match = /^sdlc((?: [a-z][A-Za-z-]*)+)/u.exec(code[1].trim());
+    if (match) cited.add(`sdlc${match[1]}`);
+  }
+  return [...cited].sort();
+}
+
+interface GuardResult {
+  readonly status: number;
+  readonly stderr: string;
+}
+
+async function runGuard(role: string, input: unknown): Promise<GuardResult> {
+  return new Promise((resolveResult) => {
+    const child = execFile(process.execPath, [guardPath, role], (error, _stdout, stderr) => {
+      resolveResult({ status: error ? Number((error as { code?: number }).code ?? 1) : 0, stderr });
+    });
+    child.stdin?.end(JSON.stringify(input));
+  });
+}
+
+async function git(directory: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync('git', ['-C', directory, ...args], { encoding: 'utf8' })).stdout.trim();
+}
+
+/** A temporary repository on master with one linked worktree on branch WI-0001-feature. */
+async function fixtureRepository(): Promise<{ readonly main: string; readonly worktree: string }> {
+  const base = await mkdtemp(join(tmpdir(), 'sdlc-agent-guard-'));
+  temporaryDirectories.push(base);
+  const main = join(base, 'main');
+  const worktree = join(base, 'worktree');
+  await mkdir(join(main, 'fixture-work-items', 'WI-0001'), { recursive: true });
+  await execFileAsync('git', ['init', '--quiet', '--initial-branch=master', main]);
+  await git(main, ['config', 'user.name', 'agent guard tests']);
+  await git(main, ['config', 'user.email', 'agent-guard-tests@example.invalid']);
+  await writeFile(join(main, 'README.md'), 'fixture\n');
+  await git(main, ['add', '--', 'README.md']);
+  await git(main, ['commit', '--quiet', '-m', 'fixture']);
+  await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0001-feature', worktree]);
+  return { main, worktree };
+}
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+
+describe('sdlc agent definitions', () => {
+  it('defines exactly the expected agents with valid frontmatter', async () => {
+    const agents = await loadAgents();
+    expect(agents.map((agent) => agent.file)).toEqual(EXPECTED_AGENTS.map((name) => `${name}.md`));
+    for (const agent of agents) {
+      const { frontmatter, file } = agent;
+      expect(Object.keys(frontmatter).filter((key) => !FRONTMATTER_KEYS.has(key)), `${file} unknown keys`).toEqual([]);
+      expect(`${String(frontmatter.name)}.md`, `${file} name`).toBe(file);
+      expect(String(frontmatter.description).length, `${file} description`).toBeGreaterThan(80);
+      expect(MODELS.has(String(frontmatter.model)), `${file} model`).toBe(true);
+      expect(EFFORTS.has(String(frontmatter.effort)), `${file} effort`).toBe(true);
+      expect(frontmatter.skills, `${file} skills`).toEqual(['sdlc']);
+      expect(agent.body.trim().length, `${file} body`).toBeGreaterThan(200);
+    }
+  });
+
+  it('wires every agent to the guard hook with a role the guard knows', async () => {
+    const guardModulePath = guardPath;
+    const { ROLES } = await import(guardModulePath) as { ROLES: readonly string[] };
+    for (const agent of await loadAgents()) {
+      const hooks = agent.frontmatter.hooks as { PreToolUse?: Array<{ matcher: string; hooks: Array<{ type: string; command: string }> }> };
+      const entries = hooks?.PreToolUse ?? [];
+      expect(entries, `${agent.file} PreToolUse`).toHaveLength(1);
+      expect(entries[0].matcher, `${agent.file} matcher`).toBe('Bash|Edit|Write');
+      const command = entries[0].hooks[0].command;
+      const match = /^node "\$HOME\/\.claude\/agents\/\.\.\/hooks\/sdlc-agent-guard\.mjs" ([a-z-]+)$/u.exec(command);
+      expect(match, `${agent.file} guard command: ${command}`).not.toBeNull();
+      expect(ROLES, `${agent.file} guard role`).toContain(match?.[1]);
+    }
+  });
+
+  it('cites only sdlc commands that this build registers or that are listed as planned', async () => {
+    const registered = await registeredCommands();
+    const unknown: string[] = [];
+    for (const agent of await loadAgents()) {
+      for (const cited of citedCommands(agent.body)) {
+        const isGroup = registered.some((pattern) => pattern.source.startsWith(`^${cited} `));
+        const known = isGroup || registered.some((pattern) => pattern.test(cited)) || PLANNED_COMMANDS.has(cited);
+        if (!known) unknown.push(`${agent.file}: ${cited}`);
+      }
+    }
+    expect(unknown).toEqual([]);
+  });
+
+  it('keeps the planned-command list free of commands that have since been registered', async () => {
+    const registered = await registeredCommands();
+    const landed = [...PLANNED_COMMANDS].filter((command) => registered.some((pattern) => pattern.test(command)));
+    expect(landed).toEqual([]);
+  });
+
+  it('never tells an agent to push, tag, or bypass hooks', async () => {
+    for (const agent of await loadAgents()) {
+      expect(agent.body, `${agent.file} push rule`).toMatch(/never push/iu);
+      expect(agent.body, `${agent.file} --no-verify rule`).toContain('--no-verify');
+    }
+  });
+});
+
+describe('sdlc agent guard', () => {
+  it('blocks pushing, hook bypass, stash, and tag creation for every role', async () => {
+    const { main } = await fixtureRepository();
+    for (const role of ['read-only', 'planner', 'implementer', 'reviewer', 'integrator', 'steward']) {
+      for (const command of ['git push origin master', 'git commit --no-verify -m x', 'git stash', 'git tag v1.0.0']) {
+        const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+        expect(result.status, `${role}: ${command}`).toBe(2);
+      }
+      const allowed = await runGuard(role, { tool_name: 'Bash', tool_input: { command: 'git status --short && git tag --list' }, cwd: main });
+      expect(allowed.status, `${role}: read-only git`).toBe(0);
+    }
+  });
+
+  it('rejects an unknown role and malformed hook input', async () => {
+    const { main } = await fixtureRepository();
+    expect((await runGuard('nobody', { tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: main })).status).toBe(2);
+    const malformed = await new Promise<number>((resolveStatus) => {
+      const child = execFile(process.execPath, [guardPath, 'planner'], (error) => resolveStatus(error ? Number((error as { code?: number }).code) : 0));
+      child.stdin?.end('not json');
+    });
+    expect(malformed).toBe(2);
+  });
+
+  it('keeps read-only agents from writing or changing repository state', async () => {
+    const { main } = await fixtureRepository();
+    expect((await runGuard('read-only', { tool_name: 'Write', tool_input: { file_path: join(main, 'x.txt') }, cwd: main })).status).toBe(2);
+    expect((await runGuard('read-only', { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: main })).status).toBe(2);
+    expect((await runGuard('read-only', { tool_name: 'Bash', tool_input: { command: 'git show HEAD:README.md' }, cwd: main })).status).toBe(0);
+  });
+
+  it('limits the implementer and reviewer to the linked worktree and keeps them from merging into master', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const write = (role: string, path: string) => runGuard(role, { tool_name: 'Edit', tool_input: { file_path: path }, cwd: worktree });
+    expect((await write('implementer', join(worktree, 'src', 'a.ts'))).status).toBe(0);
+    expect((await write('implementer', join(main, 'src', 'a.ts'))).status).toBe(2);
+    expect((await write('implementer', join(tmpdir(), 'scratch.txt'))).status).toBe(0);
+    expect((await write('reviewer', join(worktree, 'src', 'a.ts'))).status).toBe(2);
+    expect((await write('reviewer', join(worktree, '.docs', 'work-items', 'WI-0001', 'steps', 'review.yaml'))).status).toBe(0);
+    for (const role of ['implementer', 'reviewer']) {
+      const intoMaster = await runGuard(role, { tool_name: 'Bash', tool_input: { command: `cd ${main} && git merge --no-ff WI-0001-feature` }, cwd: worktree });
+      expect(intoMaster.status, `${role} merge into master`).toBe(2);
+      const fromMaster = await runGuard(role, { tool_name: 'Bash', tool_input: { command: 'git merge --ff-only master' }, cwd: worktree });
+      expect(fromMaster.status, `${role} merge master into branch`).toBe(0);
+    }
+  });
+
+  it('requires the planner lock and limits the planner to work-item records', async () => {
+    const { main } = await fixtureRepository();
+    const record = join(main, '.docs', 'work-items', 'WI-0002', 'work-item.json');
+    const write = (path: string) => runGuard('planner', { tool_name: 'Write', tool_input: { file_path: path }, cwd: main });
+    expect((await write(record)).status).toBe(2);
+    await mkdir(join(main, '.git', 'sdlc-planner.lock'));
+    expect((await write(record)).status).toBe(0);
+    expect((await write(join(main, 'src', 'a.ts'))).status).toBe(2);
+    for (const command of ['git switch -c WI-0002-x', 'sdlc work-item start --work-item WI-0002', 'git worktree add ../x WI-0002-x']) {
+      expect((await runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd: main })).status, command).toBe(2);
+    }
+  });
+
+  it('lets the integrator edit only files with unresolved merge conflicts', async () => {
+    const { main, worktree } = await fixtureRepository();
+    await writeFile(join(main, 'README.md'), 'master change\n');
+    await git(main, ['commit', '--quiet', '-am', 'master change']);
+    await writeFile(join(worktree, 'README.md'), 'branch change\n');
+    await writeFile(join(worktree, 'other.txt'), 'other\n');
+    await git(worktree, ['add', '--', 'README.md', 'other.txt']);
+    await git(worktree, ['commit', '--quiet', '-m', 'branch change']);
+    await expect(git(worktree, ['merge', 'master'])).rejects.toThrow();
+    const edit = (path: string) => runGuard('integrator', { tool_name: 'Edit', tool_input: { file_path: path }, cwd: worktree });
+    expect((await edit(join(worktree, 'README.md'))).status).toBe(0);
+    expect((await edit(join(worktree, 'other.txt'))).status).toBe(2);
+    expect((await runGuard('integrator', { tool_name: 'Bash', tool_input: { command: 'git merge --no-ff WI-0001-feature' }, cwd: main })).status).toBe(0);
+  });
+
+  it('limits the steward to agent definitions, hooks, and process reviews in the sdlc repository', async () => {
+    const write = (path: string) => runGuard('steward', { tool_name: 'Edit', tool_input: { file_path: path }, cwd: repositoryRoot });
+    expect((await write(join(agentsDirectory, 'sdlc-planner.md'))).status).toBe(0);
+    expect((await write(join(repositoryRoot, '.docs', 'process-reviews', 'state.json'))).status).toBe(0);
+    expect((await write(join(repositoryRoot, 'src', 'cli', 'main.ts'))).status).toBe(2);
+    expect((await write(join(repositoryRoot, 'SKILL.md'))).status).toBe(2);
+  });
+});

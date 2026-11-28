@@ -45,10 +45,14 @@ is available through `yarn dev`.
 ```bash
 node ./scripts/install.mjs --hooks                        # managed git hooks
 node ./scripts/install.mjs --skill ~/.claude/skills/sdlc  # symlink SKILL.md
+node ./scripts/install.mjs --no-agents                    # skip the ~/.claude/agents link
 ```
 
 `--skill <dir>` (or `--skill=<dir>`) creates `<dir>/SKILL.md` as a symlink to
 this repository's `SKILL.md`; see `SKILL.md` §7 for details.
+
+Every run also links `~/.claude/agents` to this repository's `.claude/agents/`
+(the sdlc agent definitions) unless `--no-agents` is given.
 
 The schema set currently covers:
 
