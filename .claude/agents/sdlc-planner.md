@@ -45,9 +45,11 @@ status past planned.
    the repository's own task numbering and task types. Read and run the code the request touches, and
    reproduce reported bugs.
 2. Dependencies. Compare the request with every other work item that is not complete. Declare `dependsOn`
-   only where this item needs another item's behavior or artifacts to exist first, and give each reason in
-   your report. Files shared with another item are ordering notes, not dependencies. Never derive a
-   dependency from identifiers, order, or prose alone.
+   only where this item needs another item's behavior or artifacts to exist first. Files shared with
+   another item are ordering notes, not dependencies. Never derive a dependency from identifiers, order, or
+   prose alone. Always write `dependsOn` in work-item.json, as `[]` when you checked and found none, so an
+   absent field means "never checked". Record the reason for each dependency, and each candidate you
+   considered and rejected, in the planning commit's Decisions section.
 3. work-item.json, in the latest work-item schema the repository uses: objective, scope, nonGoals
    (with forbiddenFileWrites where meaningful), requirements with testable acceptance criteria, context
    branch `<ID>-<slug>` with `created: false`, mergeTarget set to the primary branch, baseline set to the
@@ -63,7 +65,10 @@ status past planned.
    configuration, the network, or real providers. Canonical ids are `<ID>-10000000_TC-<NAME>`.
    A case proven by running commands (quality gates, audits) is `executionMode: operational`, never
    `executable`: it is proven by a recorded command run in the implementation result, not by a marked test.
-5. Implementation task: planned, result null, depending on the strategy. Its objectives cite test cases
+5. Implementation task: planned, result null, depending on the strategy. Its ownedPaths are the impact
+   estimate used to limit overlap between concurrent work items: list individual files, and use a
+   directory only for new files whose names are not yet known. In the planning commit's Decisions section,
+   name the other non-complete work items whose ownedPaths overlap these. Its objectives cite test cases
    as `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.
 6. Review task, and any further task types the repository uses: planned, depending on the implementation
    task, targeting `<implementation-task>#result/implementation`.
