@@ -1,0 +1,88 @@
+{
+  "workItemId": "WI-0063",
+  "round": 1,
+  "commit": "dce75e865e685903f1c266c4ad2ea470aa2dfc12",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0063_REQ_001_AC_001",
+      "problem": "The AC requires the files and the directory listing under <tmp> to be identical before and after loading. The no-write snapshot in WI-0063-10000000_TC-LOAD-FIXTURE-POLICY records only files ('relative path, bytes) of every file under the directory'), so a loader that creates an empty directory (for example a cache directory) under the schemas directory passes. TC-LOAD-UNUSABLE-SCHEMA and TC-SATISFACTION-INVALID use the same snapshot for their 'write nothing' claims and have the same gap.",
+      "fix": "Define the snapshot once, in FIX-SCHEMA-DIR or a shared helper, as a sorted list of every entry under the temporary directory, walked recursively, recording relative path, entry kind (file, directory, or symlink) and, for files, bytes. Use that helper in TC-LOAD-FIXTURE-POLICY, TC-LOAD-UNUSABLE-SCHEMA and TC-SATISFACTION-INVALID. State in each passCriteria that the test fails if any file or directory is added, removed, or changed."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0063_REQ_001_AC_002",
+      "problem": "The AC lists 'another host or path prefix' as unsupported. WI-0063-10000000_TC-LOAD-UNSUPPORTED-URI covers another scheme (http://), another host (example.com), another family (work-item/v3) and a trailing path (/v1/extra). It has no URI with the correct host and a different path prefix, and nothing tests the start of the match. An implementation that checks the hostname with new URL() and matches only `/task-<type>/v<N>$` against the pathname, or a regex without a `^` anchor, accepts `https://schemas.handschuh.dev/other/task-fixture/v1` or `xhttps://schemas.handschuh.dev/sdlc/task-fixture/v1` and still passes every listed case.",
+      "fix": "Add these URIs to the step list of TC-LOAD-UNSUPPORTED-URI: `https://schemas.handschuh.dev/other/task-fixture/v1`, `https://schemas.handschuh.dev/sdlc/x/task-fixture/v1`, `xhttps://schemas.handschuh.dev/sdlc/task-fixture/v1`, and ` https://schemas.handschuh.dev/sdlc/task-fixture/v1` with a leading space. Also add the fragment form `https://schemas.handschuh.dev/sdlc/task-fixture/v1#/properties/intent`, the form intentSchema values take. Write a valid fixture whose `$id` equals that URI at `sdlc-task-fixture/v1/sdlc-task-fixture.schema.json`, so that a prefix- or suffix-lax mapping would find a loadable file. The existing passCriteria (rejects, names the URI as unsupported, same message with the missing directory) then apply unchanged."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0063_REQ_003_AC_003",
+      "problem": "The AC requires an exact byDependentTaskType entry to replace `default` 'whether it is narrower ... or wider'. In WI-0063-10000000_TC-DEPENDENT-TYPE-OVERRIDE both entries of the first fixture are narrower than or equal to the declared default: review [complete] and validation [awaiting-review, complete], both subsets of [defined, awaiting-review, complete]. The only validation assertion, validation/awaiting-review true, also holds if the validation entry is ignored. The second fixture's implementation [defined, complete] is wider only than the absent-default fallback [\"complete\"], not than a declared default. An implementation that returns `entry ∩ default` when default is declared (and `entry` otherwise), or that honors only the review entry, passes every assertion while violating 'replaces default ... wider'.",
+      "fix": "Change the first fixture to `default: [awaiting-review, complete]` and `byDependentTaskType: {review: [complete], validation: [defined, awaiting-review, complete]}` (statuses planned, defined, awaiting-review, complete). Assert: validation/defined true (wider entry replaces default); review/awaiting-review false and review/complete true (narrower); implementation/defined false and implementation/awaiting-review true (no entry, default); Review/awaiting-review true and Review/defined false (case-sensitive, so default applies). Keep the second fixture's assertions as they are. Add to the failure statement: 'or if a wider entry is limited by default'."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0063-10000000_TC-SATISFACTION-INVALID",
+      "problem": "The dependent-type key pattern `^[a-z][a-z0-9-]*$` forbids a leading digit, but the URI type pattern `[a-z0-9][a-z0-9-]*` allows one. No bad key starts with a digit, so an implementation that reuses the URI type regex for keys passes. The `\"\"` key case is also weak: every message contains the empty-string key, so 'contains the bad key' is satisfied vacuously.",
+      "fix": "Add a key `1review` to the bad-key list. For the `\"\"` key, require the message to name `byDependentTaskType` and state that a key is invalid, rather than requiring it to contain the empty key."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0063-10000000_TC-SHIPPED-SCHEMAS-COMPLETE-ONLY",
+      "problem": "The evaluated set is 'each schema that declares no dependencySatisfaction', guarded only by 'at least one shipped schema is evaluated'. If that set is decided from the loaded policy, a loader that invents a declaration (for example by translating `startable`) removes the schema from the check without failing. The stated failure example, 'test-strategy `defined` through the v2 `startable` key', also cannot occur against current data: v2 declares `startable: {\"*\": [\"complete\"]}`. The ignored-startable behavior is actually proven by TC-STARTABLE-IGNORED.",
+      "fix": "Decide the evaluated set from the raw schema file (no `dependencySatisfaction` key under `x-sdlc-task-lifecycle`). Assert that the evaluated count equals the number of shipped schemas without the raw key, which is eleven today, and that the loaded policy of each of them carries no declaration. Correct the failure example to one that can occur, for example a non-complete status satisfying."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0063-10000000_TC-LOAD-SHIPPED-SCHEMAS",
+      "problem": "The passCriteria compare the policy's status names with `properties.status.enum`, but the work item defines the policy's status names as the declared `x-sdlc-task-lifecycle.statuses` keys. The two coincide for every shipped schema today, as I checked, but the test pins a source the contract does not name.",
+      "fix": "Compare with the keys of the schema file's `x-sdlc-task-lifecycle.statuses`, optionally also asserting that they equal the enum as a data check."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0063_REQ_001_AC_002, WI-0063_REQ_001_AC_003, WI-0063_REQ_002_AC_002",
+      "problem": "The scope says every failure 'rejects with an Error', but the rejection cases assert only message content. A rejection with a string or a plain object carrying `message` would pass.",
+      "fix": "In TC-LOAD-UNSUPPORTED-URI, TC-LOAD-UNUSABLE-SCHEMA and TC-SATISFACTION-INVALID, require each rejection value to be an instance of Error before its message is checked."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "FIX-SHIPPED-SCHEMAS",
+      "problem": "TC-LOAD-SHIPPED-SCHEMAS and TC-SHIPPED-SCHEMAS-COMPLETE-ONLY read the live package `schemas/` directory rather than a temporary fixture. That is required by WI-0063_REQ_001_AC_004 and WI-0063_REQ_003_AC_006 and is read-only, and tests/cli.test.ts already reads package schemas, so it is acceptable. It is still a maintenance coupling: a later schema version or a new task type changes what these tests evaluate.",
+      "fix": "No change required. Optionally, in FIX-SHIPPED-SCHEMAS, pin the expected list of eleven URIs explicitly, as TC-LOAD-SHIPPED-SCHEMAS already implies, so that a new shipped task schema is a visible test update rather than a silent omission."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-3", "SR-5", "SR-7"],
+    "2": ["SR-4"],
+    "3": ["SR-6"],
+    "4": "pass",
+    "5": ["SR-8"],
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The planner's claim that `npm run test` passed (376 passed, 1 skipped) in a clone with these records; I did not run the suite.",
+    "The claim that schema-validate over schemas/ fails on master before this work item (WI-0071, WI-0075), which is the stated reason TC-QUALITY-GATES omits it.",
+    "The test-strategy schema's `type` enum was checked directly (unit and operational are valid), and `work-item validate --work-item WI-0063 --repository-root <planning worktree> --json`, run with the master build at 9dde8c6, exited 0: valid, no findings, 0 unresolved and 6 pending references. That build is not a fresh build of the planning tree.",
+    "Whether the prototype commits cec1114 and d1b42a8 contain what the Decisions section describes; I confirmed only that both objects exist as commits."
+  ]
+}
