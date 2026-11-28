@@ -387,6 +387,13 @@ node ./bin/cli.js ref validate --ref '<reference>'
 node ./bin/cli.js ref resolve --ref '<reference>' --depth 1
 ```
 
+`work-item validate` does not discover or resolve references in `$.request.text`
+of `work-item.json` or in `work-item-request.md`. Request text is preserved prose
+and may begin with a `#` Markdown heading, so copy it into `request.text`
+verbatim, including a leading heading; do not drop the heading line. Every other
+work-item field and every task field, including a task field at the same
+`$.request.text` path, keeps its reference validation.
+
 `ref resolve` takes any sdlc reference and returns its definition: the object
 or property the reference points to, and nothing else. It is not a search or
 lookup tool. A reference without a definition is an unresolved finding, not a
