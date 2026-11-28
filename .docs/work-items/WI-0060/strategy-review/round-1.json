@@ -1,0 +1,161 @@
+{
+  "workItemId": "WI-0060",
+  "round": 1,
+  "commit": "36166f7a9d68232419c6ca01ed4e9bb2c995e8ab",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "FIX-CLI-REPO / WI-0060-10000000_TC-COMMAND-CHARACTERIZATION",
+      "problem": "FIX-CLI-REPO contains 'a staged test-case marker change', and each mutating row (work-item new, work-item start, ref migrate-*) 'gets a fresh copy' of that fixture. startWorkItem refuses a dirty worktree (src/core/work-item-start.ts:36: `git status --porcelain` non-empty -> 'Cannot start a work item with a dirty worktree'). The work-item start success row and its --json variant therefore cannot succeed. That contradicts the fixture purpose ('every command has a success path') and TC-COMMAND-CHARACTERIZATION's pass criterion that 'the work-item start ... rows leave the captured refs, files, and commit subjects'. The characterization would quietly capture a failure in place of the start success path.",
+      "fix": "Keep the base FIX-CLI-REPO clean, with everything committed. Stage the test-case marker change only in a separate copy (or a per-row setup step) used by the `hook precommit testCase` success rows and TC-BARE-GROUPS. State that the work-item start success and --json rows run on a clean fresh copy on master and must exit 0 with `started: true`."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "FIX-CLI-REPO / WI-0060-10000000_TC-COMMAND-CHARACTERIZATION",
+      "problem": "FIX-CLI-REPO promises 'task records whose results populate the registered collections', built from tests/fixtures/work-items/WI-0032/steps/. Those stored records are only implementation, validation, and delivery tasks. collectionNamesForCommand('task') also returns collections of test-strategy (test-case, fixture, coverage, invariant, requirement), research, decision, design, decomposition, review, and rework tasks (src/core/collection-list.ts definitions). The cited sources have no record for any of these, so their dispatch rows cannot exercise a populated listing. Nothing names the 'representative collection' for either collection module, so the full row set (success, missing --task/--work-item, invalid value, unknown option, --json) is underspecified. The `hook precommit testCase` success row also needs a test-strategy record that defines the staged marker's test case; otherwise it only exercises the 'not checked' path.",
+      "fix": "Name the source of every task type the dispatch rows need. Build the test-strategy record with tests/support/test-strategy-fixture.ts (defineReferencedTestCases), and build schema-valid minimal research, decision, design, decomposition, review, and rework records inline in tests/support/cli-command-fixture.ts. Alternatively, state that the dispatch row for a collection without a matching task record is a characterized failure row, and list which ones. Name the representative collections explicitly (for example `task test-case list` against the test-strategy record and `work-item requirement list`). Make the hook precommit testCase success row stage a marker whose id is defined by that test-strategy record."
+    },
+    {
+      "id": "SR-3",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0060_REQ_003_AC_003",
+      "problem": "The AC requires that printing help changes no file in 'the working directory, the repository, or HOME'. TC-HELP-WITHOUT-REPOSITORY snapshots only FIX-NON-GIT-DIR and the temporary HOME, where no repository exists. TC-HELP-TRIGGER-MATRIX and TC-HELP-TRIGGER-GOLDEN run every help row inside FIX-CLI-REPO, but no case snapshots that repository. Help rows of the form `<path> <valid options> --help` for the mutating commands (work-item new --title x --help, work-item start --work-item <id> --help, ref migrate-task-local-up/migrate-work-item-up ... --help) are exactly where a routing change could run the handler and mutate. Today only the existing WI-0058 test covers work-item new. A help path that commits or writes into the repository would pass every WI-0060 case.",
+      "fix": "In TC-HELP-TRIGGER-GOLDEN (tests/cli-help.test.ts, so the baseline run is unaffected), snapshot FIX-CLI-REPO (refs, status including ignored files, file hashes) and the temporary HOME before and after every help row and assert they are identical. Run the `<path> <valid options> --help` rows of the four mutating commands each in a fresh copy and assert the snapshot is unchanged. Add the repository clause to the pass criteria and to COV-003."
+    },
+    {
+      "id": "SR-4",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0060_REQ_005_AC_002 / WI-0060-10000000_TC-VERSION-UNCHANGED",
+      "problem": "TC-VERSION-UNCHANGED runs version only after `task list` and `work-item validate`, which both go through the flat-group registration. src/cli/command-runner.ts has three other routes with their own `.version()`/`.alias('v','version')` configuration: the parameterized parser for `task <collection> list` and `work-item <collection> list`, the nested node tree for `hook`/`hook precommit`/`hook precommit testCase`, and the root command `stat`. The implementation reroutes help on all of them. A regression of `task test-case list --version` (prints 0.12.0, exit 0 at the base, verified) or `hook precommit testCase -v` (same) would pass every case.",
+      "fix": "Run `<path> --version` and `<path> -v` for every expanded command path and every group, including facade groups, plus root `--version` and `-v`. Assert exit 0, stdout exactly the package.json version, and empty stderr. At minimum cover one path per registration route: stat, task list, task test-case list, work-item requirement list, hook, hook precommit, and hook precommit testCase."
+    },
+    {
+      "id": "SR-5",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0060_REQ_002_AC_002 / WI-0060-10000000_TC-REQUIRED-MARKERS",
+      "problem": "Help metadata is per expanded path, and collection paths have different real requirements. `work-item acceptance-criterion list` needs --requirement (parent argument), `task artifact list` needs --phase (variants), and `task requirement list` takes --kind. Step 1 of TC-REQUIRED-MARKERS checks documented required options only 'for a collection module, on its representative collection path'. A non-representative collection path that documents an option as required has no omission row. If its dispatch row includes that option, the false marker is never caught.",
+      "fix": "Apply step 1 to every expanded path. For each collection path whose documented required set differs from the representative path's, require an omission row on that path that omits only the option, and assert a non-zero exit and an unchanged snapshot. Keep 'a path with a documented required option but no omission row fails the test' and say it holds per expanded path. Also apply step 2 to every dispatch success row against that path's own documented required set."
+    },
+    {
+      "id": "SR-6",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "WI-0060-10000000_TC-OPTIONS-MATCH-PARSER / WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED",
+      "problem": "Both cases read the parser through getOptions() after applying each builder to a fresh yargs instance. Verified with yargs 18.2.0: (a) on a fresh instance the collection builders' `.positional('collection', ...)` registers `collection` in getOptions().key and .string. The drift check as specified would then report 'registered but not documented: collection' for every collection path, which pushes the implementer to document a nonexistent `--collection` option, making the help inaccurate. (b) `demandOption: true` is stored as `demandedOptions.title = undefined`, so a JSON or deep-equal serialization of demandedOptions shows `{}` and loses the `work-item new --title` demand. A change to the only demandOption in the CLI would then pass TC-PARSER-CONFIG-UNCHANGED.",
+      "fix": "Specify that positional names are taken from the command string (`<collection>`), recorded under positionals, and excluded from the registered-option set in both cases (or apply the builder inside a `.command()` registration so yargs treats them as positionals). Specify that demanded options are serialized as the sorted Object.keys(getOptions().demandedOptions), not by value. Add a synthetic drift case that confirms a positional is not reported as an undocumented option."
+    },
+    {
+      "id": "SR-7",
+      "severity": "required",
+      "checklistItem": 2,
+      "subject": "WI-0060_REQ_004_AC_001 / WI-0060_REQ_005_AC_001 (collection and group invalid input)",
+      "problem": "Two kinds of invalid input have no negative row. (1) An unregistered collection name falls through the parameterized parser. At the base, `task bogus list --help` prints help on stdout with exit 0, and `task bogus list --task X` runs the handler (verified). The new renderer must decide what help and usage block to print for a name that has no per-collection metadata, and no case pins that stream, exit status, or text. The per-collection 'invalid value' row may use a malformed id instead. (2) The help-trigger matrix has root `--bogus` and `<path> --bogus` controls but no `<group> --bogus` or `<group> <unknown>` rows. Existing tests cover task bogus, ref bogus, work-item --bogus/bogus-sub, hook bogus, and hook precommit --bogus, but not `task --bogus`, `ref --bogus`, `repository --bogus`, or `repository bogus`. These sit next to the one intended change (bare groups now print help), where a regression to 'print group help with exit 0' is most likely.",
+      "fix": "Add rows to TC-HELP-TRIGGER-MATRIX (captured at the base): `task bogus list --task <id>`, `task bogus list --help`, `work-item bogus list --work-item <id>`, `work-item bogus list --help`, and `<group> --bogus` plus `<group> bogus` for task, work-item, ref, repository, hook, and hook precommit. Add the unregistered-collection run rows to TC-COMMAND-CHARACTERIZATION as the collection modules' invalid-value rows. Define in TC-HELP-TRIGGER-GOLDEN or TC-ERROR-USAGE-MATCHES-HELP what help text and usage block an unregistered collection name prints (for example the generic `<collection>` collection help)."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0060-10000000_TC-ERROR-USAGE-MATCHES-HELP",
+      "problem": "The case uses a hand-written list of paths with error-path usage blocks. At this base the list is complete (verified by grep for 'Usage: sdlc' in src/cli/commands; bare hook groups are covered by TC-BARE-GROUPS). The implementation step, however, merges master first and may pick up new commands, such as those from WI-0044/0045/0051, whose usage blocks the list would miss while the characterization mask hides their content.",
+      "fix": "Drive the case from the characterization row table: every row whose output had an entry masked as `Usage: sdlc ` must have that block equal to the usage block of the row's path help, and must contain none of the yargs fragments."
+    },
+    {
+      "id": "SR-9",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0060-10000000_TC-COMMAND-CHARACTERIZATION (row table export)",
+      "problem": "The row table is 'exported' from tests/cli-command-behavior.test.ts for use in tests/cli-help.test.ts. When one vitest test file imports another, the imported file's describe/it blocks register again, so the characterization rows run twice. The help tests would also depend on another file's runtime results.",
+      "fix": "Put the row table and its captured literals in tests/support/cli-command-fixture.ts, which is already part of the sha256-proven pair. The help tests should use the literals (exit statuses) or re-run rows in their own fixture, never another file's results."
+    },
+    {
+      "id": "SR-10",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0060-10000000_TC-LAYOUT-SECTIONS / WI-0060-10000000_TC-HELP-FAILS-AT-BASELINE",
+      "problem": "TC-LAYOUT-SECTIONS dynamically imports src/cli/help.ts, which does not exist at the base. If the import runs before the real-help assertions, the baseline failure is a missing module, which contradicts WI-0060_REQ_005_AC_004 ('fail there on assertions, not on a missing module') and TC-HELP-FAILS-AT-BASELINE's expected cause 'section order'.",
+      "fix": "Require the real-help section assertions to run before the dynamic import, or split the synthetic-render boundary into its own `it` under the same marker. Record in TC-HELP-FAILS-AT-BASELINE which tests are expected to fail on the dynamic import."
+    },
+    {
+      "id": "SR-11",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0060-10000000_TC-NO-NODEJS-COMMON-CLI",
+      "problem": "WI-0060_REQ_001_AC_003 says no file under src/ or tests/ refers to nodejs-common outside the two configuration files. The test itself (in tests/) contains the literal, and the strategy excludes 'this test's own search literal'. The scan also covers only src/**/*.ts and tests/**/*.ts, not tests/fixtures/ (golden .txt, .json, .yaml) or other files.",
+      "fix": "Build the search literal from parts (for example 'nodejs' + '-common') so the test file never contains it and needs no exclusion, and scan every file under src/ and tests/ regardless of extension."
+    },
+    {
+      "id": "SR-12",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "FIX-CLI-REPO / FIX-NON-GIT-DIR",
+      "problem": "FIX-CLI-REPO redirects HOME and XDG_CONFIG_HOME but not system Git configuration, so /etc/gitconfig settings such as core.hooksPath, init.defaultBranch, or commit signing can still reach the git subprocesses. FIX-NON-GIT-DIR refers to 'the temporary HOME' but does not create it or set HOME, XDG_CONFIG_HOME, or SDLC_CONFIG for TC-HELP-WITHOUT-REPOSITORY. Its non-repository check also depends on os.tmpdir() not being inside a repository.",
+      "fix": "Set GIT_CONFIG_NOSYSTEM=1 (and GIT_CONFIG_GLOBAL to a file in the temporary HOME) for every main() call, and use `git init --initial-branch=master` as tests/cli-parse-failure.test.ts does. Make FIX-NON-GIT-DIR create its own temporary HOME with the same environment overrides as FIX-CLI-REPO, and set GIT_CEILING_DIRECTORIES to its parent."
+    },
+    {
+      "id": "SR-13",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0060-10000000_TC-OPTIONS-MATCH-PARSER (types)",
+      "problem": "The case collects documented options 'from the rendered help' and requires that 'types and defaults agree'. The rendered help may not contain type markers, because `[string]`/`[boolean]` are banned yargs fragments. Some types are also not what the placeholder suggests: `work-item list --limit` is registered as a string.",
+      "fix": "Compare types and defaults between the help metadata and getOptions(), and separately compare the rendered option names, placeholders, and default markers against the metadata."
+    },
+    {
+      "id": "SR-14",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0060-10000000_TC-LAYOUT-SECTIONS / WI-0060-10000000_TC-COMMAND-LISTINGS / WI-0060-10000000_TC-OPTIONS-MATCH-PARSER",
+      "problem": "Some checks have no negative case proving they can fail: the layout section-order check, the root/group listing comparison, the synopsis-names-every-documented-option rule, and the at-least-one-exit-status metadata rule. Without negatives, a parser bug in the check could pass vacuously.",
+      "fix": "Add one synthetic negative to each check: a misordered help text, a listing that misses one and adds one path, a synopsis that omits a documented option, and metadata with no exit status. Each should yield one finding."
+    },
+    {
+      "id": "SR-15",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0060-10000000_TC-COMMAND-LISTINGS",
+      "problem": "The case proves that 'every path any help lists is dispatched to a discovered module' only by running `<path> --help` with exit 0. Printing help does not prove dispatch: at the base, the group registers collection names with a no-op handler and dispatch actually happens in the parameterized parser.",
+      "fix": "Also assert that every listed path has a characterization row whose output comes from its module's handler, either by cross-referencing the row table or by running one non-help invocation per listed path."
+    },
+    {
+      "id": "SR-16",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "WI-0060-10000000_TC-COMMAND-CHARACTERIZATION / WI-0060-10000000_TC-GOLDEN-HELP / WI-0060-10000000_TC-METADATA-COMPLETE",
+      "problem": "Maintenance risk: the characterization literals, parser snapshots, and golden files are pinned to the implementation-base output, so every later work item that changes a command's output or options must update them. TC-METADATA-COMPLETE also expects the facade groups to be 'hook and hook precommit plus any group added on master since', which a test cannot check.",
+      "fix": "Record the pinning as an evidence limitation and in the SKILL.md help-standard paragraph: a work item that changes command output updates the characterization literals and golden files in the same commit. Pin the facade-group list to the set present at the implementation base."
+    },
+    {
+      "id": "SR-17",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "work-item.json baseline",
+      "problem": "work-item.json declares `baseline: cf5194d`, but the planning branch's merge-base with master is 9dde8c6. The strategy correctly uses `git merge-base HEAD master` throughout, so the field is only misleading.",
+      "fix": "Optionally refresh `baseline` when planning is revised, or note that the strategy uses the merge-base, not this field."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-3", "SR-4", "SR-5", "SR-8", "SR-11", "SR-13", "SR-15"],
+    "2": ["SR-7", "SR-14"],
+    "3": "pass",
+    "4": ["SR-2", "SR-17"],
+    "5": ["SR-16"],
+    "6": ["SR-1", "SR-6", "SR-9", "SR-10"],
+    "7": "pass",
+    "8": ["SR-12"]
+  },
+  "unverified": [
+    "The user direction during planning to drop nodejs-common is not recorded in the repository; the request text asks to move to nodejs-common's CLI system. TC-NO-NODEJS-COMMON-CLI and the nonGoals depend on that direction.",
+    "Whether FIX-BASELINE-SOURCE (git archive export with node_modules symlinked from the WI-0060 worktree) resolves the `nodejs-common: file:../nodejs-common` dependency and the vitest setup file correctly; not executed.",
+    "The baseline classification of `<path> --bogus --help` and `<path> <valid options> --help` for every path, and whether any baseline help row runs a handler; only a sample was executed from a temporary directory via tsx on src/cli/main.ts.",
+    "Whether process.stdout.columns is assignable in the vitest fork pool, as TC-WIDTH-INDEPENDENT requires.",
+    "`work-item validate --work-item WI-0060` on the planning branch reports only the expected branch-policy finding; the task records are schema-valid with 0 unresolved and 6 pending references. The context-branch result was not run."
+  ]
+}

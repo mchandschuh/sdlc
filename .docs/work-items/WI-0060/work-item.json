@@ -1,0 +1,280 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0060",
+  "status": "planned",
+  "title": "Upgrade sdlc help system to use ~/src/github/nodejs-common",
+  "type": "maintenance",
+  "objective": "Standardize and improve the sdlc CLI help system without changing any other behavior. Every command declares its help once, as sdlc-owned help metadata in its command module; one sdlc renderer (src/cli/help.ts) produces root, group, and command help and every usage line that a command prints on an error path, in one fixed, width-independent layout with Usage, summary, Commands or Options, Examples, and Exit status sections. Tests prove for every discovered command that its help is accurate (documented options, required markers, listed command paths, examples, and exit statuses match what the parser and the command actually do) and that its functionality is unchanged (characterization of success, failure, parse-failure, and version behavior captured from the baseline source). The request asked to move sdlc to the CLI system of ~/src/github/nodejs-common; during planning the user directed that WI-0060 instead improve and standardize the sdlc help system rather than use nodejs-common, so nodejs-common's CLI code is neither imported nor required, and the only behavior that changes is help output.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0060-cli-help-standard",
+      "created": false,
+      "rationale": "Isolates the help-metadata rewrite of every command module, the new renderer, and the characterization and help test suites from master until the full suite passes."
+    }
+  },
+  "baseline": "9dde8c696338c62c0f5e929029a4df5d5d486771",
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nReview ~/src/github/nodejs-common/ and its CLI system.\nProduce a plan to update sdlc to the new CLI system, including\nvalidation of all help documentation. Ensure test cases exist\nto validate each command's help documentation and functionality\nas part of this work item. The only acceptable behavior changes stemming from this work item\nare to improve the help documentation. No software functionality should\notherwise be changed as part of this work item",
+    "sha256": "4ce2084e6f2cc8a53c6dfac774ef1f2c6a48ff7f66b733e62c2472cd392b4c53"
+  },
+  "scope": [
+    {
+      "name": "help-metadata-and-renderer",
+      "description": "Give every command module under src/cli/commands/ one help metadata declaration (summary, synopsis, documented options with value placeholders, descriptions, required, conditionally required, and default markers, examples, and exit statuses; for `task <collection> list` and `work-item <collection> list`, metadata that yields one entry per registered collection name plus one generic entry for the module itself, used for a collection name that is not registered). Add src/cli/help.ts (new), an sdlc-owned renderer that builds root, group, and command help and the error-path usage lines from that metadata, and route every help surface in src/cli/command-runner.ts through it so that yargs no longer generates any help text. The facade groups `hook` and `hook precommit` declare group metadata and are documented as groups. yargs keeps parsing, validating, and dispatching exactly as today.",
+      "reason": "The request asks for improved, validated help; the user directed that sdlc standardize its own help system rather than adopt nodejs-common."
+    },
+    {
+      "name": "help-surfaces",
+      "description": "Keep the closed set of invocations that print help at the baseline (no arguments, `-h`/`--help` anywhere it is honored today, and the `help` token at root and group level) printing help with the same stream and exit status, now with the standardized text; `<group> <unregistered name> list --help` prints the collection module's generic help. Bare `sdlc task`, `sdlc work-item`, `sdlc ref`, and `sdlc repository`, which print nothing with exit 0 today, print their group help on stdout with exit 0. Bare `sdlc hook` and `sdlc hook precommit` keep printing to stderr with exit 2 and running no check, with the same text as their `--help`. Usage blocks that handlers print on error paths keep their stream and exit status and equal the usage block of the path's help.",
+      "reason": "Help output is the one behavior the request allows to change; streams and exit statuses are functionality and stay fixed."
+    },
+    {
+      "name": "help-accuracy-validation",
+      "description": "Add tests that check, for every discovered command path, that documented options equal the options its parser registers (both directions), that required markers match the command's real requirement, that root and group help list exactly the dispatchable command paths, that examples use only documented options and include every required option, that documented exit statuses equal the exit statuses the characterization rows observe, and that every help text is pinned by an approved golden file under tests/fixtures/cli-help/ (new).",
+      "reason": "The request asks for validation of all help documentation."
+    },
+    {
+      "name": "behavior-characterization",
+      "description": "Add an in-process characterization suite that runs every discovered command module through main() against temporary repositories and records exit status, stdout, and stderr for its success path, missing-required and invalid-value paths, an unknown-option path, and its --json path where it has one; one dispatch row per registered collection name and document type that defines it; --version and -v after the root, every group, and every expanded path; and a snapshot of each command's parser configuration. The expected values are captured from the unmodified implementation-base source (the merge-base of the context branch and master), and the same bytes of the suite are shown to pass there.",
+      "reason": "The request forbids any functionality change other than help and asks for tests of each command's functionality."
+    },
+    {
+      "name": "per-command-test-coverage",
+      "description": "Add a coverage guard that discovers the registered commands and fails when any command path lacks help metadata, a golden help file, or characterization rows, so commands added or removed by other work items cannot silently escape the help standard.",
+      "reason": "The request asks that test cases exist for each command's help and functionality."
+    },
+    {
+      "name": "help-standard-guidance",
+      "description": "Add a short help-standard paragraph to SKILL.md section 2 stating what help metadata a new command must declare, that help is rendered by src/cli/help.ts, which test suites must cover it, and that a work item that changes a command's output, options, or help updates the characterization literals and golden help files in the same commit.",
+      "reason": "Future work items that add commands (for example WI-0044, WI-0045, WI-0051) need the standard to follow it."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "nodejs-common-adoption",
+      "description": "Do not import, vendor, or port nodejs-common's CLI, help, parser, output, completion, or discovery code, and do not change the nodejs-common dependency in package.json or yarn.lock. The existing configuration import in src/core/configuration.ts stays as it is.",
+      "reason": "The user directed during planning that WI-0060 not use the nodejs-common implementation. Planning also found that nodejs-common's createCli and runCliProcess would change non-help behavior: --json is a reserved control that wraps every result in an {ok,data} envelope, failures print `error: <message> [<code>]`, exit statuses are fixed at 0/1/2, and its registry rejects the non-kebab token `testCase` and any command that is also a group (`hook`, `hook precommit`, and WI-0051's planned `work-item new edit`). Removing the configuration dependency would change configuration resolution, which the request forbids.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "yarn.lock",
+        "src/core/configuration.ts",
+        "src/types/nodejs-common.d.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "parser-and-dispatch",
+      "description": "Do not replace yargs or change how arguments are parsed, validated, or dispatched: option names, aliases, types, defaults, required checks, strict mode, the `help` token, command discovery, parse-failure messages other than usage lines, and parse-failure exit statuses stay as they are.",
+      "reason": "The request allows only help documentation to change; parsing and dispatch are functionality.",
+      "forbiddenFileWrites": [
+        "bin/cli.js",
+        "src/cli/main.ts",
+        "src/cli/command-discovery.ts",
+        "tests/command-discovery.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "command-behavior",
+      "description": "Do not change any command's non-help output, exit status, JSON contract, or repository effects, and do not add commands, options, aliases, or shell completion.",
+      "reason": "The request forbids functionality changes other than help.",
+      "forbiddenFileWrites": [
+        "src/core/",
+        "src/git/",
+        "schemas/",
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-definitions-and-readme",
+      "description": "Do not edit .claude/ or README.md. Agent definitions that check `sdlc task --help` and `sdlc work-item --help` for command names keep working because group help still lists every command path.",
+      "reason": "Agent definitions and the README are owned by other changes; the help standard is documented in SKILL.md only.",
+      "forbiddenFileWrites": [
+        ".claude/",
+        "README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not publish to remotes, tag, or modify remote repositories, the nodejs-common checkout, or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0060_REQ_001",
+        "name": "single-help-source",
+        "description": "Every command must declare its help once, as sdlc-owned metadata in its command module, and every help text and error-path usage block must be rendered from that metadata by src/cli/help.ts, with no help text generated by yargs and no nodejs-common CLI code. A facade group (a discovered module that runs no operation, only reports usage when run bare, and whose path is a prefix of other discovered paths; today `hook` and `hook precommit`) declares group metadata and is documented as a group.",
+        "reason": "The user directed that sdlc standardize its own help system; one source keeps help and usage blocks from drifting apart.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_001_AC_001",
+            "description": "Every expanded command path (each discovered module other than a facade group, with `task <collection> list` and `work-item <collection> list` expanded into one path per registered collection name) has help metadata with a non-empty summary that differs from every other path's summary and is not of the form `<group> commands`, at least one example, and at least one documented exit status; each collection module also has one generic help entry, with a summary that is unique by the same rule, at least one example, and at least one exit status; every facade group has a non-empty, unique group summary; the metadata check reports a module that lacks metadata, has an empty, duplicated, or `<group> commands` summary, has no example, or has no documented exit status."
+          },
+          {
+            "id": "WI-0060_REQ_001_AC_002",
+            "description": "No root, group, or command help text and no error-path usage block contains a yargs-generated fragment (`[boolean]`, `[string]`, `[number]`, `[required]`, `[default:`, `Show version number`, `Resolved commands:`, `Positionals:`), and every usage block a command prints on an error path (the line starting `Usage: sdlc ` and its continuation lines) equals the usage block at the top of that path's help."
+          },
+          {
+            "id": "WI-0060_REQ_001_AC_003",
+            "description": "No file under src/ or tests/ refers to nodejs-common outside src/core/configuration.ts and src/types/nodejs-common.d.ts, and this work item's commits leave package.json and yarn.lock unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0060_REQ_002",
+        "name": "accurate-help",
+        "description": "Help must document exactly what each command accepts and does: its options, required inputs, command paths, examples, and exit statuses.",
+        "reason": "The request asks for validation of all help documentation; inaccurate help (for example the `stat` and `work-item start` usage lines omitting options they accept) is the defect to fix.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_002_AC_001",
+            "description": "For every expanded command path, the set of long and short options documented in its help (including `-h, --help` and `-v, --version`) equals the set its yargs parser registers, with the same value type and default, and its usage synopsis names every documented option other than `--help` and `--version`; the drift check reports an option that is documented but not registered and one that is registered but not documented."
+          },
+          {
+            "id": "WI-0060_REQ_002_AC_002",
+            "description": "Every option documented as required makes the command exit non-zero without mutating the repository when it is omitted and every other input is valid, and no option is documented as required when the command succeeds without it. An option that is required only for some inputs (for example `--phase` of `task artifact list`, required for delivery tasks but not for design tasks) is documented as conditionally required with its condition: omitting it under the condition exits non-zero without mutation, and the command succeeds without it otherwise. Both rules hold separately for every expanded command path."
+          },
+          {
+            "id": "WI-0060_REQ_002_AC_003",
+            "description": "Root help lists every top-level group and command, each group help (facade groups included) lists every expanded command path and nested group under it (every collection name included), and every path any help lists is dispatched to a discovered module."
+          },
+          {
+            "id": "WI-0060_REQ_002_AC_004",
+            "description": "Every example starts with `sdlc <command path>`, uses only options documented for that path, and includes every required option; the exit statuses documented for a path are exactly the exit statuses observed by the characterization rows of its module (for a collection path, the rows of its collection module)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0060_REQ_003",
+        "name": "standard-layout",
+        "description": "All help must share one deterministic layout that does not depend on the terminal.",
+        "reason": "Standardized help is what the user asked for; today's help is padded to 160 columns, mixes headings, and differs between root, group, and command help.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_003_AC_001",
+            "description": "Command help consists of, in order, a usage block whose first line starts `Usage: sdlc <path>`, a blank line, the summary (and description, if any), a `Commands:` section only when the path is also a prefix of other command paths, an `Options:` section, an `Examples:` section, and an `Exit status:` section; root and group help consist of, in order, a usage block, a blank line, the summary, a `Commands:` section, an `Options:` section, and a closing line naming `sdlc <command> --help`. A usage synopsis longer than 120 characters wraps between option tokens onto continuation lines that start with two or more spaces."
+          },
+          {
+            "id": "WI-0060_REQ_003_AC_002",
+            "description": "Each help text is identical whether COLUMNS is unset, 40, or 300 and whether process.stdout.columns is undefined, 40, or 300, and contains no ANSI escape sequence, no tab, no trailing whitespace, and no line longer than 120 characters."
+          },
+          {
+            "id": "WI-0060_REQ_003_AC_003",
+            "description": "Help for every expanded command path and every group is printed with exit 0 from a directory that is not inside a Git repository, and printing help creates, changes, or deletes no file in the working directory, the repository, or HOME."
+          }
+        ]
+      },
+      {
+        "id": "WI-0060_REQ_004",
+        "name": "help-surfaces",
+        "description": "The invocations that print help, and the stream and exit status of every invocation, must stay as they are at the implementation base, except that bare informational groups now print their help.",
+        "reason": "Which invocations print help, and their streams and exit statuses, are functionality that scripts and agents rely on; only the help text may improve.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_004_AC_001",
+            "description": "For every invocation in the help-trigger matrix (each expanded command path with `--help`, with `-h`, with `--help` after valid options, and with `--help` after an unknown option; root with no arguments, `-h`, `--help`, and `help`; each group, facade groups included, with `--help`, `-h`, `help`, and `--help` before the group; for each collection module, `<group> <unregistered name> list --help`), the invocation prints help exactly when it printed help at the implementation base, on the same stream and with the same exit status; `<group> <unregistered name> list --help` prints the generic help of the collection module. The non-help controls of the matrix (root `--bogus`, `<path> --bogus`, `<group> --bogus`, `<group> bogus`, `<group> <unregistered name> list` with valid options, and `<path> -- --help`) keep their exit status and their exact output after masking usage entries."
+          },
+          {
+            "id": "WI-0060_REQ_004_AC_002",
+            "description": "Bare `sdlc task`, `sdlc work-item`, `sdlc ref`, and `sdlc repository` print their group help on stdout with exit 0 and nothing on stderr; bare `sdlc hook` and `sdlc hook precommit` print the same text as their `--help` on stderr with nothing on stdout, exit 2, and run no check."
+          }
+        ]
+      },
+      {
+        "id": "WI-0060_REQ_005",
+        "name": "behavior-unchanged",
+        "description": "No behavior other than help text may change: every command's exit status, stdout, stderr, JSON output, repository effects, parser configuration, and version output must equal the implementation base (the merge-base of the context branch and master when the gates run).",
+        "reason": "The request states that no software functionality other than help documentation may change.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_005_AC_001",
+            "description": "For every discovered module, its characterization rows (success, one per missing required input, invalid value where the handler validates one, unknown option, and --json where the module registers it; bare and unknown-option rows for a facade group; for a collection module, the full set for one named representative collection, an unregistered-collection row as its invalid-value row, and one dispatch row for every pair of registered collection name and document type that defines it) yield the same exit status, stdout, and stderr as at the implementation base, after normalizing only temporary-directory paths, commit and object ids, and timestamps and after replacing each output entry that starts with `Usage: sdlc ` by one placeholder; a failing row leaves the repository unchanged and a mutating success row leaves the same repository state as at the implementation base."
+          },
+          {
+            "id": "WI-0060_REQ_005_AC_002",
+            "description": "`sdlc --version` and `sdlc -v`, and `--version` and `-v` after every group (facade groups included) and every expanded command path, print exactly the package.json version on stdout with exit 0 and nothing on stderr."
+          },
+          {
+            "id": "WI-0060_REQ_005_AC_003",
+            "description": "For every discovered module, the parser configuration its builder registers (command string, option keys, aliases, types, defaults, demanded options, and positionals) equals the snapshot captured from the implementation-base source."
+          },
+          {
+            "id": "WI-0060_REQ_005_AC_004",
+            "description": "The characterization suite passes on the implementation-base source with the same bytes (sha256 of the test file and its support file) as in the final commit, and the new help tests fail there on assertions, not on a missing module."
+          },
+          {
+            "id": "WI-0060_REQ_005_AC_005",
+            "description": "Assertions in the existing test files change only where they assert help or usage text, and tests/command-discovery.test.ts and the synthetic-module tests of tests/cli-parse-failure.test.ts are unchanged and pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0060_REQ_006",
+        "name": "per-command-tests",
+        "description": "Every command must have test cases for its help and its functionality, and a guard must fail when one is missing.",
+        "reason": "The request asks that test cases exist to validate each command's help documentation and functionality.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_006_AC_001",
+            "description": "The root, every group (facade groups included), every expanded command path, and the generic help of each collection module have an approved golden help file under tests/fixtures/cli-help/ that their rendered help equals exactly, and every discovered module has characterization rows."
+          },
+          {
+            "id": "WI-0060_REQ_006_AC_002",
+            "description": "The coverage guard fails, naming the path, when a path is discovered without a golden help file or a module without characterization rows, and when a golden help file or characterization row names a path that is not discovered."
+          }
+        ]
+      },
+      {
+        "id": "WI-0060_REQ_007",
+        "name": "guidance",
+        "description": "SKILL.md must describe the help standard for new commands.",
+        "reason": "Agents follow SKILL.md when they add commands.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_007_AC_001",
+            "description": "SKILL.md section 2 states that every command declares help metadata in its command module (summary, options, required and default markers, examples, exit statuses), that src/cli/help.ts renders all help, that a new command needs a golden help file and characterization rows or the coverage guard fails, and that a work item that changes a command's output, options, or help updates the characterization literals and golden help files in the same commit; the command table and the other sections are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0060_REQ_008",
+        "name": "gates",
+        "description": "The repository quality gates must pass, with known pre-existing failures owned by other work items recorded rather than hidden.",
+        "reason": "Every command's help and behavior is touched, so the full suite is the final check; WI-0071 owns schema-validate failures that exist on master independently of this item.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0060_REQ_008_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, `node ./bin/cli.js work-item validate --work-item WI-0060 --json`, and `git diff --exit-code $(git merge-base HEAD master) HEAD -- package.json yarn.lock schemas/` exit 0; schema-validate over every schemas/**/*.schema.json, run in a git-archive export of the final commit and of the implementation base with an empty temporary HOME, reports the same failing schemas for both (none once WI-0071 is complete)."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0060/steps/",
+  "dependsOn": [],
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only help text changes (plus bare informational groups now printing their help); commands, options, JSON contracts, exit statuses, and repository effects are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
