@@ -25,6 +25,12 @@ export interface CommitToBranchOptions {
   readonly branch: string;
   readonly files: readonly string[];
   readonly message: string;
+  /**
+   * The commit the branch must point at. When set, the commit is created on it and the
+   * branch update is a compare-and-swap against it: a branch that has moved fails with no
+   * commit. When omitted, the commit is created on the branch's current tip.
+   */
+  readonly expectedParent?: string;
 }
 
 export interface CommitScopedAdditionsOptions {
@@ -135,7 +141,7 @@ export class Git {
   }
 
   async commitToBranch(options: CommitToBranchOptions): Promise<string> {
-    const { branch, files, message } = options;
+    const { branch, files, message, expectedParent } = options;
     if (!branch) throw new Error('Branch is required');
     if (files.length === 0) throw new Error('No files specified');
     const ref = `refs/heads/${branch}`;
@@ -145,6 +151,9 @@ export class Git {
     }
 
     const parent = (await this.#client.raw(['rev-parse', '--verify', ref])).trim();
+    if (expectedParent !== undefined && parent !== expectedParent) {
+      throw new Error(`Branch ${branch} moved: expected ${expectedParent}, found ${parent}`);
+    }
     const temporaryDirectory = await mkdtemp(join(tmpdir(), 'git-index-'));
     const indexPath = join(temporaryDirectory, 'index');
 

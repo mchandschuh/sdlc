@@ -6,7 +6,7 @@ import { startWorkItem } from '../../../core/work-item-start.js';
 export default function createWorkItemStartCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
     command: 'work-item start',
-    describe: 'Start processing on the declared context branch',
+    describe: 'Start a planned work item on its context branch in a dedicated worktree',
     builder: (argv) => argv
       .usage('Usage: sdlc work-item start --work-item <work-item>')
       .option('work-item', { type: 'string', describe: 'Work-item ID' })

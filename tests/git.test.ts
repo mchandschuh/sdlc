@@ -277,6 +277,29 @@ describe('standalone Git library', () => {
     await expect(gitCommand(repository.path, ['show', 'target:docs.txt'])).resolves.toBe('new content');
   });
 
+  // SDLC-TEST-CASE: WI-0061-10000000_TC-COMMIT-TO-BRANCH-EXPECTED-PARENT
+  it('WI-0061-10000000_TC-COMMIT-TO-BRANCH-EXPECTED-PARENT applies commitToBranch only when the expected parent is current', async () => {
+    const repository = await temporaryRepository();
+    const home = await temporaryHome({ globalIdentity: false });
+    const git = Git.fromRepository(repository.path);
+
+    await writeFile(join(repository.path, 'docs.txt'), 'first\n');
+    const first = await withEnvironment(home, () => git.commitToBranch({ branch: 'target', files: ['docs.txt'], message: 'First', expectedParent: repository.parent }));
+    await expect(gitCommand(repository.path, ['rev-parse', `${first}^`])).resolves.toBe(repository.parent);
+    await expect(gitCommand(repository.path, ['rev-parse', 'target'])).resolves.toBe(first);
+
+    await writeFile(join(repository.path, 'docs.txt'), 'stale\n');
+    const statusBefore = await gitCommand(repository.path, ['status', '--porcelain']);
+    await expect(withEnvironment(home, () => git.commitToBranch({ branch: 'target', files: ['docs.txt'], message: 'Stale', expectedParent: repository.parent })))
+      .rejects.toThrow(/\btarget\b/u);
+    await expect(gitCommand(repository.path, ['rev-parse', 'target'])).resolves.toBe(first);
+    await expect(gitCommand(repository.path, ['status', '--porcelain'])).resolves.toBe(statusBefore);
+
+    const third = await withEnvironment(home, () => git.commitToBranch({ branch: 'target', files: ['docs.txt'], message: 'Default' }));
+    await expect(gitCommand(repository.path, ['rev-parse', `${third}^`])).resolves.toBe(first);
+    await expect(gitCommand(repository.path, ['show', 'target:docs.txt'])).resolves.toBe('stale');
+  });
+
   // SDLC-TEST-CASE: WI-0054-10000000_TC-EMPTY-IDENTITY-FALLBACK
   it('falls back to configured Git identity when identity environment variables are empty', async () => {
     const repository = await temporaryRepository();

@@ -77,7 +77,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -192,4 +192,158 @@ task:
     - 'Add tests/work-item-start.test.ts and the commitToBranch unit test, each executable test marked with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0061-10000000_TC-* id; run them on the unchanged source and record which fail (fail-without-change evidence).'
     - Record in the result the needed .claude/agents/sdlc-implementer.md changes (Start step 2 relies on the reported worktree and drops the switch-back fallback; the preconditions read the item as active after start) for WI-0067.
     - Run the gates and record verification.tests entries for the operational and inspection cases.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item start` no longer switches the invoking checkout. For a planned work item it validates the started record, commits `status: active` and `context.branch.created: true` to the merge target with Git.commitToBranch as a compare-and-swap against the tip it read, creates the context branch at that start commit, and adds a linked worktree at `<parent of the main checkout>/<main checkout name>-<branch>`. Any failure leaves refs, worktrees, and the checkout as they were; when the merge target moved again before the rollback, the start commit stays and the error names it for revert. Re-running start on a started item is a no-op, and a partial state fails naming what is missing. The report follows the new work-item-start/v2 schema, and SKILL.md describes the flow."
+      changes:
+        - id: WI-0061-20000000_CHANGE-001
+          type: production-code
+          summary: "Git.commitToBranch accepts an optional expectedParent. When set and the branch tip differs, it throws `Branch <branch> moved: expected <expected>, found <tip>` before creating anything; the commit is created on that parent and the existing `update-ref <ref> <commit> <parent>` remains the compare-and-swap. Without expectedParent the Git call sequence is unchanged."
+          objectiveRefs: [WI-0061-20000000_OBJ-001]
+          paths: [src/git/git.ts]
+        - id: WI-0061-20000000_CHANGE-002
+          type: production-code
+          summary: "Rewrote startWorkItem in src/core/work-item-start.ts. It takes the merge-target name from the checkout's HEAD record (falling back to the working-tree file) and treats `git show <target>:<record>` as authoritative. An `active` record with created true, an existing branch, and a worktree that has the branch checked out returns started false with that worktree's path; a missing branch or worktree fails naming it. Any status other than planned or active, and a missing record, fails naming the status (or the missing work-item.json) and `planned`. For a planned item it requires the checkout to be on the merge target, the record to have no index or working-tree change, and neither the context branch nor the worktree path to exist. It then writes the started record in place, runs validateWorkItem (restoring the original bytes and failing with the findings when invalid), commits with commitToBranch and expectedParent, creates the branch with `git branch --no-track`, and runs `git worktree add`. A failure after the commit removes the worktree (`worktree remove --force --force`, falling back to deleting the directory and `worktree prune`) and the branch, then moves the merge target back with `update-ref <ref> <old> <start commit>` and restores the record's bytes and index entry; if that compare-and-swap fails it leaves the merge target and names the start commit to revert. Optional seams (beforePrimaryCommit, afterPrimaryCommit, afterBranchCreated, afterWorktreeAdded) are a third parameter that the CLI does not expose. The report is work-item-start/v2; primaryCommit is null on a no-op restart."
+          objectiveRefs: [WI-0061-20000000_OBJ-001, WI-0061-20000000_OBJ-002, WI-0061-20000000_OBJ-003, WI-0061-20000000_OBJ-004]
+          paths: [src/core/work-item-start.ts]
+        - id: WI-0061-20000000_CHANGE-003
+          type: production-code
+          summary: "The work-item start command description now reads `Start a planned work item on its context branch in a dedicated worktree`. The usage line and options are unchanged; JSON output prints the v2 report, and human output prints its message, which names the worktree path and says to work only there."
+          objectiveRefs: [WI-0061-20000000_OBJ-002]
+          paths: [src/cli/commands/work-item/start.command.ts]
+        - id: WI-0061-20000000_CHANGE-004
+          type: schema
+          summary: "New closed response schema https://schemas.handschuh.dev/sdlc/work-item-start/v2 with schema, workItemId, started, status (const active), branch, primaryCommit (40-hex or null), worktreePath (absolute), and message, each with a description and examples. The v1 contract was never persisted as a schema file."
+          objectiveRefs: [WI-0061-20000000_OBJ-002]
+          paths: [schemas/sdlc-work-item-start/v2/sdlc-work-item-start.schema.json]
+        - id: WI-0061-20000000_CHANGE-005
+          type: documentation
+          summary: "SKILL.md: the `work-item start` command-table row and section 4 describe the start commit that sets active and created on the merge target, the branch at that commit, the worktree path and v2 report, working only in the worktree, rollback, the no-op restart and partial-state errors. The statements that start does not change work-item.status and that it creates and switches to the branch in the current checkout are removed."
+          objectiveRefs: [WI-0061-20000000_OBJ-005]
+          paths: [SKILL.md]
+        - id: WI-0061-20000000_CHANGE-006
+          type: test-code
+          summary: "Added tests/work-item-start.test.ts (FIX-START-REPO: a realpath-resolved temporary parent holding `repo` on master with no remote, local identity, gpgsign off, v3 records cloned from the stored WI-0055 fixture, request-only WI-0004, and HOME, XDG_CONFIG_HOME, GIT_CONFIG_NOSYSTEM, and SDLC_CONFIG overridden per test) with one marked test for each of 12 start cases, and the marked commitToBranch expectedParent test in tests/git.test.ts. Seam commits that move master are ordinary commits in the main checkout."
+          objectiveRefs: [WI-0061-20000000_OBJ-001, WI-0061-20000000_OBJ-002, WI-0061-20000000_OBJ-003, WI-0061-20000000_OBJ-004]
+          paths: [tests/work-item-start.test.ts, tests/git.test.ts]
+        - id: WI-0061-20000000_CHANGE-007
+          type: test-code
+          summary: "Updated tests/git-hooks.test.ts `exercises work-item start and task-processing branch enforcement through installed hooks`: the WI-0032 fixture is set to planned, start runs from main, and the test asserts main stays checked out with the start commit at its tip, the reported worktree exists on the context branch, the task-processing commit is rejected in the main checkout and succeeds in the worktree; it removes the sibling worktree afterwards and gained the TC-HOOK-INTEGRATION marker (title kept). Updated tests/cli-parse-failure.test.ts: the mutation fixture gains planned v3 item WI-0098, the start rows of the WI-0058 unknown-option, extra-positional, and duplicate-option tests name it, the directory listing assertion expects WI-0098 and WI-0099, temporary directories are realpath-resolved, and WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL (marker and title kept) now asserts HEAD stays on master, the start commit and its subject, the branch at it, and the worktree, which it registers for cleanup."
+          objectiveRefs: [WI-0061-20000000_OBJ-002]
+          paths: [tests/git-hooks.test.ts, tests/cli-parse-failure.test.ts]
+        - id: WI-0061-20000000_CHANGE-008
+          type: documentation
+          summary: "Lifecycle: the implementation task moved planned, active, implemented; the test-strategy task moved from defined to awaiting-review for strategy review. No strategy test case, coverage entry, or requirement was added, removed, or changed."
+          objectiveRefs: [WI-0061-20000000_OBJ-006]
+          paths: [.docs/work-items/WI-0061/steps/WI-0061-20000000-implementation.yaml, .docs/work-items/WI-0061/steps/WI-0061-10000000-test-strategy.yaml]
+      testImplementations:
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-PRIMARY-COMMIT
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-PRIMARY-COMMIT commits active status and created on the primary branch"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-PRIMARY-COMMIT"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-MAIN-CHECKOUT-UNCHANGED
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-MAIN-CHECKOUT-UNCHANGED keeps the main checkout on master and clean"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-MAIN-CHECKOUT-UNCHANGED"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-CAS-MOVED-TIP
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-CAS-MOVED-TIP fails without mutation when master moves during start"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-CAS-MOVED-TIP"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-COMMIT-TO-BRANCH-EXPECTED-PARENT
+          path: tests/git.test.ts
+          selector: "WI-0061-10000000_TC-COMMIT-TO-BRANCH-EXPECTED-PARENT applies commitToBranch only when the expected parent is current"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-COMMIT-TO-BRANCH-EXPECTED-PARENT"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-BRANCH-AND-WORKTREE
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-BRANCH-AND-WORKTREE creates the branch at the start commit and its dedicated worktree"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-BRANCH-AND-WORKTREE"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-REPORT-SCHEMA-AND-MESSAGE
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-REPORT-SCHEMA-AND-MESSAGE reports the worktree in the v2 response and the human message"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-REPORT-SCHEMA-AND-MESSAGE"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-HOOK-INTEGRATION
+          path: tests/git-hooks.test.ts
+          selector: "exercises work-item start and task-processing branch enforcement through installed hooks"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-HOOK-INTEGRATION"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-NOT-PLANNED
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-NOT-PLANNED refuses to start a work item that is not planned"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-NOT-PLANNED"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-PRECONDITION-FAILURES
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-PRECONDITION-FAILURES refuses unsafe starts before any commit"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-PRECONDITION-FAILURES"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-POST-COMMIT-ROLLBACK
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-POST-COMMIT-ROLLBACK rolls back the primary commit when branch or worktree creation fails"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-POST-COMMIT-ROLLBACK"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED refuses to commit a record that fails validation"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-RESTART-NOOP
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-RESTART-NOOP makes re-running start on a started item a no-op"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-RESTART-NOOP"
+        - testCaseRef: WI-0061-10000000#test-case/WI-0061-10000000_TC-RESTART-PARTIAL-STATE
+          path: tests/work-item-start.test.ts
+          selector: "WI-0061-10000000_TC-RESTART-PARTIAL-STATE fails clearly on a started item with a missing branch or worktree"
+          traceMarker: "SDLC-TEST-CASE: WI-0061-10000000_TC-RESTART-PARTIAL-STATE"
+    verification:
+      status: partial
+      objectiveRefs: [WI-0061-20000000_OBJ-001, WI-0061-20000000_OBJ-002, WI-0061-20000000_OBJ-003, WI-0061-20000000_OBJ-004, WI-0061-20000000_OBJ-005, WI-0061-20000000_OBJ-006]
+      tests:
+        - id: WI-0061-20000000_EXEC-001
+          type: operational
+          testCaseRefs:
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-FAILS-AT-BASELINE
+          target: tests/work-item-start.test.ts and the expectedParent test in tests/git.test.ts, run with src/core/work-item-start.ts, src/git/git.ts, and start.command.ts unchanged from the branch start commit de5279f
+          command: npx vitest run tests/work-item-start.test.ts tests/git.test.ts
+          status: passed
+          result: "The run exited 1 with 12 failed and 42 passed (54 tests). TC-PRIMARY-COMMIT failed because the master tip did not move (`expected '5fd6986…' not to be '5fd6986…'`): the old start commits on the context branch, not master. TC-MAIN-CHECKOUT-UNCHANGED failed because the main checkout was on `WI-0001-fixture` instead of master. All other new start tests also failed: CAS-MOVED-TIP, POST-COMMIT-ROLLBACK, and INVALID-RECORD-NOT-COMMITTED because start succeeded; BRANCH-AND-WORKTREE because the branch was not at the master tip; REPORT-SCHEMA-AND-MESSAGE on the v1 schema id; NOT-PLANNED on an ENOENT for request-only WI-0004; PRECONDITION-FAILURES on the dirty-worktree message; RESTART-NOOP on the missing status field; RESTART-PARTIAL-STATE because no worktree existed. TC-COMMIT-TO-BRANCH-EXPECTED-PARENT failed because the stale expectedParent call resolved instead of rejecting. The 42 passing tests were the existing tests/git.test.ts tests, which pass either way; the expectedParent default-path call 3 passes either way by design. After the baseline, only the BRANCH-AND-WORKTREE worktree-entry comparison was corrected to compare entries by path (the main checkout's entry changes HEAD); it still fails on the unchanged start at its branch-at-tip assertion. Separately, the updated TC-HOOK-INTEGRATION test (tests/git-hooks.test.ts, which runs the copied dist/) was run with the three source files checked out from de5279f and rebuilt (dist/core/work-item-start.js confirmed to contain the old `switch -c`): `npx vitest run tests/git-hooks.test.ts -t \"exercises work-item start\"` exited 1, failing at the worktreePath assertion (`expected undefined to be '/tmp/sdlc-hook-branch-operations-…'`) after start reported started true; with the sources restored and rebuilt it passed."
+        - id: WI-0061-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-PRIMARY-COMMIT
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-MAIN-CHECKOUT-UNCHANGED
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-CAS-MOVED-TIP
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-COMMIT-TO-BRANCH-EXPECTED-PARENT
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-BRANCH-AND-WORKTREE
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-REPORT-SCHEMA-AND-MESSAGE
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-HOOK-INTEGRATION
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-NOT-PLANNED
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-PRECONDITION-FAILURES
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-POST-COMMIT-ROLLBACK
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-RESTART-NOOP
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-RESTART-PARTIAL-STATE
+          target: The 13 marked WI-0061 tests after the change, within the full suite
+          command: yarn build && npm run test
+          status: passed
+          result: "After the final edit, yarn build exited 0 and npm run test exited 0 with 20 files and 377 tests: 376 passed and 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1 and is unchanged). A verbose run of tests/work-item-start.test.ts, tests/git.test.ts, tests/git-hooks.test.ts, and tests/cli-parse-failure.test.ts showed all 13 marked WI-0061 tests passing, and the modified WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL passing."
+        - id: WI-0061-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md section 2 command table row for `work-item start` and section 4
+          command: "Read the `work-item start` row and section 4 of SKILL.md after the final edit, and grep SKILL.md for `does **not** automatically change`, `creates and switches to the context branch`, and `Create/select the declared context branch`."
+          status: passed
+          result: "The row says start commits `status: active` and `context.branch.created: true` to the merge target, creates the context branch at that commit, and adds a dedicated worktree while the current checkout stays put. Section 4 lists the steps (planned check, preconditions, validation, compare-and-swap start commit, branch at that commit, worktree at the default path), names the v2 report fields, says to do all work in that worktree only, says start is what sets work-item.status to active, and covers rollback and restart. The three greps return nothing."
+        - id: WI-0061-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0061-10000000#test-case/WI-0061-10000000_TC-QUALITY-GATES
+          target: Repository quality commands and WI-0061 self-validation in the WI-0061 worktree after the final edit
+          command: "yarn typecheck; yarn build; yarn test; npm run test; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0061 --json; sdlc hook precommit testCase"
+          status: failed
+          result: "Each command ran separately after the final code edit: yarn typecheck 0; yarn build 0; yarn test 0 and npm run test 0 (each 20 files, 376 passed, 1 skipped); schema-validate exit 1 with 47 PASS and 21 FAIL files (19, the same as master, with an isolated HOME), pre-existing (master also exits 1 with 19 FAIL files; see limitations), the new sdlc-work-item-start/v2 schema PASS; node ./bin/cli.js work-item validate --work-item WI-0061 --json exit 0 with valid true and no findings; sdlc hook precommit testCase with the commit staged reported no findings. The status is failed only because of the pre-existing schema-validate result."
+    limitations:
+      - "schema-validate over every schemas/**/*.schema.json exits 1 on master as well (19 FAIL files there; missing field descriptions and examples, invalid examples) and is tracked by WI-0075; master commit d1e8f40 removed it from the committed gate list, but this session's orchestrator config still prints it. In the worktree it reports 21 FAIL files with the user's HOME: the two extra (common/v1/sdlc-evidence and sdlc-task-result-reference) are `Duplicate local schema identifier` errors naming the same file in this worktree and in the main checkout. Rerun with SDLC_CONFIG unset and HOME set to an empty temporary directory (as validateDocument does), the worktree reports exactly master's 19 FAIL files, so the two extra come from the user's configuration, not from this change. The new schemas/sdlc-work-item-start/v2 schema passes on its own and within the full run. REQ_006_AC_001's schema-validation clause is therefore not met."
+      - "TC-HOOK-INTEGRATION's test keeps its existing title, as the strategy requires, so its title does not contain the test-case id; WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL was modified but keeps its WI-0058 marker as the task steps direct, so it carries no WI-0061 marker and is proven by the full suite (EXEC-002)."
+      - "Race and post-commit failures are simulated through seams in-process; no concurrent process was raced. Evidence is unit, CLI-audit, and integration tier in temporary repositories without a remote; it does not prove behavior against a remote merge target or on other platforms."
+      - "Start validates the started record with validateWorkItem, which reads it from the invoking checkout, so the record is written there before validation and restored on any failure before the commit; other uncommitted task-record edits in that checkout are part of what is validated, as with the pre-commit hook."
+      - "Needed for WI-0067 (.claude/agents/sdlc-implementer.md, not edited here): Start step 2 should use the worktree that start reports and drop the switch-back-and-`git worktree add` fallback (start no longer switches the main checkout, so the main-checkout lock may no longer be needed around it); the stage `implement` precondition `the work item is planned` reads the item as `active` after start, so resume and rework stages should expect `active`; and the start precondition that the context branch has no commits beyond the primary branch no longer applies because the branch is created at the start commit on the primary branch. .claude/agents/sdlc-integrator.md also refers to start running under the main-checkout lock."
+      - "src/git/README.md documents commitToBranch but is not in this task's owned paths; it does not yet mention expectedParent."
+      - "When the compare-and-swap fails, start restores the record bytes it read at the old tip. If the commit that moved the merge target changed this same record (for example a concurrent start of the same item in the same checkout), the checkout is left showing the stale record as modified; start does not reconcile it."
+      - "A newly created worktree has no node_modules (it is gitignored); agents or tooling must provide it before running yarn gates there. Start does not do this."

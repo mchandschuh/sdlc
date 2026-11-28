@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -273,59 +273,70 @@ describe('unified Git hook dispatcher', () => {
     expect(result.output).toContain('Post-merge reminder');
   });
 
+  // SDLC-TEST-CASE: WI-0061-10000000_TC-HOOK-INTEGRATION
   it('exercises work-item start and task-processing branch enforcement through installed hooks', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sdlc-hook-branch-operations-'));
-    const home = join(root, 'home');
-    await mkdir(join(root, 'bin'), { recursive: true });
-    await cp(cliSource, join(root, 'bin/cli.js'));
-    await chmod(join(root, 'bin/cli.js'), 0o755);
-    await cp(distSource, join(root, 'dist'), { recursive: true });
-    await cp(schemasSource, join(root, 'schemas'), { recursive: true });
-    await cp(packageSource, join(root, 'package.json'));
-    await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
-    await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
-    await mkdir(join(root, '.docs/work-items'), { recursive: true });
-    await copyStoredWorkItemFixture(root, 'WI-0032');
-    await defineReferencedTestCases(root, 'WI-0032');
-    const implementationTaskPath = join(root, '.docs/work-items/WI-0032/steps/WI-0032-10000000-implementation.yaml');
-    const implementationTask = await readFile(implementationTaskPath, 'utf8');
-    await writeFile(implementationTaskPath, implementationTask.replace('processingStatus: processing_completed', 'processingStatus: unprocessed'));
-    const workItemPath = join(root, '.docs/work-items/WI-0032/work-item.json');
-    const workItem = JSON.parse(await readFile(workItemPath, 'utf8')) as { context: { branch: { created: boolean } } };
-    workItem.context.branch.created = false;
-    await writeFile(workItemPath, `${JSON.stringify(workItem, null, 2)}\n`);
-    await mkdir(join(root, 'scripts'), { recursive: true });
-    await writeFile(join(root, 'scripts/install.mjs'), await readFile(installerSource));
-    await writeFile(join(root, 'scripts/git_hooks.mjs'), await readFile(dispatcherSource));
-    await git(root, ['init', '--quiet']);
-    await git(root, ['checkout', '-b', 'main']);
-    await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
-    await git(root, ['config', 'user.name', 'sdlc tests']);
-    await writeFile(join(root, 'README.md'), 'fixture baseline\n');
-    await git(root, ['add', '--', 'README.md']);
-    await git(root, ['commit', '--quiet', '-m', 'fixture baseline']);
-    await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
-    await git(root, ['add', '--', '.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts']);
-    await git(root, ['commit', '--quiet', '-m', 'baseline WI-0032 fixture']);
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-hook-branch-operations-')));
+    const worktree = `${root}-WI-0032-hook-delivery-tests`;
+    try {
+      const home = join(root, 'home');
+      await mkdir(join(root, 'bin'), { recursive: true });
+      await cp(cliSource, join(root, 'bin/cli.js'));
+      await chmod(join(root, 'bin/cli.js'), 0o755);
+      await cp(distSource, join(root, 'dist'), { recursive: true });
+      await cp(schemasSource, join(root, 'schemas'), { recursive: true });
+      await cp(packageSource, join(root, 'package.json'));
+      await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
+      await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
+      await mkdir(join(root, '.docs/work-items'), { recursive: true });
+      await copyStoredWorkItemFixture(root, 'WI-0032');
+      await defineReferencedTestCases(root, 'WI-0032');
+      const implementationTaskPath = join(root, '.docs/work-items/WI-0032/steps/WI-0032-10000000-implementation.yaml');
+      const implementationTask = await readFile(implementationTaskPath, 'utf8');
+      await writeFile(implementationTaskPath, implementationTask.replace('processingStatus: processing_completed', 'processingStatus: unprocessed'));
+      const workItemPath = join(root, '.docs/work-items/WI-0032/work-item.json');
+      const workItem = JSON.parse(await readFile(workItemPath, 'utf8')) as { status: string; context: { branch: { created: boolean } } };
+      workItem.status = 'planned';
+      workItem.context.branch.created = false;
+      await writeFile(workItemPath, `${JSON.stringify(workItem, null, 2)}\n`);
+      await mkdir(join(root, 'scripts'), { recursive: true });
+      await writeFile(join(root, 'scripts/install.mjs'), await readFile(installerSource));
+      await writeFile(join(root, 'scripts/git_hooks.mjs'), await readFile(dispatcherSource));
+      await git(root, ['init', '--quiet']);
+      await git(root, ['checkout', '-b', 'main']);
+      await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
+      await git(root, ['config', 'user.name', 'sdlc tests']);
+      await writeFile(join(root, 'README.md'), 'fixture baseline\n');
+      await git(root, ['add', '--', 'README.md']);
+      await git(root, ['commit', '--quiet', '-m', 'fixture baseline']);
+      await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
+      await git(root, ['add', '--', '.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts']);
+      await git(root, ['commit', '--quiet', '-m', 'baseline WI-0032 fixture']);
 
-    const start = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'start', '--work-item', 'WI-0032', '--json'], { cwd: root, env: { HOME: home } });
-    expect(start.code, `${start.output}\nstatus=${await git(root, ['status', '--short'])}`).toBe(0);
-    expect(start.output).toContain('"started": true');
-    expect(await git(root, ['branch', '--show-current'])).toBe('WI-0032-hook-delivery-tests');
+      const start = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'start', '--work-item', 'WI-0032', '--json'], { cwd: root, env: { HOME: home } });
+      expect(start.code, `${start.output}\nstatus=${await git(root, ['status', '--short'])}`).toBe(0);
+      expect(start.output).toContain('"started": true');
+      expect(JSON.parse(start.output).worktreePath).toBe(worktree);
+      expect(await git(root, ['branch', '--show-current'])).toBe('main');
+      expect(await git(root, ['log', '-1', '--format=%s', 'main'])).toBe('WI-0032: chore(work-item): start processing branch');
+      expect(await git(root, ['worktree', 'list', '--porcelain'])).toContain(`worktree ${worktree}\nHEAD ${await git(root, ['rev-parse', 'main'])}\nbranch refs/heads/WI-0032-hook-delivery-tests`);
+      expect(await git(worktree, ['branch', '--show-current'])).toBe('WI-0032-hook-delivery-tests');
 
-    await git(root, ['switch', 'main']);
-    const taskPath = '.docs/work-items/WI-0032/steps/WI-0032-10000000-implementation.yaml';
-    const taskFile = join(root, taskPath);
-    const before = await readFile(taskFile, 'utf8');
-    await writeFile(taskFile, before.replace('processingStatus: unprocessed', 'processingStatus: processing_completed'));
-    await git(root, ['add', '--', taskPath]);
-    await expect(execFileAsync('git', ['-C', root, 'commit', '-m', 'wrong branch task processing'], { encoding: 'utf8' })).rejects.toThrow();
-    expect(await git(root, ['status', '--short'])).toContain(`M  ${taskPath}`);
+      const taskPath = '.docs/work-items/WI-0032/steps/WI-0032-10000000-implementation.yaml';
+      const before = await readFile(join(root, taskPath), 'utf8');
+      const processed = before.replace('processingStatus: unprocessed', 'processingStatus: processing_completed');
+      await writeFile(join(root, taskPath), processed);
+      await git(root, ['add', '--', taskPath]);
+      await expect(execFileAsync('git', ['-C', root, 'commit', '-m', 'wrong branch task processing'], { encoding: 'utf8' })).rejects.toThrow();
+      expect(await git(root, ['status', '--short'])).toContain(`M  ${taskPath}`);
 
-    await git(root, ['switch', 'WI-0032-hook-delivery-tests']);
-    await git(root, ['commit', '--quiet', '-m', 'process WI-0032 implementation task']);
-    expect(await git(root, ['log', '-1', '--format=%s'])).toBe('process WI-0032 implementation task');
-  }, 15_000);
+      await writeFile(join(worktree, taskPath), processed);
+      await git(worktree, ['add', '--', taskPath]);
+      await git(worktree, ['commit', '--quiet', '-m', 'process WI-0032 implementation task']);
+      expect(await git(worktree, ['log', '-1', '--format=%s'])).toBe('process WI-0032 implementation task');
+    } finally {
+      await rm(worktree, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it('exercises the installed primary pre-push wrapper for a local no-remote revision release', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-hook-local-release-'));
