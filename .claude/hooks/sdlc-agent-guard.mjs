@@ -1,36 +1,44 @@
 #!/usr/bin/env node
 // PreToolUse guard for the sdlc agents in .claude/agents/.
 //
-// Usage (agent frontmatter):  node <sdlc>/.claude/hooks/sdlc-agent-guard.mjs <role>
+// Usage (agent frontmatter):  node <sdlc>/.claude/hooks/sdlc-agent-guard.mjs <role> --agent <name>
 // Reads the hook input JSON on stdin. Exit 0 allows the tool call; exit 2 blocks it and
 // the message on stderr is returned to the agent.
 //
-// The guard is a best-effort backstop, not a sandbox: shell redirection and indirect
-// writes are not analysed. The merge rules are temporary and are to be removed once
+// An agent's frontmatter hooks also fire for tool calls made by the subagents it starts (observed with
+// an agent running as the main thread via `claude --agent`). The hook input names the calling agent in
+// `agent_type`, so role rules apply only when it matches `--agent`; calls from other agents get only the
+// rules that hold for every agent (no push, tag, stash, or hook bypass).
+//
+// Git commands are parsed, not pattern-matched: the command line is split into simple commands, and the
+// rules look at each Git call's subcommand and arguments. A commit message that mentions "push" or a path
+// named "checkout.ts" is therefore not a push or a checkout, and `git merge-base` is not a merge.
+//
+// The guard is a best-effort backstop, not a sandbox: shell redirection, indirect writes and scripts
+// that call Git themselves are not analysed. The merge rules are temporary and are to be removed once
 // agents merge through a deterministic `sdlc work-item merge` command.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
-export const ROLES = ['read-only', 'planner', 'implementer', 'reviewer', 'integrator', 'steward'];
+export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'integrator', 'steward'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
 const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
-const STEWARD_PATHS = ['.claude/agents', '.claude/hooks', '.docs/process-reviews'];
+const STEWARD_PATHS = ['.claude/agents', '.claude/hooks', '.claude/scripts', '.docs/process-reviews'];
 const WORK_ITEMS = '.docs/work-items';
+const STRATEGY_REVIEWS = 'strategy-review';
+const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
+const CONTEXT_BRANCH = /^([A-Z]{1,10}-[0-9]+)-[a-z0-9][a-z0-9-]*$/u;
 
-// Never allowed for any role.
-const ALWAYS_DENIED = [
-  [/\bgit\b[^|;&]*\bpush\b/u, 'pushing is never allowed without the user\'s explicit approval'],
-  [/--no-verify\b/u, 'bypassing Git hooks with --no-verify is never allowed'],
-  [/\bgit\b[^|;&]*\bstash\b(?![^|;&]*\blist\b)/u, 'the stash is shared between worktrees and sessions; do not use it'],
-];
-const TAG_WRITE = /\bgit\b[^|;&]*\btag\b(?![^|;&]*(?:\s-l\b|\s--list\b|\s--points-at\b|\s--contains\b))\s+\S/u;
-const BRANCH_SWITCH = /\bgit\b[^|;&]*\b(?:switch|checkout)\b/u;
-const MERGE = /\bgit\b[^|;&]*\b(?:merge|rebase|cherry-pick)\b/u;
-const READ_ONLY_DENIED = /\bgit\b[^|;&]*\b(?:add|commit|merge|rebase|cherry-pick|reset|restore|checkout|switch|clean|rm|mv|apply|am)\b|\bgit\b[^|;&]*\bworktree\s+(?:add|remove|prune|move)\b|\bgit\b[^|;&]*\bbranch\s+(?:-[dDmMcC]|--delete|--move)\b|\bsdlc\b[^|;&]*\bwork-item\s+(?:new|start)\b|\bsdlc\b[^|;&]*\bref\s+migrate-/u;
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash']);
+const WRAPPERS = new Set(['env', 'command', 'exec', 'time', 'nice', 'nohup', 'sudo']);
+const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--super-prefix', '--config-env']);
+const MUTATING_SUBCOMMANDS = new Set(['add', 'commit', 'merge', 'rebase', 'cherry-pick', 'revert', 'reset', 'restore', 'checkout', 'switch', 'clean', 'rm', 'mv', 'apply', 'am', 'pull', 'update-ref', 'filter-branch', 'gc']);
+const HISTORY_JOINS = new Set(['merge', 'rebase', 'cherry-pick']);
+const TAG_READ_FLAGS = new Set(['-l', '--list', '--points-at', '--contains', '--no-contains', '--merged', '--no-merged', '-v', '--verify', '-n', '--sort', '--format', '--column']);
 
 function git(directory, args) {
   try {
@@ -81,35 +89,204 @@ function repository(path) {
   };
 }
 
-/** The directory a shell command acts in: its first `cd <dir>` or `git -C <dir>`, else the hook cwd. */
-function effectiveDirectory(command, cwd) {
-  const match = /(?:^|[;&|]\s*)cd\s+("[^"]+"|'[^']+'|\S+)/u.exec(command) ?? /\bgit\s+-C\s+("[^"]+"|'[^']+'|\S+)/u.exec(command);
-  if (!match) return cwd;
-  const target = match[1].replace(/^["']|["']$/gu, '').replace(/^~(?=\/|$)/u, process.env.HOME ?? '~');
-  return isAbsolute(target) ? target : resolve(cwd, target);
+/** Split a shell command line into simple commands, each a list of unquoted words. */
+export function simpleCommands(command) {
+  const result = [];
+  let words = [];
+  let word = '';
+  let started = false;
+  let quote = null;
+  const endWord = () => {
+    if (started) words.push(word);
+    word = '';
+    started = false;
+  };
+  const endCommand = () => {
+    endWord();
+    if (words.length > 0) result.push(words);
+    words = [];
+  };
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index];
+    if (quote) {
+      if (character === quote) quote = null;
+      else if (character === '\\' && quote === '"' && index + 1 < command.length) word += command[++index];
+      else word += character;
+    } else if (character === '\'' || character === '"') {
+      quote = character;
+      started = true;
+    } else if (character === '\\' && index + 1 < command.length) {
+      word += command[++index];
+      started = true;
+    } else if (character === '\n' || ';|&()`{}'.includes(character)) {
+      endCommand();
+    } else if (/\s/u.test(character)) {
+      endWord();
+    } else {
+      word += character;
+      started = true;
+    }
+  }
+  endCommand();
+  return result;
+}
+
+function resolveDirectory(target, current) {
+  const expanded = target.replace(/^~(?=\/|$)/u, process.env.HOME ?? '~');
+  return isAbsolute(expanded) ? expanded : resolve(current, expanded);
+}
+
+/**
+ * Every Git and sdlc call in a command line: { tool: 'git', subcommand, args, directory, config } or
+ * { tool: 'sdlc', words }. `directory` follows `cd` and `git -C`. Command substitutions and `sh -c`
+ * strings are analysed too.
+ */
+export function toolCalls(command, cwd, depth = 0) {
+  const calls = [];
+  let directory = cwd;
+  for (const words of simpleCommands(command)) {
+    let first = 0;
+    while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
+    const head = words[first];
+    if (head === undefined) continue;
+    if (head === 'cd' && words[first + 1] !== undefined) {
+      directory = resolveDirectory(words[first + 1], directory);
+      continue;
+    }
+    if (depth < 3 && SHELLS.has(basename(head))) {
+      const flag = words.findIndex((word, index) => index > first && /^-[a-z]*c$/u.test(word));
+      if (flag >= 0 && words[flag + 1] !== undefined) calls.push(...toolCalls(words[flag + 1], directory, depth + 1));
+      continue;
+    }
+    if (depth < 3 && head === 'eval') {
+      calls.push(...toolCalls(words.slice(first + 1).join(' '), directory, depth + 1));
+      continue;
+    }
+    const gitIndex = words.findIndex((word, index) => index >= first && (word === 'git' || word.endsWith('/git')));
+    if (gitIndex >= 0) {
+      const call = { tool: 'git', subcommand: undefined, args: [], directory, config: [] };
+      for (let index = gitIndex + 1; index < words.length; index += 1) {
+        const word = words[index];
+        if (GIT_OPTIONS_WITH_VALUE.has(word)) {
+          const value = words[++index];
+          if (word === '-C' && value !== undefined) call.directory = resolveDirectory(value, call.directory);
+          if (word === '-c' && value !== undefined) call.config.push(value);
+        } else if (word.startsWith('-')) {
+          if (word.startsWith('--config-env=') || word.startsWith('-c')) call.config.push(word);
+        } else {
+          call.subcommand = word;
+          call.args = words.slice(index + 1);
+          break;
+        }
+      }
+      calls.push(call);
+      continue;
+    }
+    if (basename(head) === 'sdlc' || words.some((word) => /(?:^|\/)bin\/cli\.js$/u.test(word))) calls.push({ tool: 'sdlc', words: words.slice(first) });
+  }
+  if (depth < 3) {
+    // Substitutions inside double quotes stay inside one word above, so analyse them separately.
+    for (const match of command.matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) calls.push(...toolCalls(match[1] ?? match[2], cwd, depth + 1));
+  }
+  return calls;
+}
+
+function sdlcAction(call) {
+  const index = call.words.indexOf('work-item');
+  if (index >= 0 && (call.words[index + 1] === 'new' || call.words[index + 1] === 'start')) return `work-item ${call.words[index + 1]}`;
+  const ref = call.words.indexOf('ref');
+  if (ref >= 0 && call.words[ref + 1]?.startsWith('migrate-')) return 'ref migrate';
+  return undefined;
+}
+
+function isTagWrite(args) {
+  if (args.length === 0) return false;
+  if (args.some((arg) => TAG_READ_FLAGS.has(arg.split('=')[0]))) return false;
+  return true;
+}
+
+function isBranchWrite(args) {
+  return args.some((arg) => /^-[dDmMcCf]$/u.test(arg) || ['--delete', '--move', '--copy', '--force', '--set-upstream-to', '--unset-upstream', '--edit-description'].includes(arg.split('=')[0]));
+}
+
+/** Rules that hold for every agent. */
+function checkUniversal(calls) {
+  for (const call of calls) {
+    if (call.tool !== 'git') continue;
+    if (call.subcommand === 'push') return 'pushing is never allowed without the user\'s explicit approval';
+    if (call.args.includes('--no-verify')) return 'bypassing Git hooks with --no-verify is never allowed';
+    if (call.subcommand === 'commit' && call.args.some((arg) => /^-[a-tv-zA-Z]*n[a-zA-Z]*$/u.test(arg))) return 'bypassing Git hooks with commit -n is never allowed';
+    if (call.config.some((entry) => /core\.hookspath/iu.test(entry)) || (call.subcommand === 'config' && call.args.some((arg) => /^core\.hookspath$/iu.test(arg)) && call.args.filter((arg) => !arg.startsWith('-')).length > 1)) {
+      return 'redirecting core.hooksPath bypasses the Git hooks and is never allowed';
+    }
+    if (call.subcommand === 'stash' && call.args[0] !== 'list') return 'the stash is shared between worktrees and sessions; do not use it';
+    if (call.subcommand === 'tag' && isTagWrite(call.args)) return 'creating, moving or deleting tags is never allowed without the user\'s explicit approval';
+  }
+  return undefined;
+}
+
+function isReadOnlyViolation(call) {
+  if (call.tool === 'sdlc') return sdlcAction(call) !== undefined;
+  if (MUTATING_SUBCOMMANDS.has(call.subcommand)) return true;
+  if (call.subcommand === 'worktree') return ['add', 'remove', 'prune', 'move', 'repair', 'lock', 'unlock'].includes(call.args[0]);
+  if (call.subcommand === 'branch') return isBranchWrite(call.args);
+  if (call.subcommand === 'notes') return call.args.length > 0 && !['list', 'show'].includes(call.args[0]);
+  return false;
 }
 
 function checkBash(role, command, cwd) {
-  for (const [pattern, reason] of ALWAYS_DENIED) if (pattern.test(command)) return reason;
-  if (TAG_WRITE.test(command)) return 'creating or moving tags is never allowed without the user\'s explicit approval';
-  if (role === 'read-only' && READ_ONLY_DENIED.test(command)) return 'this agent is read-only and may not change repository state';
-  if (role === 'planner') {
-    if (BRANCH_SWITCH.test(command) || MERGE.test(command)) return 'the planner never switches branches, merges, or rebases';
-    if (/\bsdlc\b[^|;&]*\bwork-item\s+start\b/u.test(command) || /\bgit\b[^|;&]*\bworktree\s+add\b/u.test(command)) {
-      return 'the planner\'s ownership ends at planned; it never starts a work item or creates a worktree';
+  const calls = toolCalls(command, cwd);
+  const universal = checkUniversal(calls);
+  if (universal) return universal;
+  for (const call of calls) {
+    const subcommand = call.subcommand;
+    if (role === 'read-only' && isReadOnlyViolation(call)) return 'this agent is read-only and may not change repository state';
+    if (role === 'strategy-reviewer' && isReadOnlyViolation(call)) {
+      // The one change it makes: committing its findings record on the planning branch.
+      const target = call.tool === 'git' && (subcommand === 'add' || subcommand === 'commit') ? repository(call.directory) : undefined;
+      if (!target || !target.linkedWorktree || !PLANNING_BRANCH.test(target.branch)) {
+        return 'the strategy reviewer changes nothing except committing its findings record in the planning worktree';
+      }
+    }
+    if (role === 'dispatcher' && isReadOnlyViolation(call)) return 'the dispatcher starts agents; it never changes repository state itself';
+    if (call.tool === 'sdlc') {
+      if ((role === 'planner' || role === 'steward') && sdlcAction(call) === 'work-item start') return `the ${role} never starts a work item`;
+      continue;
+    }
+    if (role === 'planner') {
+      if (subcommand === 'switch' || subcommand === 'checkout') return 'the planner never switches branches; it works in its planning worktree';
+      if (subcommand === 'rebase' || subcommand === 'cherry-pick') return 'the planner never rebases or cherry-picks';
+      if (subcommand === 'worktree' && call.args[0] === 'add' && !call.args.some((arg) => PLANNING_BRANCH.test(arg))) {
+        return 'the planner creates only its planning worktree, on a branch named <ID>-planning';
+      }
+      if (subcommand === 'commit' || subcommand === 'merge' || subcommand === 'reset') {
+        const target = repository(call.directory);
+        if (!target || !target.linkedWorktree || !PLANNING_BRANCH.test(target.branch)) {
+          return `the planner runs git ${subcommand} only in its planning worktree, on its <ID>-planning branch; the integrator merges planning into the primary branch`;
+        }
+      }
+    }
+    if ((role === 'implementer' || role === 'reviewer') && HISTORY_JOINS.has(subcommand)) {
+      const target = repository(call.directory);
+      if (target && PRIMARY_BRANCHES.has(target.branch)) return `only the integrator merges into ${target.branch}`;
+    }
+    if (role === 'integrator' && (HISTORY_JOINS.has(subcommand) || subcommand === 'commit')) {
+      const target = repository(call.directory);
+      if (target && PRIMARY_BRANCHES.has(target.branch) && !existsSync(join(target.commonDirectory, 'sdlc-integrator.lock'))) {
+        return `take the integrator lock before changing ${target.branch}`;
+      }
+    }
+    if (role === 'steward' && (subcommand === 'switch' || subcommand === 'checkout' || HISTORY_JOINS.has(subcommand))) {
+      return 'the steward never switches branches, merges, or rebases';
     }
   }
-  if ((role === 'implementer' || role === 'reviewer') && MERGE.test(command)) {
-    const target = repository(effectiveDirectory(command, cwd));
-    if (target && PRIMARY_BRANCHES.has(target.branch)) return `only the integrator merges into ${target.branch}`;
-  }
-  if (role === 'steward' && (BRANCH_SWITCH.test(command) || MERGE.test(command))) return 'the steward never switches branches, merges, or rebases';
   return undefined;
 }
 
 function checkWrite(role, filePath, cwd) {
   const path = isAbsolute(filePath) ? filePath : resolve(cwd, filePath);
   if (role === 'read-only') return 'this agent is read-only and may not write files';
+  if (role === 'dispatcher') return 'the dispatcher never writes files';
   const target = repository(path);
   // Scratch files are allowed in the temporary directory, but a repository or worktree that
   // happens to live there is still governed by its role's rules.
@@ -120,16 +297,24 @@ function checkWrite(role, filePath, cwd) {
     return `the steward writes only under ${STEWARD_PATHS.join(', ')} in ${SDLC_ROOT}`;
   }
   if (!target) return 'writes outside a Git repository are limited to the temporary directory';
+  if (isInside(path, target.commonDirectory)) return 'never write inside the Git directory; change orchestrator state with sdlc-orchestrator-state.mjs';
+  if (!target.linkedWorktree) return `the ${role} writes only inside a linked worktree, never the main checkout`;
 
-  if (role === 'planner') {
-    if (!isInside(path, join(target.root, WORK_ITEMS))) return `the planner writes only under ${WORK_ITEMS}/`;
-    if (!existsSync(join(target.commonDirectory, 'sdlc-planner.lock'))) return 'acquire the planner lock (sdlc-planner.lock in the Git common directory) before writing';
-    return undefined;
+  if (role === 'planner' || role === 'strategy-reviewer') {
+    const id = PLANNING_BRANCH.exec(target.branch)?.[1];
+    if (!id) return `the ${role} writes only in a planning worktree, on a branch named <ID>-planning`;
+    const reviews = join(target.root, WORK_ITEMS, id, STRATEGY_REVIEWS);
+    if (role === 'strategy-reviewer') return isInside(path, reviews) ? undefined : `the strategy reviewer writes only its findings record under ${WORK_ITEMS}/${id}/${STRATEGY_REVIEWS}/`;
+    if (isInside(path, reviews)) return 'strategy-review findings belong to the strategy reviewer; the planner never edits them';
+    return isInside(path, join(target.root, WORK_ITEMS, id)) ? undefined : `the planner writes only under ${WORK_ITEMS}/${id}/`;
   }
-  if (!target.linkedWorktree) return `the ${role} writes only inside the work item's linked worktree, never the main checkout`;
-  if (role === 'implementer') return undefined;
+  const id = PLANNING_BRANCH.test(target.branch) ? undefined : CONTEXT_BRANCH.exec(target.branch)?.[1];
+  if (role === 'implementer') {
+    return id ? undefined : 'the implementer writes only in a work item\'s worktree, on its context branch';
+  }
   if (role === 'reviewer') {
-    return isInside(path, join(target.root, WORK_ITEMS)) ? undefined : `the reviewer writes only task records and work-item.json under ${WORK_ITEMS}/; defects are findings, not fixes`;
+    if (!id) return 'the reviewer writes only in a work item\'s worktree, on its context branch';
+    return isInside(path, join(target.root, WORK_ITEMS, id)) ? undefined : `the reviewer writes only task records and work-item.json under ${WORK_ITEMS}/${id}/; defects are findings, not fixes`;
   }
   if (role === 'integrator') {
     const unmerged = (git(target.root, ['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean);
@@ -138,11 +323,18 @@ function checkWrite(role, filePath, cwd) {
   return `unknown role: ${role}`;
 }
 
-/** Decide one hook input. Returns undefined to allow, or the reason to block. */
-export function decide(role, input) {
+/**
+ * Decide one hook input. Returns undefined to allow, or the reason to block. `agent` is the name of the
+ * agent whose definition declared this hook; role rules apply only to that agent's own tool calls.
+ */
+export function decide(role, input, agent) {
   if (!ROLES.includes(role)) return `unknown guard role "${role}"; expected one of ${ROLES.join(', ')}`;
   const cwd = typeof input?.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd();
   const toolInput = input?.tool_input ?? {};
+  const caller = typeof input?.agent_type === 'string' ? input.agent_type : undefined;
+  if (agent !== undefined && caller !== undefined && caller !== agent) {
+    return input?.tool_name === 'Bash' && typeof toolInput.command === 'string' ? checkUniversal(toolCalls(toolInput.command, cwd)) : undefined;
+  }
   if (input?.tool_name === 'Bash') return typeof toolInput.command === 'string' ? checkBash(role, toolInput.command, cwd) : undefined;
   if (input?.tool_name === 'Write' || input?.tool_name === 'Edit' || input?.tool_name === 'NotebookEdit') {
     const filePath = toolInput.file_path ?? toolInput.notebook_path;
@@ -151,8 +343,25 @@ export function decide(role, input) {
   return undefined;
 }
 
+/** Record a blocked call in the orchestrator event log, as evidence for the steward. Best effort. */
+function logBlock(role, agent, input, reason) {
+  try {
+    const cwd = typeof input?.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd();
+    const target = repository(cwd);
+    if (!target) return;
+    const directory = join(target.commonDirectory, 'sdlc-orchestrator');
+    mkdirSync(directory, { recursive: true });
+    const event = { at: new Date().toISOString(), type: 'guard-block', role, agent: input?.agent_type ?? agent, tool: input?.tool_name, reason };
+    appendFileSync(join(directory, 'events.jsonl'), `${JSON.stringify(event)}\n`);
+  } catch {
+    // ignored
+  }
+}
+
 async function main() {
   const role = process.argv[2] ?? '';
+  const agentIndex = process.argv.indexOf('--agent');
+  const agent = agentIndex >= 0 ? process.argv[agentIndex + 1] : undefined;
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   let input;
@@ -162,8 +371,9 @@ async function main() {
     console.error('sdlc-agent-guard: hook input is not valid JSON; blocking.');
     process.exit(2);
   }
-  const reason = decide(role, input);
+  const reason = decide(role, input, agent);
   if (reason === undefined) process.exit(0);
+  logBlock(role, agent, input, reason);
   console.error(`sdlc-agent-guard (${role}): blocked: ${reason}.`);
   process.exit(2);
 }

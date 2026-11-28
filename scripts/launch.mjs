@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+// Launches the sdlc orchestrator for one repository: checks the installation, resolves the configuration,
+// takes the entry lock, and runs `claude --agent sdlc-claude-entry` in that repository.
+//
+// Usage: node <sdlc>/scripts/launch.mjs [options] [-- <extra claude arguments>]
+//
+//   --repository <path>          Repository to orchestrate (default: the current directory).
+//   --name <name>                Session name (default: the repository directory name).
+//   --planners <n>               Concurrent planners.
+//   --strategy-reviewers <n>     Concurrent strategy reviewers.
+//   --implementers <n>           Concurrent implementers.
+//   --reviewers <n>              Concurrent reviewers.
+//   --steward-every <n>          Completed work items between process reviews.
+//   --review-rounds <n>          Review rounds before the user is asked.
+//   --strategy-rounds <n>        Strategy-review rounds before the user is asked.
+//   --planner-model <alias>      Planner model (sonnet, opus, haiku, fable).
+//   --planner-upgrade-model <alias>   Model for a planner whose scope analysis asks for an upgrade.
+//   --advisor <model|off>        Advisor model for the session and its agents.
+//   --gate <command>             Gate command; repeat for several. Replaces the configured list.
+//   --permission-mode <mode>     Claude Code permission mode (default: acceptEdits).
+//   --take-over                  Replace an entry lock whose process is no longer running.
+//   --print-config               Print the effective configuration and exit.
+//   --dry-run                    Run every check, print the command, and exit without launching.
+//
+// Configuration precedence: built-in defaults, then <sdlc>/.claude/sdlc-orchestrator.json, then these
+// options. The effective configuration is written to the repository's Git common directory
+// (sdlc-orchestrator/config.json), where the dispatch classifier and the agents read it.
+
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import {
+  CONFIG_FILE, entryOwner, git, isAlive, loadFileConfig, logEvent, mergeConfig, repositoryRoot, SDLC_ROOT, stateDirectory,
+  validateConfig, writeJsonFile,
+} from '../.claude/scripts/sdlc-orchestrator-lib.mjs';
+
+const ENTRY_AGENT = 'sdlc-claude-entry';
+const AGENTS = [ENTRY_AGENT, 'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-integrator', 'sdlc-steward'];
+const VALUE_OPTIONS = new Set([
+  'repository', 'name', 'planners', 'strategy-reviewers', 'implementers', 'reviewers', 'steward-every', 'review-rounds',
+  'strategy-rounds', 'planner-model', 'planner-upgrade-model', 'advisor', 'gate', 'permission-mode',
+]);
+const FLAG_OPTIONS = new Set(['take-over', 'print-config', 'dry-run', 'help']);
+
+function fail(message) {
+  console.error(`launch: ${message}`);
+  process.exit(1);
+}
+
+function parse(argv) {
+  const options = { gate: [], extra: [] };
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === '--') {
+      options.extra = argv.slice(index + 1);
+      break;
+    }
+    if (token === '-h') {
+      options.help = true;
+      continue;
+    }
+    if (!token.startsWith('--')) fail(`unexpected argument "${token}" (pass extra claude arguments after --)`);
+    const [name, inline] = token.slice(2).split(/=(.*)/su);
+    if (FLAG_OPTIONS.has(name)) {
+      options[name] = true;
+    } else if (VALUE_OPTIONS.has(name)) {
+      const value = inline ?? argv[++index];
+      if (value === undefined) fail(`option --${name} needs a value`);
+      if (name === 'gate') options.gate.push(value);
+      else options[name] = value;
+    } else {
+      fail(`unknown option --${name}`);
+    }
+  }
+  return options;
+}
+
+function count(options, name) {
+  if (options[name] === undefined) return undefined;
+  const value = Number(options[name]);
+  if (!Number.isInteger(value) || value < 1) fail(`--${name} must be an integer of at least 1`);
+  return value;
+}
+
+function overrides(options) {
+  return {
+    caps: {
+      planner: count(options, 'planners'),
+      strategyReviewer: count(options, 'strategy-reviewers'),
+      implementer: count(options, 'implementers'),
+      reviewer: count(options, 'reviewers'),
+    },
+    planner: { model: options['planner-model'], upgradeModel: options['planner-upgrade-model'] },
+    advisor: options.advisor,
+    stewardEvery: count(options, 'steward-every'),
+    reviewRounds: count(options, 'review-rounds'),
+    strategyRounds: count(options, 'strategy-rounds'),
+    gates: options.gate.length > 0 ? options.gate : undefined,
+  };
+}
+
+function realpath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Problems that would make the session fail or misbehave; warnings are things worth knowing. */
+function preflight(root, config) {
+  const errors = [];
+  const warnings = [];
+  const version = spawnSync('claude', ['--version'], { encoding: 'utf8' });
+  if (version.error || version.status !== 0) errors.push('the `claude` command is not on PATH');
+
+  const agents = join(SDLC_ROOT, '.claude', 'agents');
+  if (realpath(join(homedir(), '.claude', 'agents')) !== realpath(agents)) {
+    errors.push(`~/.claude/agents is not linked to ${agents}; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')}`);
+  }
+  for (const agent of AGENTS) if (!existsSync(join(agents, `${agent}.md`))) errors.push(`agent definition missing: ${join(agents, `${agent}.md`)}`);
+  if (existsSync(join(agents, 'sdlc-advisor.md'))) {
+    warnings.push('sdlc-advisor.md is still present; the advisor agent was replaced by the advisor model, so remove it with `git rm`');
+  }
+  if (realpath(join(homedir(), '.claude', 'skills', 'sdlc', 'SKILL.md')) !== realpath(join(SDLC_ROOT, 'SKILL.md'))) {
+    warnings.push(`the sdlc skill is not linked; run: node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --skill ~/.claude/skills/sdlc`);
+  }
+  for (const file of ['hooks/sdlc-agent-guard.mjs', 'scripts/sdlc-dispatch-preview.mjs', 'scripts/sdlc-dispatch-watch.mjs', 'scripts/sdlc-orchestrator-state.mjs']) {
+    if (!existsSync(join(SDLC_ROOT, '.claude', file))) errors.push(`missing ${join(SDLC_ROOT, '.claude', file)}`);
+  }
+  try {
+    createRequire(join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-dispatch-preview.mjs')).resolve('yaml');
+  } catch {
+    errors.push(`the "yaml" package does not resolve from ${SDLC_ROOT}; run \`yarn install\` there (the dispatch classifier needs it)`);
+  }
+  if (!existsSync(join(SDLC_ROOT, 'dist'))) errors.push(`${join(SDLC_ROOT, 'dist')} is missing; run \`yarn build\` in the sdlc repository (the shared Git hooks run it)`);
+
+  const primary = ['master', 'main'].find((branch) => git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]) !== undefined);
+  if (!primary) errors.push('the repository has neither a master nor a main branch');
+  const current = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])?.trim();
+  if (primary && current !== primary) errors.push(`the main checkout is on "${current ?? 'a detached HEAD'}"; switch it to ${primary} before launching`);
+  if (git(root, ['rev-parse', '--git-dir'])?.trim() !== git(root, ['rev-parse', '--git-common-dir'])?.trim()) {
+    errors.push('launch from the main checkout, not from a linked worktree');
+  }
+  const dirty = (git(root, ['status', '--porcelain', '--untracked-files=no']) ?? '').split('\n').filter(Boolean);
+  if (dirty.length > 0) {
+    warnings.push(`the main checkout has ${dirty.length} modified tracked file(s); the integrator refuses to merge until they are committed or reverted`);
+  }
+  if (config.commitTrailer.length === 0) warnings.push('commitTrailer is empty; agents fall back to the Co-Authored-By trailer in their session instructions');
+  return { errors, warnings, primary };
+}
+
+function takeEntryLock(root, name, takeOver) {
+  const lock = join(stateDirectory(root), 'entry.lock');
+  const holder = entryOwner(root);
+  if (holder) {
+    if (holder.alive) fail(`an orchestrator session is already running for this repository (pid ${holder.pid}, started ${holder.at}, name "${holder.name}")`);
+    if (!takeOver) {
+      fail(`a stale entry lock exists (pid ${holder.pid}, started ${holder.at}) and that process is gone.\n` +
+        '        Agents it started are no longer running, but their claims and locks remain and will be raised as\n' +
+        '        needs-user in the new session. Rerun with --take-over to replace the lock.');
+    }
+    rmSync(lock, { recursive: true, force: true });
+  }
+  mkdirSync(stateDirectory(root), { recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch {
+    fail('another launch took the entry lock just now');
+  }
+  const owner = { pid: process.pid, name, repository: root, at: new Date().toISOString() };
+  writeJsonFile(join(lock, 'owner.json'), owner);
+  return lock;
+}
+
+const options = parse(process.argv.slice(2));
+if (options.help) {
+  console.log(readFileSync(import.meta.filename, 'utf8').split('\n').filter((line) => line.startsWith('//')).map((line) => line.slice(3)).join('\n'));
+  process.exit(0);
+}
+
+const root = repositoryRoot(resolve(options.repository ?? process.cwd()));
+if (!root) fail(`not inside a Git repository: ${options.repository ?? process.cwd()}`);
+
+let config;
+try {
+  config = mergeConfig(loadFileConfig(), overrides(options));
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
+const configErrors = validateConfig(config);
+if (configErrors.length > 0) fail(`invalid configuration (${CONFIG_FILE} plus options):\n  - ${configErrors.join('\n  - ')}`);
+
+if (options['print-config']) {
+  console.log(JSON.stringify(config, null, 2));
+  process.exit(0);
+}
+
+const name = options.name ?? basename(root);
+const { errors, warnings } = preflight(root, config);
+for (const warning of warnings) console.error(`launch: warning: ${warning}`);
+if (errors.length > 0) fail(`cannot launch:\n  - ${errors.join('\n  - ')}`);
+
+const claudeArguments = ['--agent', ENTRY_AGENT, '--name', name, '--permission-mode', options['permission-mode'] ?? 'acceptEdits'];
+if (config.advisor !== 'off') claudeArguments.push('--advisor', config.advisor);
+claudeArguments.push(...options.extra);
+
+if (options['dry-run']) {
+  console.log(`repository: ${root}`);
+  console.log(`configuration: ${JSON.stringify(config)}`);
+  console.log(`command: claude ${claudeArguments.map((argument) => (/\s/u.test(argument) ? JSON.stringify(argument) : argument)).join(' ')}`);
+  process.exit(0);
+}
+
+const lock = takeEntryLock(root, name, options['take-over'] === true);
+let released = false;
+const release = () => {
+  if (released) return;
+  released = true;
+  rmSync(lock, { recursive: true, force: true });
+  logEvent(root, { type: 'entry-stopped', name });
+};
+process.on('exit', release);
+
+writeJsonFile(join(stateDirectory(root), 'config.json'), config);
+logEvent(root, { type: 'entry-started', name, pid: process.pid, config });
+
+// A repository with no steward baseline would otherwise make the first process review cover its whole
+// history. Record what is already complete; the steward commits this file at its first review.
+const baseline = spawnSync(process.execPath, [join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'steward-baseline', '--repository', root], { encoding: 'utf8' });
+if (baseline.status !== 0) console.error(`launch: warning: could not record the steward baseline: ${baseline.stderr.trim()}`);
+else if (JSON.parse(baseline.stdout).created) console.error(`launch: recorded a steward baseline for ${root}`);
+
+const child = spawn('claude', claudeArguments, {
+  cwd: root,
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    SDLC_ORCHESTRATOR_REPOSITORY: root,
+    // The dispatcher starts every agent itself; agents never start agents.
+    CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
+  },
+});
+// The terminal delivers Ctrl+C to the child too, so only stay alive for it; forward the other signals.
+process.on('SIGINT', () => {});
+for (const signal of ['SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    if (isAlive(child.pid)) child.kill('SIGTERM');
+  });
+}
+child.on('error', (error) => {
+  release();
+  fail(`could not start claude: ${error.message}`);
+});
+child.on('exit', (code, signal) => {
+  release();
+  process.exit(code ?? (signal ? 1 : 0));
+});

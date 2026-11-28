@@ -1,0 +1,225 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0061",
+  "status": "planned",
+  "title": "Update work-item start to create work tree",
+  "type": "feature",
+  "objective": "Change `sdlc work-item start` so that an agent starts in a dedicated Git worktree on a dedicated branch and never switches the main checkout, following the design the user gave: (1) one chore commit on the primary branch, made with the existing isolated-index atomic commit `Git.commitToBranch` as a compare-and-swap against the primary HEAD that start read, sets the work item's `status` to `active` and `context.branch.created` to true, so master shows which work items have a branch in progress; (2) the context branch is created at that new primary commit; (3) a linked worktree is created for that branch, and start reports its path and instructs the agent to work only there. A failure at any step leaves the primary branch, the main checkout, branches, and worktrees as they were.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0061-work-item-start-worktree",
+      "created": false,
+      "rationale": "Isolates the start-command rewrite, its response schema, tests, and SKILL.md update from master until the suite passes."
+    }
+  },
+  "baseline": "8c5ba425d5564ce68884d4615dc70bd35a743328",
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWe want an agent to start by creating a dedicated work tree for their work.\nThis ensures agents don't compete with each other in the same\nworkspace. Dedicated work tree with a dedicated branch.\nsdlc work-item start should create the work tree and instruct\nthe agent to perform work in that work tree only.",
+    "sha256": "537069a522f411a67e18437b7122181d7f2178c515997eeef4b035f74d71b49f"
+  },
+  "scope": [
+    {
+      "name": "primary-start-commit",
+      "description": "In src/core/work-item-start.ts, read work-item.json from the primary branch tip, require `status` `planned`, set `status` to `active` and `context.branch.created` to true, validate the updated record with the existing work-item validation (which the pre-commit hook would otherwise have run, since a plumbing commit runs no hooks), and commit only that file to the merge-target branch with `Git.commitToBranch` and the subject `<id>: chore(work-item): start processing branch`. Extend `Git.commitToBranch` in src/git/git.ts with an optional expected parent so the ref update is a compare-and-swap against the tip start read; a moved tip fails the start with no commit.",
+      "reason": "The user's design records branch-in-progress state on master and uses the atomic commit so start never switches the main checkout."
+    },
+    {
+      "name": "branch-and-worktree",
+      "description": "After the primary commit, create the context branch at that commit and add a linked worktree for it at the default path `<parent of the main checkout>/<main checkout directory name>-<context branch>` (the convention agents already use, for example ../sdlc-WI-0042-work-item-list-filtering). Before the primary commit, refuse when the context branch already exists, the worktree path exists, the invoking checkout is not on the merge target, or the item's work-item.json in the invoking checkout differs from the merge-target tip in the index or the working tree. Other uncommitted or untracked files no longer block start, because start no longer switches the checkout and commits only that one file. If branch or worktree creation fails after the primary commit, remove whatever start created and move the primary ref back to its previous commit with a compare-and-swap; if that rollback cannot be applied because the tip moved again, fail with a message naming the commit to revert.",
+      "reason": "The request asks start to create a dedicated worktree with a dedicated branch so agents do not compete in one workspace; the user requires no mutation on failure."
+    },
+    {
+      "name": "idempotent-restart",
+      "description": "Re-running start on a work item that is `active`, whose `context.branch.created` is true, whose context branch exists, and that has a linked worktree on that branch, makes no change and reports started false with that worktree's path; running it from inside that worktree behaves the same. An `active` item whose branch or worktree is missing fails with a message naming what is missing, and changes nothing.",
+      "reason": "Agents may re-run start; a no-op keeps that safe, and a partial state needs a human decision rather than a silent repair."
+    },
+    {
+      "name": "response-and-guidance",
+      "description": "Return a report with schema https://schemas.handschuh.dev/sdlc/work-item-start/v2 (persisted at `schemas/sdlc-work-item-start/v2/sdlc-work-item-start.schema.json`, new) carrying workItemId, started, status, branch, primaryCommit, worktreePath, and message; the human output names the worktree path and says to work only there. Update the `work-item start` row, the section 4 start steps, and the statement that start does not change work-item status in SKILL.md to describe the new flow.",
+      "reason": "The request asks start to instruct the agent to work in the worktree; the response shape changes, so the schema is versioned."
+    },
+    {
+      "name": "start-tests",
+      "description": "Add tests/work-item-start.test.ts with temporary repositories (bare origin optional, local identity, generated v3 records), and update the start assertions of tests/git-hooks.test.ts (`exercises work-item start and task-processing branch enforcement through installed hooks`) and of tests/cli-parse-failure.test.ts (`WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL`), which today expect the main checkout to switch branches; the WI-0058 positive control keeps its marker and its intent (a valid start really mutates), using a startable planned v3 fixture item and asserting the primary commit, the branch, the worktree, and that HEAD stays on master.",
+      "reason": "The behavior change must be proven without the repository's own .docs/work-items data."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "dependency-enforcement",
+      "description": "Do not make start check whether the work item's `dependsOn` items are complete.",
+      "reason": "Dependency-aware selection belongs to WI-0064 (`work-item next`); start's contract stays independent of it, and agents check dependencies before starting.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dependencies.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "task-status-changes",
+      "description": "Do not change any task record's status, including the implementation task's `active` transition.",
+      "reason": "The pre-commit hook rejects task-record edits on master, and the user excluded task-level `active` from WI-0061; WI-0067 covers the implementer's first branch commit.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Do not edit .claude/agents/ or .claude/hooks/; the needed update of .claude/agents/sdlc-implementer.md is WI-0067.",
+      "reason": "The user filed WI-0067 for the implementer definition; tests/agent-definitions.test.ts cites no new command, so it stays green.",
+      "forbiddenFileWrites": [
+        ".claude/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-and-other-commands",
+      "description": "Do not change scripts/git_hooks.mjs, other commands, the work-item schemas, or the merge, worktree-removal, or integration flow.",
+      "reason": "The request is limited to how start begins work.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "schemas/work-item/",
+        "src/cli/commands/work-item/next.command.ts",
+        "src/cli/commands/work-item/new.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "worktree-path-option",
+      "description": "Do not add a command option to choose the worktree path or to skip worktree creation.",
+      "reason": "The request asks for one dedicated worktree per start; a configurable path is a later decision.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not publish to remotes, tag, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0061_REQ_001",
+        "name": "primary-commit",
+        "description": "Starting a `planned` work item must make exactly one commit on the merge-target branch that changes only that item's work-item.json, setting `status` to `active` and `context.branch.created` to true, without switching or dirtying the invoking checkout.",
+        "reason": "The user's design records in-progress state on master and avoids switching the main checkout.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0061_REQ_001_AC_001",
+            "description": "After start, the merge-target tip is one new commit whose parent is the previous tip, whose subject is `<id>: chore(work-item): start processing branch`, and whose diff is only `.docs/work-items/<id>/work-item.json` with `status` changed from `planned` to `active` and `context.branch.created` from false to true."
+          },
+          {
+            "id": "WI-0061_REQ_001_AC_002",
+            "description": "The invoking checkout is still on the merge-target branch at the new tip with a clean `git status --porcelain`, and its work-item.json matches the committed content."
+          },
+          {
+            "id": "WI-0061_REQ_001_AC_003",
+            "description": "If the merge-target tip moves after start reads it and before the commit, the compare-and-swap fails: start exits non-zero naming the moved branch, and no commit, branch, or worktree is created."
+          }
+        ]
+      },
+      {
+        "id": "WI-0061_REQ_002",
+        "name": "branch-and-worktree",
+        "description": "Start must create the context branch at the new primary commit and a linked worktree for it, and report the worktree as the only place to work.",
+        "reason": "The request asks for a dedicated worktree with a dedicated branch.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0061_REQ_002_AC_001",
+            "description": "After start, the context branch exists and points at the primary start commit, and `git worktree list --porcelain` shows a linked worktree at `<parent>/<checkout name>-<branch>` with that branch checked out and a clean status."
+          },
+          {
+            "id": "WI-0061_REQ_002_AC_002",
+            "description": "The JSON report validates against the new work-item-start/v2 schema and has started true, status active, the branch, primaryCommit equal to the start commit, and the absolute worktreePath; the human output contains the worktree path and an instruction to work only there."
+          }
+        ]
+      },
+      {
+        "id": "WI-0061_REQ_003",
+        "name": "preconditions-and-no-mutation",
+        "description": "Start must refuse invalid starts and leave every ref, the main checkout, and worktrees unchanged on any failure.",
+        "reason": "The user requires no mutation on any failure.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0061_REQ_003_AC_001",
+            "description": "A work item whose status is not `planned` (for example `written` without work-item.json, `implemented`, `complete`, or `blocked`) fails with a message naming its status, and nothing changes."
+          },
+          {
+            "id": "WI-0061_REQ_003_AC_002",
+            "description": "Starting from a checkout not on the merge target, with the item's work-item.json modified in the index or working tree, when the context branch already exists, or when the worktree path already exists, fails before any commit with the cause named, and nothing changes; an unrelated untracked or modified file in the checkout does not block start and is left untouched."
+          },
+          {
+            "id": "WI-0061_REQ_003_AC_003",
+            "description": "When branch or worktree creation fails after the primary commit (simulated in a test), start removes what it created and restores the merge-target ref to its previous commit, so refs, worktree list, and the main checkout equal their state before start; if the merge-target tip moved again so the rollback compare-and-swap cannot apply, start removes the branch and worktree it created, leaves the primary branch as it is, and fails with a message naming the start commit to revert."
+          },
+          {
+            "id": "WI-0061_REQ_003_AC_004",
+            "description": "An updated record that would fail work-item validation is not committed: start fails with the validation findings and nothing changes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0061_REQ_004",
+        "name": "idempotent-restart",
+        "description": "Re-running start on an already started work item must be a no-op or a clear error.",
+        "reason": "The user asked that re-running start on an active item be idempotent or a clear error.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0061_REQ_004_AC_001",
+            "description": "Re-running start, from the main checkout or from inside the worktree, on an `active` item with its branch and worktree present exits 0 with started false and the same worktreePath, and creates no commit, branch, or worktree."
+          },
+          {
+            "id": "WI-0061_REQ_004_AC_002",
+            "description": "An `active` item whose context branch or worktree is missing fails with a message naming what is missing, and nothing changes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0061_REQ_005",
+        "name": "guidance",
+        "description": "SKILL.md must describe the new start flow.",
+        "reason": "Agents follow SKILL.md; it currently states that start does not change work-item status.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0061_REQ_005_AC_001",
+            "description": "The SKILL.md `work-item start` table row and section 4 describe the primary commit setting `active` and `created`, the branch at that commit, and the worktree, and no longer say that start leaves `work-item.status` unchanged or switches the current checkout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0061_REQ_006",
+        "name": "gates",
+        "description": "The repository quality gates must pass.",
+        "reason": "Start is used by every implementer.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0061_REQ_006_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, schema validation of every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0061 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0061/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes the observable behavior and response contract of `work-item start` (new v2 response schema, status change on master, worktree creation) without removing a command.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
