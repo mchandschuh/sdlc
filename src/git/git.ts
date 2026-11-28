@@ -157,6 +157,45 @@ export class Git {
     return limit === Infinity ? entries.slice(offset) : entries.slice(offset, offset + limit);
   }
 
+  /**
+   * Read the bytes of the file at `path` in the tree of `ref`, or return `undefined` when the
+   * tree has no entry at exactly that path. The path is repository-relative; an entry that is
+   * not a file (a directory or a submodule) is an error, and so is a ref that does not resolve.
+   */
+  async readFileAtRef(ref: string, path: string): Promise<Buffer | undefined> {
+    if (!ref) throw new Error('Git ref is required');
+    if (!path) throw new Error('Path is required');
+    const output = await this.#client.raw(['ls-tree', '--full-tree', '-z', ref, '--', path]);
+    const entry = output
+      .split('\0')
+      .filter(Boolean)
+      .map((line) => /^(\d+) (\S+) ([0-9a-f]+)\t(.*)$/su.exec(line))
+      .find((match) => match?.[4] === path);
+    if (!entry) return undefined;
+    const [, , type, objectId] = entry;
+    if (type !== 'blob') throw new Error(`Path is not a file at ${ref}: ${path}`);
+    const content: unknown = await this.#client.binaryCatFile(['blob', objectId!]);
+    return Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8');
+  }
+
+  /**
+   * Report whether `paths` have staged, unstaged, or untracked changes in this worktree
+   * relative to HEAD.
+   */
+  async hasLocalChanges(paths: readonly string[]): Promise<boolean> {
+    if (paths.length === 0) throw new Error('No paths specified');
+    const output = await this.#client.raw([
+      '--literal-pathspecs',
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--untracked-files=all',
+      '--',
+      ...paths,
+    ]);
+    return output.length > 0;
+  }
+
   async commitToBranch(options: CommitToBranchOptions): Promise<string> {
     const { branch, files, message, expectedParent } = options;
     if (!branch) throw new Error('Branch is required');
