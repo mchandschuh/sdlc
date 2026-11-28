@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
@@ -514,9 +514,26 @@ async function validateTask(repositoryRoot: string, schemaRoot: string, temporar
   };
 }
 
+/**
+ * The defined one-line error for a work item without work-item.json: a missing directory, a request-only work item
+ * (the directory holds only work-item-request.md), or a directory with other files. Validation never reports such a
+ * work item as valid.
+ */
+function missingWorkItemRecordError(repositoryRoot: string, workItemId: string): DiscoveryError {
+  const directory = `.docs/work-items/${workItemId}`;
+  const absoluteDirectory = resolve(repositoryRoot, directory);
+  if (!existsSync(absoluteDirectory) || !statSync(absoluteDirectory).isDirectory()) return new DiscoveryError(`Work item not found: ${workItemId}`);
+  const entries = readdirSync(absoluteDirectory);
+  if (entries.length === 1 && entries[0] === 'work-item-request.md') {
+    return new DiscoveryError(`Work item ${workItemId} is request-only: ${directory}/work-item-request.md exists but work-item.json does not. Qualify the work item before running work-item validate.`);
+  }
+  return new DiscoveryError(`Work item record not found: ${directory}/work-item.json`);
+}
+
 export async function validateWorkItem(repositoryRoot: string, workItemId: string, selectedTaskUid?: string, schemaRoot = packageRoot): Promise<WorkItemValidationReport> {
   if (!WORK_ITEM_ID.test(workItemId)) throw new DiscoveryError(`Invalid work-item ID: ${workItemId}`);
   const workItemPath = resolve(repositoryRoot, `.docs/work-items/${workItemId}/work-item.json`);
+  if (!existsSync(workItemPath)) throw missingWorkItemRecordError(repositoryRoot, workItemId);
   const temporaryDirectory = await mkdtemp(join('/tmp', 'sdlc-work-item-validation-'));
   try {
     const workItemObject = JSON.parse(await readFile(workItemPath, 'utf8'));

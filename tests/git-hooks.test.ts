@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { chmod, cp, mkdir, mkdtemp, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -377,5 +377,258 @@ describe('unified Git hook dispatcher', () => {
     const result = await runDispatcher(root, 'pre-push', ['origin'], `refs/heads/main ${head} refs/heads/main ${baseline}\n`);
     expect(result.code).toBe(1);
     expect(result.output).toContain('package.json contains 0.9.0');
+  });
+});
+
+/** Run `git commit` through the installed hooks and capture its exit code and combined output. */
+async function tryCommit(root: string, env: NodeJS.ProcessEnv = {}, message = 'test commit'): Promise<{ code: number | null; output: string }> {
+  return runProcess('git', ['-C', root, 'commit', '-m', message], { cwd: root, env });
+}
+
+/** Commit fixture baseline paths without running the hooks under test. */
+async function commitFixture(root: string, paths: readonly string[], message = 'fixture'): Promise<void> {
+  await git(root, ['add', '--', ...paths]);
+  await git(root, ['commit', '--quiet', '--no-verify', '-m', message]);
+}
+
+async function cliLog(path: string): Promise<string[]> {
+  return (await readFile(path, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+}
+
+function requestPath(workItemId: string): string {
+  return `.docs/work-items/${workItemId}/work-item-request.md`;
+}
+
+function requestContent(workItemId: string): string {
+  return `# Request ${workItemId}\n\nRequest body for ${workItemId}.\n`;
+}
+
+/**
+ * FIX-REAL-CLI-HOOK-REPO: a temporary repository on master with the installed hooks and the real CLI built from this
+ * checkout (bin/cli.js, dist/, schemas/, package.json) and a committed request-only WI-0001 written inline. No work
+ * item is copied from the repository.
+ */
+async function createRealCliRepository(): Promise<{ root: string; home: string }> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-request-only-real-cli-'));
+  const home = join(root, 'home');
+  await mkdir(join(root, 'bin'), { recursive: true });
+  await cp(cliSource, join(root, 'bin/cli.js'));
+  await chmod(join(root, 'bin/cli.js'), 0o755);
+  await cp(distSource, join(root, 'dist'), { recursive: true });
+  await cp(schemasSource, join(root, 'schemas'), { recursive: true });
+  await cp(packageSource, join(root, 'package.json'));
+  await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
+  await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
+  await mkdir(join(root, 'scripts'), { recursive: true });
+  await writeFile(join(root, 'scripts/install.mjs'), await readFile(installerSource));
+  await writeFile(join(root, 'scripts/git_hooks.mjs'), await readFile(dispatcherSource));
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
+  await git(root, ['config', 'user.name', 'sdlc tests']);
+  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home } });
+  await commitFixture(root, ['.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts'], 'real CLI fixture baseline');
+  await mkdir(join(root, '.docs/work-items/WI-0001'), { recursive: true });
+  await writeFile(join(root, requestPath('WI-0001')), requestContent('WI-0001'));
+  await commitFixture(root, [requestPath('WI-0001')], 'request-only WI-0001');
+  return { root, home };
+}
+
+const STACK_FRAME = /^ {4}at /mu;
+
+describe('pre-commit request-only work items', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT
+  it('WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT commits an edit to a request-only work item through the installed hooks and the real CLI', async () => {
+    const { root } = await createRealCliRepository();
+    const path = requestPath('WI-0001');
+    await writeFile(join(root, path), `${requestContent('WI-0001')}Appended request line.\n`);
+    await git(root, ['add', '--', path]);
+
+    const result = await tryCommit(root);
+
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).not.toContain('ENOENT');
+    expect(result.output).not.toContain('Commit blocked');
+    expect(await git(root, ['show', 'HEAD', '--', path])).toContain('+Appended request line.');
+    expect(await git(root, ['status', '--short', '--', path])).toBe('');
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY
+  it('WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY commits a brand-new request-only work-item directory', async () => {
+    const real = await createRealCliRepository();
+    await stage(real.root, requestPath('WI-0002'), '# New request\n\nNew request body.\n');
+    const realResult = await tryCommit(real.root);
+    expect(realResult.code, realResult.output).toBe(0);
+
+    const stub = await createRepository();
+    await stage(stub.root, requestPath('WI-0003'), requestContent('WI-0003'));
+    const stubResult = await tryCommit(stub.root, { SDLC_HOOK_CLI_LOG: stub.log, SDLC_HOOK_FAIL_IDS: 'WI-0003' });
+    expect(stubResult.code, stubResult.output).toBe(0);
+
+    expect(await git(real.root, ['ls-files', '.docs/work-items/WI-0002'])).toBe(requestPath('WI-0002'));
+    expect(await git(stub.root, ['ls-files', '.docs/work-items/WI-0003'])).toBe(requestPath('WI-0003'));
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-VALIDATION-SKIPPED
+  it('WI-0049-10000000_TC-VALIDATION-SKIPPED skips validation for a request-only work item even when validation would fail', async () => {
+    const repository = await createRepository();
+    const path = requestPath('WI-0004');
+    await mkdir(join(repository.root, '.docs/work-items/WI-0004'), { recursive: true });
+    await writeFile(join(repository.root, path), requestContent('WI-0004'));
+    await commitFixture(repository.root, [path]);
+    await stage(repository.root, path, `${requestContent('WI-0004')}Edited.\n`);
+
+    const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0004' });
+
+    expect(result.code, result.output).toBe(0);
+    expect(await cliLog(repository.log)).not.toContain('WI-0004');
+    const notices = result.output.split('\n').filter((line) => line.includes('WI-0004') && line.includes('request-only'));
+    expect(notices, result.output).toHaveLength(1);
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-INDEX-CLASSIFICATION
+  it('WI-0049-10000000_TC-INDEX-CLASSIFICATION classifies from the index and ignores an uncommitted work-item.json draft', async () => {
+    const repository = await createRepository();
+    const path = requestPath('WI-0005');
+    await mkdir(join(repository.root, '.docs/work-items/WI-0005/steps'), { recursive: true });
+    await writeFile(join(repository.root, path), requestContent('WI-0005'));
+    await commitFixture(repository.root, [path]);
+    await writeFile(join(repository.root, '.docs/work-items/WI-0005/work-item.json'), '{"draft":true}\n');
+    await writeFile(join(repository.root, '.docs/work-items/WI-0005/steps/draft.yaml'), 'draft: true\n');
+    await stage(repository.root, path, `${requestContent('WI-0005')}Edited.\n`);
+
+    const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0005' });
+
+    expect(result.code, result.output).toBe(0);
+    expect(await cliLog(repository.log)).not.toContain('WI-0005');
+    const status = (await git(repository.root, ['status', '--porcelain', '--untracked-files=all'])).split('\n');
+    expect(status).toContain('?? .docs/work-items/WI-0005/work-item.json');
+    expect(status).toContain('?? .docs/work-items/WI-0005/steps/draft.yaml');
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-HEADING-REJECTIONS
+  it('WI-0049-10000000_TC-HEADING-REJECTIONS blocks request-only commits whose request lacks a level-one heading', async () => {
+    const repository = await createRepository();
+    const path = requestPath('WI-0006');
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+    for (const content of ['no heading\n', '## Title\n', '#Title\n', '']) {
+      await stage(repository.root, path, content);
+
+      const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log });
+
+      const label = JSON.stringify(content);
+      expect(result.code, `${label}\n${result.output}`).not.toBe(0);
+      expect(result.output.split('\n').filter((line) => line.includes(path)), `${label}\n${result.output}`).toHaveLength(1);
+      expect(await cliLog(repository.log), label).not.toContain('WI-0006');
+      expect(await git(repository.root, ['status', '--short']), label).toContain(`A  ${path}`);
+      expect(await git(repository.root, ['show', `:${path}`]), label).toBe(content.trim());
+      expect(await readFile(join(repository.root, path), 'utf8'), label).toBe(content);
+      expect(await git(repository.root, ['rev-parse', 'HEAD']), label).toBe(head);
+      await git(repository.root, ['rm', '--cached', '--quiet', '--', path]);
+      await rm(join(repository.root, path));
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED
+  it('WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED keeps validating a work item that has work-item.json', async () => {
+    const repository = await createRepository();
+    const path = requestPath('WI-0007');
+    await mkdir(join(repository.root, '.docs/work-items/WI-0007'), { recursive: true });
+    await writeFile(join(repository.root, path), requestContent('WI-0007'));
+    await writeFile(join(repository.root, '.docs/work-items/WI-0007/work-item.json'), '{"fixture":true}\n');
+    await commitFixture(repository.root, ['.docs/work-items/WI-0007']);
+    await stage(repository.root, path, `${requestContent('WI-0007')}Edited.\n`);
+
+    const failed = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0007' });
+    expect(failed.code, failed.output).not.toBe(0);
+    expect(failed.output).toContain('Work-item validation failed for WI-0007');
+    expect(await git(repository.root, ['status', '--short'])).toContain(`M  ${path}`);
+
+    const passed = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log });
+    expect(passed.code, passed.output).toBe(0);
+    expect((await cliLog(repository.log)).filter((line) => line === 'WI-0007')).toHaveLength(2);
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT
+  it('WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT keeps directories with files other than the request and no work-item.json guarded', async () => {
+    const stub = await createRepository();
+    await stage(stub.root, requestPath('WI-0008'), requestContent('WI-0008'));
+    await stage(stub.root, '.docs/work-items/WI-0008/steps/WI-0008-10000000-draft.yaml', 'draft: true\n');
+    await tryCommit(stub.root, { SDLC_HOOK_CLI_LOG: stub.log });
+    expect(await cliLog(stub.log)).toContain('WI-0008');
+
+    const { root } = await createRealCliRepository();
+    const addedSteps = '.docs/work-items/WI-0010/steps/WI-0010-10000000-draft.yaml';
+    await stage(root, requestPath('WI-0010'), requestContent('WI-0010'));
+    await stage(root, addedSteps, 'draft: true\n');
+    const added = await tryCommit(root);
+    expect(added.code, added.output).not.toBe(0);
+    expect(added.output).toContain('Work item record not found: .docs/work-items/WI-0010/work-item.json');
+    expect(added.output).not.toContain('ENOENT');
+    const addedStatus = await git(root, ['status', '--short']);
+    expect(addedStatus).toContain(`A  ${requestPath('WI-0010')}`);
+    expect(addedStatus).toContain(`A  ${addedSteps}`);
+    await git(root, ['rm', '-r', '--cached', '--quiet', '--', '.docs/work-items/WI-0010']);
+    await rm(join(root, '.docs/work-items/WI-0010'), { recursive: true });
+
+    const steps = '.docs/work-items/WI-0011/steps/WI-0011-10000000-draft.yaml';
+    await mkdir(join(root, '.docs/work-items/WI-0011/steps'), { recursive: true });
+    await writeFile(join(root, requestPath('WI-0011')), requestContent('WI-0011'));
+    await writeFile(join(root, steps), 'draft: true\n');
+    await commitFixture(root, ['.docs/work-items/WI-0011']);
+    await stage(root, steps, 'draft: false\n');
+    const modified = await tryCommit(root);
+    expect(modified.code, modified.output).not.toBe(0);
+    expect(modified.output).toContain('.docs/work-items/WI-0011/work-item.json');
+    expect(modified.output).not.toContain('ENOENT');
+    expect(modified.output).not.toContain('Node.js v');
+    expect(modified.output).not.toMatch(STACK_FRAME);
+    expect(await git(root, ['status', '--short'])).toContain(`M  ${steps}`);
+
+    await git(root, ['checkout', 'HEAD', '--', steps]);
+    await git(root, ['rm', '--quiet', '--', steps]);
+    const deleted = await tryCommit(root);
+    expect(deleted.code, deleted.output).toBe(0);
+    expect(await git(root, ['ls-files', '.docs/work-items/WI-0011'])).toBe(requestPath('WI-0011'));
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED
+  it('WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED blocks a staged deletion of work-item.json while the request remains', async () => {
+    const repository = await createRepository();
+    const recordPath = '.docs/work-items/WI-0012/work-item.json';
+    await mkdir(join(repository.root, '.docs/work-items/WI-0012'), { recursive: true });
+    await writeFile(join(repository.root, requestPath('WI-0012')), requestContent('WI-0012'));
+    await writeFile(join(repository.root, recordPath), '{"fixture":true}\n');
+    await commitFixture(repository.root, ['.docs/work-items/WI-0012']);
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+
+    for (const removal of [['rm', '--quiet', '--', recordPath], ['rm', '--cached', '--quiet', '--', recordPath]]) {
+      await git(repository.root, removal);
+
+      const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log });
+
+      const label = removal.join(' ');
+      expect(result.code, `${label}\n${result.output}`).not.toBe(0);
+      expect(result.output.split('\n').filter((line) => line.includes(recordPath)), `${label}\n${result.output}`).toHaveLength(1);
+      expect((await git(repository.root, ['status', '--short'])).split('\n'), label).toContain(`D  ${recordPath}`);
+      expect(await git(repository.root, ['rev-parse', 'HEAD']), label).toBe(head);
+      await git(repository.root, ['reset', '--quiet', 'HEAD', '--', recordPath]);
+      await git(repository.root, ['checkout', '--', recordPath]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0049-10000000_TC-MIXED-COMMIT
+  it('WI-0049-10000000_TC-MIXED-COMMIT validates only the qualified work item in a mixed commit', async () => {
+    const repository = await createRepository();
+    await stage(repository.root, requestPath('WI-0013'), requestContent('WI-0013'));
+    await stage(repository.root, '.docs/work-items/WI-0014/work-item.json', '{"fixture":true}\n');
+
+    const blocked = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0014' });
+    expect(blocked.code, blocked.output).not.toBe(0);
+    const committed = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0013' });
+    expect(committed.code, committed.output).toBe(0);
+
+    const log = await cliLog(repository.log);
+    expect(log.filter((line) => line === 'WI-0014')).toHaveLength(2);
+    expect(log).not.toContain('WI-0013');
   });
 });
