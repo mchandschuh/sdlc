@@ -3,7 +3,7 @@
  *
  * The collection-list API (src/core/collection-list.ts, `sdlc work-item <collection> list`,
  * `sdlc task <collection> list`, their parameterized runner registration, and the
- * sdlc-collection-list/v1 schema) is removed in favor of the WI-0045 `work-item data` and
+ * collection-list v1 response schema) is removed in favor of the WI-0045 `work-item data` and
  * `task data` commands. These tests prove the removal, the replacement read for each of the 53
  * former collection registrations, and that the remaining commands still work.
  *

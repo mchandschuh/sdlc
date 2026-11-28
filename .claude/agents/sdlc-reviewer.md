@@ -63,10 +63,7 @@ finding. After committing the re-review, run
    not run or did not pass is a finding.
 2. Read trace data with whichever commands this sdlc build registers (check `sdlc task --help` and
    `sdlc work-item --help`): `sdlc work-item trace` if present; otherwise `sdlc task data` and
-   `sdlc work-item data`; otherwise the collection commands (`sdlc task test-case list`,
-   `sdlc task coverage list`, `sdlc task test-implementation list`,
-   `sdlc work-item acceptance-criterion list`). Without `work-item trace`, join by hand: acceptance
-   criteria, coverage, test cases, testImplementations, markers in the committed tree, test results.
+   `sdlc work-item data`. Without `work-item trace`, join by hand: acceptance criteria, coverage, test cases, testImplementations, markers in the committed tree, test results.
 3. Required: every acceptance criterion has a passing test case. Every test case has exactly one
    testImplementations entry and exactly one marker, directly above a test whose title contains the id,
    at the recorded path and selector. No marker is orphaned, duplicated, or undefined. Adding or removing
