@@ -37,7 +37,10 @@ import {
 } from '../.claude/scripts/sdlc-orchestrator-lib.mjs';
 
 const ENTRY_AGENT = 'sdlc-claude-entry';
-const AGENTS = [ENTRY_AGENT, 'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-integrator', 'sdlc-steward'];
+const AGENTS = [
+  ENTRY_AGENT, 'sdlc-planner', 'sdlc-strategy-reviewer', 'sdlc-implementer', 'sdlc-reviewer', 'sdlc-scope-request-reviewer', 'sdlc-integrator',
+  'sdlc-steward',
+];
 const VALUE_OPTIONS = new Set([
   'repository', 'name', 'planners', 'strategy-reviewers', 'implementers', 'reviewers', 'steward-every', 'review-rounds',
   'strategy-rounds', 'planner-model', 'planner-upgrade-model', 'advisor', 'gate', 'permission-mode',

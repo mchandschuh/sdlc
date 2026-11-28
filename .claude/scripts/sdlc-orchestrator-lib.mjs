@@ -10,7 +10,7 @@
 //   sdlc-orchestrator/entry.lock/       held by launch.mjs for the life of the session (real pid)
 //   sdlc-orchestrator/claims/<ID>.json  one running agent per work item
 //   sdlc-orchestrator/items/<ID>.json   per-item facts Git cannot carry (upgrade and send-back requests,
-//                                       handoffs, needs-user flags)
+//                                       handoffs, scope requests, needs-user flags)
 //   sdlc-orchestrator/handoffs/<ID>.md  the brief for an implementer a branch was handed to
 //   sdlc-orchestrator/events.jsonl      append-only event log (evidence for the steward)
 //   sdlc-integrator.lock/               one integrator per repository
@@ -29,7 +29,7 @@ export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
 export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
 
 export const DEFAULT_CONFIG = {
-  caps: { planner: 1, strategyReviewer: 1, implementer: 2, reviewer: 1, integrator: 1 },
+  caps: { planner: 1, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integrator: 1 },
   planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
   advisor: 'fable',
   stewardEvery: 5,

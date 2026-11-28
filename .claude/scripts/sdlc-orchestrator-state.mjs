@@ -23,25 +23,42 @@
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
-//   clear    --work-item <ID> --key <planning|handoff|needs-user|all>
+//   clear    --work-item <ID> --key <planning|handoff|scope|needs-user|all>
+//
+//   scope-request --work-item <ID> --task <taskUid> --path <p> [--path <p> ...] --reason <text> --by <agent>
+//                 [--primary <branch>]
+//            Ask to add paths to the ownedPaths of an implementation or rework task. Give every path the
+//            work needs in one request. The deterministic checks run first (paths are repository-relative
+//            files or directories, not already owned, not under a non-goal's forbiddenFileWrites); any
+//            failure refuses the whole request with exit 3. Paths that other planned or active work items
+//            also own are recorded as overlaps for the reviewer. An open request is refused with exit 2.
+//            An accepted request sends the item to scope-request-review.
+//   scope-check   --work-item <ID> [--primary <branch>]               Re-run the deterministic checks of the open request.
+//                                                  Exit 3 when any check fails.
+//   scope-resolve --work-item <ID> --decision <approved|rejected> --by <agent> [--reason <text>]
+//            Close the open request. approved returns the item to its implementer (stage resume);
+//            rejected (reason required) sends it to needs-user.
 //
 //   event --type <name> [--work-item <ID>] [--agent <name>] [--detail <text>]   Append to the event log.
 //   steward-baseline                      Record this repository's completed work items as already reviewed,
 //                                         only if it has no baseline yet (used by scripts/launch.mjs).
 //
-// Exit codes: 0 done; 1 usage or state error; 2 lock or claim is held by someone else; 3 overlap found.
+// Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
+// 3 overlap found or scope request refused.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { classifyRepository, planningOverlap } from './sdlc-dispatch-preview.mjs';
+import { classifyRepository, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import {
   acquireLock, claimPath, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner, logEvent,
-  readJsonFile, readStewardState, releaseLock, repositoryRoot, stateDirectory, STEWARD_STATE_FILE, updateItemState,
+  readItemState, readJsonFile, readStewardState, releaseLock, repositoryRoot, stateDirectory, STEWARD_STATE_FILE, updateItemState,
   writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested'];
+const SCOPE_DECISIONS = ['approved', 'rejected'];
+const REPEATABLE = new Set(['path']);
 
 class UsageError extends Error {}
 
@@ -52,7 +69,9 @@ function parse(argv) {
     if (!token.startsWith('--')) throw new UsageError(`unexpected argument "${token}"`);
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new UsageError(`option ${token} needs a value`);
-    options[token.slice(2)] = value;
+    const name = token.slice(2);
+    if (REPEATABLE.has(name)) (options[name] ??= []).push(value);
+    else options[name] = value;
     index += 1;
   }
   return options;
@@ -207,7 +226,7 @@ const commands = {
   clear(root, options) {
     const id = workItem(options);
     const key = required(options, 'key');
-    const keys = { planning: ['planning'], handoff: ['handoff'], 'needs-user': ['needsUser'], all: null };
+    const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], 'needs-user': ['needsUser'], all: null };
     if (!(key in keys)) throw new UsageError(`--key must be one of ${Object.keys(keys).join(', ')}`);
     const state = updateItemState(root, id, (current) => {
       if (keys[key] === null) return {};
@@ -218,6 +237,65 @@ const commands = {
     if (key === 'handoff' || key === 'all') rmSync(join(stateDirectory(root), 'handoffs', `${id}.md`), { force: true });
     logEvent(root, { type: 'clear', workItemId: id, key });
     print({ cleared: key, state, path: itemStatePath(root, id) });
+  },
+
+  'scope-request'(root, options) {
+    const id = workItem(options);
+    const task = required(options, 'task');
+    const reason = required(options, 'reason');
+    const by = required(options, 'by');
+    const paths = options.path ?? [];
+    if (paths.length === 0) throw new UsageError('missing --path; give every path the work needs, each with its own --path');
+    const open = readItemState(root, id).scopeRequest;
+    if (open?.status === 'requested') {
+      print({ requested: false, reason: 'a scope request is already open for this work item; wait for its review', open });
+      return 2;
+    }
+    const primary = options.primary ?? classifyRepository(root).primaryBranch;
+    const check = scopeRequestCheck(root, primary, id, task, paths);
+    if (check.problems.length > 0) {
+      logEvent(root, { type: 'scope-request-refused', workItemId: id, task, paths, by, problems: check.problems });
+      print({ requested: false, problems: check.problems, overlaps: check.overlaps });
+      return 3;
+    }
+    const scopeRequest = {
+      status: 'requested', task, taskPath: check.taskPath, branch: check.branch, paths: check.paths, overlaps: check.overlaps, reason, by,
+      at: new Date().toISOString(),
+    };
+    updateItemState(root, id, (current) => ({ ...current, scopeRequest }));
+    logEvent(root, { type: 'scope-request', workItemId: id, ...scopeRequest });
+    print({ requested: true, scopeRequest });
+    return 0;
+  },
+
+  'scope-check'(root, options) {
+    const id = workItem(options);
+    const open = readItemState(root, id).scopeRequest;
+    if (open?.status !== 'requested') throw new UsageError(`${id} has no open scope request`);
+    const check = scopeRequestCheck(root, options.primary ?? classifyRepository(root).primaryBranch, id, open.task, open.paths);
+    print({ request: open, problems: check.problems, overlaps: check.overlaps });
+    return check.problems.length > 0 ? 3 : 0;
+  },
+
+  'scope-resolve'(root, options) {
+    const id = workItem(options);
+    const decision = required(options, 'decision');
+    if (!SCOPE_DECISIONS.includes(decision)) throw new UsageError(`--decision must be one of ${SCOPE_DECISIONS.join(', ')}`);
+    const by = required(options, 'by');
+    if (decision === 'rejected') required(options, 'reason');
+    const open = readItemState(root, id).scopeRequest;
+    if (open?.status !== 'requested') throw new UsageError(`${id} has no open scope request`);
+    const resolution = { decision, by, ...(options.reason ? { reason: options.reason } : {}), at: new Date().toISOString() };
+    updateItemState(root, id, (current) => {
+      const next = { ...current };
+      delete next.scopeRequest;
+      if (decision === 'rejected') {
+        next.needsUser = { by, reason: `scope request for ${open.paths.join(', ')} rejected: ${options.reason}`, at: resolution.at };
+      }
+      return next;
+    });
+    logEvent(root, { type: 'scope-resolve', workItemId: id, task: open.task, paths: open.paths, ...resolution });
+    print({ resolved: true, request: open, ...resolution });
   },
 
   event(root, options) {

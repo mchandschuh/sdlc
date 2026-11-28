@@ -20,6 +20,7 @@ const EXPECTED_AGENTS = [
   'sdlc-integrator',
   'sdlc-planner',
   'sdlc-reviewer',
+  'sdlc-scope-request-reviewer',
   'sdlc-steward',
   'sdlc-strategy-reviewer',
 ];
@@ -183,7 +184,7 @@ describe('sdlc agent definitions', () => {
 describe('sdlc agent guard', () => {
   it('blocks pushing, hook bypass, stash, and tag creation for every role', async () => {
     const { main } = await fixtureRepository();
-    for (const role of ['read-only', 'planner', 'implementer', 'reviewer', 'integrator', 'steward']) {
+    for (const role of ['read-only', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward']) {
       for (const command of ['git push origin master', 'git commit --no-verify -m x', 'git stash', 'git tag v1.0.0']) {
         const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
         expect(result.status, `${role}: ${command}`).toBe(2);
@@ -261,6 +262,29 @@ describe('sdlc agent guard', () => {
       expect(intoMaster.status, `${role} merge into master`).toBe(2);
       const fromMaster = await runGuard(role, { tool_name: 'Bash', tool_input: { command: 'git merge --ff-only master' }, cwd: worktree });
       expect(fromMaster.status, `${role} merge master into branch`).toBe(0);
+    }
+  });
+
+  it('limits the scope-request reviewer to committing its work item\'s task records on the context branch', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0001-planning', planning]);
+    const items = (root: string, ...path: string[]) => join(root, '.docs', 'work-items', ...path);
+    const write = (path: string, cwd = worktree) => runGuard('scope-request-reviewer', { tool_name: 'Edit', tool_input: { file_path: path }, cwd });
+    expect((await write(items(worktree, 'WI-0001', 'steps', 'WI-0001-20000000-implementation.yaml'))).status, 'own task record').toBe(0);
+    expect((await write(items(worktree, 'WI-0001', 'work-item.json'))).status, 'work-item.json').toBe(2);
+    expect((await write(items(worktree, 'WI-0002', 'steps', 'WI-0002-20000000-implementation.yaml'))).status, 'another work item').toBe(2);
+    expect((await write(join(worktree, 'src', 'a.ts'))).status, 'source file').toBe(2);
+    expect((await write(join(worktree, 'tests', 'a.test.ts'))).status, 'test file').toBe(2);
+    expect((await write(items(main, 'WI-0001', 'steps', 'WI-0001-20000000-implementation.yaml'), main)).status, 'main checkout').toBe(2);
+    expect((await write(items(planning, 'WI-0001', 'steps', 'WI-0001-20000000-implementation.yaml'), planning)).status, 'planning branch').toBe(2);
+    const bash = (command: string, cwd = worktree) => runGuard('scope-request-reviewer', { tool_name: 'Bash', tool_input: { command }, cwd });
+    expect((await bash('git add -- .docs/work-items/WI-0001/steps/x.yaml && git commit -m scope')).status, 'commit on context branch').toBe(0);
+    expect((await bash('git log --oneline && git status --short')).status, 'read-only git').toBe(0);
+    expect((await bash('git commit -m scope', main)).status, 'commit in main checkout').toBe(2);
+    expect((await bash('git commit -m scope', planning)).status, 'commit on planning branch').toBe(2);
+    for (const command of ['git merge master', 'git rebase master', 'git reset --hard HEAD~1', 'git switch master', 'git checkout -- src/a.ts', 'sdlc work-item start --work-item WI-0001']) {
+      expect((await bash(command)).status, command).toBe(2);
     }
   });
 
