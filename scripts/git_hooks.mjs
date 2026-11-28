@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
@@ -38,6 +38,9 @@ export const ALL_GIT_HOOKS = [
 const WORK_ITEM_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)(?:\/|$)/u;
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
 const TASK_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/steps\/[^/]+\.(?:ya?ml|json)$/u;
+const WORK_ITEM_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/work-item\.json$/u;
+// The level-one heading rule of requestDocumentTitle in src/core/discovery.ts; keep the two in step.
+const REQUEST_DOCUMENT_TITLE = /^#\s+(.+?)\s*$/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
 const ZERO_SHA = '0'.repeat(40);
 
@@ -93,6 +96,8 @@ export function preCommit() {
     return 1;
   }
   const planningWorkItem = PLANNING_BRANCH.exec(current ?? '')?.[1];
+  const requestOnly = classifyRequestOnlyWorkItems(root, workItems);
+  if (requestOnly === null) return 1;
   const taskProcessing = new Map();
   for (const entry of entries) {
     // Planning revises its own task records on its planning branch before the work item is started.
@@ -103,7 +108,13 @@ export function preCommit() {
     if (match?.[1]) taskProcessing.set(match[1], true);
   }
   for (const workItemId of taskProcessing.keys()) {
-    const workItem = JSON.parse(readFileSync(resolve(root, `.docs/work-items/${workItemId}/work-item.json`), 'utf8'));
+    if (requestOnly.has(workItemId)) continue;
+    const workItemPath = `.docs/work-items/${workItemId}/work-item.json`;
+    if (!existsSync(resolve(root, workItemPath))) {
+      console.error(`Task processing for ${workItemId} is staged, but ${workItemPath} does not exist. Qualify the work item or unstage its task records. Commit blocked.`);
+      return 1;
+    }
+    const workItem = JSON.parse(readFileSync(resolve(root, workItemPath), 'utf8'));
     const expected = workItem.context?.branch?.name;
     if (current !== expected) {
       console.error(`Task processing for ${workItemId} is staged on ${current || 'detached HEAD'}, but must be committed on ${expected}. Switch branches and retry.`);
@@ -113,7 +124,7 @@ export function preCommit() {
   // The sdlc CLI ships beside this dispatcher; repository data stays rooted at the consumer root.
   const cliPath = resolve(import.meta.dirname, '..', 'bin/cli.js');
   let status = 0;
-  for (const workItemId of workItems) {
+  for (const workItemId of workItems.filter((id) => !requestOnly.has(id))) {
     const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
       cwd: root,
       encoding: 'utf8',
@@ -271,6 +282,51 @@ function stagedWorkItems(root) {
     if (match?.[1]) ids.add(match[1]);
   }
   return [...ids].sort();
+}
+
+/**
+ * WI-0049: classify the staged work items from the index before any validation runs. A staged deletion of a
+ * work-item.json blocks the commit, whatever the worktree holds. A work item is request-only when the index lists
+ * exactly its work-item-request.md under its directory; its request must start with a level-one heading (the
+ * discovery rule), and it is then exempt from work-item validate and the task-processing branch check, because
+ * there is no work-item.json to validate. Returns the request-only IDs, or null after printing why the commit is
+ * blocked.
+ */
+function classifyRequestOnlyWorkItems(root, workItemIds) {
+  const deletedRecords = gitOutput(root, ['diff', '--cached', '--name-only', '--diff-filter=D', '--no-renames', '-z'])
+    .split('\0')
+    .filter((path) => WORK_ITEM_RECORD_PATH.test(path));
+  if (deletedRecords.length > 0) {
+    for (const path of deletedRecords) {
+      console.error(`Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified. Restore it with git restore --staged --worktree -- ${path}. Commit blocked.`);
+    }
+    return null;
+  }
+  const requestOnly = new Set();
+  const invalidRequests = [];
+  for (const workItemId of workItemIds) {
+    const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
+    const indexed = gitOutput(root, ['ls-files', '-z', '--', `.docs/work-items/${workItemId}/`]).split('\0').filter(Boolean);
+    if (indexed.length !== 1 || indexed[0] !== requestPath) continue;
+    const firstLine = gitOutput(root, ['show', `:${requestPath}`]).split(/\r?\n/u, 1)[0] ?? '';
+    if (!REQUEST_DOCUMENT_TITLE.exec(firstLine)?.[1]) invalidRequests.push(requestPath);
+    requestOnly.add(workItemId);
+  }
+  if (invalidRequests.length > 0) {
+    for (const path of invalidRequests) {
+      console.error(`Invalid work-item request document: ${path} must start with a level-one heading such as "# Title". Commit blocked.`);
+    }
+    return null;
+  }
+  for (const workItemId of requestOnly) {
+    console.log(`${workItemId} is request-only (only .docs/work-items/${workItemId}/work-item-request.md is in the index); skipping work-item validation.`);
+  }
+  return requestOnly;
+}
+
+/** Raw git output, untrimmed, so blob content and NUL-separated lists keep their exact bytes. */
+function gitOutput(repositoryRoot, args) {
+  return execFileSync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' });
 }
 
 function stagedEntries(root) {
