@@ -153,6 +153,16 @@ task:
         ref: WI-0050#work-item.json#acceptance-criterion/WI-0050_REQ_005_AC_003
         purpose: Trace WI-0050_REQ_005_AC_003.
         required: true
+      - id: WI-0050-10000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0050#work-item.json#requirement/WI-0050_REQ_006
+        purpose: Added during implementation; the agent definitions cite the removed collection-list commands and must cite their data equivalents instead.
+        required: true
+      - id: WI-0050-10000000_INPUT-AC-014
+        kind: acceptanceCriterion
+        ref: WI-0050#work-item.json#acceptance-criterion/WI-0050_REQ_006_AC_001
+        purpose: Trace WI-0050_REQ_006_AC_001.
+        required: true
       - id: WI-0050-10000000_INPUT-DESIGN-001
         kind: design
         ref: WI-0050#work-item.json#requirement/WI-0050_REQ_004
@@ -267,6 +277,18 @@ task:
         inputRefs:
           - WI-0050-10000000_INPUT-AC-013
         required: true
+      - id: REQ-006
+        kind: requirement
+        statement: The sdlc agent definitions in .claude/agents/ must not cite the removed collection-list commands; each citation is replaced by its `data` equivalent.
+        inputRefs:
+          - WI-0050-10000000_INPUT-REQ-006
+        required: true
+      - id: REQ-006-AC-001
+        kind: acceptanceCriterion
+        statement: No file under .claude/agents/ cites a collection-list command, `sdlc task data` and `sdlc work-item data` are not in the planned-command list of tests/agent-definitions.test.ts, and that test file passes.
+        inputRefs:
+          - WI-0050-10000000_INPUT-AC-014
+        required: true
     invariants:
       - id: WI-0050-10000000_INV-001
         statement: A removed collection invocation never runs a handler, prints data, or mutates the repository; it fails exactly like an invocation that was never registered.
@@ -284,6 +306,11 @@ task:
         inputRefs:
           - WI-0050-10000000_INPUT-REQ-003
           - WI-0050-10000000_INPUT-REQ-005
+        required: true
+      - id: WI-0050-10000000_INV-004
+        statement: No agent definition directs an agent to a command that this build does not register.
+        inputRefs:
+          - WI-0050-10000000_INPUT-REQ-006
         required: true
     objectives:
       - id: WI-0050-10000000_OBJ-001
@@ -353,6 +380,16 @@ task:
           - REQ-005-AC-003
         invariantRefs:
           - WI-0050-10000000_INV-003
+      - id: WI-0050-10000000_OBJ-006
+        statement: The agent definitions cite the data commands instead of the removed collection-list commands.
+        inputRefs:
+          - WI-0050-10000000_INPUT-REQ-006
+          - WI-0050-10000000_INPUT-AC-014
+        requirementRefs:
+          - REQ-006
+          - REQ-006-AC-001
+        invariantRefs:
+          - WI-0050-10000000_INV-004
     nonGoals:
       - Do not test or claim changes to the WI-0045 data commands, their selector, or their `--json` envelope; assert only on the selected values they print.
       - Do not test or claim a deprecated alias, forwarding command, or new parameterized registration mechanism.
@@ -635,6 +672,25 @@ task:
           - FIX-SOURCE-TREE
         limitations:
           - Local gates do not establish remote publication or production readiness.
+      - id: WI-0050-10000000_TC-AGENT-DEFINITIONS
+        title: Cite no removed collection-list command in the agent definitions
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: WI-0050_REQ_006 was added to the work item after the strategy was defined. Negative static check that no agent definition cites a removed `<collection> list` command, with a positive scanner control, and that the data commands are no longer listed as planned commands."
+        procedure:
+          executionMode: executable
+          target: .claude/agents/*.md and the PLANNED_COMMANDS list in tests/agent-definitions.test.ts (repository files, not work-item data)
+          steps:
+            - Read every .md file under .claude/agents/ and collect each inline-code span that starts with `sdlc work-item <name> list` or `sdlc task <name> list`, where name is a non-empty lowercase token, so `sdlc work-item list` and `sdlc task list` do not match.
+            - Run the same scanner over a planted text containing `sdlc task test-case list` and `sdlc work-item acceptance-criterion list` and check that both are reported.
+            - Read tests/agent-definitions.test.ts, extract the PLANNED_COMMANDS set literal, and check that it contains neither `sdlc task data` nor `sdlc work-item data`.
+        expectedOutcome: No agent definition cites a collection-list command, the planted text is reported, and the planned-command list names neither data command.
+        passCriteria: The repository citation list is empty, the planted citation list has exactly the two planted commands, and neither data command is in the extracted planned-command list.
+        evidenceTier: static
+        fixtureRefs:
+          - FIX-SOURCE-TREE
+        limitations:
+          - That tests/agent-definitions.test.ts passes, so every cited command is registered or planned, is proven by the complete test run recorded under TC-QUALITY-GATES.
     fixtures:
       - id: FIX-SOURCE-TREE
         name: repository-source-tree
@@ -742,6 +798,18 @@ task:
           - WI-0050-10000000_TC-TEST-INVENTORY
           - WI-0050-10000000_TC-QUALITY-GATES
         rationale: These cases prove remaining commands work, the test removal is bounded with WI-0058 coverage intact, and the gates pass.
+      - id: COV-006
+        requirementRefs:
+          - REQ-006
+          - REQ-006-AC-001
+        invariantRefs:
+          - WI-0050-10000000_INV-004
+        objectiveRefs:
+          - WI-0050-10000000_OBJ-006
+        testCaseRefs:
+          - WI-0050-10000000_TC-AGENT-DEFINITIONS
+          - WI-0050-10000000_TC-QUALITY-GATES
+        rationale: Added during implementation for WI-0050_REQ_006. The static case proves no agent definition cites a removed command and the planned-command list omits the data commands; the complete test run proves tests/agent-definitions.test.ts passes.
     minimumRequiredTestCaseRefs:
       - WI-0050-10000000_TC-MODULE-FILES-REMOVED
       - WI-0050-10000000_TC-NO-IMPORTERS
@@ -757,6 +825,7 @@ task:
       - WI-0050-10000000_TC-COMMAND-REGRESSION
       - WI-0050-10000000_TC-TEST-INVENTORY
       - WI-0050-10000000_TC-QUALITY-GATES
+      - WI-0050-10000000_TC-AGENT-DEFINITIONS
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.

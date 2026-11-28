@@ -122,19 +122,38 @@ The current command registry exposes these families:
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
-| `work-item <collection> list` | Read a registered work-item collection such as requirements or acceptance criteria. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
 | `task next` | Select the first non-complete task whose explicit dependencies are complete. |
 | `task validate` | Validate one canonical task identifier and its selected payload. |
 | `task data` | Read-only: print the value at an exact `--path` below one task's `intent` or `result`. |
-| `task <collection> list` | Read a registered task collection with optional kind/phase filters. |
 | `ref validate` | Check one reference against the recursively discovered reference schemas. |
 | `ref resolve` | Resolve any sdlc reference to its definition, the object it points to; `--depth` expands discovered references. Not a search tool. |
 | `ref migrate-task-local-up` | Mutating migration under one path or work-item scope; inspect the report before committing. |
 | `ref migrate-work-item-up` | Mutating migration for one complete work-item directory. |
 | `repository info` | Find the nearest Git repository from a supplied path. |
 | `stat` | Inspect one repository-tracked file and its object metadata. |
+
+The former `work-item <collection> list` and `task <collection> list` commands
+were removed. Read the same arrays with the data commands:
+
+- Work-item collections: `work-item data --work-item <id> --path <path>`, for
+  example `/requirements/items`, `/scope`, or `/nonGoals`.
+- Task-payload collections: `task data --task <task-id> --path <path>`, where the
+  path starts at the task object's `intent` or `result` (the former `/task`
+  prefix is dropped), for example `/result/testCases`, `/result/coverage`, or
+  `/result/implementation/testImplementations`.
+- Parent and filter selections have no flag: read the parent array and select
+  client-side. For `acceptance-criterion --requirement <id>`, read
+  `/requirements/items` and take that requirement's `acceptanceCriteria`, or run
+  `ref resolve --ref <requirement-id> --json`. For the test-strategy
+  `requirement --kind <kind>`, read `/intent/requirements` and keep the items of
+  that `kind`. For the delivery `artifact --phase intent|result`, read
+  `/intent/artifacts` or `/result/artifacts`.
+- Task-envelope collections are outside `task data`: use
+  `ref resolve --ref <task-id> --json` and read `resolution.data.dependsOn` or
+  `resolution.data.governance.validationProcedures`; `task linearize` also
+  reports each task's `dependsOn`.
 
 Use `--json` where the command supports it when output will be consumed by an
 agent or script. Do not parse human summaries as an API. A non-zero exit code is

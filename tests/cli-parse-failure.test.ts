@@ -136,7 +136,6 @@ const SYNTHETIC_COMMANDS = {
   'solo.command.js': 'solo',
   'alpha/run.command.js': 'alpha run',
   'beta/one-two.command.js': 'beta one two',
-  'gamma/list.command.js': 'gamma <item> list',
 } as const;
 
 /** FIX-SYNTHETIC-COMMANDS: one command per runner registration path, each recording its invocations. */
@@ -181,7 +180,6 @@ const SHAPES: ReadonlyArray<readonly [string, readonly string[], number]> = [
   ['root command', ['solo'], 1],
   ['flat group child', ['alpha', 'run'], 1],
   ['nested group node', ['beta', 'one', 'two'], 1],
-  ['parameterized command', ['gamma', 'x', 'list'], 2],
 ];
 
 describe('runner handler registration paths', () => {
@@ -429,8 +427,6 @@ describe('exit codes, unknown subcommands, help, and version', () => {
       const result = await run(args, root);
       expect([args.join(' '), result.code, result.stderr[0]]).toEqual([args.join(' '), code, firstLine]);
     }
-    const parameterized = await runSynthetic(await syntheticCommands(), ['gamma', 'x', 'list', '--name', 'n', '--bogus']);
-    expect([parameterized.code, parameterized.stderr[0]]).toEqual([2, 'Unknown argument: bogus']);
   });
 
   // SDLC-TEST-CASE: WI-0058-10000000_TC-HELP-AND-VERSION
