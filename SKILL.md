@@ -225,8 +225,13 @@ reference findings, branch findings, and task/dependency findings before the
 planning commit. A request-only directory is valid intake state for discovery,
 but `work-item validate` requires a complete `work-item.json`.
 
-Commit the qualified work-item record on the declared merge target before starting
-the processing branch. Stage only the work-item planning paths and inspect:
+Commit the qualified work-item record on the declared merge target, or on the
+work item's planning branch `<id>-planning`, before starting the processing
+branch. The planning branch exists so planning can be reviewed before it reaches
+the merge target. The pre-commit hook allows a commit there only if every staged
+path, including both sides of a rename, is inside `.docs/work-items/<id>/`. Task
+records inside that directory may be revised there, which the context-branch
+rule otherwise forbids. Stage only the work-item planning paths and inspect:
 
 ```bash
 git status --short
@@ -242,8 +247,10 @@ The branch policy is part of the work-item contract:
 - `mergeTarget.branch` must be exactly `main` or `master`;
 - if a remote exists, the target must be available on a configured remote;
 - without a remote, the target must exist locally;
-- the current branch must be the merge target for planning/merge work or the
-  declared context branch for processing; and
+- the current branch must be the merge target or `<id>-planning` for
+  planning/merge work, or the declared context branch for processing;
+- `context.branch.name` must not be `<id>-planning`, which is reserved for
+  planning; and
 - detached HEAD and unrelated branches are invalid processing contexts.
 
 After the planning commit and with a clean worktree, run from the merge target:
@@ -575,7 +582,9 @@ The important active handlers are:
 
 - **pre-commit** discovers staged work-item paths, validates affected work items,
   and rejects staged changes to existing task-processing records when the current
-  branch is not the selected work item's context branch. When a task record or a
+  branch is not the selected work item's context branch. On an `<id>-planning`
+  branch, it rejects any staged path outside `.docs/work-items/<id>/` and allows
+  that work item's own task records to be revised. When a task record or a
   line containing `SDLC-TEST-CASE:` is staged, it also runs
   `sdlc hook precommit testCase` (the test-case trace rules in section 6) and
   blocks the commit on findings. Read the emitted report and switch/repair the

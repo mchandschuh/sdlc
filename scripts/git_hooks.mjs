@@ -36,6 +36,7 @@ export const ALL_GIT_HOOKS = [
 ];
 
 const WORK_ITEM_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)(?:\/|$)/u;
+const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
 const TASK_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/steps\/[^/]+\.(?:ya?ml|json)$/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
 const ZERO_SHA = '0'.repeat(40);
@@ -69,17 +70,38 @@ export function postCommit() { return 0; }
 export function preRebase() { return 0; }
 export function postCheckout() { return 0; }
 
+/**
+ * On an <ID>-planning branch, every staged path (both sides of a rename or copy) must lie inside
+ * .docs/work-items/<ID>/. Returns the offending paths, or undefined when the branch is not a planning branch.
+ */
+export function planningBranchViolations(branch, entries) {
+  const workItemId = PLANNING_BRANCH.exec(branch ?? '')?.[1];
+  if (!workItemId) return undefined;
+  const prefix = `.docs/work-items/${workItemId}/`;
+  return entries.flatMap((entry) => entry.paths).filter((path) => !path.startsWith(prefix));
+}
+
 export function preCommit() {
   const root = repositoryRoot();
   const workItems = stagedWorkItems(root);
+  const current = currentBranch(root);
+  const entries = stagedEntries(root);
+  const outsidePlanning = planningBranchViolations(current, entries);
+  if (outsidePlanning?.length) {
+    const workItemId = PLANNING_BRANCH.exec(current)[1];
+    console.error(`${current} is a planning branch: commits there may only change files under .docs/work-items/${workItemId}/. Unstage these paths and retry:\n${outsidePlanning.map((path) => `  ${path}`).join('\n')}`);
+    return 1;
+  }
+  const planningWorkItem = PLANNING_BRANCH.exec(current ?? '')?.[1];
   const taskProcessing = new Map();
-  for (const entry of stagedEntries(root)) {
+  for (const entry of entries) {
+    // Planning revises its own task records on its planning branch before the work item is started.
+    if (planningWorkItem && entry.path.startsWith(`.docs/work-items/${planningWorkItem}/`)) continue;
     if (!/^[AMDR]/u.test(entry.status) || !/\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)\/steps\/.*\.(?:yaml|yml|json)$/u.test(entry.path)) continue;
     if (entry.status.startsWith('A')) continue;
     const match = /\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)\/steps\//u.exec(entry.path);
     if (match?.[1]) taskProcessing.set(match[1], true);
   }
-  const current = currentBranch(root);
   for (const workItemId of taskProcessing.keys()) {
     const workItem = JSON.parse(readFileSync(resolve(root, `.docs/work-items/${workItemId}/work-item.json`), 'utf8'));
     const expected = workItem.context?.branch?.name;
@@ -255,8 +277,13 @@ function stagedEntries(root) {
   const output = git(root, ['diff', '--cached', '--name-status', '-z']);
   const parts = output.split('\0').filter(Boolean);
   const entries = [];
-  for (let index = 0; index < parts.length; index += 2) {
-    entries.push({ status: parts[index] ?? '', path: parts[index + 1] ?? '' });
+  // Renames and copies (R<score>, C<score>) list the source and then the destination path.
+  for (let index = 0; index < parts.length;) {
+    const status = parts[index] ?? '';
+    const count = /^[RC]/u.test(status) ? 2 : 1;
+    const paths = parts.slice(index + 1, index + 1 + count);
+    entries.push({ status, path: paths.at(-1) ?? '', paths });
+    index += 1 + count;
   }
   return entries;
 }
