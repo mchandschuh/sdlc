@@ -1,0 +1,48 @@
+{
+  "workItemId": "WI-0062",
+  "round": 3,
+  "commit": "f6d264c7ceb9760305b82e27c6f159731a388409",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-22",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-NO-SOURCE-CHANGE category (d) (WI-0062_REQ_005_AC_001)",
+      "problem": "This revision added category (d). It accepts a commit in the filing range whose subject names no work item, which is attributed to the user or to another actor that commits without the main-checkout lock, and which changes nothing under .docs/work-items/WI-0062/ or a filed directory. (d) allows paths under tests/, src/, scripts/, and the other forbiddenFileWrites. The agent guard (.claude/hooks/sdlc-agent-guard.mjs) blocks an implementer from merging into master but not from committing on it. A stray implementer commit on master, such as `perf(tests): reuse fixture repository` touching tests/, therefore passes the case once the Filing record attributes it to the user. The case's limitation states this, and no Git-visible fact separates the two authors. Same class as SR-16.",
+      "fix": "Keep (d), and make every (d) commit that touches a forbiddenFileWrites path of the no-performance-fixes non-goal visible. Add to the TC-NO-SOURCE-CHANGE pass criteria: the Filing record lists each such commit with its paths under an explicit 'attributed to the user, unverifiable' note. Add to review CRIT-005: the reviewer reports each such commit as a finding for the user to confirm, not as a pass."
+    },
+    {
+      "id": "SR-23",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0062-20000000 steps 7-8, FIX-MASTER-STATE (main-checkout lock hold time)",
+      "problem": "The implementation holds the main-checkout lock through several steps: the pre-filing list, reading the open requests at the pre-filing tip, the coverage decisions, writing every request (including the ownedPaths overlap for Scope limits), and every filing. The lock is designed as a short mutex. Implementers and the integrator give up after 10 x 20 s (sdlc-implementer.md step 2a, sdlc-integrator.md preconditions). After 15 minutes the dispatcher marks the lock stale and needs-user (.claude/scripts/sdlc-dispatch-preview.mjs, MAIN_CHECKOUT_LOCK_MAX_AGE_MS). If the user then breaks the lock, an integrator merge can land between the recorded tips. That merge's branch commits fit none of (b), (c), and (d), so TC-NO-SOURCE-CHANGE fails permanently on a correct implementation. Filing under the lock dates from the round-1 fix, so this is advisory.",
+      "fix": "In implementation steps 7-8, do the coverage decision, the request files, and the Scope-limits ownedPaths overlap before taking the lock, using a master tip read just before. Under the lock, do only this: record the pre-filing tip; take the pre-filing list; re-check only the commits between the earlier tip and the pre-filing tip, redoing the preparation if any of them touches a grouping's files or an overlapping work item; file; record the post-filing tip and range log; release. State the target of holding the lock for well under 15 minutes."
+    },
+    {
+      "id": "SR-24",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-MEASUREMENT-RUNS (retained report paths and digests, WI-0062_REQ_001_AC_001)",
+      "problem": "This revision added retained report paths and sha256 digests to REQ_001_AC_001. The pass criteria check 'every retained report and timing file still present has the recorded sha256', and the failure list names 'digest mismatch'. A run with no recorded path or digest is not named as a failure. Step 1 cannot run without the paths, so the gap is narrow.",
+      "fix": "Add to the pass criteria: every run records the absolute path and sha256 of its JSON report and its per-file timing file, and test-timings.json records the measurement log path and digest. Add 'a missing report path or digest' to the failure list."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-22", "SR-24"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-23"]
+  },
+  "unverified": [
+    "I did not run the suite, the measurement command with the temporary reporters, or the ps-based sampler. I confirmed from source only: vitest 2.1.9 titles its main process `node (vitest)` (cac chunk) and its workers `node (vitest <id>)` (dist/worker.js setProcessTitle); a file task's result.duration spans its beforeAll and afterAll hooks; and setupDuration and collectDuration are set during collection (node_modules/@vitest/runner/dist/index.js lines 846-869 and 1170-1235).",
+    "I did not check that `git status --porcelain` in a fresh context worktree stays empty after a full `npm run test` run, as opposed to after `yarn build`, which the planner checked. The main checkout's status was clean at review time, and the WI-0080 request places the hook tests' temporary repositories under the system temporary directory.",
+    "I checked the `work-item new` options (--title, --request, --repository-root, --json) in src/cli/commands/work-item/new.command.ts, not with `--help`: the agent guard blocks running `work-item new` for this role.",
+    "In the planning worktree, `work-item validate --work-item WI-0062 --repository-root <planning worktree> --json` reports valid: true: 4 objects, 49 references, 0 unresolved, 7 pending. I did not validate on master or on the context branch, which does not exist yet."
+  ]
+}

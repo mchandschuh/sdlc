@@ -1,0 +1,136 @@
+{
+  "workItemId": "WI-0062",
+  "round": 1,
+  "commit": "0b2c05b2fdd29a636e7f63406ab0e556ce3a1c42",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "WI-0062-10000000_TC-NO-SOURCE-CHANGE (WI-0062_REQ_005_AC_001)",
+      "problem": "The case runs `git diff --name-status <baseline>...WI-0062-test-suite-performance-review`, and work-item.json pins baseline to 6550b6e. That commit is already an ancestor of master and 10 commits behind it. `git diff --name-only 6550b6e master` lists paths outside .docs/work-items, among them .claude/agents/*.md, .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/*, .claude/sdlc-orchestrator.json, SKILL.md, scripts/git_hooks.mjs, scripts/launch.mjs, src/core/branch-validation.ts, and tests/*.test.ts. The context branch will be created from a master commit at or after that point, so the merge base of the three-dot diff is 6550b6e and the diff includes every change other work items landed on master. The pass criterion 'Every path in the branch diff starts with .docs/work-items/WI-0062/' therefore fails on a correct implementation. The acceptance criterion's own wording `<baseline>...<context branch>` has the same defect.",
+      "fix": "In TC-NO-SOURCE-CHANGE, replace the baseline diff with `git diff --name-status master...WI-0062-test-suite-performance-review`, which diffs from the merge base of master and the context branch. Run it on the context branch before integration, and state that the merge base is the master commit the branch starts from, or the master commit it was last rebased onto. Reword WI-0062_REQ_005_AC_001 in work-item.json the same way (`git diff --name-status <merge target>...<context branch>`) so that the criterion and the case agree. Do not compare against a fixed baseline commit."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0062_REQ_005_AC_001 / WI-0062_REQ_004_AC_003 (WI-0062-10000000_TC-NO-SOURCE-CHANGE, WI-0062-10000000_TC-NO-DUPLICATE-FILING)",
+      "problem": "Both cases start from the identifiers the report names and look up each one's creating commit. Neither enumerates master's history outward. Two violations would therefore pass. (a) A non-request commit added to master during the filing, such as a stray commit made in the main checkout, violates REQ_005_AC_001 ('every commit added to master by this work item's filing is a `work-item new` request commit'). TC-NO-SOURCE-CHANGE never looks at commits the report does not name, so it passes. (b) An orphan `work-item new` request whose body does not cite WI-0062, such as an abandoned or mistitled filing attempt, violates REQ_004_AC_003 ('no work item is filed that does not correspond to a grouping'). TC-NO-DUPLICATE-FILING finds orphans only when they cite WI-0062, so it also passes.",
+      "fix": "Have the implementation record master's tip (`git rev-parse master`) immediately before the first filing and immediately after the last filing, while it holds the main-checkout lock. In TC-NO-SOURCE-CHANGE, add the step `git log --format='%H %s' --name-status <before>..<after> master` with this pass criterion: the range contains exactly one commit per filed identifier the report names, each with subject `<id>: request: <title>` and the single name-status line `A .docs/work-items/<id>/work-item-request.md`, and no other commit. Any other commit in the range fails the case unless the implementation result attributes it to a different actor by its subject and work item. In TC-NO-DUPLICATE-FILING, replace 'no request ... cites WI-0062 without being linked' with 'every work-item-request.md added in <before>..<after> belongs to an identifier the report links to a grouping'."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0062-10000000_TC-FILED-ITEMS-EXIST, WI-0062-10000000_TC-NO-DUPLICATE-FILING, FIX-MASTER-STATE",
+      "problem": "`work-item list` has no --repository-root option. discoverWorkItems (src/core/discovery.ts) reads the .docs/work-items working tree of the directory the command runs in. The implementer and the reviewer work in the context worktree, and that worktree does not contain the requests `work-item new` commits to master. Run there, 'the identifier appears in `work-item list --json`' fails on a correct implementation, and the pre-filing list shows the context branch's view instead of master's. FIX-MASTER-STATE only says 'against the main repository', which does not fix the working directory.",
+      "fix": "In FIX-MASTER-STATE, TC-FILED-ITEMS-EXIST step 2, and implementation step 7, run `work-item list --json` with the main checkout as the working directory, with master checked out: `cd /home/michael/src/github/sdlc && node ./bin/cli.js work-item list --json`. Alternatively, replace the listing check with `git ls-tree -r --name-only master .docs/work-items/<id>/`, which the case already runs."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-MEASUREMENT-RUNS (WI-0062_REQ_001_AC_001, WI-0062_REQ_001_AC_003)",
+      "problem": "The pass criterion requires 'at least three runs'. The strategy objective OBJ-001 and implementation step 2 require three usable runs. Three recorded runs with one of them excluded pass the case while the medians come from two runs.",
+      "fix": "Change the criterion to 'at least three runs marked used (exit code 0, identical identity set) contribute to the medians; excluded runs are additional'."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-MEASUREMENT-RUNS (file durations), WI-0062_REQ_002_AC_001",
+      "problem": "The vitest 2.1.9 JSON reporter has no per-file duration field. It computes the file entry's startTime and endTime from the first test's start and the last test's start plus duration (node_modules/vitest/dist/chunks/index.DsZFoqi9.js, around line 4336). endTime minus startTime, the derivation in implementation step 3, therefore excludes module import, collection, and the setup time of the first suite's beforeAll. tests/work-item-list-filter.test.ts builds its fixture repository in beforeAll with a 120 s timeout. A file slow for that reason can fall below 3000 ms, and the case cannot detect it, because it compares only against 'the report's value', which carries the same omission.",
+      "fix": "State the per-file duration derivation in TC-MEASUREMENT-RUNS and add it to the limitations. Preferably measure a duration that includes hooks and collection: for example, a temporary reporter outside the repository that records File.result.duration plus collectDuration and setupDuration, or a per-file wall time from `npx vitest run <file>` for files whose beforeAll or import is non-trivial. Otherwise require the report to name the files with a significant beforeAll or module-level setup as possibly under-measured."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "FIX-SUITE-RUNS, FIX-RECOMPUTE, WI-0062-10000000_TC-MEASUREMENT-RUNS",
+      "problem": "The teardown deletes the vitest JSON reports, and the recompute script with them, once the implementation result records its comparison. The review task (CRIT-001) can then only read the implementer's recorded output, so it cannot repeat TC-MEASUREMENT-RUNS. The recorded sha256 digests do not help once the files are gone. The same author also writes both the condensation script and the recompute script, so a shared bug goes undetected.",
+      "fix": "Keep the reports in the system temporary directory until the review task is complete, and record their absolute paths and digests. Have the review recompute the values with its own script, not the implementer's. If the reports might not survive, say so in limitations and require the reviewer to rerun the case."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "WI-0062-10000000_TC-MEASUREMENT-RUNS (measured commit)",
+      "problem": "The case requires that the measured commit be 'on the context branch's history'. The filing commits put master ahead of the context branch, so the integrator always rebases it (sdlc-integrator.md, Gate step 1). If the implementer measures at a commit made on the context branch, such as the start commit or a later one, that SHA leaves every branch's history after the rebase. test-timings.json and the filed requests, whose Required behavior cites the baseline, would then point at an unreachable commit, which defeats the 'reproducible baseline' reason of REQ_001.",
+      "fix": "Require the measured commit to be the context branch's merge base with master: a master commit with identical test code, since WI-0062 changes only .docs. Add the pass criterion `git merge-base --is-ancestor <measured commit> master` exits 0."
+    },
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "FIX-MASTER-STATE, WI-0062-10000000_TC-FILED-REQUEST-CONTENT, WI-0062-10000000_TC-NO-DUPLICATE-FILING",
+      "problem": "These cases read the live repository's own .docs/work-items data 'at filing time': the ownedPaths of non-complete work items and the requests of open items. That is unavoidable for an operational review whose deliverable is that data, but master keeps moving, and a reviewer reading master later sees different statuses and ownedPaths.",
+      "fix": "Pin every 'at filing time' lookup to the parent of the creating commit, for example `git show <creating commit>^:.docs/work-items/<other>/...` or `git ls-tree -r <creating commit>^ .docs/work-items`, so that the check reads a fixed commit instead of the moving master tip."
+    },
+    {
+      "id": "SR-9",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0062-10000000_TC-QUALITY-GATES",
+      "problem": "Self-validation runs `git ls-remote --exit-code --heads <remote> refs/heads/master` (src/core/branch-validation.ts line 66) against origin, an ssh remote. The case therefore depends on the network and on ssh credentials. The case records this as a limitation, and WI-0062_REQ_005_AC_002 mandates the command, so this is noted, not required.",
+      "fix": "Keep the limitation. Add to it that an ls-remote failure (network or credentials) is an environment blocker to report as such, not a validation finding to repair."
+    },
+    {
+      "id": "SR-10",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "FIX-SUITE-RUNS",
+      "problem": "The setup requires 'no other test run in progress' but records nothing that shows it. The orchestrator runs up to two implementers at once (.claude/sdlc-orchestrator.json caps.implementer = 2), so another work item's suite can run concurrently and inflate the medians, and the strategy cannot detect that.",
+      "fix": "Record, per run in test-timings.json, the load average (os.loadavg()) at start and end and whether any other vitest process was running (for example `pgrep -fa vitest`). Exclude a run, with that reason, when another vitest process overlapped it."
+    },
+    {
+      "id": "SR-11",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0062-20000000 (implementation step 1)",
+      "problem": "Step 1 says 'Merge current master into the context branch first'. SKILL.md section 7, sdlc-implementer.md, and sdlc-integrator.md all say that a context branch is brought up to date by rebasing and never by merging the primary branch. Right after `work-item start`, the branch already starts at master's tip, so the step is unnecessary.",
+      "fix": "Drop step 1. Alternatively, reword it as 'if master moved after `work-item start` and the measured tests must include those changes, rebase the context branch onto master (sdlc-implementer.md, Keeping the branch up to date) before measuring'."
+    },
+    {
+      "id": "SR-12",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-FILED-REQUEST-CONTENT (WI-0062_REQ_004_AC_002)",
+      "problem": "The criterion 'Scope limits names the affected test and source files' gives no reference set to check against. A request that omits a member's test file, or the grouping's responsible file, is not clearly a failure.",
+      "fix": "Require Scope limits to name every test file of the grouping's members and the grouping's responsible file (and helper files). Any of those missing fails the case."
+    },
+    {
+      "id": "SR-13",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0062-10000000_TC-NO-DUPLICATE-FILING (WI-0062_REQ_004_AC_003)",
+      "problem": "The case checks only that the pre-filing `work-item list` output is recorded. Nothing shows that it was taken before the filings.",
+      "fix": "Add the pass criterion: the recorded pre-filing list contains none of the filed identifiers, and its highest identifier is lower than the lowest filed identifier."
+    },
+    {
+      "id": "SR-14",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-MEASUREMENT-RUNS, WI-0062-10000000_TC-RUN-EXCLUSION (test identity)",
+      "problem": "Test identity is the file path plus the full name. The vitest JSON fullName is ancestorTitles and the title joined with a space, so duplicate titles in one file, or different describe and test splits that join to the same text, collapse into one identity. Per-test entries and the 'identical identity set' comparison would then silently merge tests.",
+      "fix": "Add the pass criterion: within each run, the (file path, fullName) identities are unique. A duplicate either fails the case or is disambiguated by recording ancestorTitles and title, or the location, as part of the identity."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-4", "SR-5", "SR-12", "SR-14"],
+    "2": ["SR-2", "SR-13"],
+    "3": "pass",
+    "4": ["SR-3", "SR-11"],
+    "5": ["SR-1", "SR-7", "SR-8"],
+    "6": ["SR-1", "SR-3", "SR-6"],
+    "7": "pass",
+    "8": ["SR-9", "SR-10"]
+  },
+  "unverified": [
+    "`node ./bin/cli.js work-item validate --work-item WI-0062 --json` in the planning worktree reports valid: false only because of the branch policy (current branch WI-0062-planning is not allowed by the built dist). All 3 task records are valid, with 49 references, 0 unresolved, and 7 pending (the review task's refs to the planned implementation result). I did not validate on master or on the context branch, which does not exist yet.",
+    "I did not run the suite, so I did not check whether its current test identities contain duplicate (file, fullName) pairs (SR-14) or how much time beforeAll hooks and collection take (SR-5).",
+    "I did not exercise the `npm run test -- --reporter=default --reporter=json --outputFile.json=<path>` invocation. It is consistent with package.json (`vitest run`) and vitest 2.1.9 options, but I did not execute it.",
+    "I did not check the claim that WI-0068's request addresses machine-dependence rather than speed beyond its path existing; I did not read its content in depth."
+  ]
+}
