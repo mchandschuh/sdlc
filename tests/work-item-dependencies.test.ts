@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateWorkItem, type WorkItemValidationReport } from '../src/core/work-item-validation.js';
+import { storedWorkItemFixtures } from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
 const packageRoot = process.cwd();
@@ -22,7 +23,7 @@ async function git(repositoryRoot: string, args: readonly string[]): Promise<voi
 
 /**
  * FIX-DEPENDENCY-REPO: a temporary repository on master with qualified work items WI-0001, WI-0002, WI-0003,
- * and WI-0005 (minimal valid work-item v3 records cloned from WI-0055's own record) and request-only WI-0004.
+ * and WI-0005 (minimal valid work-item v3 records cloned from the stored WI-0055 fixture record) and request-only WI-0004.
  */
 async function createDependencyRepository(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependencies-'));
@@ -30,7 +31,7 @@ async function createDependencyRepository(): Promise<string> {
   await git(root, ['init', '--quiet', '--initial-branch=master']);
   await git(root, ['config', 'user.email', 'work-item-dependencies-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'work-item dependencies tests']);
-  const template = JSON.parse(await readFile(join(packageRoot, '.docs/work-items/WI-0055/work-item.json'), 'utf8')) as Record<string, any>;
+  const template = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, any>;
   delete template.dependsOn;
   for (const workItemId of QUALIFIED) {
     const record = structuredClone(template);
