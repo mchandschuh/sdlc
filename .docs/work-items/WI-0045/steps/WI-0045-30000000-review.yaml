@@ -4,7 +4,7 @@ taskUid: WI-0045-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0045-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review work-item and task data commands
 objective: Independently review the WI-0045 implementation against its requirements, non-goals, and completed test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -118,4 +118,159 @@ task:
         ref: .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1. The implementation meets every WI-0045 requirement and acceptance criterion, and no required finding is open. `work-item data` and `task data` take exactly one selector and one `--path`. They read only the selected work-item.json, or for a task that work item's work-item.json plus the one `<task-id>-*` step file. Task paths are evaluated against `envelope.task` and must start with /intent or /result. The selector is an own-property RFC 6901 reader that rejects unsafe, array, and scalar continuations and keeps present null distinct from missing. Each of the 20 executable test cases has one implementation entry and one marker, and its test passed in the reviewer's full run. The tests fail when their behavior breaks: the reviewer applied 12 mutations to a copy outside the worktree, and each failed its covering tests. The operational TC-QUALITY-GATES case was reproduced. Six lesser findings are recorded. FIND-003, a SKILL.md documentation follow-up, is worth filing, but the reviewer's `work-item new` call was denied by the session's permission classifier, so it is left for the dispatcher or the user."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Both handlers reject a repeated selector, `--path`, or `--repository-root` (the Array.isArray guard), a missing or empty selector or `--path`, and a malformed identifier. Each rejection exits 1 with the message on stderr and nothing on stdout. Identifiers are checked against `^[A-Z]{1,10}-[0-9]+$` and `^[A-Z]{1,10}-[0-9]+-[0-9]{8}$`, so lowercase ids, `../WI-1`, and a task id passed as a work-item id (or the reverse) are rejected before any file is read. loadWorkItem reads only `.docs/work-items/<id>/work-item.json` and reports a request-only work item as not qualified. loadTask reads that work-item.json for stepsPath and then parses only the single matching step file; discoverTasks is not used. readTaskData rejects a first segment other than intent or result before loading anything. In the mutation copy, removing that check failed TC-TASK-PATH-BOUNDARY and TC-READ-ONLY, and removing the duplicate-`--path` guard failed TC-PATH-OPTION-ERRORS. The tests for TC-WORK-ITEM-SUCCESS, TC-TASK-SUCCESS, TC-SCOPE-SELECTION, TC-TASK-PATH-BOUNDARY, TC-PATH-OPTION-ERRORS, and TC-MALFORMED-SELECTOR passed. Smoke runs of the built CLI against a temporary repository reproduced EXEC-003."
+        evidenceRefs:
+          - WI-0045-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0045-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "parseDataPath rejects these inputs before traversal: a non-string or empty path, a relative path, an empty segment, `~` not followed by 0 or 1, the segments `*`, `**`, `.`, and `..`, any segment containing `[ ] ? ( ) $ @ *`, and the decoded segments `__proto__`, `constructor`, and `prototype`. It decodes `~1` before `~0`. selectDataSegments follows only own properties (hasOwnProperty) of plain objects, returns a boundary finding naming the path at an array or scalar, and returns `{found: true, value}` for a present null. Mutations in the copy: decoding `~0` first failed TC-ESCAPED-PATH; using the `in` operator failed TC-UNSAFE-PATH (`/toString` was found); not rejecting prototype segments failed TC-UNSAFE-PATH; allowing array traversal failed TC-SCALAR-ARRAY-BOUNDARY; returning the ancestor for a missing key failed TC-MISSING-PATH, TC-EMPTY-NULL, TC-UNSAFE-PATH, TC-JSON-LOSSLESS, and TC-READ-ONLY; and treating null as missing failed TC-VALUE-TYPES, TC-EMPTY-NULL, TC-NULL-RESULT, TC-JSON-LOSSLESS, and TC-SCALAR-ARRAY-BOUNDARY. Values are serialized with JSON.stringify, so key and array order are preserved. The sdlc-cli-data/v1 schema is a closed oneOf: success requires `data`, failure forbids it. Adding `data: null` to failures failed seven tests."
+        evidenceRefs:
+          - WI-0045-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0045-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The data path has no write call: record-data.ts imports only existsSync, readFile, and readdir. TC-READ-ONLY snapshots every file's bytes, Git status, refs, HEAD, symbolic HEAD, and the index around twelve successful and failed invocations; injecting one append into readWorkItemData failed it. The reviewer's smoke runs in a temporary repository left `git status --porcelain`, `git show-ref`, and every tracked file's sha256 unchanged. A malformed selected work-item.json, a malformed or duplicate-key or two-document task, and a taskUid mismatch each give a finding that names the selected path. Disabling uniqueKeys or the taskUid check failed TC-INVALID-DOCUMENT. TC-SCOPE-ISOLATION shows malformed sibling work items and tasks are neither parsed nor leaked and keep their bytes."
+        evidenceRefs:
+          - WI-0045-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Trace inputs come from parsing the strategy, implementation, and work-item records. A cross-check with this build's own `task data` and `work-item data` gave the same counts: 13 acceptance criteria, 21 minimum required cases, 20 testImplementations. This build registers no `work-item trace` or `merge-check`. All 13 acceptance criteria map through INPUT-AC, REQ-*-AC, and COV-001 to COV-005 to at least one passing executable case. Each of the 20 executable cases has exactly one testImplementations entry and exactly one marker in HEAD (git grep over the whole tree, excluding .docs: 13 in data-command, 6 in data-path, 1 in command-discovery). Each marker is directly above an `it` whose title contains the id and equals the recorded selector at the recorded path, and each test passed in the reviewer's run. No marker is orphaned, duplicated, or undefined. TC-QUALITY-GATES is operational, has no marker, and its EXEC-002 and EXEC-003 were reproduced. The reviewer's run of `npx vitest run` with the JSON reporter covered 20 test files: 369 tests, 368 passed, 0 failed, 1 skipped (the opt-in WI-0056 case). yarn typecheck and yarn build exit 0. work-item validate is valid with no findings and no pending references. The tests use mkdtemp repositories, an empty HOME, no SDLC_CONFIG, and Git without global or system config. The live-work-items guard passed. TC-COMMAND-DISCOVERY also passed with HOME empty and with SDLC_CONFIG pointing at an unparseable file. The five cases added during implementation answer strategy gaps 3, 4, 5, and 8, and each is covered. The strategy commit ff06623 resolves all 13 gaps. Gap 8 was resolved as an operational TC-QUALITY-GATES plus a new marked TC-COMMAND-DISCOVERY, which serves the gap's intent. One exception: the strategy was left `awaiting-review` instead of `complete` (gap 13). This review sets it to complete (FIND-002)."
+        evidenceRefs:
+          - WI-0045-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0045-30000000_FIND-001"
+          - "#finding/WI-0045-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "The diff adds no JSONPath syntax, no array indexing, no write, no network or provider call, and no schema redesign. The new response schema is additive. src/core/collection-list.ts, the `<collection> list` commands, and src/cli/command-runner.ts are unchanged and not imported by the new code, whose only imports are command-types, discovery (DiscoveryError), operative-root, data-path, yaml, and node:fs/node:path. All 11 changed paths are inside the implementation task's ownedPaths, including tests/agent-definitions.test.ts, which the approved scope commit 239deb9 added. That commit adds only that path, to both lists. The agent-definitions change only removes the two now-registered commands from PLANNED_COMMANDS, as that constant's comment requires. No `it` block or assertion changed, so it is not an unmarked modified test. The `mutation-or-execution` non-goal lists `.docs/work-items/` under forbiddenFileWrites, and the diff writes two WI-0045 task records there. FIND-006 explains why that is not a violation. git merge-tree with master is conflict-free. In an export of the merged tree, typecheck passed and 394 of 396 tests passed. The one failure is the cli.test.ts repository-info test, which needs an origin remote the export lacks."
+        evidenceRefs:
+          - WI-0045-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0045-30000000_FIND-003"
+          - "#finding/WI-0045-30000000_FIND-006"
+    findings:
+      - id: WI-0045-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Priority lesser; predates this work item. The repository gate `schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)` exits 1 in this worktree with 47 PASS and 21 FAIL. 19 of those failures occur on master too. The other two, common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference, fail only in a linked worktree, with `Duplicate local schema identifier` between the worktree and the primary checkout. The diff touches neither file. The new schemas/sdlc-cli-data/v1/sdlc-cli-data.schema.json passes. Not filed: WI-0071 on master already requests that the gate pass on master and in linked worktrees."
+        requestedChange: "None in this work item; tracked by WI-0071."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - schemas/common/v1/sdlc-evidence.schema.json
+          - schemas/common/v1/sdlc-task-result-reference.schema.json
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0045-30000000_FIND-002
+        severity: informational
+        status: resolved
+        message: "Priority lesser. Implementation step 2, gap 13, directed the strategy to `task.status: complete`. Commit ff06623 set it to `awaiting-review`, and CHANGE-006 says so. The strategy content is otherwise complete and resolves gaps 1 to 12. This review sets the strategy to complete, as the review procedure requires for an accepted work item."
+        requestedChange: "None; resolved by this review's status update."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0045-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "Priority lesser; worth filing, but not filed. SKILL.md section 2 lists every registered command family and does not list `work-item data` or `task data`. The implementation result records this as a limitation, because SKILL.md is outside the task's ownedPaths. Agents load SKILL.md as their operating guide, and the sdlc-reviewer and sdlc-implementer definitions already point at both commands. The fix is small and low-risk. The reviewer ran `sdlc work-item new --title \"doc: list the work-item data and task data commands in SKILL.md\"` from the primary checkout, with an Observed need section citing this finding. The session's permission classifier denied the call, so nothing was written or committed on master. No existing work item covers this; WI-0052 (SKILL.md usage) is complete."
+        requestedChange: "Outside this work item: after WI-0045 merges, the dispatcher or the user should file a request to add both data commands, their path contract, and their output modes to SKILL.md."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0045-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Several error branches in src/core/record-data.ts have no test: more than one `<task-id>-*` step file, a `.json` task file, a non-object document, an envelope without a task object, and a work-item.json whose workItemId differs from the directory. Review checked them by inspection, and each returns a finding that names the selected path. The implementation result lists them as unproven. Not pursued: each is a single guard, and all but the ambiguous-file branch fail closed. The ambiguous case needs two step files with the same task-id prefix. No tracked step file in the repository breaks the `<taskUid>-` naming convention, so the risk is low."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/record-data.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0045-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The implementation result records two value-handling limits. YAML scalars outside the JSON value domain are not flagged: `.nan` and `.inf` print as null, and integers beyond 2^53 lose precision. Keys that are empty or contain `[ ] ? ( ) $ @ *`, `__proto__`, `constructor`, or `prototype` cannot be addressed. Neither breaks REQ_002, which names the JSON value kinds, or REQ_003, which requires rejecting selector syntax and prototype-sensitive segments. Schema-valid work-item and task records contain no such values or keys. Not pursued: the value is low and existing records are not affected."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/data-path.ts
+          - src/core/record-data.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0045-30000000_FIND-006
+        severity: informational
+        status: not-applicable
+        message: "Priority lesser; recorded for the planning record. The `mutation-or-execution` non-goal lists `.docs/work-items/` and `.git/` under forbiddenFileWrites. The diff writes .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml and WI-0045-20000000-implementation.yaml, and this review writes its own records there. The non-goal's description limits it to what the data commands do \"while reading data\". Both files are in the implementation task's planned ownedPaths. The runtime boundary is proven by TC-READ-ONLY, by the injected-write mutation, and by the unchanged smoke snapshot. The planning record would be clearer if the forbidden path were scoped to the commands' runtime rather than written as a repository-wide path restriction. Not a violation, so not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - .docs/work-items/WI-0045/work-item.json
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0045-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` (merge base cf5194d, 4 commits: ff06623, 90eec94, 239deb9, c70b578; 11 files). It covered the selector, loaders, commands, response schema, strategy, implementation record, and all three test files, as code and not as summaries."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: tests/data-command.test.ts
+        claim: "`npx vitest run --reporter=json` in the worktree exited 0: 20 test files, 369 tests, 368 passed, 0 failed, 1 skipped (the opt-in WI-0056 case). Each of the 20 WI-0045 tests passed. The 12 mutations applied to a git-ls-files copy outside the worktree each failed the expected covering tests: no task-root check, no duplicate-`--path` guard, array traversal, ancestor fallback, an injected write, uniqueKeys off, no prototype rejection, no taskUid check, null treated as missing, `data: null` on failure, `~0` decoded first, and the `in` operator."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0045/steps/WI-0045-20000000-implementation.yaml
+        claim: "TC-QUALITY-GATES (EXEC-002 and EXEC-003) was reproduced after the final implementation commit. yarn typecheck and yarn build exit 0, and npm run test exits 0 (20 files, 368 passed, 1 skipped). `node ./bin/cli.js work-item validate --work-item WI-0045 --json` exits 0: valid, no findings, no pending references. schema-validate exits 1 on 21 schemas; 19 also fail on master, and two are worktree-only duplicate-identifier failures (FIND-001); sdlc-cli-data/v1 passes. The built CLI was smoke-tested against a temporary Git repository holding a copy of the WI-0045 records, with HOME empty and Git config disabled. Exit 0: /context/branch/name, /versionSuggestion/impact with --json, /intent/ownedPaths, and /result of the planned review task (null). Exit 1, with findings naming the path: /status (task), `$..x`, /scope/0, WI-9999, /result/testCases/0, /constructor, and /toString. Repository status, refs, and file hashes were unchanged."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: repository-state
+        ref: .docs/work-items/WI-0045/work-item.json
+        claim: "git merge-tree --write-tree master HEAD reports no conflict (tree 70c9cc3). In an export of that tree, tsc --noEmit passed, and after tsc the full suite ran 396 tests: 394 passed, 1 skipped, 1 failed. The failure is the cli.test.ts repository-info test, which needs an origin remote the export does not have. This build registers no `work-item merge-check` command."
+        tier: integration
+        source: host
+    limitations:
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "`hook precommit testCase` was not run by hand. scripts/git_hooks.mjs runs it in pre-commit whenever a task record is staged, and the pre-commit hook passed on this review commit, which moves the implementation task to complete."
+      - "`work-item trace` and `work-item merge-check` are not registered in this build. The trace was joined by hand from the parsed records, the committed tree, and the JSON test results."
+      - "Task lookup depends on the `<taskUid>-` step-file naming convention. Every tracked step file follows it today, but it was confirmed by listing, not by a validator rule."
+      - "Symbolic links are followed when reading work-item.json, because the containment check is lexical. This was not tested, and it is acceptable for a local read-only command."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+      - "It does not claim that the lesser finding FIND-003 was filed as a work item."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0045-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-28T18:41:57Z
+      finishedAt: 2026-11-28T18:55:00Z
