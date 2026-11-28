@@ -354,9 +354,17 @@ function discoverIdentifierFindings(value: unknown, path: string, taskUid?: stri
   return findings;
 }
 
-async function discoverReferenceFindings(repositoryRoot: string, schemaRoot: string, value: unknown, path: string, taskContext?: TaskContext): Promise<ReferenceFinding[]> {
+/** The only work-item.json path whose value is preserved request prose, never a reference. */
+const WORK_ITEM_EXCLUDED_REFERENCE_PATHS: ReadonlySet<string> = new Set(['$.request.text']);
+
+/**
+ * Discover reference-like values below `path`. A value whose walker path equals one of `excludedPaths`
+ * is skipped before any classification; the match is exact equality, never a key name or a content test.
+ */
+async function discoverReferenceFindings(repositoryRoot: string, schemaRoot: string, value: unknown, path: string, taskContext?: TaskContext, excludedPaths: ReadonlySet<string> = new Set()): Promise<ReferenceFinding[]> {
   const findings: ReferenceFinding[] = [];
   const visit = async (current: unknown, currentPath: string): Promise<void> => {
+    if (excludedPaths.has(currentPath)) return;
     if (typeof current === 'string') {
       const field = currentPath.split('.').at(-1) ?? '';
       const referenceField = field === 'ref' || field === 'procedureRef' || field === 'taskRef' || field.endsWith('Refs') || field === 'reference' || field === 'referenceRef' || field === 'policyRef';
@@ -521,7 +529,7 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
       ? { references: [], findings: [], remediation: [] }
       : await validateWorkItemDependencies(repositoryRoot, schemaRoot, workItemId, workItemObject);
     const workItemReferenceFindings = [
-      ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$'),
+      ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$', undefined, WORK_ITEM_EXCLUDED_REFERENCE_PATHS),
       ...dependencyValidation.references,
     ];
     const workItemRepositoryPath = `.docs/work-items/${workItemId}/work-item.json`;
