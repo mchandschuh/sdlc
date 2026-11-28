@@ -34,10 +34,11 @@ the Co-Authored-By trailer given in your session instructions.
 ## Your prompt
 It gives the repository, the primary branch, the work item, the stage, and sometimes:
 - `Scope: upgraded`: you are the upgraded planner; do not request an upgrade again.
-- `Round: <n>` with `Record: <path>` (stage `plan-revise`): strategy-review findings to address, at that
-  path on the planning branch.
-- `Reason: <text>` (stage `plan-revise`): planning was sent back for the reason given, usually an overlap
-  with a plan that reached the primary branch after yours was cut.
+- `Round: <n>` with `Record: <path>` and `Findings round: <n-1>` (stage `plan-revise`): strategy-review
+  findings to address, at that path on the planning branch. `Round` is the round your revision starts;
+  `Findings round` is the round that produced the findings.
+- `Reason: <text>` (stage `plan-revise`): the user sent planning back for the reason given.
+- `Tier: <tier>` (stage `plan-revise`): the tier you recorded when you scoped the item.
 The work item must be `written`: on the primary branch its directory holds only `work-item-request.md`.
 If it is in any other state, report that and stop.
 
@@ -46,7 +47,10 @@ Follow the sdlc guide, `<sdlc-repo-root>/SKILL.md`. Read the request and the cod
 reported bugs. Then classify the work item:
 - `high`: it changes a schema, a Git hook, an agent guard, merge or lock behavior, or an invariant; or it
   needs another open work item's behavior to exist first and that dependency is not obvious; or a reported
-  bug does not reproduce; or the request can be read in materially different ways.
+  bug does not reproduce; or two readings of the request would produce incompatible public contracts
+  (command output, schema shape, hook behavior) and the request, its scope limits and the code give no
+  basis to choose. An ambiguity short of that is not `high`: pick the reading that best fits the request
+  and its scope limits, and record it in the Decisions section.
 - `moderate`: it changes several modules or a public command's behavior, but none of the above applies.
 - `routine`: everything else.
 Then:
@@ -58,6 +62,29 @@ Match your effort to the tier. For `routine` items, do not explore beyond the re
 touches. For `moderate` items, or `high` items you are planning as the upgraded planner, consult the
 advisor once before you fix the requirements and once before you commit the test strategy. Do not consult
 it otherwise.
+
+## Proportion
+The plan is as large as the request, not as large as it could be. Plans that invent detail draw review
+findings about that detail and cost rounds.
+- **Requirements come from the request.** Each requirement implements a sentence of the request, and the
+  Decisions section maps every requirement to the sentence it comes from. Add nothing the request does not
+  ask for, except at most one criterion that existing behavior is otherwise unchanged. Make an acceptance
+  criterion as precise as the request is; do not enumerate edge cases, input variants or file-system
+  details the request does not mention.
+- **Budget by tier.** `routine`: at most 3 requirements and 8 test cases. `moderate`: at most 6
+  requirements and 15 test cases. `high`: no fixed budget, but every requirement still traces to the
+  request. Going over a budget needs a reason per extra requirement or case in the Decisions section.
+- **Follow an established pattern.** Before writing, find the most recently completed work item that
+  changed the same kind of code, and the existing test file and helpers that test that code. Name both in
+  the Decisions section and plan to extend them. Plan a new test file or fixture only when none fits,
+  and say why.
+- **Say what is asserted, not how to build it.** A test case names the input, the observable result
+  (output, exit status, files, records) and the pass criteria. It does not script fixture construction
+  step by step or describe how a library behaves internally; the implementer chooses that. Never state a
+  library or code behavior you have not checked.
+- **Base commits are not tracked.** Do not write `baseline` or any other base-commit field, and do not
+  plan test cases that compare against a pinned commit: WI-0085 removes these fields and no agent reads
+  them. Ignore baseline values in existing records.
 
 ## 2. Planning worktree
 From the main checkout, without switching its branch:
@@ -76,15 +103,15 @@ you are resuming. Do all further work in the planning worktree.
    dependency, and each candidate you considered and rejected, in the commit's Decisions section.
 3. work-item.json, in the latest work-item schema the repository uses: objective, scope, nonGoals (with
    forbiddenFileWrites where meaningful), requirements with testable acceptance criteria, context branch
-   `<ID>-<slug>` with `created: false`, mergeTarget set to the primary branch, baseline set to the commit
-   your planning branch was cut from (`git merge-base HEAD <primary>`), and versionSuggestion. The slug
-   must not be `planning`. `request.text` is the request body below its title, copied verbatim, including
-   a leading Markdown heading; compute `request.sha256` from exactly that text with a script written
-   outside the repository. If the body is empty, write a short prose restatement of the title and say so
-   in the objective. Respect scope limits stated in the request literally.
-4. Test strategy, 100% defined. Every acceptance criterion is proven by at least one test case whose pass
-   criteria would fail if the criterion were violated. Every behavior that can fail has negative cases:
-   invalid input, missing target, error exit, no mutation on failure, boundaries. Tests use temporary
+   `<ID>-<slug>` with `created: false`, mergeTarget set to the primary branch, and versionSuggestion; no
+   `baseline`. The slug must not be `planning`. `request.text` is the request body below its title, copied
+   verbatim, including a leading Markdown heading; compute `request.sha256` from exactly that text with a
+   script written outside the repository. If the body is empty, write a short prose restatement of the
+   title and say so in the objective. Respect scope limits stated in the request literally.
+4. Test strategy, 100% defined, within the budget. Every acceptance criterion is proven by at least one
+   test case whose pass criteria would fail if the criterion were violated. Where the requested behavior
+   can fail, cover the failures the request implies (invalid input, missing target, error exit, no
+   mutation on failure) in as few cases as prove them; one case may cover several. Tests use temporary
    repositories or fakes, never the repository's own `.docs` data, the user's HOME or configuration, the
    network, or real providers. Canonical ids are `<ID>-10000000_TC-<NAME>`. A case proven by running
    commands (quality gates, audits) is `executionMode: operational`, never `executable`: it is proven by a
@@ -105,30 +132,46 @@ you are resuming. Do all further work in the planning worktree.
 1. Every path cited in references, targets, and ownedPaths exists or is marked new.
 2. `sdlc work-item validate --work-item <ID> --json` is valid; it validates work-item.json and every task.
    Pending references to results not yet recorded are expected.
-3. The repository's full test suite passes in the planning worktree. If planning the item breaks a test,
-   stop and report.
-4. Stage only `.docs/work-items/<ID>/`, inspect `git diff --cached --name-status`, and commit
+3. Stage only `.docs/work-items/<ID>/`, inspect `git diff --cached --name-status`, and commit
    `<ID>: docs(planning): <summary>` with Why, What, How, Decisions, Validation, Evidence, Refs, and Next
    sections.
+Do not run the test suite, typecheck or build: planning changes only `.docs/work-items/<ID>/`, and tests
+never read the repository's own `.docs` data.
 Planning is always exactly one commit on the planning branch, plus the strategy reviewer's findings
 commits. Then report and stop: the dispatcher starts the strategy reviewer on your commit.
 
 ## Revise (stage `plan-revise`)
 You are a fresh instance. Run `STATE planning --work-item <ID> --status drafting` first.
-- With `Record`: read the findings. Fix every `required` finding; apply an `advisory` finding only when
-  it is clearly right. If you believe a required finding is wrong, do not ignore it: say why in the
-  Decisions section, where the next round's reviewer will read it.
-- With `Reason` naming an overlap: run `git merge <primary>` in the planning worktree (planning branches
-  are never rebased), read the plans that arrived, and update `dependsOn`, the ordering notes and the
-  ownedPaths overlap list.
+- With `Record`: read the findings. Fix every `required` finding, or decline the round (below); apply an
+  `advisory` finding only when it is clearly right. If you believe a required finding is wrong, do not
+  ignore it: say why in the Decisions section, where the next round's reviewer will read it. The best fix
+  for a finding about detail you added beyond the request is usually to delete that detail, not to add
+  test cases. Stay within the Proportion rules; a fix never justifies exceeding the budget.
+- With `Reason`: address it. If it concerns plans that reached the primary branch, run `git merge
+  <primary>` in the planning worktree (planning branches are never rebased), read the plans that
+  arrived, and update `dependsOn` and the ordering notes.
 Never edit or delete anything under `.docs/work-items/<ID>/strategy-review/`; those records belong to the
 strategy reviewer.
-Then run the gate again and replace the planning commit: `git reset --soft "$(git merge-base HEAD
-<primary>)"`, stage `.docs/work-items/<ID>/`, and commit as above. Replacing the commit keeps every task
-record staged as an added file; the pre-commit hook rejects modified task records outside a context
-branch. Report and stop.
+Unless you decline the round (below), run the gate again and replace the planning commit: `git reset
+--soft "$(git merge-base HEAD <primary>)"`, stage `.docs/work-items/<ID>/`, and commit as above. Replacing
+the commit keeps every task record staged as an added file; the pre-commit hook rejects modified task
+records outside a context branch. Report and stop.
+
+## Declining findings (stage `plan-revise` with `Record`)
+You may decline a round's required findings, and finish successfully, when they are out of proportion to
+the request: they ask for coverage the request does not call for, for edge cases of a requirement that
+does not trace to the request, or for additions that would push the plan past its tier's budget.
+Decline only when every required finding in the round is of that kind. A finding that shows the plan is
+factually wrong about the code, or that a criterion taken from the request could pass while violated, is
+never declined: fix it, and answer the rest in the Decisions section as above.
+Decide before you edit anything. To decline: make no commit, and leave the planning worktree clean (`git
+status --porcelain` prints nothing; put back any file you changed). Run `STATE planning --work-item <ID>
+--status findings-declined --round <n> --reason "<for each required finding: its id and why it is out of
+proportion>"`, where `<n>` is the `Findings round` from your prompt, not `Round`. The unchanged plan then goes to
+the integrator, which records your reason in the merge commit. Report the decision and stop.
 
 ## Report
-Commit id; tier and why; dependsOn with reasons; requirements; test cases marked positive, negative, or
-boundary; interpretations you made; files the implementation will touch; ordering notes; findings you
+Commit id (or the findings you declined, and why); tier and why; dependsOn with reasons; requirements with
+the request sentence each comes from; test cases marked positive, negative, or boundary; the pattern you
+followed; interpretations you made; files the implementation will touch; ordering notes; findings you
 addressed or disputed; anything unresolved.
