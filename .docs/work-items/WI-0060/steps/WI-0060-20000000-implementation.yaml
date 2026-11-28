@@ -4,7 +4,7 @@ taskUid: WI-0060-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_in_progress
 title: Standardize CLI help from per-command metadata without changing behavior
 objective: Add per-command help metadata and the sdlc help renderer, route every help surface and error-path usage line through it, and add the characterization and help test suites, the golden help files, and the SKILL.md help standard, leaving all non-help behavior unchanged.
 references:
@@ -105,7 +105,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -195,6 +195,7 @@ task:
       - WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-TRIGGER-MATRIX
       - WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-TRIGGER-GOLDEN
       - WI-0060-10000000#test-case/WI-0060-10000000_TC-BARE-GROUPS
+      - WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-TOKEN-AFTER-PATH
     - id: WI-0060-20000000_OBJ-005
       statement: Non-help behavior, parser configuration, and version output equal the baseline, proven on the baseline source.
       inputRefs:
@@ -278,4 +279,230 @@ task:
     - Add the help-standard paragraph to SKILL.md section 2, including that a work item that changes a command's output, options, or help updates the characterization literals and golden help files in the same commit.
     - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0060-10000000_TC-* id; record verification entries for the operational and inspection cases.'
     - Run the gates, including `git diff --exit-code $(git merge-base HEAD master) HEAD -- package.json yarn.lock schemas/`; run schema-validate in git-archive exports of the final commit and of the implementation base, each with an empty temporary HOME, and record both failing-schema lists (WI-0071 owns the failures on master).
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "Interim record before a scope request. Every owned command module declares its help metadata once and registers its options from it; src/cli/help.ts renders root, group, and command help and every error-path usage block; the runner routes every baseline help trigger through it and bare informational groups print their group help. The characterization suite, captured from and proven on the implementation base c463ed3, and the help suite with 70 golden help files are written. Not finished: `task data` and `work-item data`, which WI-0045 added to master after planning, have no help metadata because their modules are outside ownedPaths; a scope request asks for them."
+      changes:
+      - id: WI-0060-20000000_CHANGE-001
+        type: production-code
+        summary: "Added the help metadata types (HelpOption, HelpExitStatus, CommandHelp, GroupHelp, SdlcCommandHelp) to src/cli/command-types.ts, the optional module properties help and expandedHelp, and the optional SdlcCommandContext.renderHelp that the runner provides."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-001
+        paths:
+        - src/cli/command-types.ts
+      - id: WI-0060-20000000_CHANGE-002
+        type: production-code
+        summary: "Added src/cli/help.ts: registerDocumentedOptions() (yargs registration from metadata: name, type, default, demandOption only), the usage block (generated synopsis or a declared synopsis, wrapped between tokens at 120 columns onto continuation lines indented seven spaces), command help (usage, summary and description, Commands only for a path that prefixes other paths, Options, Examples, Exit status), root and group help (usage, summary, Commands, Options, closing line), and the help catalog of the discovered modules. No terminal-width lookup, ANSI, or tabs."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-001
+        - WI-0060-20000000_OBJ-003
+        paths:
+        - src/cli/help.ts
+      - id: WI-0060-20000000_CHANGE-003
+        type: production-code
+        summary: "Routed help in src/cli/command-runner.ts through the catalog without changing when yargs prints help: every yargs command context (root, flat groups, the collection stubs, the parameterized collection parser, and every node of the nested hook tree) is tagged with a help request marker as its usage string, and the console.log wrapper prints the rendered help of the tagged path in place of yargs' text, keeping the baseline line splitting for -h/--help. The no-argument root help prints the rendered root help; the Resolved commands epilogue is gone; a bare flat group prints its group help when parsing did not fail and nothing else was printed. Parsing, strict mode, the fail handler, parse-failure exit codes, version handling, and the Run \"sdlc --help\" hint are unchanged."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-001
+        - WI-0060-20000000_OBJ-004
+        paths:
+        - src/cli/command-runner.ts
+      - id: WI-0060-20000000_CHANGE-004
+        type: production-code
+        summary: "Declared help metadata in every owned command module and replaced each builder with registerDocumentedOptions(argv, HELP.options) (the collection builders keep their explicit .positional('collection')); every handler-thrown usage string is now renderUsage() of the path's metadata, and the collection modules render the usage of the named collection or the generic entry for an unregistered name. The collection modules derive one entry per registered collection name from collectionDefinitions() with the per-path required set (--kind for task requirement, --requirement for work-item acceptance-criterion, --phase conditionally required for task artifact). The facade groups hook and hook precommit declare group metadata and print context.renderHelp() of their path on stderr with exit 2 when run bare."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-001
+        - WI-0060-20000000_OBJ-002
+        - WI-0060-20000000_OBJ-004
+        paths:
+        - src/cli/commands/hook.command.ts
+        - src/cli/commands/hook/precommit.command.ts
+        - src/cli/commands/hook/precommit-test-case.command.ts
+        - src/cli/commands/ref/migrate-task-local-up.command.ts
+        - src/cli/commands/ref/migrate-work-item-up.command.ts
+        - src/cli/commands/ref/resolve.command.ts
+        - src/cli/commands/ref/validate.command.ts
+        - src/cli/commands/repository/info.command.ts
+        - src/cli/commands/stat.command.ts
+        - src/cli/commands/task/collection-list.command.ts
+        - src/cli/commands/task/linearize.command.ts
+        - src/cli/commands/task/list.command.ts
+        - src/cli/commands/task/next.command.ts
+        - src/cli/commands/task/validate.command.ts
+        - src/cli/commands/work-item/collection-list.command.ts
+        - src/cli/commands/work-item/list.command.ts
+        - src/cli/commands/work-item/new.command.ts
+        - src/cli/commands/work-item/next.command.ts
+        - src/cli/commands/work-item/start.command.ts
+        - src/cli/commands/work-item/validate.command.ts
+      - id: WI-0060-20000000_CHANGE-005
+        type: test-code
+        summary: "Added tests/support/cli-command-fixture.ts (FIX-CLI-REPO, FIX-STAGED-MARKER and its undefined-marker variant, the inline WI-0903 records generated from collectionDefinitions(), the in-process runner with an isolated HOME and Git configuration, normalization and usage masking, repository snapshots and effects, the row table, the parser-configuration reader, and the captured literals PARSER_SNAPSHOT and CAPTURED_ROWS) and tests/cli-command-behavior.test.ts. Both were written and captured before any source file changed, and import only modules present at the implementation base."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-005
+        - WI-0060-20000000_OBJ-004
+        paths:
+        - tests/support/cli-command-fixture.ts
+        - tests/cli-command-behavior.test.ts
+      - id: WI-0060-20000000_CHANGE-006
+        type: test-code
+        summary: "Added tests/support/cli-help-checks.ts (metadata, option-drift, example, section-order, listing, coverage, literal-reference, and plain-text checks), tests/cli-help.test.ts, and 70 golden help files under tests/fixtures/cli-help/ (root, 6 groups, 60 expanded paths, 2 generic collection entries, generated from the renderer and read for accuracy)."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-001
+        - WI-0060-20000000_OBJ-002
+        - WI-0060-20000000_OBJ-003
+        - WI-0060-20000000_OBJ-004
+        - WI-0060-20000000_OBJ-006
+        paths:
+        - tests/support/cli-help-checks.ts
+        - tests/cli-help.test.ts
+        - tests/fixtures/cli-help/
+      - id: WI-0060-20000000_CHANGE-007
+        type: test-code
+        summary: "Updated help and usage text assertions only: in tests/cli.test.ts the root usage line (two tests), the ref validate and stat error-path usage lines, the ref resolve and ref migrate-task-local-up usage lines, and the work-item list usage line, now wrapped onto a continuation line; in tests/cli-parse-failure.test.ts the root usage line. No marker, exit status, JSON, or non-help expectation changed."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-005
+        paths:
+        - tests/cli.test.ts
+        - tests/cli-parse-failure.test.ts
+      - id: WI-0060-20000000_CHANGE-008
+        type: documentation
+        summary: "Added the Command help standard subsection to SKILL.md section 2."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-007
+        paths:
+        - SKILL.md
+      - id: WI-0060-20000000_CHANGE-009
+        type: documentation
+        summary: "Added WI-0060-10000000_TC-HELP-TOKEN-AFTER-PATH to the strategy (Added during implementation: `sdlc <path> help` prints help at the implementation base and the matrix did not list it) and noted the fixture additions in FIX-STAGED-MARKER; this task's OBJ-004 references the new case."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-004
+        paths:
+        - .docs/work-items/WI-0060/steps/WI-0060-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0060/steps/WI-0060-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-COMMAND-CHARACTERIZATION
+        path: tests/cli-command-behavior.test.ts
+        selector: "WI-0060-10000000_TC-COMMAND-CHARACTERIZATION keeps every command exit status, output, and repository effect"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-COMMAND-CHARACTERIZATION"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-TRIGGER-MATRIX
+        path: tests/cli-command-behavior.test.ts
+        selector: "WI-0060-10000000_TC-HELP-TRIGGER-MATRIX keeps which invocations print help and their streams and exit statuses"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-HELP-TRIGGER-MATRIX"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-TOKEN-AFTER-PATH
+        path: tests/cli-command-behavior.test.ts
+        selector: "WI-0060-10000000_TC-HELP-TOKEN-AFTER-PATH keeps the help token after every command path printing help"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-HELP-TOKEN-AFTER-PATH"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-VERSION-UNCHANGED
+        path: tests/cli-command-behavior.test.ts
+        selector: "WI-0060-10000000_TC-VERSION-UNCHANGED prints the package version for every version form"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-VERSION-UNCHANGED"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED
+        path: tests/cli-command-behavior.test.ts
+        selector: "WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED keeps every command parser configuration"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-METADATA-COMPLETE
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-METADATA-COMPLETE declares complete help metadata for every command path"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-METADATA-COMPLETE"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-METADATA-CHECK-NEGATIVE
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-METADATA-CHECK-NEGATIVE reports missing or weak help metadata"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-METADATA-CHECK-NEGATIVE"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-NO-YARGS-HELP-TEXT
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-NO-YARGS-HELP-TEXT renders no yargs-generated help text"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-NO-YARGS-HELP-TEXT"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-ERROR-USAGE-MATCHES-HELP
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-ERROR-USAGE-MATCHES-HELP prints error-path usage blocks equal to the help usage block"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-ERROR-USAGE-MATCHES-HELP"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-NO-NODEJS-COMMON-CLI
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-NO-NODEJS-COMMON-CLI imports no CLI code of the shared Node.js package"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-NO-NODEJS-COMMON-CLI"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-OPTIONS-MATCH-PARSER
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-OPTIONS-MATCH-PARSER documents exactly the options each parser registers"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-OPTIONS-MATCH-PARSER"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-OPTION-DRIFT-NEGATIVE
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-OPTION-DRIFT-NEGATIVE reports options documented but not registered and registered but not documented"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-OPTION-DRIFT-NEGATIVE"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-REQUIRED-MARKERS
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-REQUIRED-MARKERS marks exactly the options a command cannot run without as required"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-REQUIRED-MARKERS"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-COMMAND-LISTINGS
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-COMMAND-LISTINGS lists exactly the dispatchable command paths in root and group help"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-COMMAND-LISTINGS"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-EXAMPLES-VALID
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-EXAMPLES-VALID uses only valid invocations as examples"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-EXAMPLES-VALID"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-EXIT-STATUS-DOCUMENTED
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-EXIT-STATUS-DOCUMENTED documents exactly the exit statuses each command produces"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-EXIT-STATUS-DOCUMENTED"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-LAYOUT-SECTIONS
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-LAYOUT-SECTIONS renders every help text in the standard section order"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-LAYOUT-SECTIONS"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-WIDTH-INDEPENDENT
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-WIDTH-INDEPENDENT produces identical, plain help at any terminal width"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-WIDTH-INDEPENDENT"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-WITHOUT-REPOSITORY
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-HELP-WITHOUT-REPOSITORY prints help outside a repository with no side effects"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-HELP-WITHOUT-REPOSITORY"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-TRIGGER-GOLDEN
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-HELP-TRIGGER-GOLDEN prints the approved help text for every help row"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-HELP-TRIGGER-GOLDEN"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-BARE-GROUPS
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-BARE-GROUPS prints help for bare informational groups and keeps bare hook groups as usage errors"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-BARE-GROUPS"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-GOLDEN-HELP
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-GOLDEN-HELP matches the approved golden help for every path"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-GOLDEN-HELP"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-COVERAGE-GUARD
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-COVERAGE-GUARD covers every discovered path with a golden file and characterization rows"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-COVERAGE-GUARD"
+      - testCaseRef: WI-0060-10000000#test-case/WI-0060-10000000_TC-COVERAGE-GUARD-NEGATIVE
+        path: tests/cli-help.test.ts
+        selector: "WI-0060-10000000_TC-COVERAGE-GUARD-NEGATIVE reports paths without golden files or rows, and stale golden files or rows"
+        traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-COVERAGE-GUARD-NEGATIVE"
+    verification:
+      status: partial
+      objectiveRefs:
+      - WI-0060-20000000_OBJ-001
+      - WI-0060-20000000_OBJ-002
+      - WI-0060-20000000_OBJ-003
+      - WI-0060-20000000_OBJ-004
+      - WI-0060-20000000_OBJ-005
+      - WI-0060-20000000_OBJ-006
+      - WI-0060-20000000_OBJ-007
+      - WI-0060-20000000_OBJ-008
+      tests:
+      - id: WI-0060-20000000_EXEC-001
+        type: operational
+        testCaseRefs:
+        - WI-0060-10000000#test-case/WI-0060-10000000_TC-CHARACTERIZATION-AT-BASELINE
+        command: "FIX-BASELINE-SOURCE: git archive c463ed3d3530bf7ff1519f0eee1158fc7c5ef85e | tar -x into a temporary directory, node_modules symlinked, the two new test files, the two new support files, and tests/fixtures/cli-help/ copied in, yarn build; then npx vitest run tests/cli-command-behavior.test.ts"
+        status: passed
+        result: "Interim run (to be repeated after the final edit). Implementation base c463ed3d3530bf7ff1519f0eee1158fc7c5ef85e (git merge-base HEAD master). Exit 0: 1 file, 5 tests passed. sha256 tests/cli-command-behavior.test.ts 8f28470beb484b8fbb10368452c67cd3245511ab504cc1ce5d7ccb5d5842b894, tests/support/cli-command-fixture.ts af7be69a4a6d0170aba01c75d5ee5a37458c4b4384e1cc5078bf4dea8d3d315b, identical in the export and in the worktree."
+      - id: WI-0060-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-FAILS-AT-BASELINE
+        command: "FIX-BASELINE-SOURCE as in EXEC-001; npx vitest run tests/cli-help.test.ts"
+        status: passed
+        result: "Interim run. Exit 1 with 13 failed and 6 passed of 19; the file loaded, and every failure is an AssertionError, none a missing module or import error. Failing: TC-METADATA-COMPLETE (no module declares group metadata: [] != [hook, hook precommit]), TC-NO-YARGS-HELP-TEXT (357 fragment matches, first 'root: [boolean]'), TC-ERROR-USAGE-MATCHES-HELP (47 usage blocks differ from the help usage block), TC-OPTIONS-MATCH-PARSER, TC-REQUIRED-MARKERS, and TC-EXAMPLES-VALID (no command metadata on 63, 61, and 63 paths), TC-COMMAND-LISTINGS (5 listing findings), TC-EXIT-STATUS-DOCUMENTED (172 findings, no Exit status section), TC-LAYOUT-SECTIONS (181 section-order findings, failing before its dynamic import), TC-WIDTH-INDEPENDENT (410 findings: trailing whitespace and lines over 120 characters in the 160-column yargs help), TC-HELP-TRIGGER-GOLDEN (335 help rows differ from their golden file), TC-BARE-GROUPS (bare task printed nothing where its group help was expected), TC-GOLDEN-HELP (70 of 70 differ). Passing either way, as intended: TC-METADATA-CHECK-NEGATIVE, TC-OPTION-DRIFT-NEGATIVE, and TC-COVERAGE-GUARD-NEGATIVE (synthetic descriptors only), TC-NO-NODEJS-COMMON-CLI (static scan; the baseline has no reference either), TC-COVERAGE-GUARD (golden files and rows exist in the export), and TC-HELP-WITHOUT-REPOSITORY (baseline help also prints outside a repository without side effects)."
+    limitations:
+    - "Interim: `task data` and `work-item data` (src/cli/commands/task/data.command.ts and src/cli/commands/work-item/data.command.ts, added to master by WI-0045 after planning) are outside ownedPaths and have no help metadata, so TC-METADATA-COMPLETE, TC-ERROR-USAGE-MATCHES-HELP, TC-OPTIONS-MATCH-PARSER, TC-REQUIRED-MARKERS, TC-EXAMPLES-VALID, TC-EXIT-STATUS-DOCUMENTED, TC-LAYOUT-SECTIONS, and WI-0045-10000000_TC-COMMAND-DISCOVERY fail for those two paths only; a scope request asks for the two files."
+    - "TC-QUALITY-GATES, TC-EXISTING-TESTS-HELP-ONLY, and TC-SKILL-HELP-STANDARD are not yet recorded; they run after the final edit."
