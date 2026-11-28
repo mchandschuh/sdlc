@@ -73,11 +73,16 @@ export async function validateBranchContext(repositoryRoot: string, workItem: Wo
   if (!mergeTarget || !PRIMARY_BRANCH.test(mergeTarget)) findings.push(`mergeTarget.branch must be exactly main or master; received ${mergeTarget ?? 'missing'}.`);
   if (remotes.length > 0 && !mergeTargetRemote) findings.push(`Merge target ${mergeTarget ?? 'missing'} is not available on any configured remote (${remotes.join(', ')}). Fetch or create the target branch before continuing.`);
   if (remotes.length === 0 && !mergeTargetLocal) findings.push(`Merge target ${mergeTarget ?? 'missing'} does not exist locally and no remote is configured. Create the local branch before continuing.`);
+  // <ID>-planning is reserved for planning the work item before it is merged into the merge target; the
+  // pre-commit hook limits commits there to the work item's own directory.
+  const planningBranch = `${workItem.workItemId}-planning`;
   if (!contextBranch || !WORK_ITEM_ID.test(workItem.workItemId) || !new RegExp(`^${escapeRegExp(workItem.workItemId)}-[a-z0-9]+(?:-[a-z0-9]+)*$`, 'u').test(contextBranch)) {
     findings.push(`context.branch.name must match ${workItem.workItemId}-<lowercase-kebab-case-slug>; received ${contextBranch ?? 'missing'}.`);
+  } else if (contextBranch === planningBranch) {
+    findings.push(`context.branch.name must not be ${planningBranch}; that name is reserved for planning the work item.`);
   }
   if (detachedHead) findings.push('Repository is in detached HEAD; switch to mergeTarget.branch or context.branch.name before validating or committing this work item.');
-  else if (currentBranch !== mergeTarget && currentBranch !== contextBranch) findings.push(`Current branch ${currentBranch} is not allowed. Switch to ${mergeTarget ?? '<mergeTarget.branch>'} for planning/merge work or ${contextBranch ?? '<context.branch.name>'} for task processing.`);
+  else if (currentBranch !== mergeTarget && currentBranch !== contextBranch && currentBranch !== planningBranch) findings.push(`Current branch ${currentBranch} is not allowed. Switch to ${mergeTarget ?? '<mergeTarget.branch>'} or ${planningBranch} for planning/merge work or ${contextBranch ?? '<context.branch.name>'} for task processing.`);
 
   return {
     valid: findings.length === 0,
