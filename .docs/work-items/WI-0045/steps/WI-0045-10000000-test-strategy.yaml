@@ -14,17 +14,18 @@ references:
     - schemas/work-item/v3/work-item.schema.json
     - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
     - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
-    - schemas/sdlc-collection-list/v1/sdlc-collection-list.schema.json
-    - src/core/collection-list.ts
+    - src/cli/main.ts
     - src/core/discovery.ts
     - src/core/reference-resolution.ts
-    - src/cli/command-runner.ts
-    - src/cli/commands/work-item/collection-list.command.ts
-    - src/cli/commands/task/collection-list.command.ts
     - tests/cli.test.ts
     - package.json
     - .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml
   informational:
+    - schemas/sdlc-collection-list/v1/sdlc-collection-list.schema.json
+    - src/core/collection-list.ts
+    - src/cli/command-runner.ts
+    - src/cli/commands/work-item/collection-list.command.ts
+    - src/cli/commands/task/collection-list.command.ts
     - .docs/work-items/WI-0036/cli-and-indexing-design.md
     - .docs/work-items/WI-0036/reference-implementation.md
     - .cline/README.md
@@ -34,10 +35,6 @@ governance:
   schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
   ownedPaths:
     - .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml
-    - src/core/
-    - src/cli/
-    - tests/
-    - schemas/
   commitSubject: "WI-0045: test(cli): define data indexing coverage"
   commitBody:
     requiredSections:
@@ -60,12 +57,12 @@ governance:
       arguments:
         - build
       expectedExitCode: 0
-    - id: focused-cli-tests
+    - id: focused-data-tests
       executable: yarn
       arguments:
         - test
-        - tests/cli.test.ts
-        - --run
+        - tests/data-path.test.ts
+        - tests/data-command.test.ts
       expectedExitCode: 0
     - id: complete-tests
       executable: yarn
@@ -84,7 +81,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -411,16 +408,16 @@ task:
         title: Select nested work-item data by exact path
         type: cli
         requirementLevel: required
-        purpose: Prove that the work-item command resolves one selected WI-0045 document and returns a nested requirements collection without projection.
+        purpose: Prove that the work-item command resolves one selected work-item.json document and returns a nested requirements collection without projection.
         procedure:
           executionMode: executable
           target: sdlc work-item data command
           steps:
-            - Arrange a valid WI-0045 work-item fixture containing requirements.items with nested acceptance criteria.
-            - Run `node ./bin/cli.js work-item data --work-item WI-0045 --path /requirements/items` in JSON mode.
-            - Assert zero exit status, the selected array shape, complete requirement fields, nested acceptance criteria, and source ordering.
-        expectedOutcome: The command returns only WI-0045 requirements.items with every original field and array element in source order.
-        passCriteria: The CLI exits zero and the parsed output is deeply equal to the fixture value at /requirements/items.
+            - Arrange a temporary Git repository (mkdtemp) with a generated work-item fixture whose requirements.items contain nested acceptance criteria; never read this repository's `.docs/work-items`.
+            - Call `main()` from src/cli/main.ts with `work-item data --work-item <fixture id> --path /requirements/items --repository-root <temporary repository>` in default output mode.
+            - Assert zero exit status and that stdout is the selected value serialized as 2-space JSON, with the selected array shape, complete requirement fields, nested acceptance criteria, and source ordering.
+        expectedOutcome: The command prints only the fixture's requirements.items value, as 2-space JSON on stdout, with every original field and array element in source order.
+        passCriteria: main() returns zero and stdout parses to a value deeply equal to the fixture value at /requirements/items and equal to its 2-space JSON serialization.
         evidenceTier: cli-audit
         fixtureRefs:
           - FIX-WORK-ITEM
@@ -430,16 +427,16 @@ task:
         title: Select nested task intent and result data by exact path
         type: cli
         requirementLevel: required
-        purpose: Prove that task data resolves one canonical task UID and applies the path below the envelope task object.
+        purpose: Prove that task data resolves one canonical task UID and evaluates the path against the envelope's `task` object, whose first segment must be `intent` or `result`.
         procedure:
           executionMode: executable
           target: sdlc task data command
           steps:
-            - Arrange a valid task envelope with intent.objectives and result-shaped nested data.
-            - Run task data once for /intent/objectives and once for a /result path using the same selected task.
-            - Assert that each response contains only the requested task payload value and never the sibling task envelope or another task.
+            - Arrange a temporary Git repository with a valid task envelope whose task object has intent.objectives and result-shaped nested data, plus a sibling task.
+            - Call `main()` with `task data --task <task id> --repository-root <temporary repository>` once for /intent/objectives and once for a /result path.
+            - Assert that each output equals the value at that path evaluated against `envelope.task` and never contains the envelope, the sibling task, or another task.
         expectedOutcome: Both task-rooted paths resolve the intended values and preserve each value's complete nested structure.
-        passCriteria: Each invocation exits zero and equals the corresponding value under envelope.task without schema-specific path inference.
+        passCriteria: Each invocation returns zero and its output equals the corresponding value under envelope.task without schema-specific path inference.
         evidenceTier: cli-audit
         fixtureRefs:
           - FIX-TASK-OBJECT
@@ -454,9 +451,9 @@ task:
           executionMode: executable
           target: work-item and task data command argument validation
           steps:
-            - Invoke each command without its required work-item/task selector.
-            - Invoke each command with an unknown work-item or task identifier.
-            - Invoke each command with the selector option repeated and inspect exit status and stderr.
+            - In a temporary repository, call `main()` for each command without its required `--work-item`/`--task` selector.
+            - Call each command with a well-formed but unknown work-item or task identifier.
+            - Call each command with the selector option repeated and inspect the exit status, stdout, and stderr.
         expectedOutcome: Every invalid invocation returns non-zero with a stable usage, duplicate-option, or not-found finding and no selected data.
         passCriteria: No invalid invocation exits zero, and each error identifies the missing, duplicate, or unknown selector condition.
         evidenceTier: cli-audit
@@ -473,9 +470,9 @@ task:
           executionMode: executable
           target: exact path reader unit tests
           steps:
-            - Build an in-memory object containing keys named `a/b` and `a~b`.
-            - Read those keys through /a~1b and /a~0b.
-            - Assert that invalid escape sequences are rejected rather than normalized heuristically.
+            - Build an in-memory object containing keys named `a/b`, `a~b`, and `~1`, and a nested literal key.
+            - Read those keys through /a~1b, /a~0b, and /~01 (which must select `~1`, proving `~1` is decoded before `~0`), and a nested key through a multi-segment path.
+            - Assert that invalid escape sequences (`~`, `~2`, `a~`) are rejected rather than normalized heuristically.
         expectedOutcome: Valid escaped paths select the exact literal key and malformed escapes produce a controlled finding.
         passCriteria: The path reader returns the expected values for both escapes and rejects every malformed escape fixture.
         evidenceTier: unit
@@ -490,11 +487,11 @@ task:
         purpose: Verify that indexing is a value projection rather than a string-only formatter or lossy serializer.
         procedure:
           executionMode: executable
-          target: data selection and JSON serialization tests
+          target: exact path reader unit tests (src/core/data-path.ts)
           steps:
-            - Arrange paths resolving to an object, array, string, number, boolean, and null.
-            - Read each path through both the core selection boundary and its CLI JSON output.
-            - Deep-compare parsed output values with the source fixture values.
+            - Arrange an in-memory document with paths resolving to an object, array, string, number, boolean, and null.
+            - Read each path through the core selection boundary; the CLI serialization of the same value kinds is covered by TC-JSON-LOSSLESS.
+            - Deep-compare each selected value with the source value and assert its JavaScript type.
         expectedOutcome: Every JSON value kind is returned with its original type and nested content.
         passCriteria: Deep equality passes for all six value kinds and no value is stringified, omitted, or coerced.
         evidenceTier: unit
@@ -549,9 +546,9 @@ task:
           executionMode: executable
           target: missing data path CLI behavior
           steps:
-            - Arrange a valid work-item and task fixture with known neighboring properties.
-            - Request a missing leaf and a path whose intermediate segment is absent.
-            - Assert non-zero status, an explicit path finding, and an empty or null response data boundary rather than ancestor data.
+            - Arrange a temporary repository with a valid work-item and task fixture with known neighboring properties.
+            - Request a missing leaf and a path whose intermediate segment is absent, in default and `--json` output modes.
+            - Assert exit code 1, a finding naming the requested path, no stdout in default mode, and a `--json` response with `valid` false and no `data` property, rather than ancestor data.
         expectedOutcome: Each unresolved path fails deterministically and identifies the requested path.
         passCriteria: Both cases fail with actionable findings and never print a sibling or ancestor value as the result.
         evidenceTier: cli-audit
@@ -606,11 +603,11 @@ task:
           executionMode: executable
           target: work-item/task data JSON output
           steps:
-            - Arrange selected objects containing extra fields, nested references, status values, and arrays.
-            - Invoke both data commands with their machine-readable output option.
-            - Parse output and compare the complete selected object against the source value.
-        expectedOutcome: Machine output contains the complete selected value and stable path/source metadata required by the command contract, without dropping unused fields.
-        passCriteria: Parsed data is deeply equal to the selected source value and the response validates against the declared command response contract.
+            - Arrange, in a temporary repository, selected objects containing extra fields, nested references, status values, and arrays, and paths resolving to an object, array, string, number, boolean, and null.
+            - Call both data commands through `main()` with `--json`.
+            - Parse the output, compare `data` with the source value, and validate the response against schemas/sdlc-cli-data/v1/sdlc-cli-data.schema.json.
+        expectedOutcome: "`--json` emits `{schema: https://schemas.handschuh.dev/sdlc/cli-data/v1, valid, recordType, recordId, path, source: {repositoryPath, format}, data, findings}` with the complete selected value in `data`, without dropping unused fields or coercing any value kind."
+        passCriteria: Parsed data is deeply equal to the selected source value for every value kind and each response validates against the sdlc-cli-data/v1 schema.
         evidenceTier: cli-audit
         fixtureRefs:
           - FIX-LOSSLESS-OUTPUT
@@ -625,7 +622,7 @@ task:
           executionMode: executable
           target: temporary repository CLI fixtures
           steps:
-            - Create two work-item directories and multiple task files with distinct marker values.
+            - Create, in a temporary repository, two work-item directories and multiple task files with distinct marker values.
             - Make a non-selected sibling malformed and select the valid target by work-item or task ID.
             - Assert only the selected marker is returned and the malformed sibling is neither traversed nor used as fallback.
         expectedOutcome: The selected valid record resolves independently of sibling contents and no sibling marker appears in output.
@@ -644,7 +641,7 @@ task:
           executionMode: executable
           target: repository snapshot and CLI read-only checks
           steps:
-            - Snapshot selected and sibling bytes plus `git status --porcelain` and relevant Git refs.
+            - In a temporary repository with one commit, snapshot selected and sibling bytes plus `git status --porcelain` and every Git ref (`git for-each-ref`) and HEAD.
             - Run successful, missing-path, unsafe-path, unknown-record, and malformed-record queries.
             - Compare all snapshots after execution and assert no writes or lifecycle changes occurred.
         expectedOutcome: Every query leaves files, Git status, Git refs, and task/work-item lifecycle fields unchanged.
@@ -663,7 +660,7 @@ task:
           executionMode: executable
           target: malformed JSON/YAML selected-document CLI behavior
           steps:
-            - Arrange malformed selected work-item JSON and malformed selected task YAML fixtures.
+            - Arrange, in a temporary repository, malformed selected work-item JSON and malformed selected task YAML fixtures.
             - Invoke each corresponding data command with a valid selector and path.
             - Assert non-zero status, a source-specific parse finding, and no successful data payload.
         expectedOutcome: Each malformed selected document fails with an actionable parse error naming the selected source.
@@ -680,13 +677,13 @@ task:
         purpose: Detect regressions in the existing schema-backed collection listing, reference resolution, discovery, and validation boundaries reused by data indexing.
         procedure:
           executionMode: executable
-          target: existing CLI/reference regression suite
+          target: one test in tests/data-command.test.ts
           steps:
-            - Run the existing focused CLI/reference tests before and after the new data command tests.
-            - Exercise representative collection-list and ref resolve commands against existing fixtures.
-            - Assert existing response shapes, selected data, reference syntax, and read-only behavior remain unchanged.
-        expectedOutcome: Existing tests and representative commands pass without changed response semantics or unrelated findings.
-        passCriteria: The focused regression suite exits zero and representative existing commands produce their established results.
+            - Arrange a temporary repository with generated work-item and task fixtures.
+            - Call `main()` for `ref resolve`, `work-item list --json`, and `task list --json` against it.
+            - Assert their established response shapes and values and that the repository is unchanged. No collection-list command is asserted, because WI-0050 removes that API.
+        expectedOutcome: The representative existing commands produce their established results alongside the new data commands.
+        passCriteria: Each existing command returns zero and its parsed output equals the established shape and values for the fixture.
         evidenceTier: cli-audit
         fixtureRefs:
           - FIX-REGRESSION-COMMANDS
@@ -696,14 +693,14 @@ task:
         title: Pass complete repository and WI-0045 validation gates
         type: cli
         requirementLevel: required
-        purpose: Provide the final executable gate for implementation readiness and work-item traceability.
+        purpose: Provide the final recorded gate for implementation readiness and work-item traceability; it is a recorded command run, not a vitest test, because it runs the repository gates and WI-0045 self-validation.
         procedure:
-          executionMode: executable
+          executionMode: operational
           target: repository quality commands and WI-0045 self-validation
           steps:
             - Run `yarn typecheck` and `yarn build`.
-            - Run the focused CLI suite and complete `yarn test` suite.
-            - Run representative work-item and task data smoke commands and `node ./bin/cli.js work-item validate --work-item WI-0045 --json`.
+            - Run the focused data tests and the complete `npm run test` suite.
+            - Run representative work-item and task data smoke commands with `node ./bin/cli.js` against a temporary repository, and `node ./bin/cli.js work-item validate --work-item WI-0045 --json`.
             - Confirm every required test case is mapped and no unrelated work-item files changed.
         expectedOutcome: All declared commands exit zero, the smoke outputs select the expected values, and WI-0045 validation is valid with no findings.
         passCriteria: Typecheck, build, focused tests, complete tests, smoke checks, and self-validation all pass in one reproducible run.
@@ -712,12 +709,107 @@ task:
           - FIX-QUALITY-GATES
         limitations:
           - These local gates do not establish remote publication, deployment, provider, or production-readiness evidence.
+      - id: WI-0045-10000000_TC-TASK-PATH-BOUNDARY
+        title: Reject task paths outside the intent and result boundary
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: prove that task data paths are evaluated against `envelope.task` only below `intent` or `result`, so other task and envelope fields are never selectable (strategy gap 3 recorded by the implementation task)."
+        procedure:
+          executionMode: executable
+          target: sdlc task data path-root enforcement
+          steps:
+            - Arrange a temporary repository with a valid task envelope.
+            - Call `main()` with `task data` for `/status`, `/taskSchema`, `/intentSchema`, `/governance`, `/taskUid`, and `/`.
+            - Assert exit code 1, a finding naming the requested path and the intent/result boundary, and no stdout data.
+        expectedOutcome: Every path whose first segment is not `intent` or `result` is rejected before traversal.
+        passCriteria: All six invocations return 1, print no selected value, and name the requested path in their finding.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-TASK-OBJECT
+        limitations:
+          - Error wording may evolve while the requested path, boundary, and non-zero contract remain stable.
+      - id: WI-0045-10000000_TC-PATH-OPTION-ERRORS
+        title: Reject missing duplicate and empty path options
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: prove that the `--path` option, and the `--repository-root` option, must each be given exactly once with a value (strategy gap 4 recorded by the implementation task)."
+        procedure:
+          executionMode: executable
+          target: work-item and task data option validation
+          steps:
+            - In a temporary repository, call `main()` for each command without `--path`, with `--path` repeated, and with an empty `--path` value.
+            - Call each command with `--repository-root` repeated.
+            - Assert exit code 1, an actionable usage or duplicate-option message on stderr, and no stdout.
+        expectedOutcome: Every invalid option combination fails before any record is read.
+        passCriteria: No invocation returns zero or prints data, and each stderr message names the missing, duplicate, or empty option.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-SELECTION-ERRORS
+        limitations:
+          - Error wording may evolve while the option name and non-zero contract remain stable.
+      - id: WI-0045-10000000_TC-MALFORMED-SELECTOR
+        title: Reject malformed record identifiers and unqualified work items
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: prove that malformed `--work-item`/`--task` identifiers and a request-only work item fail without reading any record (strategy gap 4 recorded by the implementation task)."
+        procedure:
+          executionMode: executable
+          target: work-item and task data identifier validation
+          steps:
+            - In a temporary repository, call `work-item data` with a lowercase identifier, `../WI-1`, and a task identifier, and `task data` with a lowercase identifier, `../WI-1`, and a work-item identifier.
+            - Add a work item that has only work-item-request.md and call `work-item data` and `task data` for it.
+            - Assert exit code 1, an invalid-identifier or not-qualified finding, and no data.
+        expectedOutcome: Malformed identifiers are rejected as invalid and a request-only work item is reported as not qualified.
+        passCriteria: Every invocation returns 1 without data and its message names the invalid identifier or the missing work-item.json.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-SELECTION-ERRORS
+        limitations:
+          - Error wording may evolve while the identifier and non-zero contract remain stable.
+      - id: WI-0045-10000000_TC-NULL-RESULT
+        title: Return a null task result and reject traversal through it
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: prove that a planned task with `result: null` returns null for `/result` and reports a scalar-boundary finding, not a missing or fabricated value, for `/result/testCases` (strategy gap 5 recorded by the implementation task)."
+        procedure:
+          executionMode: executable
+          target: sdlc task data on a planned task
+          steps:
+            - Arrange a temporary repository with a planned task envelope whose `task.result` is null.
+            - Call `main()` with `task data --path /result` and with `--path /result/testCases`, each with `--json`.
+            - Assert that the first returns zero with `data` null and the second returns 1 with a boundary finding naming the path and no `data` property.
+        expectedOutcome: The present null result is returned as null and traversal below it fails as a scalar boundary.
+        passCriteria: The /result response has `data` equal to null and valid true; the /result/testCases response has valid false, no data, and a boundary finding.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-EMPTY-NULL
+        limitations:
+          - This case covers the null result of a planned task only.
+      - id: WI-0045-10000000_TC-COMMAND-DISCOVERY
+        title: Expose both data commands through discovery and help
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: prove that both commands are auto-discovered and listed by `--help` (strategy gap 8 recorded by the implementation task; TC-QUALITY-GATES remains the recorded gate run)."
+        procedure:
+          executionMode: executable
+          target: command discovery and CLI help
+          steps:
+            - Discover commands from src/cli/main.ts and assert `work-item data` and `task data` are present.
+            - Call `main()` with `work-item --help`, `task --help`, `work-item data --help`, and `task data --help`.
+            - Assert each group help lists its data command and each command help lists `--path`, its record selector, `--repository-root`, and `--json`.
+        expectedOutcome: Both commands are discoverable and documented by the CLI help.
+        passCriteria: Discovery contains both command paths and every help output names the command and its options.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations:
+          - Help layout may evolve while the command and option names remain stable.
     fixtures:
       - id: FIX-WORK-ITEM
         name: valid-work-item
-        purpose: Provide a valid WI-0045 work-item.json with nested requirements and acceptance criteria.
-        setup: Load or create the committed WI-0045 work-item record and retain its complete requirements.items value for comparison.
-        teardown: Remove only disposable copies and restore the original work-item fixture bytes.
+        purpose: Provide a valid generated work-item.json with nested requirements and acceptance criteria.
+        setup: Create a temporary Git repository (mkdtemp) and write a generated work-item.json with nested requirements and acceptance criteria; retain its complete requirements.items value for comparison. Never read this repository's `.docs/work-items`.
+        teardown: Delete the temporary repository.
         sourceRefs:
           - WI-0045#work-item.json#acceptance-criterion/WI-0045_REQ_001_AC_001
       - id: FIX-TASK-OBJECT
@@ -800,8 +892,8 @@ task:
       - id: FIX-READ-ONLY
         name: repository-read-only-snapshot
         purpose: Capture selected/sibling bytes, Git status, and Git refs for before/after comparison.
-        setup: Record file hashes and Git metadata, then run valid and invalid command invocations.
-        teardown: Remove disposable fixtures and assert the original repository snapshot is unchanged.
+        setup: Create a temporary Git repository with one commit, record file hashes and Git metadata, then run valid and invalid command invocations.
+        teardown: Assert the temporary repository snapshot is unchanged, then delete the temporary repository.
         sourceRefs:
           - WI-0045#work-item.json#acceptance-criterion/WI-0045_REQ_004_AC_001
       - id: FIX-MALFORMED-DOCUMENTS
@@ -813,16 +905,16 @@ task:
           - WI-0045#work-item.json#acceptance-criterion/WI-0045_REQ_004_AC_002
       - id: FIX-REGRESSION-COMMANDS
         name: existing-cli-regressions
-        purpose: Supply the existing WI-0036 collection and repository reference fixtures used by regression commands.
-        setup: Use repository-local work-item/task fixtures and capture established response expectations.
-        teardown: Restore test spies and leave repository fixtures untouched.
+        purpose: Supply generated work-item and task fixtures for the existing `ref resolve`, `work-item list`, and `task list` regression commands.
+        setup: Create a temporary Git repository with generated work-item and task records and state the established responses for them in the test.
+        teardown: Restore test spies and delete the temporary repository.
         sourceRefs:
           - WI-0045#work-item.json#requirement/WI-0045_REQ_001
       - id: FIX-QUALITY-GATES
         name: quality-gate-fixtures
-        purpose: Identify the repository source tree and WI-0045 artifacts required by the final gate.
-        setup: Confirm required files exist, the task fixture is parseable, and the working tree baseline is recorded.
-        teardown: Remove only temporary gate output and preserve all source and documentation files.
+        purpose: Identify the repository source tree and WI-0045 artifacts required by the final gate, and the command discovery entry point.
+        setup: Run the gates in the WI-0045 worktree; run smoke commands against a temporary repository; discovery and help checks call `main()` from src/cli/main.ts.
+        teardown: Remove only temporary gate output and the temporary smoke repository, and preserve all source and documentation files.
         sourceRefs:
           - WI-0045#work-item.json#acceptance-criterion/WI-0045_REQ_005_AC_002
     coverage:
@@ -841,6 +933,10 @@ task:
           - WI-0045-10000000_TC-WORK-ITEM-SUCCESS
           - WI-0045-10000000_TC-TASK-SUCCESS
           - WI-0045-10000000_TC-SCOPE-SELECTION
+          - WI-0045-10000000_TC-TASK-PATH-BOUNDARY
+          - WI-0045-10000000_TC-PATH-OPTION-ERRORS
+          - WI-0045-10000000_TC-MALFORMED-SELECTOR
+          - WI-0045-10000000_TC-COMMAND-DISCOVERY
         rationale: These cases prove both command routes, task path-root semantics, and explicit selector/error boundaries.
       - id: COV-002
         requirementRefs:
@@ -858,6 +954,7 @@ task:
           - WI-0045-10000000_TC-ORDER-REPEATABILITY
           - WI-0045-10000000_TC-EMPTY-NULL
           - WI-0045-10000000_TC-JSON-LOSSLESS
+          - WI-0045-10000000_TC-NULL-RESULT
         rationale: These cases cover exact pointer decoding, all JSON value kinds, empty/null distinctions, deterministic ordering, and complete machine output.
       - id: COV-003
         requirementRefs:
@@ -873,6 +970,7 @@ task:
           - WI-0045-10000000_TC-MISSING-PATH
           - WI-0045-10000000_TC-UNSAFE-PATH
           - WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY
+          - WI-0045-10000000_TC-NULL-RESULT
         rationale: These negative cases establish that unsupported, unsafe, and unresolved selectors fail without fallback or executable evaluation.
       - id: COV-004
         requirementRefs:
@@ -918,6 +1016,11 @@ task:
       - WI-0045-10000000_TC-INVALID-DOCUMENT
       - WI-0045-10000000_TC-EXISTING-REGRESSIONS
       - WI-0045-10000000_TC-QUALITY-GATES
+      - WI-0045-10000000_TC-TASK-PATH-BOUNDARY
+      - WI-0045-10000000_TC-PATH-OPTION-ERRORS
+      - WI-0045-10000000_TC-MALFORMED-SELECTOR
+      - WI-0045-10000000_TC-NULL-RESULT
+      - WI-0045-10000000_TC-COMMAND-DISCOVERY
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.

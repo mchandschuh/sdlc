@@ -43,6 +43,7 @@ governance:
     - tests/data-path.test.ts
     - tests/data-command.test.ts
     - tests/command-discovery.test.ts
+    - tests/agent-definitions.test.ts
   commitSubject: "WI-0045: feat(cli): add work-item and task data commands"
   commitBody:
     requiredSections:
@@ -83,7 +84,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -129,6 +130,9 @@ task:
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-WORK-ITEM-SUCCESS
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-TASK-SUCCESS
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-SCOPE-SELECTION
+          - WI-0045-10000000#test-case/WI-0045-10000000_TC-TASK-PATH-BOUNDARY
+          - WI-0045-10000000#test-case/WI-0045-10000000_TC-PATH-OPTION-ERRORS
+          - WI-0045-10000000#test-case/WI-0045-10000000_TC-MALFORMED-SELECTOR
       - id: WI-0045-20000000_OBJ-002
         statement: The selector decodes absolute RFC 6901 segments and returns the complete selected object, array, string, number, boolean, or null value in source order, deterministically and without projection.
         inputRefs:
@@ -139,6 +143,7 @@ task:
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-ORDER-REPEATABILITY
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-EMPTY-NULL
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-JSON-LOSSLESS
+          - WI-0045-10000000#test-case/WI-0045-10000000_TC-NULL-RESULT
       - id: WI-0045-20000000_OBJ-003
         statement: Relative, empty, malformed-escape, wildcard, recursive, predicate, expression, prototype-sensitive, missing, scalar-continuation, and array-traversal paths fail with a finding naming the requested path and never return an ancestor or fabricated value.
         inputRefs:
@@ -162,6 +167,7 @@ task:
         testCaseRefs:
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-EXISTING-REGRESSIONS
           - WI-0045-10000000#test-case/WI-0045-10000000_TC-QUALITY-GATES
+          - WI-0045-10000000#test-case/WI-0045-10000000_TC-COMMAND-DISCOVERY
     ownedPaths:
       - .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml
       - src/core/data-path.ts
@@ -172,6 +178,7 @@ task:
       - tests/data-path.test.ts
       - tests/data-command.test.ts
       - tests/command-discovery.test.ts
+      - tests/agent-definitions.test.ts
     nonGoals:
       - Do not add recursive descent, wildcards, filters, predicates, expressions, array indexing, or any other JSONPath syntax.
       - Do not write records, transition task or work-item state, or alter Git metadata from either data command.
@@ -186,4 +193,212 @@ task:
       - Update the pinned command-file list in tests/command-discovery.test.ts to include the two new command files.
       - "Implement every WI-0045 test case (the 16 listed in the objectives plus any added in the strategy step) in tests/data-path.test.ts (selector unit cases) and tests/data-command.test.ts (CLI cases through `main()` against temporary repositories), each with exactly one `// SDLC-TEST-CASE: <canonical id>` marker. Do not add tests to tests/cli.test.ts and do not read this repository's `.docs/work-items` data."
       - Run typecheck, build, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0045 --json`, run representative smoke reads of both commands against a temporary repository, confirm `git status` shows only owned paths changed, record the result, and commit with the declared subject.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Added read-only `sdlc work-item data --work-item <id> --path <json-path>` and `sdlc task data --task <id> --path <json-path>`, backed by one exact own-property JSON Pointer selector (src/core/data-path.ts) and strict single-record loaders (src/core/record-data.ts). Default output is the selected value as 2-space JSON on stdout; `--json` emits the closed sdlc-cli-data/v1 response, whose `data` property is present exactly when the selection succeeded. Task paths are evaluated against the envelope `task` object and must start with /intent or /result. The WI-0045 strategy was corrected first in its own commit, and every executable WI-0045 test case has one marked test against temporary repositories or in-memory documents.
+      changes:
+      - id: WI-0045-20000000_CHANGE-001
+        type: production-code
+        summary: 'Added src/core/data-path.ts: parseDataPath accepts only absolute paths of non-empty literal segments, rejects malformed `~` escapes, `*`, `**`, `.`, `..`, segments containing `[ ] ? ( ) $ @ *`, and `__proto__`/`constructor`/`prototype` (checked on the decoded segment, before any traversal), and decodes `~1` before `~0`. selectDataSegments traverses only own properties of plain objects (`Object.prototype.hasOwnProperty.call`) and returns `{found: true, value}` or `{found: false, finding}` with kind invalid-path, missing-path, or boundary; arrays and scalars end traversal with a boundary finding naming the requested path.'
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-002
+        - WI-0045-20000000_OBJ-003
+        paths:
+        - src/core/data-path.ts
+      - id: WI-0045-20000000_CHANGE-002
+        type: production-code
+        summary: 'Added src/core/record-data.ts: validates work-item (`^[A-Z]{1,10}-[0-9]+$`) and task (`^[A-Z]{1,10}-[0-9]+-[0-9]{8}$`) identifiers, vets the path before any file read, reads only `.docs/work-items/<id>/work-item.json` (a request-only work item is reported as not qualified) and, for a task, that work item''s stepsPath plus the single regular file named `<task-id>-*.yaml|yml|json`, parsed with `YAML.parseAllDocuments(..., {version: ''1.2'', uniqueKeys: true})`. More than one candidate file, more than one document, parse errors, a non-object document, a taskUid or workItemId mismatch, or a missing task object are findings naming the selected repository path. discoverTasks and the collection-list API are not used; every path is contained in the repository root.'
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-001
+        - WI-0045-20000000_OBJ-003
+        - WI-0045-20000000_OBJ-004
+        paths:
+        - src/core/record-data.ts
+      - id: WI-0045-20000000_CHANGE-003
+        type: production-code
+        summary: 'Added the auto-discovered src/cli/commands/work-item/data.command.ts and src/cli/commands/task/data.command.ts with `--work-item`/`--task`, `--path`, `--repository-root`, and `--json`. Duplicate selector, `--path`, or `--repository-root` options, a missing selector, a missing or empty `--path`, and a malformed identifier are argument errors: message on stderr, no stdout, exit 1. Record and path failures print `Finding:` lines on stderr (or the `--json` response on stdout) and exit 1. command-runner.ts is unchanged.'
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-001
+        - WI-0045-20000000_OBJ-004
+        paths:
+        - src/cli/commands/work-item/data.command.ts
+        - src/cli/commands/task/data.command.ts
+      - id: WI-0045-20000000_CHANGE-004
+        type: schema
+        summary: 'Added schemas/sdlc-cli-data/v1/sdlc-cli-data.schema.json (`https://schemas.handschuh.dev/sdlc/cli-data/v1`): a oneOf of two closed variants, Selected (valid true, source, data required, findings empty) and Rejected (valid false, source or null, no data property, at least one finding), so a failure can never carry a null that looks like a selected value. It passes schema-validate on its own.'
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-002
+        - WI-0045-20000000_OBJ-003
+        paths:
+        - schemas/sdlc-cli-data/v1/sdlc-cli-data.schema.json
+      - id: WI-0045-20000000_CHANGE-005
+        type: test-code
+        summary: Added tests/data-path.test.ts (six selector unit tests) and tests/data-command.test.ts (thirteen CLI tests through main() with --repository-root against temporary Git repositories; HOME points at an empty temporary directory, SDLC_CONFIG and XDG_CONFIG_HOME are unset, and Git runs with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1). Updated the pinned command-file list in tests/command-discovery.test.ts with the two command files; that modified test is the TC-COMMAND-DISCOVERY test and also checks discovery and --help output.
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-001
+        - WI-0045-20000000_OBJ-002
+        - WI-0045-20000000_OBJ-003
+        - WI-0045-20000000_OBJ-004
+        - WI-0045-20000000_OBJ-005
+        paths:
+        - tests/data-path.test.ts
+        - tests/data-command.test.ts
+        - tests/command-discovery.test.ts
+      - id: WI-0045-20000000_CHANGE-006
+        type: documentation
+        summary: 'Applied the strategy corrections listed by this task in commit ff06623 (WI-0045: test(cli): define data indexing coverage): temporary-repository fixtures, main() entry point, the output contract, TC-VALUE-TYPES as a pure unit case, TC-EXISTING-REGRESSIONS as one test, TC-QUALITY-GATES as an operational recorded gate, references and ownedPaths, the focused validation procedure, and five added required cases (TC-TASK-PATH-BOUNDARY, TC-PATH-OPTION-ERRORS, TC-MALFORMED-SELECTOR, TC-NULL-RESULT, TC-COMMAND-DISCOVERY). The strategy status is awaiting-review, not complete. This task''s objectives now reference the added cases.'
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-005
+        paths:
+        - .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0045/steps/WI-0045-20000000-implementation.yaml
+      - id: WI-0045-20000000_CHANGE-007
+        type: test-code
+        summary: 'Removed `sdlc work-item data` and `sdlc task data` from the PLANNED_COMMANDS constant in tests/agent-definitions.test.ts, as its own comment requires once a planned command is registered; no other line changed (no it block, title, or marker). Without this edit the existing test "keeps the planned-command list free of commands that have since been registered" fails with landed = [''sdlc work-item data'', ''sdlc task data'']; with it the test passes. The path was added to this task''s ownedPaths by the approved scope request (commit 239deb9).'
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-005
+        paths:
+        - tests/agent-definitions.test.ts
+      testImplementations:
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-WORK-ITEM-SUCCESS
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-WORK-ITEM-SUCCESS selects nested work-item data by exact path
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-WORK-ITEM-SUCCESS'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-TASK-SUCCESS
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-TASK-SUCCESS selects nested task intent and result data by exact path
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-TASK-SUCCESS'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-SCOPE-SELECTION
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-SCOPE-SELECTION rejects missing unknown and duplicate record selectors
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-SCOPE-SELECTION'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-TASK-PATH-BOUNDARY
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-TASK-PATH-BOUNDARY rejects task paths outside the intent and result boundary
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-TASK-PATH-BOUNDARY'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-PATH-OPTION-ERRORS
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-PATH-OPTION-ERRORS rejects missing duplicate and empty path options
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-PATH-OPTION-ERRORS'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-MALFORMED-SELECTOR
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-MALFORMED-SELECTOR rejects malformed record identifiers and unqualified work items
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-MALFORMED-SELECTOR'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-COMMAND-DISCOVERY
+        path: tests/command-discovery.test.ts
+        selector: WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-COMMAND-DISCOVERY'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-ESCAPED-PATH
+        path: tests/data-path.test.ts
+        selector: WI-0045-10000000_TC-ESCAPED-PATH resolves literal keys with JSON Pointer escapes
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-ESCAPED-PATH'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-VALUE-TYPES
+        path: tests/data-path.test.ts
+        selector: WI-0045-10000000_TC-VALUE-TYPES preserves object array scalar boolean and null values
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-VALUE-TYPES'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-ORDER-REPEATABILITY
+        path: tests/data-path.test.ts
+        selector: WI-0045-10000000_TC-ORDER-REPEATABILITY preserves order and repeats deterministically
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-ORDER-REPEATABILITY'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-EMPTY-NULL
+        path: tests/data-path.test.ts
+        selector: WI-0045-10000000_TC-EMPTY-NULL returns present empty arrays and null values without fabrication
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-EMPTY-NULL'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-JSON-LOSSLESS
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-JSON-LOSSLESS preserves complete selected objects in machine output
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-JSON-LOSSLESS'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-NULL-RESULT
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-NULL-RESULT returns a null task result and rejects traversal through it
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-NULL-RESULT'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-MISSING-PATH
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-MISSING-PATH reports unresolved paths without ancestor fallback
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-MISSING-PATH'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-UNSAFE-PATH
+        path: tests/data-path.test.ts
+        selector: WI-0045-10000000_TC-UNSAFE-PATH rejects executable recursive wildcard and prototype paths
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-UNSAFE-PATH'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY
+        path: tests/data-path.test.ts
+        selector: WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY rejects scalar continuation and unsupported array traversal
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-SCOPE-ISOLATION
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-SCOPE-ISOLATION keeps selected records isolated from siblings and malformed neighbors
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-SCOPE-ISOLATION'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-READ-ONLY
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-READ-ONLY proves successful and failed reads are read-only
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-READ-ONLY'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-INVALID-DOCUMENT
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-INVALID-DOCUMENT fails clearly for malformed selected documents
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-INVALID-DOCUMENT'
+      - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-EXISTING-REGRESSIONS
+        path: tests/data-command.test.ts
+        selector: WI-0045-10000000_TC-EXISTING-REGRESSIONS preserves existing reference and list command behavior
+        traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-EXISTING-REGRESSIONS'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0045-20000000_OBJ-001
+      - WI-0045-20000000_OBJ-002
+      - WI-0045-20000000_OBJ-003
+      - WI-0045-20000000_OBJ-004
+      - WI-0045-20000000_OBJ-005
+      tests:
+      - id: WI-0045-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-WORK-ITEM-SUCCESS
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-TASK-SUCCESS
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-SCOPE-SELECTION
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-TASK-PATH-BOUNDARY
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-PATH-OPTION-ERRORS
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-MALFORMED-SELECTOR
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-COMMAND-DISCOVERY
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-ESCAPED-PATH
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-VALUE-TYPES
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-ORDER-REPEATABILITY
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-EMPTY-NULL
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-JSON-LOSSLESS
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-NULL-RESULT
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-MISSING-PATH
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-UNSAFE-PATH
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-SCALAR-ARRAY-BOUNDARY
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-SCOPE-ISOLATION
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-READ-ONLY
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-INVALID-DOCUMENT
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-EXISTING-REGRESSIONS
+        target: tests/data-path.test.ts, tests/data-command.test.ts, tests/command-discovery.test.ts
+        command: npx vitest run tests/data-path.test.ts tests/data-command.test.ts tests/command-discovery.test.ts
+        status: passed
+        result: 'With the change: exit 0, 3 files, 21 tests passed (20 WI-0045 tests plus the unchanged duplicate-descriptor test). Fail-without-change, run with the tests written and no production files present: tests/data-path.test.ts failed to load (src/core/data-path.js does not exist), so its six tests failed; 12 of 13 data-command tests failed because main() returned 2 (unknown command) where 0 or 1 was expected; TC-COMMAND-DISCOVERY failed because the enumerated command files were 20, not 22. TC-EXISTING-REGRESSIONS passed either way, as intended: it pins the established ref resolve, work-item list, and task list behavior beside the new commands. Mutation checks: decoding `~0` before `~1` failed TC-ESCAPED-PATH (`/~01`), and traversing with the `in` operator failed TC-UNSAFE-PATH (`/toString` became found). TC-READ-ONLY and TC-EXISTING-REGRESSIONS passed 8 of 8 repeated runs.'
+      - id: WI-0045-20000000_EXEC-002
+        type: cli-audit
+        testCaseRefs:
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-QUALITY-GATES
+        target: repository quality gates in the WI-0045 worktree, run after the final edit
+        command: yarn typecheck; yarn build; yarn test; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); npx vitest run tests/data-path.test.ts tests/data-command.test.ts tests/command-discovery.test.ts tests/agent-definitions.test.ts; node ./bin/cli.js work-item validate --work-item WI-0045 --json; node ./bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Run after removing the two data commands from PLANNED_COMMANDS. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0: 20 files passed, 368 passed, 1 skipped (369). Focused run exit 0: 4 files, 35 tests passed. node ./bin/cli.js work-item validate --work-item WI-0045 --json exit 0, valid, no findings. node ./bin/cli.js hook precommit testCase with the commit staged exit 0, no findings. Not part of TC-QUALITY-GATES but run as a repository gate: schema-validate over all schemas exit 1 with 47 PASS and 21 FAIL; schemas/sdlc-cli-data/v1/sdlc-cli-data.schema.json PASSES. The 21 failures are the same set as before this edit: 19 also fail on master (tracked by WI-0071) and common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference fail only in the worktree with "Duplicate local schema identifier" between the worktree and the main checkout.'
+      - id: WI-0045-20000000_EXEC-003
+        type: cli-audit
+        testCaseRefs:
+        - WI-0045-10000000#test-case/WI-0045-10000000_TC-QUALITY-GATES
+        target: node ./bin/cli.js built from the worktree, against a temporary Git repository holding a copy of the WI-0045 records, with HOME pointing at an empty directory, GIT_CONFIG_GLOBAL=/dev/null, and GIT_CONFIG_NOSYSTEM=1
+        command: node ./bin/cli.js <args> --repository-root <tmp> for work-item data --work-item WI-0045 --path /context/branch/name; --path /versionSuggestion/impact --json; task data --task WI-0045-20000000 --path /intent/ownedPaths; task data --task WI-0045-30000000 --path /result; task data --task WI-0045-20000000 --path /status; work-item data --path '$..x'; --path /scope/0; work-item data --work-item WI-9999 --path /title
+        status: passed
+        result: 'Rerun after the final edit. Exit 0 with "WI-0045-work-item-task-data-indexing", a valid sdlc-cli-data/v1 response with data "minor", the ownedPaths array in source order, and null for the planned review task result. Exit 1 with "Task data path \"/status\" must begin with /intent or /result", "Invalid data path \"$..x\": the path must be absolute", an array-boundary finding for /scope/0, and "Work item not found: WI-9999". git status --porcelain and git show-ref of the temporary repository were identical before and after the runs.'
+    limitations:
+    - The full schema-validate gate exits 1 on master already (19 pre-existing schema failures); only the new schema was brought to PASS.
+    - Keys that are empty or contain `[ ] ? ( ) $ @ *` cannot be addressed. The task record required rejecting most of these characters; rejecting empty segments (RFC 6901 allows them) and `*` inside a longer segment are additions made here to keep `//` and wildcard-like segments from being read as recursive or wildcard selectors.
+    - 'No collection-list regression test was added: a second marked test would need a required test case whose marker would block WI-0050 from deleting it.'
+    - SKILL.md does not list the new commands in its command table; SKILL.md is outside this task's ownedPaths.
+    - Symbolic links are not followed when locating a task file; a work-item directory that is itself a symbolic link out of the repository is not detected (paths are checked lexically).
+    - 'YAML values outside the JSON value domain are not preserved: `.nan` and `.inf` print as null and integers beyond 2^53 lose precision (observed with the built CLI). The commands neither reject nor flag them.'
+    - 'Unproven by tests: the findings for more than one `<task-id>-*` file, a `.json` task file, a non-object document, a missing task object, and a workItemId mismatch are implemented in src/core/record-data.ts but no test asserts them.'
+    - Local tests and smoke runs do not establish remote publication or production readiness.
