@@ -222,6 +222,11 @@ function checkUniversal(calls) {
     }
     if (call.subcommand === 'stash' && call.args[0] !== 'list') return 'the stash is shared between worktrees and sessions; do not use it';
     if (call.subcommand === 'tag' && isTagWrite(call.args)) return 'creating, moving or deleting tags is never allowed without the user\'s explicit approval';
+    if (call.subcommand === 'rebase') {
+      if (call.args.some((arg) => arg === '--autostash' || arg.startsWith('--autostash='))) return 'git rebase --autostash uses the stash, which is shared between worktrees and sessions; commit first, then rebase';
+      if (call.args.some((arg) => arg === '--interactive' || arg === '-i')) return 'interactive rebase is not available to agents; rebase onto the primary branch without -i';
+      if (call.args.some((arg) => arg === '--exec' || arg.startsWith('--exec=') || arg === '-x')) return 'git rebase --exec runs arbitrary commands between commits; rebase without it and run the gates afterwards';
+    }
   }
   return undefined;
 }
@@ -264,7 +269,7 @@ function checkBash(role, command, cwd) {
     }
     if (role === 'planner') {
       if (subcommand === 'switch' || subcommand === 'checkout') return 'the planner never switches branches; it works in its planning worktree';
-      if (subcommand === 'rebase' || subcommand === 'cherry-pick') return 'the planner never rebases or cherry-picks';
+      if (subcommand === 'rebase' || subcommand === 'cherry-pick') return 'the planner never rebases or cherry-picks; bring a planning branch up to date with git merge <primary>';
       if (subcommand === 'worktree' && call.args[0] === 'add' && !call.args.some((arg) => PLANNING_BRANCH.test(arg))) {
         return 'the planner creates only its planning worktree, on a branch named <ID>-planning';
       }
@@ -275,7 +280,8 @@ function checkBash(role, command, cwd) {
         }
       }
     }
-    if ((role === 'implementer' || role === 'reviewer') && HISTORY_JOINS.has(subcommand)) {
+    if (role === 'reviewer' && HISTORY_JOINS.has(subcommand)) return 'the reviewer reviews the branch as it is; it never merges, rebases, or cherry-picks';
+    if (role === 'implementer' && HISTORY_JOINS.has(subcommand)) {
       const target = repository(call.directory);
       if (target && PRIMARY_BRANCHES.has(target.branch)) return `only the integrator merges into ${target.branch}`;
     }

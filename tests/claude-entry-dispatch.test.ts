@@ -309,3 +309,66 @@ describe('sdlc-claude-entry scope requests during rework', () => {
     expect((await classify(root))['WI-0006'].stage).toBe('resume');
   });
 });
+
+describe('sdlc-claude-entry re-review after a rebase', () => {
+  it('sends a rebased, completed work item back to review until a review commit lands on the rebased tip', async () => {
+    const root = await fixture();
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    expect((await classify(root))['WI-0007'].stage).toBe('integrate');
+    const tip = await git(root, ['rev-parse', 'WI-0007-branch']);
+    const request = ['rereview', '--work-item', 'WI-0007', '--tip', tip, '--by', 'sdlc-integrator', '--file', 'src/shared.ts', '--file', 'README.md'];
+    expect((await state(root, request)).status).toBe(0);
+
+    // WI-0005 also awaits review; lift the reviewer cap so WI-0007 is started too.
+    const { DEFAULT_CONFIG } = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as { DEFAULT_CONFIG: { caps: Record<string, number> } };
+    const config = { ...DEFAULT_CONFIG, caps: { ...DEFAULT_CONFIG.caps, reviewer: 5 } };
+    const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): unknown };
+    const result = classifyRepository(root, { config }) as { items: Array<{ workItemId: string; stage: string; sharedFiles?: string[] }>; start: Array<{ workItemId: string; prompt: string }> };
+    const item = result.items.find((entry) => entry.workItemId === 'WI-0007');
+    expect(item?.stage).toBe('review');
+    expect(item?.sharedFiles).toEqual(['README.md', 'src/shared.ts']);
+    expect(result.start.find((entry) => entry.workItemId === 'WI-0007')?.prompt).toContain('Re-review: the primary branch also changed README.md, src/shared.ts');
+
+    // A commit that is not a review leaves the request standing.
+    await git(root, ['switch', '--quiet', 'WI-0007-branch']);
+    await write(root, 'notes.txt', 'unrelated\n');
+    await commitAll(root, 'unrelated');
+    expect((await classify(root))['WI-0007'].stage).toBe('review');
+    // The re-review commit satisfies it without anyone clearing the state.
+    await write(root, `${ITEMS}/WI-0007/steps/WI-0007-30000000-review.yaml`, task('review', 'complete', { decision: 'accepted' }));
+    await commitAll(root, 'WI-0007 re-review');
+    await git(root, ['switch', '--quiet', 'master']);
+    expect((await classify(root))['WI-0007'].stage).toBe('integrate');
+  });
+
+  it('refuses a re-review request without files or with a malformed tip', async () => {
+    const root = await fixture();
+    expect((await state(root, ['rereview', '--work-item', 'WI-0007', '--tip', 'abc1234', '--by', 'x'])).status).toBe(1);
+    expect((await state(root, ['rereview', '--work-item', 'WI-0007', '--tip', 'HEAD', '--by', 'x', '--file', 'a'])).status).toBe(1);
+  });
+});
+
+describe('sdlc-claude-entry re-review after a branch is rewritten again', () => {
+  it('keeps a request whose tip left the branch until it is cleared, and routes a rebased handoff to review', async () => {
+    const root = await fixture();
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    const oldTip = await git(root, ['rev-parse', 'WI-0007-branch']);
+    // The branch is rewritten (another rebase), so the recorded tip is no longer on it.
+    await git(root, ['switch', '--quiet', 'WI-0007-branch']);
+    await write(root, `${ITEMS}/WI-0007/work-item.json`, workItem('WI-0007', 'complete', { note: 'rewritten' }));
+    await git(root, ['add', '-A']);
+    await git(root, ['commit', '--quiet', '--no-verify', '--amend', '-m', 'WI-0007 complete (rebased)']);
+    await git(root, ['switch', '--quiet', 'master']);
+    expect(await git(root, ['rev-parse', 'WI-0007-branch'])).not.toBe(oldTip);
+    expect((await state(root, ['rereview', '--work-item', 'WI-0007', '--tip', oldTip, '--by', 'sdlc-implementer', '--file', 'src/a.ts'])).status).toBe(0);
+    expect((await classify(root))['WI-0007'].stage).toBe('review');
+
+    await git(root, ['switch', '--quiet', 'WI-0007-branch']);
+    await write(root, `${ITEMS}/WI-0007/steps/WI-0007-30000000-review.yaml`, task('review', 'complete', { decision: 'accepted' }));
+    await commitAll(root, 'WI-0007 re-review');
+    await git(root, ['switch', '--quiet', 'master']);
+    expect((await classify(root))['WI-0007'].stage, 'off-branch tip stays conservative').toBe('review');
+    expect((await state(root, ['clear', '--work-item', 'WI-0007', '--key', 'rereview'])).status).toBe(0);
+    expect((await classify(root))['WI-0007'].stage).toBe('integrate');
+  });
+});

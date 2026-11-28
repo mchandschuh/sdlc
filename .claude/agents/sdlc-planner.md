@@ -118,8 +118,9 @@ You are a fresh instance. Run `STATE planning --work-item <ID> --status drafting
 - With `Record`: read the findings. Fix every `required` finding; apply an `advisory` finding only when
   it is clearly right. If you believe a required finding is wrong, do not ignore it: say why in the
   Decisions section, where the next round's reviewer will read it.
-- With `Reason` naming an overlap: run `git merge <primary>` in the planning worktree, read the plans that
-  arrived, and update `dependsOn`, the ordering notes and the ownedPaths overlap list.
+- With `Reason` naming an overlap: run `git merge <primary>` in the planning worktree (planning branches
+  are never rebased), read the plans that arrived, and update `dependsOn`, the ordering notes and the
+  ownedPaths overlap list.
 Never edit or delete anything under `.docs/work-items/<ID>/strategy-review/`; those records belong to the
 strategy reviewer.
 Then run the gate again and replace the planning commit: `git reset --soft "$(git merge-base HEAD
