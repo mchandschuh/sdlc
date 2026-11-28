@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 // PreToolUse guard for the sdlc agents in .claude/agents/.
 //
-// Usage (agent frontmatter):  node <sdlc>/.claude/hooks/sdlc-agent-guard.mjs <role>
+// Usage (agent frontmatter):  node <sdlc>/.claude/hooks/sdlc-agent-guard.mjs <role> --agent <name>
 // Reads the hook input JSON on stdin. Exit 0 allows the tool call; exit 2 blocks it and
 // the message on stderr is returned to the agent.
+//
+// An agent's frontmatter hooks also fire for tool calls made by the subagents it starts (observed with
+// an agent running as the main thread via `claude --agent`). The hook input names the calling agent in
+// `agent_type`, so role rules apply only when it matches `--agent`; calls from other agents get only the
+// rules that hold for every agent (no push, tag, stash, or hook bypass).
 //
 // The guard is a best-effort backstop, not a sandbox: shell redirection and indirect
 // writes are not analysed. The merge rules are temporary and are to be removed once
@@ -89,9 +94,15 @@ function effectiveDirectory(command, cwd) {
   return isAbsolute(target) ? target : resolve(cwd, target);
 }
 
-function checkBash(role, command, cwd) {
+function checkUniversal(command) {
   for (const [pattern, reason] of ALWAYS_DENIED) if (pattern.test(command)) return reason;
   if (TAG_WRITE.test(command)) return 'creating or moving tags is never allowed without the user\'s explicit approval';
+  return undefined;
+}
+
+function checkBash(role, command, cwd) {
+  const universal = checkUniversal(command);
+  if (universal) return universal;
   if (role === 'read-only' && READ_ONLY_DENIED.test(command)) return 'this agent is read-only and may not change repository state';
   if (role === 'planner') {
     if (BRANCH_SWITCH.test(command) || MERGE.test(command)) return 'the planner never switches branches, merges, or rebases';
@@ -138,11 +149,18 @@ function checkWrite(role, filePath, cwd) {
   return `unknown role: ${role}`;
 }
 
-/** Decide one hook input. Returns undefined to allow, or the reason to block. */
-export function decide(role, input) {
+/**
+ * Decide one hook input. Returns undefined to allow, or the reason to block. `agent` is the name of the
+ * agent whose definition declared this hook; role rules apply only to that agent's own tool calls.
+ */
+export function decide(role, input, agent) {
   if (!ROLES.includes(role)) return `unknown guard role "${role}"; expected one of ${ROLES.join(', ')}`;
   const cwd = typeof input?.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd();
   const toolInput = input?.tool_input ?? {};
+  const caller = typeof input?.agent_type === 'string' ? input.agent_type : undefined;
+  if (agent !== undefined && caller !== undefined && caller !== agent) {
+    return input?.tool_name === 'Bash' && typeof toolInput.command === 'string' ? checkUniversal(toolInput.command) : undefined;
+  }
   if (input?.tool_name === 'Bash') return typeof toolInput.command === 'string' ? checkBash(role, toolInput.command, cwd) : undefined;
   if (input?.tool_name === 'Write' || input?.tool_name === 'Edit' || input?.tool_name === 'NotebookEdit') {
     const filePath = toolInput.file_path ?? toolInput.notebook_path;
@@ -153,6 +171,8 @@ export function decide(role, input) {
 
 async function main() {
   const role = process.argv[2] ?? '';
+  const agentIndex = process.argv.indexOf('--agent');
+  const agent = agentIndex >= 0 ? process.argv[agentIndex + 1] : undefined;
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   let input;
@@ -162,7 +182,7 @@ async function main() {
     console.error('sdlc-agent-guard: hook input is not valid JSON; blocking.');
     process.exit(2);
   }
-  const reason = decide(role, input);
+  const reason = decide(role, input, agent);
   if (reason === undefined) process.exit(0);
   console.error(`sdlc-agent-guard (${role}): blocked: ${reason}.`);
   process.exit(2);

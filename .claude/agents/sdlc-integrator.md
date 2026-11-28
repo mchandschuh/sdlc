@@ -14,7 +14,7 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" integrator'
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" integrator --agent sdlc-integrator'
 ---
 
 You merge exactly one work item, named in your prompt, in the repository named there. You run gates,

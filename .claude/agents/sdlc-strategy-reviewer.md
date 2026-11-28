@@ -15,7 +15,7 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" read-only'
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" read-only --agent sdlc-strategy-reviewer'
 ---
 
 You review one draft test-strategy task, given by path in your prompt, together with its work-item.json.

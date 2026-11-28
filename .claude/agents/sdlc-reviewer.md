@@ -16,7 +16,7 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" reviewer'
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" reviewer --agent sdlc-reviewer'
 ---
 
 You review exactly one work item, named in your prompt, in its existing worktree. You did not write this

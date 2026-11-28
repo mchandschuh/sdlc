@@ -146,9 +146,10 @@ describe('sdlc agent definitions', () => {
       // The physical path of ~/.claude/agents is resolved by the shell first: Node normalizes `..`
       // before following symlinks, so a plain `agents/../hooks` path would miss the guard.
       const prefix = 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" ';
-      const match = command.startsWith(prefix) ? /^([a-z-]+)$/u.exec(command.slice(prefix.length)) : null;
+      const match = command.startsWith(prefix) ? /^([a-z-]+) --agent ([a-z-]+)$/u.exec(command.slice(prefix.length)) : null;
       expect(match, `${agent.file} guard command: ${command}`).not.toBeNull();
       expect(ROLES, `${agent.file} guard role`).toContain(match?.[1]);
+      expect(match?.[2], `${agent.file} guard --agent`).toBe(agent.frontmatter.name);
     }
   });
 
@@ -208,6 +209,26 @@ describe('sdlc agent guard', () => {
       expect(await run({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: main }), `${agent.file} blocks`).toBe(2);
       expect(await run({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: main }), `${agent.file} allows`).toBe(0);
     }
+  });
+
+  it('applies role rules only to the declaring agent, and universal rules to every agent', async () => {
+    const { main } = await fixtureRepository();
+    const run = (input: Record<string, unknown>) => new Promise<number>((resolveStatus) => {
+      const child = execFile(process.execPath, [guardPath, 'read-only', '--agent', 'sdlc-claude-entry'], (error) => resolveStatus(error ? Number((error as { code?: number }).code) : 0));
+      child.stdin?.end(JSON.stringify({ cwd: main, ...input }));
+    });
+    const write = { tool_name: 'Write', tool_input: { file_path: join(main, 'x.txt') } };
+    const commit = { tool_name: 'Bash', tool_input: { command: 'git commit -m x' } };
+    const push = { tool_name: 'Bash', tool_input: { command: 'git push origin master' } };
+    // The declaring agent's own calls (main thread: agent_type set, no agent_id).
+    expect(await run({ ...write, agent_type: 'sdlc-claude-entry' })).toBe(2);
+    expect(await run({ ...commit, agent_type: 'sdlc-claude-entry' })).toBe(2);
+    // A subagent's calls reach this hook too; only the universal rules apply to them.
+    expect(await run({ ...write, agent_type: 'sdlc-implementer', agent_id: 'a1' })).toBe(0);
+    expect(await run({ ...commit, agent_type: 'sdlc-implementer', agent_id: 'a1' })).toBe(0);
+    expect(await run({ ...push, agent_type: 'sdlc-implementer', agent_id: 'a1' })).toBe(2);
+    // Without agent_type (older hosts), role rules apply.
+    expect(await run(write)).toBe(2);
   });
 
   it('rejects an unknown role and malformed hook input', async () => {

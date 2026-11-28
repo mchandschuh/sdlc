@@ -15,7 +15,7 @@ hooks:
     - matcher: "Bash|Edit|Write"
       hooks:
         - type: command
-          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" steward'
+          command: 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../hooks/sdlc-agent-guard.mjs" steward --agent sdlc-steward'
 ---
 
 You maintain the sdlc process. Your outputs are edits to the agent definitions and their guard hook, new
