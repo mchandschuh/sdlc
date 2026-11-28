@@ -4,7 +4,7 @@ taskUid: WI-0044-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0044-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review sdlc work-item summary
 objective: Independently review the WI-0044 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -113,4 +113,150 @@ task:
         ref: .docs/work-items/WI-0044/steps/WI-0044-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and marker.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1. The WI-0044 implementation at 95050dd meets all four criteria and has no high finding. `sdlc work-item summary` is a discovered command with no command-runner change; work-item.json is the only source when it exists and work-item-request.md is read only otherwise; normalization, the empty-body output, every error message, the 120-code-point wrap of the title and request lines, the closed cli-work-item-summary/v1 schema, empty stdout on failure, and read-only behavior match the work item. The reviewer reran the gates and the full suite, joined the trace by hand, simulated the pre-commit trace hook on the whole branch diff, ran 16 mutations in a copy outside the worktree, and reproduced the operational and inspection cases. Six lesser findings are recorded; one was filed as WI-0084, four already have a home or are accepted, and one is not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "summarizeWorkItem validates the ID, then lstat-checks work-item.json and, only when it is absent, work-item-request.md; neither gives `Work item not found: <id>`. The record path requires a JSON object, matching workItemId, a non-empty string title, and a string request.text, else `Invalid work-item record: <path>` with no fallback; the request path takes the first-line heading by the discovery.ts pattern, else `Invalid work-item request document: <path>`. normalizeRequestText strips trailing whitespace per line and leading and trailing blank lines; formatWorkItemSummary omits the blank separator for an empty request. Mutations confirm the tests can fail: reading the request file first fails TC-BOTH-FILES-PRECEDENCE and TC-INVALID-WORK-ITEM-JSON; dropping the workItemId check or the non-empty title check fails TC-INVALID-WORK-ITEM-JSON; emitting the separator for an empty request fails TC-EMPTY-REQUEST-BODY; keeping leading blank lines fails TC-REQUEST-ONLY-OUTPUT and TC-JSON-OUTPUT; removing the ID check from both the command and the core fails TC-MALFORMED-ID (removing either one alone survives because the other still rejects, FIND-005). Removing only the CRLF replace survives because trimEnd already strips the CR; removing it together with a [ \\t]-only trim fails TC-REQUEST-ONLY-OUTPUT, so the case is an equivalent mutant, not a test that cannot fail."
+        evidenceRefs:
+          - WI-0044-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0044-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "wrapSummaryLine returns a line of at most 120 code points after trimEnd unchanged, otherwise splits the rest after the leading indentation into alternating words and [ \\t]+ runs, keeps interior runs, drops the run at each break, attaches the indentation to the first word as one token, and chunks over-long tokens with Array.from so surrogate pairs stay whole; the title line goes through the same function. Mutations: keeping the break run fails TC-WRAP-WORD-BOUNDARIES and TC-WRAP-LONG-TOKENS; chunking by UTF-16 units fails TC-WRAP-LONG-TOKENS; a width of 121 fails TC-WRAP-WORD-BOUNDARIES and TC-WRAP-LONG-TOKENS; not wrapping the title fails TC-WRAP-TITLE-LINE; treating the indentation as a separate token fails TC-WRAP-LONG-TOKENS. The live smoke run of WI-0044 prints 10 lines, the longest 120 code points."
+        evidenceRefs:
+          - WI-0044-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "--json prints the six-field report; the schema has the required $id, type object, additionalProperties false, all six properties required, and the two-value source enum, and both examples validate. Emitting the wrapped request in JSON fails TC-EMPTY-REQUEST-BODY, TC-BOTH-FILES-PRECEDENCE, and TC-JSON-OUTPUT. Every failure path throws before console.log, and main() writes the error to stderr and returns 1; the failure tests assert empty stdout for plain and --json. TC-READ-ONLY compares file hashes, porcelain status, and HEAD around successful and failing runs. The fresh-process --json smoke output validates against the new schema with schema-validate (PASS, exit 0)."
+        evidenceRefs:
+          - WI-0044-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "All 19 acceptance criteria are covered by COV-001 to COV-004. The 18 executable cases each have one testImplementations entry whose path and selector match a test that passed in the reviewer's run, and exactly one marker directly above that test, whose title contains the id; no orphaned or duplicated marker exists. TC-SKILL-GUIDANCE (inspection) and TC-QUALITY-GATES (operational) have verification entries that the reviewer reproduced. Fixtures are temporary git repositories; the two files pass with an empty HOME and in shuffled order. SKILL.md has an accurate `work-item summary` row. Every changed path is inside the implementation ownedPaths (tests/command-discovery.test.ts via the approved scope extension c68ac9e), the strategy record (FIND-001), or work-item.json (the start commit); no forbiddenFileWrites entry is touched."
+        evidenceRefs:
+          - WI-0044-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0044-30000000_FIND-001"
+          - "#finding/WI-0044-30000000_FIND-002"
+          - "#finding/WI-0044-30000000_FIND-003"
+          - "#finding/WI-0044-30000000_FIND-004"
+          - "#finding/WI-0044-30000000_FIND-006"
+    findings:
+      - id: WI-0044-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. The implementation commits changed the strategy record, a path owned by the strategy task: TC-QUALITY-GATES procedure.executionMode changed from executable to operational, and TC-COMMAND-DISCOVERY was added (purpose begins `Added during implementation:`, in COV-001 and minimumRequiredTestCaseRefs). The addition follows the implementer rule for a modified test that needs its own case; the correction does not change what must be proven, because a marked vitest test cannot run the suite that contains it, and the steps and pass criteria are unchanged. Both are recorded (CHANGE-006, CHANGE-008). Accepted, as in WI-0057 FIND-001. Not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0044/steps/WI-0044-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0044-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item. TC-QUALITY-GATES step 2 runs schema-validate over every schema, and its pass criteria require it to pass, but that run exits 1. With HOME pointed at an empty directory the worktree and the master checkout fail the same 19 schemas (diff of the FAIL lines empty); the new schema PASSes in the registry run and alone. WI-0044_REQ_007_AC_002 asks only for schema-validate of the new response schema, which passes, so the acceptance criterion is met and the case over-specifies it. Already filed as WI-0071 and WI-0075 (and classified the same way in the WI-0042 review); not refiled."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0044/steps/WI-0044-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0044-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "Priority lesser. tests/command-discovery.test.ts `enumerates current command modules deterministically` now carries the WI-0044 marker, and the WI-0045 and WI-0051 branches each put their own marker on the same test and rename its title. One test can carry one marker, so whichever of the three lands second conflicts, and resolving it drops one work item's required marker or splits the test. The branch as it stands traces correctly. Filed as WI-0084 (request commit 44bde8a on master) so the shared pinned-list pattern gets a rule; the integrator must resolve the collision for whichever lands later."
+        requestedChange: "Handle in WI-0084; at integration, keep exactly one marker per test case for every landed work item."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/command-discovery.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0044-30000000_FIND-004
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item. FIX-SUMMARY-REPO runs `git commit` with the inherited environment, so a global Git configuration such as commit.gpgsign can make the fixture fail. This is the existing fixture pattern, already filed as WI-0068 (WI-0057 FIND-005); not refiled."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-summary.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0044-30000000_FIND-005
+        severity: advisory
+        status: open
+        message: "Priority lesser. The ID pattern ^[A-Z]{1,10}-[0-9]+$ is checked both in summary.command.ts and in summarizeWorkItem, so either copy could drift or be removed without a failing test; only removing both fails TC-MALFORMED-ID. Behavior is correct and the command check satisfies `before any work-item path is read`. Not pursued: the duplication is defensive and two lines long."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/cli/commands/work-item/summary.command.ts
+          - src/core/work-item-summary.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0044-30000000_FIND-006
+        severity: advisory
+        status: open
+        message: "Priority lesser. The implementation verification has no entry for `node ./bin/cli.js work-item validate --work-item WI-0044 --json`, which TC-QUALITY-GATES step 3 and WI-0044_REQ_007_AC_002 name. The reviewer ran it at 95050dd: exit 0, valid, 4 of 4 objects, no findings. Also, work-item.json stayed `planned` while the task was active and implemented, which WI-0067 covers. Not pursued: the missing record is supplied by this review."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0044/steps/WI-0044-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0044-20000000#result/implementation
+        claim: "`git diff master...HEAD` (merge base 9dde8c6, tip 95050dd) changes nine paths: the strategy, implementation, and work-item records of WI-0044, SKILL.md, the new schema, summary.command.ts, work-item-summary.ts, tests/work-item-summary.test.ts, and tests/command-discovery.test.ts (one list entry, marker, and title prefix, after scope approval c68ac9e). No forbiddenFileWrites entry is touched; command-runner.ts, command-discovery.ts, discovery.ts, and tests/cli.test.ts are unchanged."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0044-20000000#result/implementation
+        claim: "Run by the reviewer at 95050dd: yarn typecheck, yarn build, and yarn test exit 0; npx vitest run with the JSON reporter: 21 files, 394 tests, 393 passed, 1 skipped (the WI-0056 opt-in case), 0 failed, all 18 WI-0044 tests passed. The two WI-0044 test files also pass with an empty HOME and with --sequence.shuffle. work-item validate for WI-0044 exits 0, valid, no findings. In a scratch clone with the merge base checked out and the tip read into the index, `sdlc hook precommit testCase --json` reports 18 added markers, no findings, valid. A mechanical join of the 18 testImplementations entries against the JSON results and source found each selector passed, its marker id equals the testCaseRef, and the marker is directly above the selected test."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0044-20000000#result/implementation
+        claim: "In clones of 95050dd outside the worktree, 16 mutations were run against tests/work-item-summary.test.ts, each alone: 11 of 14 single-site mutations failed the covering tests (listed under CRIT-001 to CRIT-003); removing the ID check from only the command or only the core survived (FIND-005) and removing both failed TC-MALFORMED-ID; removing only the CRLF replace survived as an equivalent mutant and failed TC-REQUEST-ONLY-OUTPUT once the trim was limited to spaces and tabs."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0044-20000000#result/implementation
+        claim: "Operational and inspection cases reproduced: schema-validate of the new schema alone PASS, exit 0; the all-schemas registry run with an empty HOME exits 1 with 19 FAIL in the worktree and the same 19 in the master checkout, the new schema PASS (FIND-002); `work-item summary --work-item WI-0044` exit 0, 10 lines, longest 120 code points, first line `WI-0044: Add sdlc work-item summary --work-item <id>`; the --json output validates against the new schema; the SKILL.md row is present and matches behavior. The worktree status was clean before and after."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "Master is ahead of the branch point 9dde8c6 by commits that change SKILL.md, tests/agent-definitions.test.ts, and other agent files, and by request commits including WI-0084. SKILL.md overlaps this branch; the conflict and the suite on the integrated tree are for the integrator."
+      - This sdlc build registers no work-item trace, task data, or work-item merge-check command. The trace was joined by hand from the records, the committed markers, and the test results, and no merge-check was run.
+      - The registry schema gate cannot pass until WI-0071/WI-0075 fix the 19 pre-existing failures (FIND-002).
+      - Line width is measured in code points, not display columns, as the work item specifies.
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - The test strategy was not re-reviewed beyond the executionMode line and the added TC-COMMAND-DISCOVERY case changed on this branch; its status was complete before implementation and is left as it is.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0044-30000000_EXEC-REVIEW
+      status: succeeded
+      startedAt: 2026-11-28T18:55:00Z
+      finishedAt: 2026-11-28T19:20:00Z
