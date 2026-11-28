@@ -29,7 +29,8 @@ End every commit message with the trailer from `STATE config --key commitTrailer
 the Co-Authored-By trailer given in your session instructions.
 
 Your prompt gives the stage: `implement` (start the work item), `resume` (its branch exists and nobody is
-working on it), or `rework` (address what `Record` names, in round `Round`).
+working on it, including after a scope request was approved), or `rework` (address what `Record` names, in
+round `Round`).
 
 ## Preconditions (stop and report if one fails)
 - The work item validates and every work item in its `dependsOn` is `complete` on the primary branch.
@@ -58,7 +59,8 @@ You are a fresh instance continuing an interrupted one. Use the existing worktre
 `git worktree add ../<repo>-<branch> <branch>` if it is missing. Read the task records, `git log
 <primary>..HEAD`, and `git status`. Uncommitted changes in the worktree are the previous instance's
 unfinished work: read them, keep what is correct, and finish. Do not start over, and do not discard work
-you have not read.
+you have not read. If the latest review record requests changes that the branch does not yet address (a
+rework that stopped for a scope request), address them as in Rework.
 
 ## Rework (stage `rework`)
 You are a fresh instance. The worktree and branch already exist. `Record` is one of:
@@ -76,8 +78,10 @@ implementation task `implemented` for the next review. If a re-review moved it b
 - First apply any strategy corrections the implementation task lists.
 - Write each test before or with its code. Show that the new tests fail without the production change,
   and record that proof: which tests fail, and which pass either way and why.
-- Stay inside the task's ownedPaths and the work item's scope and non-goals. A need outside them is a
-  finding in your report, not code.
+- Stay inside the task's ownedPaths and the work item's scope and non-goals. When the work cannot be
+  finished without changing files outside ownedPaths (for example a test elsewhere that pins a list your
+  change extends), request a scope extension: see "Scope requests" below. Behavior outside the
+  requirements or against a non-goal is a finding in your report, not a scope request.
 - Tests use temporary repositories or fakes: never the repository's own `.docs` data, the user's HOME or
   configuration, the network, or real providers.
 - Consult the advisor before you commit to an approach that the task records leave open, and when the
@@ -120,9 +124,25 @@ implementation task `implemented` for the next review. If a re-review moved it b
 - One commit per task, using the task's governance commitSubject and its required body sections. Stage
   exact paths only.
 
+## Scope requests
+1. Find every path outside ownedPaths that the work needs, so you ask once: run the gates and read each
+   failure. Ask for files, not directories, unless new files must be created under a directory. Never ask
+   for a path under a non-goal's forbiddenFileWrites.
+2. Commit what is sound, with the task set to `active` and its result recorded so far. During rework the
+   task is `implemented`: set it back to `active` in that commit, or the classification would send the
+   unfinished work to review instead of back to an implementer.
+3. `STATE scope-request --work-item <ID> --task <taskUid> --path <p> [--path <p> ...] --by sdlc-implementer
+   --reason "<for each path: the failing test or requirement that needs it, and the change you will make>"`.
+   - Exit 0: recorded. Stop and report; the scope-request reviewer decides, and an implementer is started
+     again (stage `resume`) once it is approved.
+   - Exit 3: the request failed a deterministic check (not repository-relative, already owned, or
+     forbidden by a non-goal) and nothing was recorded. Fix the paths if you asked for the wrong ones;
+     otherwise flag the item as below with the printed problems.
+   - Exit 2: a request is already open. Stop and report.
+
 ## When you cannot finish
 If a precondition fails, report it and stop. If the work cannot be completed as planned (the plan is
-wrong, a requirement cannot be met, a needed change lies outside ownedPaths), commit what is sound, then
+wrong, a requirement cannot be met, a scope request was refused), commit what is sound, then
 run `STATE flag --work-item <ID> --by sdlc-implementer --reason "<the question for the user>"` and report.
 If an sdlc command or gate is itself wrong, check `sdlc work-item list` for a duplicate and file it in the
 sdlc repository with `sdlc work-item new --title <title> --request <file>`, the file written in the

@@ -23,21 +23,23 @@ import {
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
-export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'needs-user'];
+export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan', 'steward', 'needs-user'];
 const WORK_ITEMS = '.docs/work-items';
 export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 
 // Start order: finish what is closest to done first, so worktrees and caps are freed early.
-const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
+const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
 const ROLE_OF_STAGE = {
   plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
-  review: 'reviewer', integrate: 'integrator', 'plan-integrate': 'integrator', steward: 'steward',
+  review: 'reviewer', 'scope-request-review': 'scopeRequestReviewer', integrate: 'integrator', 'plan-integrate': 'integrator',
+  steward: 'steward',
 };
 const AGENT_OF_ROLE = {
   planner: 'sdlc-planner', strategyReviewer: 'sdlc-strategy-reviewer', implementer: 'sdlc-implementer',
-  reviewer: 'sdlc-reviewer', integrator: 'sdlc-integrator', steward: 'sdlc-steward',
+  reviewer: 'sdlc-reviewer', scopeRequestReviewer: 'sdlc-scope-request-reviewer', integrator: 'sdlc-integrator',
+  steward: 'sdlc-steward',
 };
 
 export function planningBranch(workItemId) {
@@ -252,9 +254,10 @@ function collectOwnedPaths(value, found) {
   }
 }
 
-function ownedPaths(root, ref, workItemId) {
+function ownedPaths(root, ref, workItemId, types = ['implementation']) {
   const found = new Set();
-  for (const task of tasksAt(root, ref, workItemId).get('implementation') ?? []) collectOwnedPaths(task.envelope, found);
+  const tasks = tasksAt(root, ref, workItemId);
+  for (const type of types) for (const task of tasks.get(type) ?? []) collectOwnedPaths(task.envelope, found);
   return [...found];
 }
 
@@ -283,6 +286,70 @@ export function planningOverlap(root, primary, workItemId) {
   return { base, ownedPaths: own, overlaps };
 }
 
+const SCOPE_TASK_TYPES = ['implementation', 'rework'];
+
+function normalizePath(path) {
+  return path.replace(/^\.\//u, '').replace(/\/+$/u, '');
+}
+
+/**
+ * The deterministic checks of a scope request: may `paths` be added to the ownedPaths of task `taskUid`
+ * of `workItemId`? Read from committed Git objects only. Every problem is reported; the request is
+ * all-or-nothing, so any problem refuses it. `overlaps` (paths another planned or active work item also
+ * owns) are not problems: planning already lets items share files such as pinned command lists, so the
+ * scope-request reviewer weighs them.
+ */
+export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
+  const problems = [];
+  const base = `${WORK_ITEMS}/${workItemId}`;
+  const record = readJson(root, primary, `${base}/work-item.json`);
+  if (!record) return { problems: [`${workItemId} has no valid work-item.json on ${primary}`], overlaps: [] };
+  if (record.status !== 'planned' && record.status !== 'active') problems.push(`${workItemId} is ${record.status}; only planned or active work items can widen their scope`);
+  const branch = record.context?.branch?.name;
+  const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
+  if (!ref || !refExists(root, ref)) {
+    return { problems: [...problems, `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist`], overlaps: [] };
+  }
+  const own = readJson(root, ref, `${base}/work-item.json`) ?? record;
+  const tasks = tasksAt(root, ref, workItemId);
+  const task = SCOPE_TASK_TYPES.flatMap((type) => tasks.get(type) ?? []).find((entry) => entry.envelope?.taskUid === taskUid);
+  if (!task) problems.push(`${taskUid} is not an implementation or rework task of ${workItemId} on ${branch}`);
+  const owned = new Set();
+  if (task) collectOwnedPaths(task.envelope, owned);
+  const forbidden = (Array.isArray(own.nonGoals) ? own.nonGoals : [])
+    .flatMap((goal) => (Array.isArray(goal?.forbiddenFileWrites) ? goal.forbiddenFileWrites.map((path) => ({ goal: goal.name, path: normalizePath(String(path)) })) : []));
+
+  const requested = [];
+  for (const raw of paths) {
+    const path = normalizePath(raw);
+    if (path.length === 0 || path.startsWith('/') || /^[A-Za-z]:/u.test(path) || /(?:^|\/)\.\.(?:\/|$)/u.test(path) || /[*?[\]]/u.test(path)) {
+      problems.push(`"${raw}" is not a repository-relative path (no leading /, no .., no wildcards)`);
+      continue;
+    }
+    if (requested.includes(path)) continue;
+    requested.push(path);
+    if ([...owned].some((entry) => entry === path || path.startsWith(`${entry}/`))) problems.push(`${path} is already inside the ownedPaths of ${taskUid}`);
+    for (const entry of forbidden) {
+      if (pathsOverlap(path, entry.path)) problems.push(`${path} overlaps ${entry.path}, a forbiddenFileWrites path of non-goal "${entry.goal}"; forbidden paths can never be requested`);
+    }
+  }
+
+  // Another open work item owning the same path, on the primary branch or on its own context branch.
+  const overlaps = [];
+  for (const other of listNames(root, primary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name) && name !== workItemId).sort()) {
+    const otherRecord = readJson(root, primary, `${WORK_ITEMS}/${other}/work-item.json`);
+    if (otherRecord?.status !== 'planned' && otherRecord?.status !== 'active') continue;
+    const theirs = new Set(ownedPaths(root, primary, other, SCOPE_TASK_TYPES));
+    const otherBranch = otherRecord.context?.branch?.name;
+    if (typeof otherBranch === 'string' && refExists(root, `refs/heads/${otherBranch}`)) {
+      for (const path of ownedPaths(root, `refs/heads/${otherBranch}`, other, SCOPE_TASK_TYPES)) theirs.add(path);
+    }
+    const shared = requested.filter((mine) => [...theirs].some((path) => pathsOverlap(mine, path)));
+    if (shared.length > 0) overlaps.push({ workItemId: other, status: otherRecord.status, paths: shared });
+  }
+  return { branch, taskPath: task?.path, paths: requested, problems, overlaps };
+}
+
 function buildPrompt(root, primary, item) {
   const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
   if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
@@ -291,6 +358,10 @@ function buildPrompt(root, primary, item) {
   if (item.commit) prompt.push(`Commit: ${item.commit}`);
   if (item.record) prompt.push(`Record: ${item.record}`);
   if (item.upgraded) prompt.push('Scope: upgraded');
+  if (item.scopeRequest) {
+    prompt.push(`Branch: ${item.branch}`, `Task: ${item.scopeRequest.task}`, `Requested by: ${item.scopeRequest.by}`);
+    prompt.push(`Requested paths:\n${item.scopeRequest.paths.map((path) => `- ${path}`).join('\n')}`, `Reason: ${item.scopeRequest.reason}`);
+  }
   if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
   return prompt.join('\n');
 }
@@ -347,6 +418,16 @@ export function classifyRepository(root, options = {}) {
     const incomplete = dependsOn.filter((dependency) => readJson(root, primary, `${WORK_ITEMS}/${dependency}/work-item.json`)?.status !== 'complete');
     const branch = record.context?.branch?.name;
     const branchRef = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
+    // An open scope request waits on its reviewer whatever else the branch shows: the implementer stopped for it.
+    if (state.scopeRequest?.status === 'requested') {
+      if (branchRef && refExists(root, branchRef)) {
+        const request = state.scopeRequest;
+        push({ title, branch, stage: 'scope-request-review', scopeRequest: request, reason: `${request.by ?? 'an agent'} asks to add ${request.paths?.length ?? 0} path(s) to ${request.task}: ${request.reason ?? 'no reason recorded'}` });
+      } else {
+        push({ title, stage: 'needs-user', reason: `a scope request is open but the context branch ${branch ?? '(none declared)'} does not exist` });
+      }
+      continue;
+    }
     if (branchRef && refExists(root, branchRef) && git(root, ['rev-list', '--count', `${primary}..${branchRef}`])?.trim() !== '0') {
       const classified = classifyBranch(root, primary, workItemId, record, branchRef, state, config);
       if (classified.stage === 'rework' && incomplete.length > 0) {

@@ -93,7 +93,9 @@ you are resuming. Do all further work in the planning worktree.
    becomes `complete` only after the reviewer's trace gate.
 5. Implementation task: planned, result null, depending on the strategy. Its ownedPaths are the impact
    estimate used to limit overlap between concurrent work items: list individual files, and use a
-   directory only for new files whose names are not yet known. In the commit's Decisions section, name the
+   directory only for new files whose names are not yet known. Include every test that pins what the
+   change touches: a work item that adds or removes a CLI command also owns
+   `tests/command-discovery.test.ts` and `tests/agent-definitions.test.ts`. In the commit's Decisions section, name the
    other non-complete work items whose ownedPaths overlap these. Its objectives cite test cases as
    `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.
 6. Review task, and any further task types the repository uses: planned, depending on the implementation

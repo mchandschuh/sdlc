@@ -23,13 +23,14 @@ import { appendFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'n
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
-export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'integrator', 'steward'];
+export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
 const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
 const STEWARD_PATHS = ['.claude/agents', '.claude/hooks', '.claude/scripts', '.docs/process-reviews'];
 const WORK_ITEMS = '.docs/work-items';
 const STRATEGY_REVIEWS = 'strategy-review';
+const STEPS = 'steps';
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
 const CONTEXT_BRANCH = /^([A-Z]{1,10}-[0-9]+)-[a-z0-9][a-z0-9-]*$/u;
 
@@ -249,6 +250,14 @@ function checkBash(role, command, cwd) {
       }
     }
     if (role === 'dispatcher' && isReadOnlyViolation(call)) return 'the dispatcher starts agents; it never changes repository state itself';
+    if (role === 'scope-request-reviewer' && isReadOnlyViolation(call)) {
+      // The one change it makes: committing the widened ownedPaths in the work item's task records, on
+      // the work item's context branch. It never starts, merges, resets or switches anything.
+      const target = call.tool === 'git' && (subcommand === 'add' || subcommand === 'commit') ? repository(call.directory) : undefined;
+      if (!target || !target.linkedWorktree || PLANNING_BRANCH.test(target.branch) || !CONTEXT_BRANCH.test(target.branch)) {
+        return 'the scope-request reviewer changes nothing except committing task records in the work item\'s worktree, on its context branch';
+      }
+    }
     if (call.tool === 'sdlc') {
       if ((role === 'planner' || role === 'steward') && sdlcAction(call) === 'work-item start') return `the ${role} never starts a work item`;
       continue;
@@ -311,6 +320,10 @@ function checkWrite(role, filePath, cwd) {
   const id = PLANNING_BRANCH.test(target.branch) ? undefined : CONTEXT_BRANCH.exec(target.branch)?.[1];
   if (role === 'implementer') {
     return id ? undefined : 'the implementer writes only in a work item\'s worktree, on its context branch';
+  }
+  if (role === 'scope-request-reviewer') {
+    if (!id) return 'the scope-request reviewer writes only in a work item\'s worktree, on its context branch';
+    return isInside(path, join(target.root, WORK_ITEMS, id, STEPS)) ? undefined : `the scope-request reviewer writes only task records under ${WORK_ITEMS}/${id}/${STEPS}/; ownedPaths live there`;
   }
   if (role === 'reviewer') {
     if (!id) return 'the reviewer writes only in a work item\'s worktree, on its context branch';

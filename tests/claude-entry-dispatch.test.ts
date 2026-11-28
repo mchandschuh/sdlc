@@ -188,3 +188,124 @@ describe('sdlc-claude-entry dispatch preview', () => {
     expect(actionableSignature(info), 'info attention').toBe(signature);
   });
 });
+
+interface StateRun {
+  readonly status: number;
+  readonly output: Record<string, unknown>;
+}
+
+async function state(root: string, args: readonly string[]): Promise<StateRun> {
+  try {
+    const { stdout } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', root], { encoding: 'utf8', env: gitEnvironment });
+    return { status: 0, output: stdout.trim() ? JSON.parse(stdout) as Record<string, unknown> : {} };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string };
+    return { status: failed.code ?? 1, output: failed.stdout?.trim() ? JSON.parse(failed.stdout) as Record<string, unknown> : {} };
+  }
+}
+
+function ownedTask(id: string, status: string, owned: readonly string[]): string {
+  const list = owned.map((path) => `    - ${path}`).join('\n');
+  return [
+    `taskUid: ${id}-20000000`, 'taskType: implementation', 'governance:', '  ownedPaths:', list.replace(/^  /gmu, ''),
+    'task:', `  status: ${status}`, '  result: null', '  intent:', '    ownedPaths:', list, '',
+  ].join('\n');
+}
+
+/**
+ * The base fixture plus WI-0009, active with a commit on its branch, owning src/a.ts and forbidding
+ * secret/; WI-0002 (planned) owns tests/pinned.test.ts.
+ */
+async function scopeFixture(): Promise<string> {
+  const root = await fixture();
+  await git(root, ['stash', '--include-untracked', '--quiet']);
+  await write(root, `${ITEMS}/WI-0002/steps/WI-0002-20000000-implementation.yaml`, ownedTask('WI-0002', 'planned', ['tests/pinned.test.ts']));
+  const nonGoals = [{ name: 'no-secrets', description: 'x', reason: 'x', forbiddenFileWrites: ['secret/'], forbiddenFileReads: [] }];
+  await write(root, `${ITEMS}/WI-0009/work-item.json`, workItem('WI-0009', 'active', { nonGoals }));
+  await write(root, `${ITEMS}/WI-0009/steps/WI-0009-20000000-implementation.yaml`, ownedTask('WI-0009', 'planned', ['src/a.ts']));
+  await commitAll(root, 'scope fixture');
+  await git(root, ['switch', '--quiet', '-c', 'WI-0009-branch']);
+  await write(root, `${ITEMS}/WI-0009/steps/WI-0009-20000000-implementation.yaml`, ownedTask('WI-0009', 'active', ['src/a.ts']));
+  await commitAll(root, 'WI-0009 started');
+  await git(root, ['switch', '--quiet', 'master']);
+  return root;
+}
+
+const REQUEST = ['scope-request', '--work-item', 'WI-0009', '--task', 'WI-0009-20000000', '--by', 'sdlc-implementer', '--reason', 'pinned lists fail'];
+
+describe('sdlc-claude-entry scope requests', () => {
+  it('records every requested path, then lists the item for the scope-request reviewer with those paths', async () => {
+    const root = await scopeFixture();
+    expect((await classify(root))['WI-0009'].stage).toBe('resume');
+    const requested = await state(root, [...REQUEST, '--path', 'tests/pinned.test.ts', '--path', './tests/other.test.ts', '--path', 'tests/pinned.test.ts']);
+    expect(requested.status).toBe(0);
+    const scopeRequest = requested.output.scopeRequest as { paths: string[]; overlaps: Array<{ workItemId: string; paths: string[] }> };
+    expect(scopeRequest.paths).toEqual(['tests/pinned.test.ts', 'tests/other.test.ts']);
+    expect(scopeRequest.overlaps).toEqual([{ workItemId: 'WI-0002', status: 'planned', paths: ['tests/pinned.test.ts'] }]);
+
+    const { classifyRepository } = await preview();
+    const result = classifyRepository(root) as unknown as { items: Array<{ workItemId: string; stage: string }>; start: Array<{ workItemId: string; stage: string; agent: string; prompt: string }> };
+    expect(result.items.find((item) => item.workItemId === 'WI-0009')?.stage).toBe('scope-request-review');
+    const entry = result.start.find((item) => item.workItemId === 'WI-0009');
+    expect(entry?.agent).toBe('sdlc-scope-request-reviewer');
+    expect(entry?.prompt).toContain('Task: WI-0009-20000000');
+    expect(entry?.prompt).toContain('- tests/pinned.test.ts\n- tests/other.test.ts');
+    expect(entry?.prompt).toContain('Reason: pinned lists fail');
+    expect((await state(root, ['scope-check', '--work-item', 'WI-0009'])).status).toBe(0);
+  });
+
+  it('refuses a second request while one is open', async () => {
+    const root = await scopeFixture();
+    expect((await state(root, [...REQUEST, '--path', 'tests/a.test.ts'])).status).toBe(0);
+    expect((await state(root, [...REQUEST, '--path', 'tests/b.test.ts'])).status).toBe(2);
+  });
+
+  it('refuses the whole request when any path fails a deterministic check, and records nothing', async () => {
+    const root = await scopeFixture();
+    for (const bad of ['secret/key.txt', 'src/a.ts', '../outside.ts', '/abs.ts', 'tests/*.ts']) {
+      const refused = await state(root, [...REQUEST, '--path', 'tests/fine.test.ts', '--path', bad]);
+      expect(refused.status, bad).toBe(3);
+      expect((refused.output.problems as string[]).length, bad).toBeGreaterThan(0);
+    }
+    expect((await state(root, [...REQUEST.filter((word) => word !== 'WI-0009-20000000' && word !== '--task'), '--task', 'WI-0009-99999999', '--path', 'tests/x.ts'])).status).toBe(3);
+    expect((await classify(root))['WI-0009'].stage).toBe('resume');
+  });
+
+  it('returns an approved request to the implementer and sends a rejected one to the user', async () => {
+    const root = await scopeFixture();
+    expect((await state(root, [...REQUEST, '--path', 'tests/a.test.ts'])).status).toBe(0);
+    expect((await state(root, ['scope-resolve', '--work-item', 'WI-0009', '--decision', 'approved', '--by', 'sdlc-scope-request-reviewer'])).status).toBe(0);
+    expect((await classify(root))['WI-0009'].stage).toBe('resume');
+    expect((await state(root, ['scope-resolve', '--work-item', 'WI-0009', '--decision', 'approved', '--by', 'x'])).status, 'nothing open').toBe(1);
+
+    expect((await state(root, [...REQUEST, '--path', 'tests/b.test.ts'])).status).toBe(0);
+    expect((await state(root, ['scope-resolve', '--work-item', 'WI-0009', '--decision', 'rejected', '--by', 'sdlc-scope-request-reviewer'])).status, 'reason required').toBe(1);
+    expect((await state(root, ['scope-resolve', '--work-item', 'WI-0009', '--decision', 'rejected', '--by', 'sdlc-scope-request-reviewer', '--reason', 'not needed'])).status).toBe(0);
+    const { classifyRepository } = await preview();
+    const item = classifyRepository(root).items.find((entry) => entry.workItemId === 'WI-0009') as { stage: string; reason: string };
+    expect(item.stage).toBe('needs-user');
+    expect(item.reason).toContain('tests/b.test.ts rejected: not needed');
+  });
+});
+
+describe('sdlc-claude-entry scope requests during rework', () => {
+  it('returns an approved rework item to an implementer when the task was set back to active', async () => {
+    const root = await fixture();
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    expect((await classify(root))['WI-0006'].stage).toBe('rework');
+    await git(root, ['switch', '--quiet', 'WI-0006-branch']);
+    await write(root, `${ITEMS}/WI-0006/steps/WI-0006-20000000-implementation.yaml`, `taskUid: WI-0006-20000000\n${task('implementation', 'active')}`);
+    await commitAll(root, 'WI-0006 rework in progress');
+    await git(root, ['switch', '--quiet', 'master']);
+    const request = ['scope-request', '--work-item', 'WI-0006', '--task', 'WI-0006-20000000', '--by', 'sdlc-implementer', '--reason', 'r', '--path', 'tests/a.test.ts'];
+    expect((await state(root, request)).status).toBe(0);
+    expect((await classify(root))['WI-0006'].stage).toBe('scope-request-review');
+    // The reviewer's approval commit touches the implementation record, as an implementer commit would.
+    await git(root, ['switch', '--quiet', 'WI-0006-branch']);
+    await write(root, `${ITEMS}/WI-0006/steps/WI-0006-20000000-implementation.yaml`, `taskUid: WI-0006-20000000\n${task('implementation', 'active', null, 'ownedPaths extended')}`);
+    await commitAll(root, 'WI-0006 scope');
+    await git(root, ['switch', '--quiet', 'master']);
+    expect((await state(root, ['scope-resolve', '--work-item', 'WI-0006', '--decision', 'approved', '--by', 'sdlc-scope-request-reviewer'])).status).toBe(0);
+    expect((await classify(root))['WI-0006'].stage).toBe('resume');
+  });
+});

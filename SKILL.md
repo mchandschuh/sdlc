@@ -448,6 +448,56 @@ as if they were available. Task-file changes are repository artifacts governed b
 the selected task's schema and process; preserve the required review and commit
 evidence when making them.
 
+### Scope requests: widening ownedPaths
+
+A task's `ownedPaths` (listed in both `governance.ownedPaths` and
+`task.intent.ownedPaths`) are fixed at planning. Sometimes implementation
+uncovers a needed change outside them, typically a test elsewhere that pins a
+list the change extends. Do not edit such a path, and do not finish the task
+without it. Under the sdlc agent orchestrator, request the extension through the
+orchestrator state script, `.claude/scripts/sdlc-orchestrator-state.mjs` in the
+sdlc repository (`STATE` below):
+
+```bash
+STATE scope-request --work-item WI-0044 --task WI-0044-20000000 \
+  --path tests/command-discovery.test.ts \
+  --path tests/agent-definitions.test.ts \
+  --by sdlc-implementer \
+  --reason "both tests pin the command list that the new summary command extends"
+```
+
+- **Ask once, for everything.** Repeat `--path` for every path the work needs:
+  run the gates first and collect every failure outside ownedPaths. A second
+  request while one is open is refused (exit 2).
+- **Files, not directories,** unless new files must be created under a
+  directory. Paths are repository-relative, with no `..` and no wildcards.
+- **Deterministic checks run first.** The request is refused with exit 3 if any
+  of these fail, and nothing is recorded:
+  - a path is not repository-relative;
+  - a path is already inside the task's ownedPaths;
+  - a path overlaps a `forbiddenFileWrites` entry of one of the work item's
+    non-goals. Forbidden paths can never be requested.
+
+  Paths that another planned or active work item also owns are not refused:
+  they are recorded as `overlaps` for the reviewer to weigh.
+- **Review.** An open request puts the work item in stage
+  `scope-request-review`, and the dispatcher starts `sdlc-scope-request-reviewer`.
+  That agent re-runs the checks (`STATE scope-check`) and then judges each path:
+  - is it needed by a named failure or requirement?
+  - is it the smallest change that fixes it?
+  - does it stay within the requirements and non-goals?
+  - is any overlap with another work item acceptable?
+- **Before requesting,** commit what is sound with the task `active`; during
+  rework, set it back from `implemented` to `active`, so the approved work item
+  returns to an implementer instead of going to review.
+- **All or nothing.** If every path passes, the reviewer adds exactly those
+  paths to every ownedPaths list of the task record, and nothing else. It
+  commits that record alone on the context branch and runs `STATE scope-resolve
+  --decision approved`. The work item then returns to an implementer (stage
+  `resume`). If any path fails, `scope-resolve --decision rejected --reason …`
+  sends the work item to the user (stage `needs-user`) and changes no file.
+- `STATE clear --work-item <ID> --key scope` withdraws an open request.
+
 If a task has executable test cases, use the existing `traceMarker` field when
 the selected implementation contract supports it. Copy the canonical strategy
 test-case identifier exactly into the result and source, for example:
