@@ -27,8 +27,8 @@ message with the Co-Authored-By trailer given in your instructions.
 
 ## Exclusive lock
 Before any planning, take the lock atomically:
-`mkdir "$(git rev-parse --git-common-dir)/sdlc-planner.lock"`, then write `owner.json` into it (pid, start
-time, work items in scope). If `mkdir` fails, read `owner.json`, report the holder, and stop; do not wait
+`mkdir "$(git rev-parse --git-common-dir)/sdlc-planner.lock"`, then write `owner.json` into it (your role,
+start time, work items in scope). If `mkdir` fails, read `owner.json`, report the holder, and stop; do not wait
 and do not break the lock. Remove the lock directory when you finish, including after a failure.
 
 ## Queue
