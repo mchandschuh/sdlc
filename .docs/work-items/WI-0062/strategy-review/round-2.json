@@ -1,0 +1,80 @@
+{
+  "workItemId": "WI-0062",
+  "round": 2,
+  "commit": "ba44b854146ff5595e8b1de25dcb33e345634cca",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-15",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "WI-0062_REQ_004_AC_003 / WI-0062-10000000_TC-NO-DUPLICATE-FILING versus WI-0062_REQ_005_AC_001 / WI-0062-10000000_TC-NO-SOURCE-CHANGE",
+      "problem": "The revision added an attribution exception for another actor's commit in the filing range to REQ_005_AC_001 and TC-NO-SOURCE-CHANGE, but not to REQ_004_AC_003 and TC-NO-DUPLICATE-FILING. Those still require that 'every work-item-request.md added to master between the two recorded tips belongs to an identifier the report links to a grouping', with no exception. That wording came from the fix that round-1 SR-2 prescribed; the asymmetry arrived with this revision. The only foreign commit that can actually land in the window is a request commit. The integrator waits for the main-checkout lock before merging (sdlc-integrator.md, preconditions), and so does the steward before committing (sdlc-steward.md line 77). `sdlc work-item new` takes no lock (src/core/work-item-new.ts has none), and implementers, reviewers, the integrator, the steward (sdlc-implementer.md line 162, sdlc-reviewer.md line 86, sdlc-integrator.md line 140, sdlc-steward.md line 86), and the user all file requests without it. Up to two implementers run at once. If any of them files a request while WI-0062 holds the lock, that `WI-####: request: <title>` commit passes TC-NO-SOURCE-CHANGE once it is attributed, but it permanently fails TC-NO-DUPLICATE-FILING and REQ_004_AC_003. Nothing can recover the case: the two tips are recorded facts and work-item.json is outside the implementer's ownedPaths. The outcome therefore depends on an unrelated actor's side effect, not on the implementation. Meanwhile, the integrator, the example actor named in the planning commit's Decisions, cannot commit in the window at all. The strategy's mirrored statement REQ-005-AC-001 (test-strategy line 238) also omits the exception that work-item.json now states.",
+      "fix": "(1) In work-item.json WI-0062_REQ_004_AC_003 and in the TC-NO-DUPLICATE-FILING pass criteria, change the last clause to: 'every work-item-request.md added to master between the two recorded tips either belongs to an identifier the report links to a grouping, or is attributed in the implementation result to another actor, and its body at the creating commit neither cites WI-0062 nor addresses any root cause in the report'. Keep the failure condition for an unattributed or WI-0062-citing unlinked request, so that SR-2(b)'s orphan protection stays. Add a step that runs `git show <commit>:.docs/work-items/<id>/work-item-request.md` for each such request. (2) In REQ_005_AC_001 and TC-NO-SOURCE-CHANGE, reword the exception so it fits the commits that can actually occur: 'except a `work-item new` request commit by another actor that adds exactly one work-item-request.md and is attributed in the implementation result, or any other commit the implementation result attributes by its subject to another work item and actor'. (3) Update the strategy's REQ-005-AC-001 and REQ-004-AC-003 statements (lines 226 and 238) to state the same exceptions, so that the criteria, statements, and cases agree."
+    },
+    {
+      "id": "SR-16",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-NO-SOURCE-CHANGE (attribution exception)",
+      "problem": "The pass criterion accepts any commit in the filing range that 'the implementation result attributes by its subject to another work item and actor'. Nothing checks that the attribution is true. A stray commit the implementer made in the main checkout, with a subject naming another work item, would pass once attributed.",
+      "fix": "Add the pass criterion that each attributed commit's subject names a work-item id that is neither WI-0062 nor a filed id, and either (a) is a request commit adding exactly that id's work-item-request.md, or (b) changes only paths of the work item it names. Anything else fails the case."
+    },
+    {
+      "id": "SR-17",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "FIX-SUITE-RUNS, WI-0062-10000000_TC-RUN-EXCLUSION (concurrent vitest detection)",
+      "problem": "`pgrep -fa vitest` matches every process whose command line contains 'vitest'. A sampling wrapper such as `bash -c '... pgrep -fa vitest ...'`, or a measurement script whose path or arguments contain 'vitest', matches itself. The case would then mark every run as overlapped, and runs would continue indefinitely. 'Ignoring the run's own process tree' does not exclude the sampler.",
+      "fix": "State that the sampler excludes its own PID and its ancestors as well as the measured run's process tree, and that the sampling script's command line must not contain 'vitest'. Alternatively, match only node processes running vitest's entry point, for example `pgrep -fa 'node.*vitest(\\.mjs)? run'`, and record the pattern used."
+    },
+    {
+      "id": "SR-18",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0062-10000000_TC-MEASUREMENT-RUNS, FIX-SUITE-RUNS (tree check)",
+      "problem": "The tree check is `git diff --name-only <measured commit> HEAD`, which compares commits only. Uncommitted or untracked edits under tests/ or src/ in the context worktree during measurement would change the measured code, and the check would not show them.",
+      "fix": "At the start of each run, also record `git status --porcelain` and `git diff --name-only <measured commit>` (working tree against the measured commit). Add the pass criterion that both list only paths under .docs/work-items/WI-0062/ (and, for status, only untracked paths there)."
+    },
+    {
+      "id": "SR-19",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0062-10000000_TC-FILED-ITEMS-EXIST (creating commit lookup)",
+      "problem": "Step 1 runs `git log --format='%H %s' master -- .docs/work-items/<id>/` and then inspects '<first commit>'. git log lists newest first, so read literally, the step inspects the latest commit touching the directory. Once a filed item is planned, that is no longer the creating commit.",
+      "fix": "Use `git log --reverse --diff-filter=A --format='%H %s' master -- .docs/work-items/<id>/work-item-request.md` and take its first line as the creating commit."
+    },
+    {
+      "id": "SR-20",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0062-10000000_TC-ENVIRONMENT-RECORDED",
+      "problem": "Step 2 compares the vitest version with 'node_modules/vitest/package.json at that commit'. node_modules is not tracked, so it has no state at a commit. The pass criterion instead says 'the installed vitest version'.",
+      "fix": "Compare with node_modules/vitest/package.json in the context worktree as recorded at measurement time, and cross-check it against the vitest entry of `git show <measured commit>:yarn.lock`."
+    },
+    {
+      "id": "SR-21",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0062-20000000 (steps 7-9), WI-0062-10000000_TC-NO-DUPLICATE-FILING, WI-0062-10000000_TC-NO-SOURCE-CHANGE",
+      "problem": "Several cases read values 'recorded in the implementation result': the pre-filing `work-item list` output, both master tips, the retained report paths and digests, and the attributions. The task-implementation/v1 ImplementationResult is closed (status, implementation, verification, limitations), so these values have no dedicated field.",
+      "fix": "State where each value goes: either a named section of test-performance-report.md (preferred for the tips, the pre-filing list or its id set, and the attributions), or the `result` string of the verification.tests entry for the case that reads it."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-16", "SR-18"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-20"],
+    "5": "pass",
+    "6": ["SR-19", "SR-21"],
+    "7": "pass",
+    "8": ["SR-15", "SR-17"]
+  },
+  "unverified": [
+    "I did not run the suite or the `npm run test -- --reporter=default --reporter=json --outputFile.json=<path> --reporter=<tmp>/file-timing-reporter.mjs` invocation. I also did not verify that vitest 2.1.9's File result.duration spans the suite's beforeAll and afterAll hooks. Both rest on the planner's stated check. I confirmed only that setupDuration and collectDuration exist on the runner's File type (node_modules/@vitest/runner/dist/tasks-3ZnPj1LR.d.ts).",
+    "In the planning worktree, `node ./bin/cli.js work-item validate --work-item WI-0062 --json` reports valid: true: 4 objects, 49 references, 0 unresolved, 7 pending. I did not validate on master or on the context branch, which does not exist yet.",
+    "round-1.json exists only in ba44b85; the original round-1 review commit is not reachable from any ref. I compared its content with my round-1 findings, not with the original blob.",
+    "I did not read the WI-0068 and WI-0080 requests in depth to judge whether either covers a speed root cause; the strategy defers that check to filing time."
+  ]
+}
