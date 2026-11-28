@@ -177,6 +177,19 @@ describe('sdlc agent definitions', () => {
       expect(agent.body, `${agent.file} --no-verify rule`).toContain('--no-verify');
     }
   });
+
+  it('keeps planning proportional: no baseline tracking, no planning test-suite run, declines and overlaps handled', async () => {
+    const agents = new Map((await loadAgents()).map((agent) => [agent.file, agent.body]));
+    for (const [file, body] of agents) expect(body, `${file} baseline`).not.toMatch(/baseline set to/u);
+    const planner = agents.get('sdlc-planner.md') ?? '';
+    expect(planner).toContain('Do not run the test suite');
+    expect(planner).toMatch(/--status\s+findings-declined\s+--round <n>/u);
+    expect(planner).toMatch(/`routine`: at most 3 requirements and 8 test cases/u);
+    expect(agents.get('sdlc-strategy-reviewer.md')).toMatch(/From round 2 the review is incremental/u);
+    const integrator = agents.get('sdlc-integrator.md') ?? '';
+    expect(integrator).toContain('Do not send the plan back');
+    expect(integrator).not.toContain('--status revise-requested');
+  });
 });
 
 describe('sdlc agent guard', () => {

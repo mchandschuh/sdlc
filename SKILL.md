@@ -54,7 +54,7 @@ owns the process, then inspect and commit only the intended paths.
    applicable skills before editing.
 2. Resolve the absolute Git root of the repository being processed. Do not infer
    it from the skills checkout or from a neighboring repository.
-3. Establish the current branch, baseline, worktree state, merge target, context
+3. Establish the current branch, worktree state, merge target, context
    branch, owned paths, non-goals, and validation commands before changing files.
 4. Keep planning source-immutable. During planning, do not edit, stage, commit,
    reset, stash, switch branches, or create generated artifacts in the source
@@ -250,6 +250,27 @@ git diff --cached --name-status
 git diff --cached --check
 git diff --cached
 ```
+
+Planning is proportional to the request. Every requirement traces to a sentence
+of the request; a plan follows the test file and helpers of the closest
+completed work item; test cases state what is asserted, not how fixtures are
+built. A `routine` plan has at most 3 requirements and 8 test cases, a
+`moderate` plan at most 6 and 15, unless the excess is justified. Planning does
+not run the test suite, because it changes only `.docs/work-items/<id>/`.
+Base commits are not tracked: do not write or check `baseline` or similar
+fields (WI-0085 removes them), and ignore values in existing records.
+
+The strategy reviewer marks a finding `required` only for a real defect: a
+criterion from the request that could pass while violated, a plan that is
+factually wrong about the code, a forbidden dependency, or a plan beyond the
+request or its budget. From round 2 it reviews only what the revision changed.
+When every required finding of a round is out of proportion to the request, the
+planner may decline them (`planning --status findings-declined --round <n>
+--reason <text>`); the unchanged plan then goes to the integrator, which records
+the reason in the merge commit. A decline is possible only before the last
+allowed round; after it, the item goes to the user. An ownedPaths overlap with a plan merged since
+the planning branch was cut is advisory: the integrator records it in the
+merge commit and merges.
 
 ## 4. Branch-safe work-item processing
 
@@ -692,8 +713,7 @@ rebasing it onto the primary branch in its own worktree (`git rebase
   changes, the review has to be repeated after the rebase.
 
 **Planning branches are never rebased.** A strategy-review round names the
-planning commit it accepted, and `work-item.json` records the commit planning
-was based on. To bring a planning branch up to date, merge the primary branch
+planning commit it accepted, and rewriting it would orphan that record. To bring a planning branch up to date, merge the primary branch
 into it (`git merge <primary>`); the planner then replaces its planning commit.
 
 Only implementers (rebasing their context branch), planners (merging the

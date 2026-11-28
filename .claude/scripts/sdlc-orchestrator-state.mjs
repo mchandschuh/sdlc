@@ -14,12 +14,14 @@
 //   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>]
 //   unlock  --name <integrator|main-checkout|steward>
 //
-//   planning --work-item <ID> --status <drafting|upgrade-requested|revise-requested>
-//            [--tier <routine|moderate|high>] [--reason <text>]
+//   planning --work-item <ID> --status <drafting|upgrade-requested|revise-requested|findings-declined>
+//            [--tier <routine|moderate|high>] [--reason <text>] [--round <n>]
 //            drafting clears an earlier request; upgrade-requested relaunches the planner on the upgrade
-//            model; revise-requested sends an accepted plan back to the planner (for example on overlap).
+//            model; revise-requested sends an accepted plan back to the planner; findings-declined (with
+//            --round and --reason) records that the planner declined strategy round <n>'s required findings
+//            as out of proportion to the request, which sends the unchanged plan to plan-integrate.
 //   overlap  --work-item <ID> [--primary <branch>]     ownedPaths overlap with plans merged since the
-//                                                      planning branch was cut. Exit 3 when any overlap.
+//                                                      planning branch was cut (advisory). Exit 3 when any.
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
@@ -59,7 +61,7 @@ import {
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
-const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested'];
+const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 'findings-declined'];
 const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
 
@@ -183,12 +185,19 @@ const commands = {
     const id = workItem(options);
     const status = required(options, 'status');
     if (!PLANNING_STATUSES.includes(status)) throw new UsageError(`--status must be one of ${PLANNING_STATUSES.join(', ')}`);
-    if (status === 'upgrade-requested' || status === 'revise-requested') required(options, 'reason');
+    if (status !== 'drafting') required(options, 'reason');
+    let round;
+    if (status === 'findings-declined') {
+      round = Number(required(options, 'round'));
+      if (!Number.isInteger(round) || round < 1) throw new UsageError('--round must be an integer of at least 1');
+    }
     const state = updateItemState(root, id, (current) => {
       const planning = { ...(current.planning ?? {}), status, at: new Date().toISOString() };
       if (options.tier !== undefined) planning.tier = options.tier;
       if (options.reason !== undefined) planning.reason = options.reason;
       else if (status === 'drafting') delete planning.reason;
+      if (round !== undefined) planning.round = round;
+      else delete planning.round;
       if (status === 'upgrade-requested') planning.upgraded = true;
       return { ...current, planning };
     });

@@ -214,6 +214,7 @@ function classifyPlanning(root, primary, workItemId, state, config) {
   const planning = state.planning ?? {};
   const upgradeModel = config.planner.upgradeModel !== config.planner.model ? config.planner.upgradeModel : undefined;
   const upgraded = (extra) => (upgradeModel && (planning.upgraded === true || extra) ? { model: upgradeModel, upgraded: true } : {});
+  const tier = planning.tier ? { tier: planning.tier } : {};
 
   if (planning.status === 'upgrade-requested') {
     return { stage: 'plan', branch, ...upgraded(true), reason: `planner requested an upgrade: ${planning.reason ?? 'no reason recorded'}` };
@@ -234,7 +235,7 @@ function classifyPlanning(root, primary, workItemId, state, config) {
   const round = rounds.at(-1) ?? 0;
   if (planning.status === 'revise-requested') {
     if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning was sent back after round ${round}: ${planning.reason ?? 'no reason recorded'}` };
-    return { stage: 'plan-revise', branch, round: round + 1, ...upgraded(false), reason: `planning was sent back: ${planning.reason ?? 'no reason recorded'}` };
+    return { stage: 'plan-revise', branch, round: round + 1, ...upgraded(false), ...tier, reason: `planning was sent back: ${planning.reason ?? 'no reason recorded'}` };
   }
   const contentTip = git(root, ['log', '-1', '--format=%H', `${primary}..${ref}`, '--', base, `:(exclude)${reviewDirectory}`])?.trim();
   if (!contentTip) return { stage: 'plan', branch, ...upgraded(false), reason: 'planning branch exists without committed planning records; resume it' };
@@ -242,12 +243,21 @@ function classifyPlanning(root, primary, workItemId, state, config) {
   const findings = round > 0 ? readJson(root, ref, findingsPath) : undefined;
   if (!findings || findings.commit !== contentTip) {
     if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning changed after strategy round ${round}, the last round allowed` };
-    return { stage: 'strategy-review', branch, round: round + 1, commit: contentTip, reason: `strategy round ${round + 1} awaits review` };
+    return { stage: 'strategy-review', branch, round: round + 1, commit: contentTip, ...tier, reason: `strategy round ${round + 1} awaits review` };
   }
   if (findings.verdict === 'accept') return { stage: 'plan-integrate', branch, round, commit: contentTip, reason: `strategy accepted in round ${round}` };
+  // The planner may decline a round's required findings as out of proportion to the request; the
+  // unchanged plan then goes to the integrator with the planner's reason.
+  if (planning.status === 'findings-declined') {
+    if (planning.round === round) {
+      return { stage: 'plan-integrate', branch, round, commit: contentTip, declined: planning.reason ?? 'no reason recorded', reason: `planner declined the required findings of strategy round ${round}` };
+    }
+    // A decline naming another round is a mistake; relaunching the planner would repeat it.
+    return { stage: 'needs-user', branch, round, reason: `planner declined round ${planning.round}, but the current strategy round is ${round}` };
+  }
   if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `strategy review round ${round} still returns revise` };
   return {
-    stage: 'plan-revise', branch, round: round + 1, record: findingsPath,
+    stage: 'plan-revise', branch, round: round + 1, record: findingsPath, ...tier,
     ...upgraded(round >= config.planner.upgradeAfterFailedRounds), reason: `strategy review round ${round} returned revise`,
   };
 }
@@ -373,6 +383,9 @@ function buildPrompt(root, primary, item) {
   if (item.commit) prompt.push(`Commit: ${item.commit}`);
   if (item.record) prompt.push(`Record: ${item.record}`);
   if (item.upgraded) prompt.push('Scope: upgraded');
+  if (item.tier) prompt.push(`Tier: ${item.tier}`);
+  if (item.declined) prompt.push(`Declined findings: ${item.declined}`);
+  if (item.stage === 'plan-revise' && item.record) prompt.push(`Findings round: ${item.round - 1}`);
   if (item.scopeRequest) {
     prompt.push(`Branch: ${item.branch}`, `Task: ${item.scopeRequest.task}`, `Requested by: ${item.scopeRequest.by}`);
     prompt.push(`Requested paths:\n${item.scopeRequest.paths.map((path) => `- ${path}`).join('\n')}`, `Reason: ${item.scopeRequest.reason}`);

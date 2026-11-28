@@ -67,23 +67,29 @@ The mechanics:
   appear again; resolve them as below.
 
 ## Stage `plan-integrate`: merge accepted planning
-Your prompt gives `Planning branch`, `Round` and `Commit`.
-1. Check: on the planning branch, `.docs/work-items/<ID>/strategy-review/round-<Round>.json` has verdict
-   `accept` and names `Commit`, and `Commit` is still the newest commit that changed the planning records
+Your prompt gives `Planning branch`, `Round` and `Commit`, and `Declined findings: <reason>` when the
+planner declined that round's required findings as out of proportion to the request.
+1. Check: on the planning branch, `.docs/work-items/<ID>/strategy-review/round-<Round>.json` names
+   `Commit` and has verdict `accept`, or verdict `revise` with `Declined findings` in your prompt and
+   `STATE status` showing planning status `findings-declined` for round `<Round>`; and `Commit` is still the newest commit that changed the planning records
    (`git log -1 --format=%H <planning branch> -- .docs/work-items/<ID>
    ':(exclude).docs/work-items/<ID>/strategy-review'`). On the primary branch the work item is still
-   request-only. The planning branch changes nothing outside `.docs/work-items/<ID>/`
+   request-only. The planning worktree is clean (`git -C ../<repo>-<ID>-planning status --porcelain`
+   prints nothing). The planning branch changes nothing outside `.docs/work-items/<ID>/`
    (`git diff --name-only <primary>...<planning branch>`).
 2. Overlap: `STATE overlap --work-item <ID>`. Exit 3 means a plan that reached the primary branch after
-   this one was cut owns some of the same paths, and the planner could not have seen it. Then run
-   `STATE planning --work-item <ID> --status revise-requested --reason "ownedPaths overlap with <work
-   items>: <paths>"`, release the lock, report, and stop. Do not merge.
+   this one was cut owns some of the same paths. This is advisory: shared files are normal, and
+   implementers rebase and resolve them. Do not send the plan back; record the overlap in the merge
+   commit (step 3).
 3. Merge in the main checkout: `git merge --no-ff <planning branch>`, even when a fast-forward is
-   possible. Do not rebase the planning branch. Planning touches only its own directory, so a conflict
+   possible. Give the message one `-m` per paragraph: the subject `Merge branch '<planning branch>'`,
+   then, when step 2 found overlaps, an `Overlaps:` paragraph naming each work item and path, and, when
+   the planner declined findings, a `Declined findings:` paragraph naming the round and quoting the
+   reason. Do not rebase the planning branch. Planning touches only its own directory, so a conflict
    means something is wrong: `git merge --abort`, flag the item (below), and stop.
 4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid. Planning changes no
-   code and tests never read the repository's own `.docs` data, so the test suite is not rerun here; the
-   planner ran it on the planning branch.
+   code and tests never read the repository's own `.docs` data, so neither the planner nor you run the
+   test suite for planning.
 5. Clean up: `git worktree remove ../<repo>-<ID>-planning`, `git branch -d <planning branch>`,
    `STATE clear --work-item <ID> --key planning`, and release the lock.
 

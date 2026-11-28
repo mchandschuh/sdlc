@@ -372,3 +372,82 @@ describe('sdlc-claude-entry re-review after a branch is rewritten again', () => 
     expect((await classify(root))['WI-0007'].stage).toBe('integrate');
   });
 });
+
+interface PlanningItem {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly round?: number;
+  readonly prompt?: string;
+}
+
+/** The base fixture with WI-0001 planned on WI-0001-planning and strategy round 1 returning revise. */
+async function planningFixture(): Promise<{ root: string; commit: string }> {
+  const root = await fixture();
+  await git(root, ['stash', '--include-untracked', '--quiet']);
+  await git(root, ['switch', '--quiet', '-c', 'WI-0001-planning']);
+  await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned'));
+  await commitAll(root, 'WI-0001: docs(planning): plan');
+  const commit = await git(root, ['rev-parse', 'HEAD']);
+  const findings = { workItemId: 'WI-0001', round: 1, commit, verdict: 'revise', findings: [{ id: 'SR-1', severity: 'required' }] };
+  await write(root, `${ITEMS}/WI-0001/strategy-review/round-1.json`, `${JSON.stringify(findings)}\n`);
+  await commitAll(root, 'WI-0001: docs(planning): strategy review round 1 (revise)');
+  await git(root, ['switch', '--quiet', 'master']);
+  return { root, commit };
+}
+
+async function planningItem(root: string): Promise<PlanningItem> {
+  const { classifyRepository } = await preview();
+  const result = classifyRepository(root) as unknown as { items: PlanningItem[]; start: PlanningItem[] };
+  const item = result.items.find((entry) => entry.workItemId === 'WI-0001');
+  const start = result.start.find((entry) => entry.workItemId === 'WI-0001');
+  return { ...item!, prompt: start?.prompt };
+}
+
+describe('sdlc-claude-entry planning proportion', () => {
+  it('passes the recorded tier to the strategy reviewer and the revising planner', async () => {
+    const { root } = await planningFixture();
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'drafting', '--tier', 'routine'])).status).toBe(0);
+    const revise = await planningItem(root);
+    expect(revise.stage).toBe('plan-revise');
+    expect(revise.prompt).toContain('Tier: routine');
+    await git(root, ['switch', '--quiet', 'WI-0001-planning']);
+    await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned', { note: 'revised' }));
+    await commitAll(root, 'WI-0001: docs(planning): plan (revised)');
+    await git(root, ['switch', '--quiet', 'master']);
+    const review = await planningItem(root);
+    expect(review).toMatchObject({ stage: 'strategy-review', round: 2 });
+    expect(review.prompt).toContain('Tier: routine');
+  });
+
+  it('sends a plan whose current round the planner declined to plan-integrate, with the reason', async () => {
+    const { root, commit } = await planningFixture();
+    const declined = await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '1', '--reason', 'SR-1 asks for edge cases the request does not mention']);
+    expect(declined.status).toBe(0);
+    expect(declined.output).toMatchObject({ status: 'findings-declined', round: 1 });
+    const item = await planningItem(root);
+    expect(item).toMatchObject({ stage: 'plan-integrate', round: 1 });
+    expect(item.prompt).toContain(`Commit: ${commit}`);
+    expect(item.prompt).toContain('Declined findings: SR-1 asks for edge cases the request does not mention');
+
+    // Drafting again (a planner revising after all) withdraws the decline.
+    const drafting = await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'drafting']);
+    expect(drafting.output.round).toBeUndefined();
+    expect((await planningItem(root)).stage).toBe('plan-revise');
+  });
+
+  it('tells the revising planner which round to decline', async () => {
+    const { root } = await planningFixture();
+    const item = await planningItem(root);
+    expect(item).toMatchObject({ stage: 'plan-revise', round: 2 });
+    expect(item.prompt).toContain('Findings round: 1');
+  });
+
+  it('sends a decline recorded for another round to the user, and refuses one without a round or reason', async () => {
+    const { root } = await planningFixture();
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '2', '--reason', 'x'])).status).toBe(0);
+    expect((await planningItem(root)).stage).toBe('needs-user');
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--reason', 'x'])).status).toBe(1);
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '0', '--reason', 'x'])).status).toBe(1);
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '1'])).status).toBe(1);
+  });
+});

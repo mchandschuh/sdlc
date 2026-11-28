@@ -30,7 +30,7 @@ export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
 export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
 
 export const DEFAULT_CONFIG = {
-  caps: { planner: 1, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integrator: 1 },
+  caps: { planner: 2, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integrator: 1 },
   planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
   advisor: 'fable',
   stewardEvery: 5,

@@ -29,27 +29,43 @@ End your commit message with the trailer from
 when that is empty, use the Co-Authored-By trailer given in your session instructions.
 
 ## Preconditions (stop and report if one fails)
-- Your prompt gives `Round: <n>` and `Commit: <sha>`.
+- Your prompt gives `Round: <n>` and `Commit: <sha>`, and usually `Tier: <routine|moderate|high>`, the
+  planner's scope classification.
 - `git log -1 --format=%H -- .docs/work-items/<ID> ':(exclude).docs/work-items/<ID>/strategy-review'` in
   the planning worktree prints exactly that commit: you are reviewing what the planner last committed.
 - `.docs/work-items/<ID>/strategy-review/round-<n>.json` does not exist yet.
 
 ## Read
-The work-item.json, the test-strategy task, the task test-strategy schema it declares, the implementation
-and review tasks, and every source file the strategy cites. From round 2, also read the earlier findings
-records and the planning commit's Decisions section, where the planner answers findings it disputes. Check
-claims with read-only commands (`ls`, `grep`, `git show`, `sdlc ref resolve`); never assume.
+Round 1: the work-item request, the work-item.json, the test-strategy task, the task test-strategy schema
+it declares, the implementation and review tasks, and every source file the strategy cites. Check claims
+with read-only commands (`ls`, `grep`, `git show`, `sdlc ref resolve`); never assume.
+
+From round 2 the review is incremental. Read the earlier findings records, the planning commit's
+Decisions section (where the planner answers findings it disputes), and `git diff <previous round's
+commit> <Commit> -- .docs/work-items/<ID>` (the previous commit is named in the latest findings record).
+Check that each earlier required finding is fixed or answered, and review only what the diff changed.
+Do not re-review unchanged text.
+
+## Proportion
+Judge the plan against the request, not against everything it could test. The planner's rules: every
+requirement traces to a sentence of the request (the Decisions section maps them); `routine` plans have
+at most 3 requirements and 8 test cases, `moderate` at most 6 and 15, with any excess justified in
+Decisions; test cases state what is asserted, not how fixtures are built; plans follow an existing test
+file and helpers where one fits. Base commits are not tracked: WI-0085 removes `baseline` and similar
+fields, so never raise a finding about a missing, stale or unused baseline.
 
 ## Checklist (give one result per item)
 1. Coverage. Every acceptance criterion in work-item.json is proven by at least one test case whose pass
    criteria would fail if the criterion were violated. Name each uncovered or weakly covered criterion.
-2. Negative cases. Every behavior that can fail has negative cases: invalid input, missing target, error
-   exit, no mutation on failure, boundaries. Name each behavior that lacks one.
-3. Scope. No test case asserts behavior outside the request, scope, or requirements, and no test would
-   force implementing a non-goal.
+2. Negative cases. The failures the request implies (invalid input, missing target, error exit, no
+   mutation on failure) have negative cases. Name each one that lacks one. Do not ask for edge cases,
+   input variants or boundaries the request does not mention.
+3. Scope and proportion. No requirement, criterion or test case goes beyond the request, scope, or
+   requirements; no test would force implementing a non-goal; the plan is within its tier's budget or
+   justifies the excess.
 4. Groundedness. Every cited path, entry point, function, command, and option exists or is marked new.
 5. Isolation. Fixtures are temporary repositories or fakes. Nothing reads or copies the repository's own
-   `.docs/work-items` data. Flag comparisons pinned to a baseline commit as maintenance risks.
+   `.docs/work-items` data. A comparison pinned to a fixed commit is an advisory maintenance risk.
 6. Executability. Each `executable` case can be written as one automated test carrying a single
    `// SDLC-TEST-CASE: <id>` marker. A case proven by running commands (quality gates, audits) must be
    `executionMode: operational`; an `executable` gate case is a required finding.
@@ -59,10 +75,24 @@ claims with read-only commands (`ls`, `grep`, `git show`, `sdlc ref resolve`); n
 8. Determinism. No case depends on wall-clock time, the network, real credentials, the user's HOME or
    configuration, the order of unordered data, or another test's side effects.
 
-A finding is `required` only when leaving it would let a violated acceptance criterion pass, make a test
-impossible to write as specified, or break one of the eight items. Everything else is `advisory`. Do not
-raise in a later round a `required` finding you could have raised earlier, unless the revision introduced
-it: rounds are limited, and the planner needs every required finding at once.
+A finding is `required` only when one of these holds:
+- an acceptance criterion that traces to the request could pass while violated;
+- a test case cannot be written as specified, because the plan is factually wrong about the code, a
+  command, or a schema (item 4, 6 or 7);
+- a case depends on something item 8 forbids;
+- the plan goes beyond the request or over its budget without a reason (item 3). The fix for this
+  finding always removes: name what to delete.
+
+Everything else is `advisory`, including a missing edge case for a criterion the planner added beyond the
+request, and a gap in a criterion more precise than the request. Every `fix` stays within the request and
+the tier's budget: never fix a finding by asking for more than the request needs. Report at most 5
+advisory findings, the most valuable ones.
+
+Do not raise in a later round a `required` finding you could have raised earlier, unless the revision
+introduced it: rounds are limited, and the planner needs every required finding at once. Do not re-raise
+a finding the planner answered in Decisions as beyond the request unless you can name the request
+sentence it traces to. The planner may decline a round whose required findings are all out of proportion
+to the request; the plan then goes to the integrator unchanged, so keep `required` for real defects.
 
 ## Record and commit
 Write `.docs/work-items/<ID>/strategy-review/round-<n>.json`:
