@@ -1,0 +1,116 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0062
+taskUid: WI-0062-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0062-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review test suite performance review
+objective: Independently review the WI-0062 measurement data, performance report, and filed work items against the requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0062/work-item.json
+  - .docs/work-items/WI-0062/steps/WI-0062-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0062/steps/WI-0062-20000000-implementation.yaml
+  informational: []
+dependsOn:
+- WI-0062-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0062/steps/WI-0062-30000000-review.yaml
+  commitSubject: 'WI-0062: review(work-item): inspect test suite performance review'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: npm
+    arguments:
+    - run
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0062
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the measurement and its recording, the exact slow lists, the root-cause groupings and their evidence, the filed work items, the documentation-only scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0062-20000000
+      result:
+        ref: WI-0062-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: test-timings.json faithfully records at least three usable runs of `npm run test` at one measured commit that is an ancestor of master and the context branch, with file durations that include collection and suite hooks; the report states the environment and suite medians; excluded runs, including runs overlapped by another vitest process, are listed and excluded from every median. The reviewer recomputes the values from the retained reports with a script of its own, not the implementer's, and records a finding when the reports are gone.
+      purpose: Verify the measurement.
+      required: true
+      evidenceRefs:
+      - WI-0062-20000000#result/implementation
+    - id: CRIT-002
+      statement: The slow-test and slow-file lists equal the sets recomputed from test-timings.json at 500 ms and 3000 ms, including the boundary values.
+      purpose: Verify slow-test identification.
+      required: true
+      evidenceRefs:
+      - WI-0062-20000000#result/implementation
+    - id: CRIT-003
+      statement: Every slow test and file is in a grouping with one distinct root cause, an existing responsible location, attributing evidence other than the members' durations, and a reproducible estimate.
+      purpose: Verify the root-cause analysis.
+      required: true
+      evidenceRefs:
+      - WI-0062-20000000#result/implementation
+    - id: CRIT-004
+      statement: Each uncovered grouping has exactly one request-only work item filed by a `work-item new` commit that adds only its request, with the required sections and content, linked from the report; covered groupings cite the existing item; nothing is duplicated or orphaned, checked over the pre-filing to post-filing range of master recorded in the report's Filing record section and against each creating commit's parent rather than the moving master tip; a request another actor added in that range is attributed in the Filing record, and its body neither cites WI-0062 nor addresses a root cause in the report.
+      purpose: Verify the filed work items.
+      required: true
+      evidenceRefs:
+      - WI-0062-20000000#result/implementation
+    - id: CRIT-005
+      statement: The branch diff against master's merge base (`git diff master...WI-0062-test-suite-performance-review`) is confined to .docs/work-items/WI-0062/, no test, source, script, configuration, or other work-item record changed, every commit in the recorded filing range is a WI-0062 filing or an attributed commit by another actor that fits category (b), (c), or (d) of WI-0062_REQ_005_AC_001, every operational and inspection case has a verification entry, and the gates of WI-0062_REQ_005_AC_002 (typecheck, build, the test suite, and WI-0062 validation) pass on the context branch.
+      purpose: Verify scope, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0062-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0062-20000000#result/implementation
+      purpose: Inspect the new files .docs/work-items/WI-0062/test-timings.json and .docs/work-items/WI-0062/test-performance-report.md, the filed requests, and the branch diff.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness, and does not judge the fixes the filed work items will make.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0062/steps/WI-0062-10000000-test-strategy.yaml
+      purpose: Check each test case against its recorded evidence.
+      required: true
+  result: null
