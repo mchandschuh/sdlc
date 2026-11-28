@@ -77,7 +77,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -186,4 +186,201 @@ task:
       - Add a `work-item summary` row to the SKILL.md implemented command families table.
       - "Add tests/work-item-summary.test.ts (new) implementing every WI-0044 test case against temporary git init repositories, each with an `// SDLC-TEST-CASE: <canonical id>` marker copying the test-case identifier exactly, never reading the repository's own .docs/work-items data."
       - Run yarn typecheck, yarn build, npm run test, schema validation of the new schema, WI-0044 validation, and the work-item summary smoke runs.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "Added the read-only `sdlc work-item summary --work-item <id> [--json]` command: src/core/work-item-summary.ts selects work-item.json when it exists and work-item-request.md otherwise, extracts and normalizes the title and request, and wraps every plain line to 120 code points; src/cli/commands/work-item/summary.command.ts is discovered without a command-runner change; schemas/sdlc-cli-work-item-summary/v1 is the closed JSON response contract; SKILL.md lists the command; tests/work-item-summary.test.ts implements every executable WI-0044 test case. Partially implemented because the full test gate fails: tests/command-discovery.test.ts pins the list of command modules and needs the new module added, and that file is outside this task's ownedPaths (flagged for the user)."
+      changes:
+        - id: WI-0044-20000000_CHANGE-001
+          type: production-code
+          summary: "Added src/core/work-item-summary.ts. summarizeWorkItem validates the ID against ^[A-Z]{1,10}-[0-9]+$ before any path is read, then selects the source by existence (lstat, so a directory or dangling link named work-item.json is invalid, never a fallback): work-item.json is the only file read when it exists; it must parse as a JSON object with workItemId equal to the requested ID, a non-empty string title, and a string request.text, otherwise `Invalid work-item record: <path>`. Otherwise work-item-request.md supplies the title from the first-line heading ^#\\s+(.+?)\\s*$ (the discovery.ts rule, re-implemented) and the request from the text after that line, otherwise `Invalid work-item request document: <path>`. Neither file gives `Work item not found: <id>`. normalizeRequestText converts CRLF to LF, strips trailing whitespace per line, and drops leading and trailing blank lines (no whole-body trim, so first-line indentation stays). wrapSummaryLine/wrapSummaryText implement the 120-code-point greedy wrap at U+0020/U+0009 runs with surrogate-safe chunking of long tokens; formatWorkItemSummary wraps the `<id>: <title>` line and the request and omits the blank separator for an empty request."
+          objectiveRefs: [WI-0044-20000000_OBJ-001, WI-0044-20000000_OBJ-002, WI-0044-20000000_OBJ-004]
+          paths: [src/core/work-item-summary.ts]
+        - id: WI-0044-20000000_CHANGE-002
+          type: production-code
+          summary: "Added src/cli/commands/work-item/summary.command.ts with --work-item and --json options and usage `Usage: sdlc work-item summary --work-item <work-item> [--json]`. It rejects a repeated --work-item with `Duplicate --work-item option.`, a missing or empty value with the usage line, and a malformed ID with `Invalid work-item ID: <value>` before resolving the repository; plain output is the formatted lines, --json prints the report object. Errors propagate to main(), which writes them to stderr and exits 1, so stdout stays empty on failure. src/cli/command-runner.ts is unchanged."
+          objectiveRefs: [WI-0044-20000000_OBJ-001, WI-0044-20000000_OBJ-003, WI-0044-20000000_OBJ-004]
+          paths: [src/cli/commands/work-item/summary.command.ts]
+        - id: WI-0044-20000000_CHANGE-003
+          type: schema
+          summary: "Added schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json: $id https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1, type object, additionalProperties false, all six properties required, source restricted to work-item.json and work-item-request.md, path restricted to the two repository-relative file paths, with descriptions, field examples, and two whole-object examples (one per source)."
+          objectiveRefs: [WI-0044-20000000_OBJ-003]
+          paths: [schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json]
+        - id: WI-0044-20000000_CHANGE-004
+          type: documentation
+          summary: Added a `work-item summary` row to the SKILL.md implemented command families table describing the title and request output, the source rule, the 120-character wrap, and the unwrapped --json request.
+          objectiveRefs: [WI-0044-20000000_OBJ-004]
+          paths: [SKILL.md]
+        - id: WI-0044-20000000_CHANGE-005
+          type: test-code
+          summary: "Added tests/work-item-summary.test.ts with the FIX-SUMMARY-REPO fixture (temporary `git init --initial-branch=master` repositories with a local identity) and one SDLC-TEST-CASE-marked test per executable WI-0044 test case: 14 CLI tests that call main() with process.chdir into the fixture and captured console output, and 3 unit tests of the exported wrap functions. JSON responses and the schema contract are validated with validateAgainstSchema from src/core/work-item-validation.ts (the schema-validate executable). No test reads the repository's own .docs/work-items data."
+          objectiveRefs: [WI-0044-20000000_OBJ-001, WI-0044-20000000_OBJ-002, WI-0044-20000000_OBJ-003, WI-0044-20000000_OBJ-004]
+          paths: [tests/work-item-summary.test.ts]
+      testImplementations:
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-COMMAND-HELP
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-COMMAND-HELP lists the summary command in help and prints its usage
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-COMMAND-HELP"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-REQUEST-ONLY-OUTPUT
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-REQUEST-ONLY-OUTPUT summarizes a request-only work item from its heading and body
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-REQUEST-ONLY-OUTPUT"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-EMPTY-REQUEST-BODY
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-EMPTY-REQUEST-BODY prints only the title line for an empty request body
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-EMPTY-REQUEST-BODY"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-REQUEST-WITHOUT-HEADING
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-REQUEST-WITHOUT-HEADING rejects a request-only document without a level-one heading
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-REQUEST-WITHOUT-HEADING"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALIFIED-OUTPUT
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-QUALIFIED-OUTPUT summarizes a qualified work item from work-item.json
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-QUALIFIED-OUTPUT"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-BOTH-FILES-PRECEDENCE
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-BOTH-FILES-PRECEDENCE prefers work-item.json when both files exist
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-BOTH-FILES-PRECEDENCE"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-INVALID-WORK-ITEM-JSON
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-INVALID-WORK-ITEM-JSON rejects an unreadable or invalid work-item.json without falling back
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-INVALID-WORK-ITEM-JSON"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-SHORT-LINES
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-WRAP-SHORT-LINES keeps lines within the limit unchanged
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-WRAP-SHORT-LINES"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-WORD-BOUNDARIES
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-WRAP-WORD-BOUNDARIES wraps long lines greedily at space and tab runs
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-WRAP-WORD-BOUNDARIES"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-LONG-TOKENS
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-WRAP-LONG-TOKENS splits unbreakable tokens deterministically
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-WRAP-LONG-TOKENS"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-TITLE-LINE
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-WRAP-TITLE-LINE wraps a long title line
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-WRAP-TITLE-LINE"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-JSON-OUTPUT
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-JSON-OUTPUT emits the JSON summary and conforms to its schema
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-JSON-OUTPUT"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-JSON-SCHEMA-CONTRACT
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-JSON-SCHEMA-CONTRACT defines a closed cli-work-item-summary/v1 response schema
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-JSON-SCHEMA-CONTRACT"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-MISSING-OR-DUPLICATE-OPTION
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-MISSING-OR-DUPLICATE-OPTION rejects a missing, empty, or repeated --work-item
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-MISSING-OR-DUPLICATE-OPTION"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-MALFORMED-ID
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-MALFORMED-ID rejects malformed work-item identifiers
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-MALFORMED-ID"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-UNKNOWN-ID
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-UNKNOWN-ID rejects a well-formed identifier with no work item
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-UNKNOWN-ID"
+        - testCaseRef: WI-0044-10000000#test-case/WI-0044-10000000_TC-READ-ONLY
+          path: tests/work-item-summary.test.ts
+          selector: WI-0044-10000000_TC-READ-ONLY leaves the repository unchanged after successful and failing runs
+          traceMarker: "SDLC-TEST-CASE: WI-0044-10000000_TC-READ-ONLY"
+    verification:
+      status: failed
+      objectiveRefs: [WI-0044-20000000_OBJ-001, WI-0044-20000000_OBJ-002, WI-0044-20000000_OBJ-003, WI-0044-20000000_OBJ-004]
+      tests:
+        - id: WI-0044-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-COMMAND-HELP
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-REQUEST-ONLY-OUTPUT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-EMPTY-REQUEST-BODY
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-REQUEST-WITHOUT-HEADING
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALIFIED-OUTPUT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-BOTH-FILES-PRECEDENCE
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-INVALID-WORK-ITEM-JSON
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-SHORT-LINES
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-WORD-BOUNDARIES
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-LONG-TOKENS
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-TITLE-LINE
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-JSON-OUTPUT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-JSON-SCHEMA-CONTRACT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-MISSING-OR-DUPLICATE-OPTION
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-MALFORMED-ID
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-UNKNOWN-ID
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-READ-ONLY
+          target: tests/work-item-summary.test.ts in the WI-0044 worktree after the final source edit
+          command: npx vitest run tests/work-item-summary.test.ts
+          status: passed
+          result: "Exit 0: 1 file, 17 tests, 17 passed. In the full `yarn test` run the same 17 tests also passed."
+        - id: WI-0044-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-COMMAND-HELP
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-REQUEST-ONLY-OUTPUT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-EMPTY-REQUEST-BODY
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-REQUEST-WITHOUT-HEADING
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALIFIED-OUTPUT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-BOTH-FILES-PRECEDENCE
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-INVALID-WORK-ITEM-JSON
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-SHORT-LINES
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-WORD-BOUNDARIES
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-LONG-TOKENS
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-WRAP-TITLE-LINE
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-JSON-OUTPUT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-JSON-SCHEMA-CONTRACT
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-MISSING-OR-DUPLICATE-OPTION
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-MALFORMED-ID
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-UNKNOWN-ID
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-READ-ONLY
+          target: Fail-without-change runs of tests/work-item-summary.test.ts with production files moved out of the worktree and restored afterwards
+          command: "npx vitest run tests/work-item-summary.test.ts, run three times: (a) with src/cli/commands/work-item/summary.command.ts, src/core/work-item-summary.ts, and schemas/sdlc-cli-work-item-summary/ moved out; (b) with only summary.command.ts moved out; (c) with wrapSummaryLine mutated to return the trimmed line unwrapped"
+          status: passed
+          result: "(a) The test file failed to load (`Failed to load url ../src/core/work-item-summary.js`), so all 17 tests fail without the production change. (b) 13 failed, 4 passed: every CLI test failed because the command is not registered; TC-WRAP-SHORT-LINES, TC-WRAP-WORD-BOUNDARIES, and TC-WRAP-LONG-TOKENS passed because they call the core wrap functions directly, and TC-JSON-SCHEMA-CONTRACT passed because it reads the schema file, not the command. (c) 3 failed (TC-WRAP-TITLE-LINE, TC-WRAP-WORD-BOUNDARIES, TC-WRAP-LONG-TOKENS), 14 passed: TC-WRAP-SHORT-LINES pins behavior that does not wrap and the other cases use lines within the limit. After restoring, 17 of 17 passed."
+        - id: WI-0044-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALITY-GATES
+          target: Typecheck and build in the WI-0044 worktree after the final source edit
+          command: yarn typecheck && yarn build
+          status: passed
+          result: Both exited 0.
+        - id: WI-0044-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALITY-GATES
+          target: Complete test suite in the WI-0044 worktree after the final source edit
+          command: yarn test
+          status: failed
+          result: "Exit 1. Test files: 1 failed, 18 passed (19). Tests: 1 failed, 365 passed, 1 skipped (367). The one failure is tests/command-discovery.test.ts `dynamic command discovery > enumerates current command modules deterministically`: it pins the exact list of command modules (20 entries) and enumeration now returns 21 because of the new src/cli/commands/work-item/summary.command.ts. Updating that list is outside this task's ownedPaths and was not done; it is flagged for the user."
+        - id: WI-0044-20000000_EXEC-005
+          type: static
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALITY-GATES
+          target: Schema registry gate in the WI-0044 worktree, the new schema alone, and the master baseline
+          command: "schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); HOME=<empty dir> with the same command; schema-validate --root schemas schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json; and the registry command in the main checkout at master cf5194d"
+          status: failed
+          result: "The registry gate exits 1 on master cf5194d too: 19 FAIL and 48 PASS, from existing schemas (for example sdlc-cli-dependency-linearization, whose fields lack descriptions and examples). In the worktree with an empty HOME it exits 1 with exactly the same 19 FAIL lines and 49 PASS, the extra PASS being schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json. With the real HOME the worktree run shows 21 FAIL; the two extra (common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference) are `Duplicate local schema identifier` errors between the worktree's schemas and the main checkout's schemas, caused by the user's schema-validate configuration rather than by this change. The new schema alone passes (exit 0)."
+        - id: WI-0044-20000000_EXEC-006
+          type: cli-audit
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-QUALITY-GATES
+          target: Fresh-process smoke runs against the live WI-0044 record in the worktree build (a manual CLI audit, not an automated test)
+          command: "node ./bin/cli.js work-item summary --work-item WI-0044; node ./bin/cli.js work-item summary --work-item WI-0044 --json, validated with schema-validate --root schemas --schema schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json --document <output>; line widths measured with Array.from"
+          status: passed
+          result: "Plain run exit 0: 10 lines, longest 120 code points, first line `WI-0044: Add sdlc work-item summary --work-item <id>`. JSON run exit 0 with keys schema, workItemId, title, source, path, request, source work-item.json and path .docs/work-items/WI-0044/work-item.json; the output validates against the new schema (PASS, exit 0)."
+        - id: WI-0044-20000000_EXEC-007
+          type: inspection
+          testCaseRefs:
+            - WI-0044-10000000#test-case/WI-0044-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md implemented command families table
+          command: Read the table in SKILL.md after the change
+          status: passed
+          result: "The table has the row `work-item summary | Print <id>: <title> and the request, read-only, wrapped to 120 characters per line; taken from work-item.json when it exists, otherwise from work-item-request.md. --json emits the unwrapped request.`, which matches the implemented behavior."
+    limitations:
+      - "The full test gate fails until tests/command-discovery.test.ts lists cli/commands/work-item/summary.command.ts; that file is outside the task's ownedPaths, so the task stays active and the question is flagged."
+      - "TC-QUALITY-GATES is minimum required with procedure.executionMode executable, but it is a run of the repository gates plus a smoke run against the live WI-0044 record, which tests may not read; it has no marker. The pre-commit hook will require a marker for it when the task moves to implemented unless the strategy reclassifies it as operational. The strategy was not changed; this is flagged."
+      - "The registry schema gate (all schemas) fails on master with 19 pre-existing failures; WI-0044_REQ_007_AC_002 requires only schema validation of the new response schema, which passes."
+      - "The context branch was started by running `sdlc work-item start` in a clean second checkout of master (git worktree add --force), because the main checkout holds unrelated uncommitted changes that this task must not stash or commit; the main checkout's branch, master SHA, and status were verified unchanged."
+      - Line width is measured in Unicode code points, not terminal display columns.
+      - The smoke runs read the live WI-0044 record as a manual CLI audit; local gates do not establish remote publication or production readiness.
