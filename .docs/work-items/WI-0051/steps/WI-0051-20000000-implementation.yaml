@@ -4,7 +4,7 @@ taskUid: WI-0051-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement work-item new edit
 objective: Add the nested `work-item new edit` subcommand that rewrites the title, the body, or both of a request-only work item's request on master through Git.commitToBranch, with master-only reads, a commit-free no-op, checkout preservation, actionable failures, a response schema, SKILL.md guidance, and every WI-0051 test case.
 references:
@@ -81,7 +81,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -215,4 +215,210 @@ task:
       - In src/cli/command-runner.ts, register a group child whose first token names a sibling child as a yargs subcommand inside that sibling's builder, and do not invoke a group child's handler after the parser's fail callback has fired. Update the expected command-file enumeration in tests/command-discovery.test.ts.
       - Document `work-item new edit` in the SKILL.md command table and section 3.1.
       - "Implement every WI-0051 test case in tests/work-item-new-edit.test.ts with temporary-repository fixtures modeled on tests/work-item-new.test.ts and an `// SDLC-TEST-CASE: <canonical id>` marker copying each canonical test-case identifier, then run the gates."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]` is a nested subcommand of `work-item new` that rewrites the title line, the body, or both of a request-only work item's request. It reads the request and the qualification check from master's tree, commits a changing edit to master as one commit of the request path through Git.commitToBranch with the subject `<id>: request(edit): <resulting title>`, commits nothing for a byte-identical result, restores a non-master checkout exactly, refuses local request changes on a master checkout, and reports the result in the new cli-work-item-new-edit/v1 schema. tests/work-item-new-edit.test.ts implements every WI-0051 test case against temporary repositories."
+      changes:
+        - id: WI-0051-20000000_CHANGE-001
+          type: production-code
+          summary: Added Git.readFileAtRef(ref, path), which returns a file's bytes at a ref (ls-tree for the exact path, then binary cat-file of the blob), undefined when the tree has no entry at that path, and an error for a non-file entry or an unresolvable ref; and Git.hasLocalChanges(paths), which reports staged, unstaged, or untracked changes to the paths relative to HEAD via `git status --porcelain`. Both are read-only.
+          objectiveRefs: [WI-0051-20000000_OBJ-002, WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
+          paths: [src/git/git.ts]
+        - id: WI-0051-20000000_CHANGE-002
+          type: production-code
+          summary: Exported titleValue, requestContent, removeGeneratedRequest, and commitFailure from src/core/work-item-new.ts for reuse, and gave commitFailure an optional subject (default `request`) so the edit reports `Unable to commit the <id> request edit to master`. work-item new's messages, allocation, request format, commit subject, and output are unchanged.
+          objectiveRefs: [WI-0051-20000000_OBJ-002, WI-0051-20000000_OBJ-004]
+          paths: [src/core/work-item-new.ts]
+        - id: WI-0051-20000000_CHANGE-003
+          type: production-code
+          summary: "Added src/core/work-item-new-edit.ts. editWorkItemRequest validates `--work-item` against ^WI-[0-9]{4}$, requires --title and/or --request (presence, not truthiness), validates them with the shared helpers, reads the request and work-item.json presence from refs/heads/master, rejects a first line that does not match ^#\\s+(.+?)\\s*$ with a message naming the request path, and builds the result on bytes: `# <title>` plus every byte from the first LF for a title edit, the existing or new title line plus `\\n\\n<content>` for a body edit. A byte-identical result returns changed false with null commit and message before any write. Otherwise it refuses a master checkout whose request has local changes, snapshots the working-tree request (bytes or absence; a non-regular file is refused), writes the result, calls Git.commitToBranch for that one path, restores the snapshot (and removes directories it created) after any failure and after success unless master is checked out here, and maps commit errors through commitFailure."
+          objectiveRefs: [WI-0051-20000000_OBJ-002, WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
+          paths: [src/core/work-item-new-edit.ts]
+        - id: WI-0051-20000000_CHANGE-004
+          type: production-code
+          summary: "Added src/cli/commands/work-item/new-edit.command.ts (command `work-item new edit`, usage `Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>] [--repository-root <path>] [--json]`, demanded --work-item, optional --title, --request, --repository-root, --json, and duplicate-option checks). --json prints the report; the human output names the work item, request path, and commit, or says that nothing was committed. In new.command.ts the demanded --title option is now `global: false`, so the nested edit does not inherit the demand while `work-item new` keeps its parse-time `Missing required argument: title`."
+          objectiveRefs: [WI-0051-20000000_OBJ-001, WI-0051-20000000_OBJ-002]
+          paths: [src/cli/commands/work-item/new-edit.command.ts, src/cli/commands/work-item/new.command.ts]
+        - id: WI-0051-20000000_CHANGE-005
+          type: production-code
+          summary: "In src/cli/command-runner.ts the command tree of a nested group now carries the `<group> <collection> list` command as a collection node that registers one `<collection> list` child per collection, as the flat group path does. A three-token `work-item new edit` makes the work-item group nested, so the WI-0047 tree path (which already registers `new edit` inside `new`'s builder) now serves the work-item group without losing its collection help. The WI-0058 parse-failure guard (invokeHandler) was already present and is unchanged."
+          objectiveRefs: [WI-0051-20000000_OBJ-001]
+          paths: [src/cli/command-runner.ts]
+        - id: WI-0051-20000000_CHANGE-006
+          type: schema
+          summary: Added the closed response schema https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1 with schema, workItemId, requestPath, changed, fields (unique `title`/`request`, one or two), commit (40-hex or null), and message (non-empty or null), each with a description and examples.
+          objectiveRefs: [WI-0051-20000000_OBJ-003]
+          paths: [schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json]
+        - id: WI-0051-20000000_CHANGE-007
+          type: documentation
+          summary: "Documented `work-item new edit` in the SKILL.md command table and in section 3.1 Request-only intake, covering its options, master-only reads and commits, the request-only rule, the rewrite rules, the `WI-####: request(edit): <resulting title>` subject, the no-op behavior, checkout handling, and failures."
+          objectiveRefs: [WI-0051-20000000_OBJ-004]
+          paths: [SKILL.md]
+        - id: WI-0051-20000000_CHANGE-008
+          type: test-code
+          summary: Added tests/work-item-new-edit.test.ts with the FIX-EDIT-REPO, FIX-BRANCH-CHECKOUT, FIX-OTHER-WORKTREE, FIX-NO-IDENTITY, and FIX-REQUEST-FILES fixtures built in temporary directories and one SDLC-TEST-CASE-marked test per executable WI-0051 case; added new-edit.command.ts to the expected enumeration in tests/command-discovery.test.ts and gave that modified test its marker and id. No test reads the repository's own .docs/work-items data.
+          objectiveRefs: [WI-0051-20000000_OBJ-001, WI-0051-20000000_OBJ-002, WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
+          paths: [tests/work-item-new-edit.test.ts, tests/command-discovery.test.ts]
+        - id: WI-0051-20000000_CHANGE-009
+          type: documentation
+          summary: "Strategy addition: added WI-0051-10000000_TC-COMMAND-DISCOVERY (required, executable, COV-001, minimumRequiredTestCaseRefs) because the existing enumeration test in tests/command-discovery.test.ts had to change for the new command module and no existing case covered it. Strategy correction: WI-0051-10000000_TC-QUALITY-GATES procedure.executionMode changed from executable to operational (id, steps, expected outcome, and pass criteria unchanged), because the case is proven by running the gates, which SKILL.md section 6 requires to be operational, inspection, or manual; as executable it demanded a source marker that only a stand-in test could carry."
+          objectiveRefs: [WI-0051-20000000_OBJ-001]
+          paths: [.docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml]
+      testImplementations:
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-HELP-USAGE exposes the nested edit usage and keeps the new usage"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-HELP-USAGE"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL edits without --title while work-item new still requires it"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION does not run the edit after a parse failure"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-MALFORMED-WORK-ITEM
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-MALFORMED-WORK-ITEM rejects malformed and repeated --work-item values"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-MALFORMED-WORK-ITEM"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-UNKNOWN-WORK-ITEM
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-UNKNOWN-WORK-ITEM rejects a work item without a request on master"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-UNKNOWN-WORK-ITEM"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-QUALIFIED-REFUSED
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-QUALIFIED-REFUSED refuses a work item qualified on master and edits one qualified only on a branch"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-QUALIFIED-REFUSED"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-NO-EDIT-OPTIONS
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-NO-EDIT-OPTIONS requires --title, --request, or both"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-NO-EDIT-OPTIONS"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-INVALID-TITLE
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-INVALID-TITLE rejects empty, multiline, and repeated titles"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-INVALID-TITLE"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-INVALID-REQUEST
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-INVALID-REQUEST rejects empty, directory, and repeated requests"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-INVALID-REQUEST"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-TITLE-REWRITE
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-TITLE-REWRITE rewrites only the title line from master bytes"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-TITLE-REWRITE"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-MALFORMED-REQUEST-DOCUMENT
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-MALFORMED-REQUEST-DOCUMENT refuses a master request without a heading title line"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-MALFORMED-REQUEST-DOCUMENT"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-REQUEST-REWRITE
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-REQUEST-REWRITE rewrites the body from inline content and from a file"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-REQUEST-REWRITE"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-TITLE-AND-REQUEST
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-TITLE-AND-REQUEST rewrites title and body in one commit"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-TITLE-AND-REQUEST"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-COMMIT-CONTRACT
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-COMMIT-CONTRACT commits one path to master with the edit subject and reports it"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-COMMIT-CONTRACT"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-NO-OP-EDIT
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-NO-OP-EDIT succeeds without a commit when the result is byte-identical"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-NO-OP-EDIT"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-NON-MASTER-PRESERVATION
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-NON-MASTER-PRESERVATION leaves a non-master checkout byte-identical"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-NON-MASTER-PRESERVATION"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-MASTER-CHECKOUT
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-MASTER-CHECKOUT updates a clean master checkout and keeps unrelated changes"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-MASTER-CHECKOUT"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-DIRTY-MASTER-REQUEST
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-DIRTY-MASTER-REQUEST refuses to overwrite local request changes on master"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-DIRTY-MASTER-REQUEST"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-OTHER-WORKTREE
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-OTHER-WORKTREE fails with one line when master is checked out elsewhere"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-OTHER-WORKTREE"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-MISSING-IDENTITY
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-MISSING-IDENTITY fails with an actionable identity message and no residue"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-MISSING-IDENTITY"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-COMMAND-DISCOVERY
+          path: tests/command-discovery.test.ts
+          selector: "WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-COMMAND-DISCOVERY"
+    verification:
+      status: partial
+      objectiveRefs: [WI-0051-20000000_OBJ-001, WI-0051-20000000_OBJ-002, WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
+      tests:
+        - id: WI-0051-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-MALFORMED-WORK-ITEM
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-UNKNOWN-WORK-ITEM
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-QUALIFIED-REFUSED
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-NO-EDIT-OPTIONS
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-INVALID-TITLE
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-INVALID-REQUEST
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-TITLE-REWRITE
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-MALFORMED-REQUEST-DOCUMENT
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-REQUEST-REWRITE
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-TITLE-AND-REQUEST
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-COMMIT-CONTRACT
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-NO-OP-EDIT
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-NON-MASTER-PRESERVATION
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-MASTER-CHECKOUT
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-DIRTY-MASTER-REQUEST
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-OTHER-WORKTREE
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-MISSING-IDENTITY
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-COMMAND-DISCOVERY
+          target: The new and modified tests with every src/ change removed (src/core/work-item-new-edit.ts and src/cli/commands/work-item/new-edit.command.ts moved out, the other src/ files checked out from 5f76939)
+          command: npx vitest run tests/work-item-new-edit.test.ts tests/command-discovery.test.ts tests/cli.test.ts tests/cli-parse-failure.test.ts tests/work-item-new.test.ts
+          status: passed
+          result: "Fail-without-change check passed: 20 of 176 tests failed without the production change, namely the 19 work-item-new-edit tests other than TC-PARSE-FAILURE-NO-MUTATION and TC-COMMAND-DISCOVERY (the enumeration lacks new-edit.command.ts). TC-PARSE-FAILURE-NO-MUTATION passes either way: the WI-0058 invokeHandler guard already skips every handler after a parse failure, and without the command `edit` is itself an unknown argument, so it is a regression guard rather than a proof of new code. The existing cli, cli-parse-failure, and work-item-new tests passed. With the change all 176 passed."
+        - id: WI-0051-20000000_EXEC-002
+          type: unit
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
+          target: Each of the two command-registration changes reverted alone
+          command: "for f in src/cli/commands/work-item/new.command.ts src/cli/command-runner.ts; do git checkout -- $f; npx vitest run tests/work-item-new-edit.test.ts tests/cli.test.ts tests/cli-parse-failure.test.ts tests/command-discovery.test.ts; <restore $f>; done"
+          status: passed
+          result: "Without `global: false` on new's --title, 7 edit tests failed (every edit invocation without --title, including TC-PARENT-TITLE-OPTIONAL, inherits `Missing required argument: title`). Without the collection node in the command tree, the existing `CLI interface > lists every registry-backed collection under its resource help` test failed because the work-item group's collection lists vanished from its help. With both changes all 160 tests passed."
+        - id: WI-0051-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
+          target: Help and parse-error output of the compiled CLI against a build of master 9b7ae78 in a temporary detached worktree
+          command: "node ./bin/cli.js <args> for --help, work-item --help, task --help, hook --help, hook precommit --help, work-item requirements list --help, work-item new --help, work-item new, work-item bogus, and work-item new --title x --bogus, diffed against the master build"
+          status: passed
+          result: "Output and exit codes were identical except that sdlc --help and work-item new --help now list `sdlc work-item new edit  Edit the title or request of a request-only work item on master`. `work-item new` without --title still prints `Missing required argument: title` and exits 1."
+        - id: WI-0051-20000000_EXEC-004
+          type: inspection
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md command table and section 3.1 Request-only intake
+          command: Read the `work-item new edit` row of the command table and the `work-item new edit` paragraphs of section 3.1.
+          status: passed
+          result: "The table row and section 3.1 cover the command and its options (--work-item, --title, --request, --json), the request-only rule (refused without a request or with work-item.json on master), reading and committing on master only, the no-op (changed false, null commit and message), and the `WI-####: request(edit): <resulting title>` subject; the text matches the implementation."
+        - id: WI-0051-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-QUALITY-GATES
+          target: Repository gates in the WI-0051 worktree after the final source edit
+          command: "yarn typecheck; yarn build; yarn test; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0051 --json"
+          status: failed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 20 files, 384 passed and 1 skipped (baseline 19 files, 364 passed, 1 skipped; +20 new tests); work-item validate exit 0 with valid true. schema-validate over every schema exits 1: 47 PASS and the same 21 FAIL as the unchanged baseline run in this worktree before any edit (missing descriptions and examples in older schemas, duplicate identifiers across the two checkouts, unresolvable example references). That gate already fails on master, is the subject of WI-0075, and was removed from .claude/sdlc-orchestrator.json in d1e8f40; the failures lie outside this task's ownedPaths. The new schema passes on its own: schema-validate --root schemas schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json exits 0 with PASS."
+    limitations:
+      - "REQ_009_AC_002 is not fully met: schema validation of every schemas/**/*.schema.json fails on master and in this branch with the same 21 pre-existing failures (WI-0075); only the new schema is proven valid."
+      - "TC-QUALITY-GATES was defined with executionMode executable although it is a gate run; its executionMode was corrected to operational (see CHANGE-009) for the reviewer to confirm, and it is proven by EXEC-005 rather than by a marked test."
+      - "The work item planned to move work-item new's --title check from yargs demandOption into its handler. That would change `work-item new`'s missing-title message, which tests/cli-parse-failure.test.ts (WI-0058, outside ownedPaths) pins as `Missing required argument: title`, so --title is kept demanded but declared `global: false`, which stops the nested edit from inheriting the demand."
+      - "The planned parse-failure guard already exists (WI-0058 invokeHandler); no new guard was added."
+      - "A master commit made by another process between reading master's request and committing is not detected; commitToBranch re-reads the parent, so such a concurrent edit to the same request can be overwritten."
+      - "A process killed between writing the edited request into the working tree and restoring it leaves the edited copy in place."

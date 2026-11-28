@@ -27,7 +27,8 @@ export interface WorkItemNewReport {
   readonly message: string;
 }
 
-function titleValue(value: string): string {
+/** Trim a `--title` value and require one non-empty line. */
+export function titleValue(value: string): string {
   const title = value.trim();
   if (title.length === 0) throw new DiscoveryError('--title requires a non-empty title.');
   if (/\r|\n/u.test(title)) throw new DiscoveryError('--title must be a single line.');
@@ -41,7 +42,11 @@ export function priorityValue(value: string | undefined): RequestPriority {
   return value;
 }
 
-async function requestContent(value: string | undefined): Promise<string> {
+/**
+ * Resolve a `--request` value: the bytes of a regular file it names, otherwise the inline
+ * content itself. An empty or whitespace-only value is rejected.
+ */
+export async function requestContent(value: string | undefined): Promise<string> {
   if (value === undefined) return '';
   if (value.trim().length === 0) throw new DiscoveryError('--request requires a non-empty request when supplied.');
   try {
@@ -84,7 +89,7 @@ async function assertWorkItemDirectoryIsNew(repositoryRoot: string, workItemId: 
  * Remove the generated request file and every directory this run created for it,
  * stopping at the first directory that is not empty.
  */
-async function removeGeneratedRequest(
+export async function removeGeneratedRequest(
   requestPath: string,
   workItemDirectory: string,
   createdDirectory: string | undefined,
@@ -103,9 +108,13 @@ async function removeGeneratedRequest(
   }
 }
 
-function commitFailure(workItemId: string, error: unknown): DiscoveryError {
+/**
+ * Map a master commit failure to one actionable line prefixed
+ * `Unable to commit the <id> <subject> to master`.
+ */
+export function commitFailure(workItemId: string, error: unknown, subject = 'request'): DiscoveryError {
   const message = error instanceof Error ? error.message : String(error);
-  const prefix = `Unable to commit the ${workItemId} request to ${TARGET_BRANCH}`;
+  const prefix = `Unable to commit the ${workItemId} ${subject} to ${TARGET_BRANCH}`;
   if (GIT_IDENTITY_FAILURE.test(message)) {
     return new DiscoveryError(
       `${prefix}: Git user identity is not configured; set it with \`git config user.name "<name>"\` and \`git config user.email "<email>"\`.`,

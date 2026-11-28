@@ -12,7 +12,8 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
     describe: 'Create a work-item request on master',
     builder: (argv) => argv
       .usage(USAGE)
-      .option('title', { type: 'string', demandOption: true, describe: 'Work-item title' })
+      // Not global: `work-item new edit` is nested under this command and must not inherit the demanded title.
+      .option('title', { type: 'string', demandOption: true, global: false, describe: 'Work-item title' })
       .option('request', { type: 'string', describe: 'Request content or a file path containing the request' })
       .option('priority', { type: 'string', describe: `Request priority: ${REQUEST_PRIORITIES.join(', ')} (default medium)` })
       .option('repository-root', { type: 'string', describe: 'Use an explicit repository root' })

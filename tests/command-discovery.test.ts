@@ -30,6 +30,7 @@ const expectedCommandFiles = [
   'cli/commands/work-item/data.command.ts',
   'cli/commands/work-item/dispatch.command.ts',
   'cli/commands/work-item/list.command.ts',
+  'cli/commands/work-item/new-edit.command.ts',
   'cli/commands/work-item/new.command.ts',
   'cli/commands/work-item/next.command.ts',
   'cli/commands/work-item/start.command.ts',
@@ -46,7 +47,8 @@ describe('dynamic command discovery', () => {
   });
 
   // SDLC-TEST-CASE: WI-0045-10000000_TC-COMMAND-DISCOVERY
-  it('WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help', async () => {
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-COMMAND-DISCOVERY
+  it('WI-0045-10000000_TC-COMMAND-DISCOVERY WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help', async () => {
     const files = await enumerateCommandFiles(new URL('../src/cli/main.ts', import.meta.url).href);
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual(expectedCommandFiles);
 
