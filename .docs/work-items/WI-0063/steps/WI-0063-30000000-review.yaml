@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0063
+taskUid: WI-0063-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0063-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the shared dependency-satisfaction rule
+objective: Independently review the WI-0063 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0063/work-item.json
+  - .docs/work-items/WI-0063/steps/WI-0063-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0063/steps/WI-0063-20000000-implementation.yaml
+  - src/core/dependency-graph.ts
+  informational:
+  - src/core/work-item-validation.ts
+  - schemas/sdlc-task-test-strategy/v2/sdlc-task-test-strategy.schema.json
+dependsOn:
+- WI-0063-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0063/steps/WI-0063-30000000-review.yaml
+  commitSubject: 'WI-0063: review(task-lifecycle): inspect dependency-satisfaction rule'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: npm
+    arguments:
+    - run
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0063
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the URI mapping and loader, the dependencySatisfaction validation, the pure rule and its complete-only default, the scope limits, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0063-20000000
+      result:
+        ref: WI-0063-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The loader maps only supported task schema URIs to `<schemasDirectory>/sdlc-task-<type>/v<N>/sdlc-task-<type>.schema.json`, rejects every other URI before reading, never writes, checks `$id`, the lifecycle object, and `statuses`, tolerates other lifecycle keys, and names the URI or schema path and the cause in every error.
+      purpose: Verify the loader contract.
+      required: true
+      evidenceRefs:
+      - WI-0063-20000000#result/implementation
+    - id: CRIT-002
+      statement: dependencySatisfaction is validated as a closed object with `default` and `byDependentTaskType`, dependent-type keys match `^[a-z][a-z0-9-]*$`, and every list is a non-empty array of unique declared statuses that includes `complete`; the offending key is named.
+      purpose: Verify the metadata vocabulary later work items will declare.
+      required: true
+      evidenceRefs:
+      - WI-0063-20000000#result/implementation
+    - id: CRIT-003
+      statement: isDependencySatisfied is the only decision function, performs no I/O or mutation, uses own-property lookup, applies exact dependent-type entry, then default, then complete only, ignores `startable`, and equals `status === 'complete'` for every shipped schema.
+      purpose: Verify the rule and its unchanged default.
+      required: true
+      evidenceRefs:
+      - WI-0063-20000000#result/implementation
+    - id: CRIT-004
+      statement: The branch changes only src/core/task-lifecycle.ts, tests/task-lifecycle.test.ts, and WI-0063 records; no production module imports the new module; every executable test case has exactly one marker; TC-SCOPE-DIFF and TC-QUALITY-GATES have verification entries; tests use only temporary directories and the read-only package schemas; and the gates pass.
+      purpose: Verify scope, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0063-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0063-20000000#result/implementation
+      purpose: Inspect the new module and its tests.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness, and does not evaluate task next behavior, which this work item does not change.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0063/steps/WI-0063-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null

@@ -1,0 +1,221 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0063",
+  "status": "planned",
+  "title": "Add a shared task dependency-satisfaction rule from lifecycle metadata",
+  "type": "feature",
+  "objective": "Add src/core/task-lifecycle.ts with a read-only lifecycle policy loader, `loadTaskLifecyclePolicy(schemasDirectory, taskSchemaUri)`, and one pure function, `isDependencySatisfied(dependencyPolicy, dependencyStatus, dependentTaskType)`, that decides from the dependency task schema's `x-sdlc-task-lifecycle` metadata whether a dependency task in a given lifecycle status satisfies a dependent task of a given type. The metadata vocabulary is a new optional, provider-side key `x-sdlc-task-lifecycle.dependencySatisfaction` with an optional `default` status list and an optional `byDependentTaskType` map of status lists; when the key is absent, only `complete` satisfies, so the result equals today's hard-coded rule in src/core/dependency-graph.ts. The work is proven by unit tests over fixture schemas in temporary directories. No schema, `task next`, `task linearize`, CLI output, readiness command, or hook changes; later work items declare satisfying statuses in schemas and switch `task next` to the function.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0063-task-dependency-satisfaction",
+      "created": false,
+      "rationale": "Isolates the new lifecycle module and its unit tests from master until the suite passes."
+    }
+  },
+  "baseline": "9dde8c696338c62c0f5e929029a4df5d5d486771",
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\n`sdlc task next` treats a task dependency as satisfied only when the depended-on task is `complete`\n(src/core/dependency-graph.ts hard-codes the comparison). The process now commits a test strategy at\n`defined` and keeps it there through implementation, because implementation may add test cases; the\nstrategy reaches `complete` only after every test case is traced. With the hard-coded rule the\nimplementation task can never be selected (observed on WI-0045: `task next` kept selecting the `defined`\nstrategy). The orphaned branch WI-0052-traceability-test-failures prototyped a fix (`startable` metadata,\ncommits cec1114 and d1b42a8) without dedicated tests and with the rule duplicated in two places.\n\n## Required behavior\n\nAdd a lifecycle policy loader and one pure function in src/core/task-lifecycle.ts that decides whether a\ndependency task's lifecycle status satisfies a dependent task, given the task schemas'\n`x-sdlc-task-lifecycle` metadata. The default result is unchanged: only `complete` satisfies. Cover it\nwith unit tests that use fixture schemas and temporary directories.\n\n## Scope limits\n\nNo schema edits, no change to `task next`, `task linearize`, or any CLI output, no readiness command, and\nno hook changes. Later work items declare satisfying statuses in schemas and switch `task next` to this\nfunction.\n",
+    "sha256": "cdcf8110c347c8c4b19c722482215a6f50da40ed7ebae22e189d0a2a2f26ab11"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "lifecycle-policy-loader",
+      "description": "Export `loadTaskLifecyclePolicy(schemasDirectory, taskSchemaUri)` from src/core/task-lifecycle.ts (new). It maps a task schema URI `https://schemas.handschuh.dev/sdlc/task-<type>/v<N>` (type matching `[a-z0-9][a-z0-9-]*`, N a positive integer without leading zero) to `<schemasDirectory>/sdlc-task-<type>/v<N>/sdlc-task-<type>.schema.json`, where `schemasDirectory` is the schemas directory itself (such as the package's `schemas/`), not the package root that src/core/work-item-validation.ts joins with `schemas`; reads and parses that file without writing anything; requires the schema `$id` to equal the URI; requires an `x-sdlc-task-lifecycle` object whose `statuses` is a non-empty object; validates the optional `dependencySatisfaction` key (see dependency-satisfaction-metadata); tolerates every other lifecycle key (for example `transitions`, `processingStatusMap`, and the prototype key `startable` already present in schemas/sdlc-task-test-strategy/v2); and resolves to a typed policy carrying the declared status names and the dependency-satisfaction declaration. Every failure rejects with an Error whose message names the URI (unsupported URI) or the schema path and the cause.",
+      "reason": "The request asks for a lifecycle policy loader in src/core/task-lifecycle.ts; later work items load policies through it for `task next`."
+    },
+    {
+      "name": "dependency-satisfaction-metadata",
+      "description": "Define and validate the provider-side metadata `x-sdlc-task-lifecycle.dependencySatisfaction`: a closed object with optional `default` (the statuses of a task of this schema that satisfy any dependent task) and optional `byDependentTaskType` (an object whose keys are dependent task types matching `^[a-z][a-z0-9-]*$` and whose values replace `default` for dependents of that type). Every status list must be a non-empty array of unique strings, each a status declared in the same policy's `statuses`, and must include `complete`, so that a dependency reaching `complete` always satisfies. Document the key in the module's doc comment.",
+      "reason": "The request says the function decides from the task schemas' lifecycle metadata, but no schema declares satisfying statuses yet and schema edits are out of scope, so this work item must fix the vocabulary that later items declare. Planner interpretation: the declaration sits on the provider (dependency) schema, because the statuses at which a task's output is usable are a property of that task's contract, with an override per dependent task type (for example a review requiring `complete`). The prototype's consumer-side `startable` reading was rejected; see the planning commit's Decisions."
+    },
+    {
+      "name": "dependency-satisfaction-function",
+      "description": "Export one pure function `isDependencySatisfied(dependencyPolicy, dependencyStatus, dependentTaskType)` from src/core/task-lifecycle.ts that returns true exactly when `dependencyStatus` is in the effective list: `byDependentTaskType[dependentTaskType]` when declared, otherwise `default` when declared, otherwise `[\"complete\"]`. It performs no I/O, does not mutate its inputs, never throws for an undeclared status or dependent type, and ignores every other lifecycle key, including `startable`.",
+      "reason": "The request asks for one pure function with an unchanged default (only `complete` satisfies), replacing the prototype's rule that was duplicated in two places."
+    },
+    {
+      "name": "lifecycle-unit-tests",
+      "description": "Add tests/task-lifecycle.test.ts (new) with positive, negative, and boundary unit tests over fixture task schemas written to temporary directories, and a read-only check that every shipped task schema (the ten v1 task types and test-strategy v2) loads and, while it declares no `dependencySatisfaction`, is satisfied only by `complete`.",
+      "reason": "The request asks for unit tests that use fixture schemas and temporary directories."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "schema-edits",
+      "description": "Do not edit any schema or schemas/README.md, and do not declare `dependencySatisfaction` in any shipped schema; declaring satisfying statuses (for example test-strategy `defined`, `awaiting-review`, `complete`) is a later work item.",
+      "reason": "The request excludes schema edits.",
+      "forbiddenFileWrites": [
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "task-selection-and-cli",
+      "description": "Do not change `task next`, `task linearize`, src/core/dependency-graph.ts, any command module, or any CLI output, and do not import the new module from production code.",
+      "reason": "The request excludes any change to `task next`, `task linearize`, or CLI output; a later work item switches `task next` to the function.",
+      "forbiddenFileWrites": [
+        "src/core/dependency-graph.ts",
+        "src/cli/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "readiness-and-hooks",
+      "description": "Do not add a readiness command or report, and do not change Git hooks or the hook dispatcher.",
+      "reason": "The request excludes a readiness command and hook changes.",
+      "forbiddenFileWrites": [
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "loader-consolidation",
+      "description": "Do not move, replace, or refactor the existing private lifecycle loading in src/core/work-item-validation.ts (`readTaskLifecyclePolicy`, `taskSchemaPath`) or src/core/reference-resolution.ts; the new loader does not re-implement transition or result-path validation.",
+      "reason": "Consolidation is not requested, would risk changing `work-item validate` output, and src/core/work-item-validation.ts is owned by WI-0049; it is a follow-up.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/core/reference-resolution.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guidance-and-agents",
+      "description": "Do not edit SKILL.md, .cline/, or .claude/; SKILL.md's statement that only `complete` satisfies a dependency for `task next` stays true.",
+      "reason": "`task next` behavior does not change in this work item.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        ".cline/",
+        ".claude/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0063_REQ_001",
+        "name": "lifecycle-policy-loader",
+        "description": "`loadTaskLifecyclePolicy(schemasDirectory, taskSchemaUri)` in src/core/task-lifecycle.ts must load the `x-sdlc-task-lifecycle` policy of a task schema from a given schemas directory, read-only, and reject every unusable input with an error that names its cause.",
+        "reason": "The request asks for a lifecycle policy loader.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0063_REQ_001_AC_001",
+            "description": "For a fixture schema written to `<tmp>/sdlc-task-<type>/v1/sdlc-task-<type>.schema.json`, loading `https://schemas.handschuh.dev/sdlc/task-<type>/v1` from `<tmp>` resolves to a policy with exactly the fixture's status names and its `dependencySatisfaction` declaration (or none when absent); additional lifecycle keys (`transitions`, `processingStatusMap`, `startable`) do not cause a rejection; and every entry under `<tmp>` (relative path, kind, and file bytes) is identical before and after."
+          },
+          {
+            "id": "WI-0063_REQ_001_AC_002",
+            "description": "An unsupported URI (a non-string; another scheme, host, or path prefix; any character before or after the exact form `https://schemas.handschuh.dev/sdlc/task-<type>/v<N>`, such as leading whitespace, a trailing path segment, or a `#` fragment; a non-task schema family such as `https://schemas.handschuh.dev/sdlc/work-item/v3`, a missing version, `v0`, `v01`, or a type segment containing `/`, `..`, or uppercase letters) rejects with an Error naming the URI as unsupported, without reading any file: the rejection is the same when `schemasDirectory` does not exist and when a valid fixture sits at the path a lax mapping would produce."
+          },
+          {
+            "id": "WI-0063_REQ_001_AC_003",
+            "description": "A missing schema file (including when the package root rather than its schemas directory is passed), a file that is not valid JSON, a schema whose `$id` differs from the URI, a schema without an `x-sdlc-task-lifecycle` object, and a lifecycle object whose `statuses` is missing, not an object, or empty each reject with an Error naming the schema path and the cause, and write nothing: no file or directory under the schemas directory is added, removed, or changed."
+          },
+          {
+            "id": "WI-0063_REQ_001_AC_004",
+            "description": "Every shipped task schema, the ten v1 task types (decomposition, research, decision, design, implementation, test-strategy, validation, review, rework, delivery) and test-strategy v2, loads from the package `schemas/` directory without rejection."
+          }
+        ]
+      },
+      {
+        "id": "WI-0063_REQ_002",
+        "name": "dependency-satisfaction-metadata",
+        "description": "The loader must accept the optional provider-side `x-sdlc-task-lifecycle.dependencySatisfaction` declaration in its defined shape and reject every malformed declaration.",
+        "reason": "No schema declares satisfying statuses yet, so the vocabulary later work items declare is fixed and enforced here.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0063_REQ_002_AC_001",
+            "description": "An empty declaration `{}` (equivalent to none), and a declaration with only `default`, only `byDependentTaskType` (including an empty `{}`), or both, whose lists are non-empty, unique, declared in `statuses`, and include `complete`, loads and is returned unchanged in content."
+          },
+          {
+            "id": "WI-0063_REQ_002_AC_002",
+            "description": "A `dependencySatisfaction` that is not an object or has a property other than `default` and `byDependentTaskType`; a `byDependentTaskType` that is not an object or has a key not matching `^[a-z][a-z0-9-]*$`; and a status list (in `default` or any `byDependentTaskType` entry) that is not an array, is empty, contains a non-string or duplicate entry, names a status not declared in `statuses`, or omits `complete` each reject with an Error naming the schema path and the offending key, and write nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0063_REQ_003",
+        "name": "dependency-satisfaction-rule",
+        "description": "`isDependencySatisfied(dependencyPolicy, dependencyStatus, dependentTaskType)` must be the one pure function that decides whether a dependency task in a lifecycle status satisfies a dependent task of a type, with only `complete` satisfying when the dependency policy declares nothing.",
+        "reason": "The request asks for one pure function whose default result is unchanged: only `complete` satisfies.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0063_REQ_003_AC_001",
+            "description": "For a policy without `dependencySatisfaction`, `complete` satisfies and every other declared status, an undeclared status, `Complete`, and the empty string do not, for every dependent task type including an unknown one and the empty string."
+          },
+          {
+            "id": "WI-0063_REQ_003_AC_002",
+            "description": "For a policy declaring `default` (for example `defined`, `awaiting-review`, `complete`), exactly the listed statuses satisfy a dependent whose type has no `byDependentTaskType` entry."
+          },
+          {
+            "id": "WI-0063_REQ_003_AC_003",
+            "description": "A `byDependentTaskType` entry for the dependent's exact type replaces `default`, whether it is narrower (for example `review: [complete]`, so `defined` does not satisfy a review) or wider; other dependent types keep `default`, or `[\"complete\"]` when `default` is absent; matching is case-sensitive."
+          },
+          {
+            "id": "WI-0063_REQ_003_AC_004",
+            "description": "The rule ignores every other lifecycle key: a policy with `startable: {\"*\": [\"defined\"]}` (or `startable` keyed by the dependent type) and no `dependencySatisfaction` is satisfied only by `complete`."
+          },
+          {
+            "id": "WI-0063_REQ_003_AC_005",
+            "description": "The function is pure: called on deeply frozen in-memory policies with no schema directory it returns the same results on repeated calls, never throws for any status or dependent type string, and leaves its inputs deep-equal to their originals."
+          },
+          {
+            "id": "WI-0063_REQ_003_AC_006",
+            "description": "For every shipped task schema loaded from the package `schemas/` directory that declares no `dependencySatisfaction`, only `complete` satisfies, for each of its declared statuses and every one of the ten task types as dependent, so the rule equals the hard-coded `taskStatus === 'complete'` comparison in src/core/dependency-graph.ts for the shipped schemas."
+          }
+        ]
+      },
+      {
+        "id": "WI-0063_REQ_004",
+        "name": "scope-limits",
+        "description": "The change must be limited to the new module and its test file: no schema, `task next`, `task linearize`, CLI output, readiness command, hook, or guidance change.",
+        "reason": "The request states these scope limits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0063_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only src/core/task-lifecycle.ts, tests/task-lifecycle.test.ts, and paths under .docs/work-items/WI-0063/, and `git grep -n \"task-lifecycle\\.js\" -- src` finds no import of the new module."
+          }
+        ]
+      },
+      {
+        "id": "WI-0063_REQ_005",
+        "name": "quality-gates",
+        "description": "The repository quality gates must pass.",
+        "reason": "Every work item must leave the suite green.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0063_REQ_005_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0063 --json` all exit 0."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0063/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Adds an internal module and tests; no command, CLI output, schema, or other consumer-visible contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
