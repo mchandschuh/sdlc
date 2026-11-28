@@ -84,7 +84,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -253,6 +253,13 @@ task:
         paths:
         - .docs/work-items/WI-0045/steps/WI-0045-10000000-test-strategy.yaml
         - .docs/work-items/WI-0045/steps/WI-0045-20000000-implementation.yaml
+      - id: WI-0045-20000000_CHANGE-007
+        type: test-code
+        summary: 'Removed `sdlc work-item data` and `sdlc task data` from the PLANNED_COMMANDS constant in tests/agent-definitions.test.ts, as its own comment requires once a planned command is registered; no other line changed (no it block, title, or marker). Without this edit the existing test "keeps the planned-command list free of commands that have since been registered" fails with landed = [''sdlc work-item data'', ''sdlc task data'']; with it the test passes. The path was added to this task''s ownedPaths by the approved scope request (commit 239deb9).'
+        objectiveRefs:
+        - WI-0045-20000000_OBJ-005
+        paths:
+        - tests/agent-definitions.test.ts
       testImplementations:
       - testCaseRef: WI-0045-10000000#test-case/WI-0045-10000000_TC-WORK-ITEM-SUCCESS
         path: tests/data-command.test.ts
@@ -335,7 +342,7 @@ task:
         selector: WI-0045-10000000_TC-EXISTING-REGRESSIONS preserves existing reference and list command behavior
         traceMarker: 'SDLC-TEST-CASE: WI-0045-10000000_TC-EXISTING-REGRESSIONS'
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
       - WI-0045-20000000_OBJ-001
       - WI-0045-20000000_OBJ-002
@@ -374,20 +381,19 @@ task:
         type: cli-audit
         testCaseRefs:
         - WI-0045-10000000#test-case/WI-0045-10000000_TC-QUALITY-GATES
-        target: repository quality gates in the WI-0045 worktree
-        command: yarn typecheck; yarn build; yarn test; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0045 --json; node ./bin/cli.js hook precommit testCase
-        status: failed
-        result: 'yarn typecheck exit 0; yarn build exit 0. yarn test exit 1: 20 files, 367 passed, 1 failed, 1 skipped (369). The one failure is tests/agent-definitions.test.ts "keeps the planned-command list free of commands that have since been registered": it lists `sdlc work-item data` and `sdlc task data` in PLANNED_COMMANDS and fails once they are registered, which this work item does. That file is outside this task''s ownedPaths, so it was not edited and the question is flagged. schema-validate over all schemas exit 1: 47 PASS, 21 FAIL; schemas/sdlc-cli-data/v1/sdlc-cli-data.schema.json PASSES. The same 19 schemas fail on master (cf5194d) in the main checkout; common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference additionally fail only in the worktree with "Duplicate local schema identifier" between the worktree and the main checkout, an environment effect, not a change of this work item. node ./bin/cli.js work-item validate --work-item WI-0045 --json exit 0, valid, no findings, 0 pending references. node ./bin/cli.js hook precommit testCase with the commit staged exit 0, 20 markers added, no findings. The schema-validate failure on master is tracked by WI-0071.'
+        target: repository quality gates in the WI-0045 worktree, run after the final edit
+        command: yarn typecheck; yarn build; yarn test; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); npx vitest run tests/data-path.test.ts tests/data-command.test.ts tests/command-discovery.test.ts tests/agent-definitions.test.ts; node ./bin/cli.js work-item validate --work-item WI-0045 --json; node ./bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Run after removing the two data commands from PLANNED_COMMANDS. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0: 20 files passed, 368 passed, 1 skipped (369). Focused run exit 0: 4 files, 35 tests passed. node ./bin/cli.js work-item validate --work-item WI-0045 --json exit 0, valid, no findings. node ./bin/cli.js hook precommit testCase with the commit staged exit 0, no findings. Not part of TC-QUALITY-GATES but run as a repository gate: schema-validate over all schemas exit 1 with 47 PASS and 21 FAIL; schemas/sdlc-cli-data/v1/sdlc-cli-data.schema.json PASSES. The 21 failures are the same set as before this edit: 19 also fail on master (tracked by WI-0071) and common/v1/sdlc-evidence and common/v1/sdlc-task-result-reference fail only in the worktree with "Duplicate local schema identifier" between the worktree and the main checkout.'
       - id: WI-0045-20000000_EXEC-003
         type: cli-audit
         testCaseRefs:
         - WI-0045-10000000#test-case/WI-0045-10000000_TC-QUALITY-GATES
-        target: node ./bin/cli.js built from the worktree, against a temporary Git repository with HOME pointing at an empty directory
-        command: node ./bin/cli.js work-item data --work-item WI-0001 --path /requirements/items --repository-root <tmp>; ... --path /a~1b --json; task data --task WI-0001-10000000 --path /intent/objectives; --path /result; --path /status; work-item data --path '$..x' --json; --path /requirements/items/0
+        target: node ./bin/cli.js built from the worktree, against a temporary Git repository holding a copy of the WI-0045 records, with HOME pointing at an empty directory, GIT_CONFIG_GLOBAL=/dev/null, and GIT_CONFIG_NOSYSTEM=1
+        command: node ./bin/cli.js <args> --repository-root <tmp> for work-item data --work-item WI-0045 --path /context/branch/name; --path /versionSuggestion/impact --json; task data --task WI-0045-20000000 --path /intent/ownedPaths; task data --task WI-0045-30000000 --path /result; task data --task WI-0045-20000000 --path /status; work-item data --path '$..x'; --path /scope/0; work-item data --work-item WI-9999 --path /title
         status: passed
-        result: 'Exit 0 with the 2-space JSON value for /requirements/items, /intent/objectives, and /result (null); exit 0 with a valid sdlc-cli-data/v1 response (data 1) for /a~1b; exit 1 with "Task data path \"/status\" must begin with /intent or /result", "Invalid data path \"$..x\": the path must be absolute", and an array-boundary finding for /requirements/items/0. git status of the temporary repository was unchanged.'
+        result: 'Rerun after the final edit. Exit 0 with "WI-0045-work-item-task-data-indexing", a valid sdlc-cli-data/v1 response with data "minor", the ownedPaths array in source order, and null for the planned review task result. Exit 1 with "Task data path \"/status\" must begin with /intent or /result", "Invalid data path \"$..x\": the path must be absolute", an array-boundary finding for /scope/0, and "Work item not found: WI-9999". git status --porcelain and git show-ref of the temporary repository were identical before and after the runs.'
     limitations:
-    - 'REMAINING STEP: yarn test fails until `sdlc work-item data` and `sdlc task data` are removed from PLANNED_COMMANDS in tests/agent-definitions.test.ts (outside ownedPaths; flagged). After that edit, rerun the gates and set this task to implemented.'
     - The full schema-validate gate exits 1 on master already (19 pre-existing schema failures); only the new schema was brought to PASS.
     - Keys that are empty or contain `[ ] ? ( ) $ @ *` cannot be addressed. The task record required rejecting most of these characters; rejecting empty segments (RFC 6901 allows them) and `*` inside a longer segment are additions made here to keep `//` and wildcard-like segments from being read as recursive or wildcard selectors.
     - 'No collection-list regression test was added: a second marked test would need a required test case whose marker would block WI-0050 from deleting it.'
