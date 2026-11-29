@@ -1,15 +1,21 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, readlink, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 const execFileAsync = promisify(execFile);
 const installerSource = join(process.cwd(), 'scripts/install.mjs');
+const temporaryDirectories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
 
 async function createFixture(): Promise<{ root: string; home: string; source: string; installer: string }> {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-install-skill-'));
+  temporaryDirectories.push(root);
   const home = join(root, 'home');
   const installer = join(root, 'scripts/install.mjs');
   const source = join(root, 'SKILL.md');
@@ -42,6 +48,7 @@ describe('install.mjs --skill', () => {
   it('resolves SKILL.md from the script directory when run from another repository', async () => {
     const fixture = await createFixture();
     const other = await mkdtemp(join(tmpdir(), 'sdlc-install-other-'));
+    temporaryDirectories.push(other);
     await execFileAsync('git', ['init', '--quiet'], { cwd: other });
     await writeFile(join(other, 'SKILL.md'), '# decoy\n');
     const { stdout } = await execFileAsync(process.execPath, [fixture.installer, '--skill', 'skills'], { cwd: other, env: { ...process.env, HOME: fixture.home } });

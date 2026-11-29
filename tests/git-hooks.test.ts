@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, write
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 import { defineReferencedTestCases } from './support/test-strategy-fixture.js';
 import { copyStoredWorkItemFixture } from './support/work-item-fixture-repository.js';
@@ -46,6 +46,11 @@ const DOCUMENTED_GIT_HOOKS = [
   'post-index-change',
 ];
 const HOOKS = DOCUMENTED_GIT_HOOKS;
+const temporaryDirectories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
 
 interface TestRepositoryOptions {
   readonly existingHook?: string;
@@ -70,6 +75,7 @@ async function runProcess(command: string, args: readonly string[], options: { c
 
 async function createRepository(options: TestRepositoryOptions = {}): Promise<{ root: string; hook: string; log: string }> {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-git-hooks-'));
+  temporaryDirectories.push(root);
   const log = join(root, 'hook-cli.log');
   const scriptDirectory = join(root, 'scripts');
   const binDirectory = join(root, 'bin');
@@ -134,6 +140,7 @@ describe('unified Git hook dispatcher', () => {
 
   it('routes supported hooks and rejects unknown hook names', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatcher-routing-'));
+    temporaryDirectories.push(root);
     await git(root, ['init', '--quiet']);
     await git(root, ['checkout', '-b', 'main']);
     await writeFile(join(root, 'package.json'), '{}');
@@ -275,8 +282,11 @@ describe('unified Git hook dispatcher', () => {
 
   // SDLC-TEST-CASE: WI-0061-10000000_TC-HOOK-INTEGRATION
   it('exercises work-item start and task-processing branch enforcement through installed hooks', async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-hook-branch-operations-')));
+    const temporaryRoot = await mkdtemp(join(tmpdir(), 'sdlc-hook-branch-operations-'));
+    temporaryDirectories.push(temporaryRoot);
+    const root = await realpath(temporaryRoot);
     const worktree = `${root}-WI-0032-hook-delivery-tests`;
+    temporaryDirectories.push(worktree);
     try {
       const home = join(root, 'home');
       await mkdir(join(root, 'bin'), { recursive: true });
@@ -340,6 +350,7 @@ describe('unified Git hook dispatcher', () => {
 
   it('exercises the installed primary pre-push wrapper for a local no-remote revision release', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-hook-local-release-'));
+    temporaryDirectories.push(root);
     const scriptDirectory = join(root, 'scripts');
     await mkdir(scriptDirectory, { recursive: true });
     await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fixture', version: '0.7.2', type: 'module' }));
@@ -369,6 +380,7 @@ describe('unified Git hook dispatcher', () => {
 
   it('rejects a primary push when package.json is ahead of calculated impact', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-release-ahead-hook-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, 'scripts'), { recursive: true });
     await writeFile(join(root, 'scripts/git_hooks.mjs'), await readFile(dispatcherSource));
     await writeFile(join(root, 'package.json'), JSON.stringify({ version: '0.9.0' }));
@@ -426,6 +438,7 @@ async function gitOutputRaw(root: string, args: readonly string[]): Promise<stri
  */
 async function createRealCliRepository(): Promise<{ root: string; home: string }> {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-request-only-real-cli-'));
+  temporaryDirectories.push(root);
   const home = join(root, 'home');
   await mkdir(join(root, 'bin'), { recursive: true });
   await cp(cliSource, join(root, 'bin/cli.js'));
