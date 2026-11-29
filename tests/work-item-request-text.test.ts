@@ -514,3 +514,177 @@ describe('WI-0087 schema validation without one schema-validate process per docu
     expect(results[1].map(normalizeFailLine)).toEqual([normalizeFailLine(nonconformingCli.output)]);
   });
 });
+
+const REGISTRY_VARIABLES = ['HOME', 'SDLC_CONFIG', 'SDLC_SCHEMA_VALIDATE'] as const;
+type RegistryVariable = (typeof REGISTRY_VARIABLES)[number];
+type RegistryEnvironment = Readonly<Record<RegistryVariable, string | undefined>>;
+const DELIVERY_SCHEMA = 'sdlc-task-delivery/v1/sdlc-task-delivery.schema.json';
+const DELIVERY_TASK = { orderKey: '10000000', taskType: 'delivery' } as const;
+const DUPLICATE_IDENTIFIER = 'Duplicate local schema identifier';
+
+function registryEnvironment(): RegistryEnvironment {
+  return { HOME: process.env.HOME, SDLC_CONFIG: process.env.SDLC_CONFIG, SDLC_SCHEMA_VALIDATE: process.env.SDLC_SCHEMA_VALIDATE };
+}
+
+/** Run `action` with HOME, SDLC_CONFIG, and SDLC_SCHEMA_VALIDATE set as given (undefined unsets), restoring all three afterwards. */
+async function withRegistryEnvironment<T>(values: RegistryEnvironment, action: () => Promise<T>): Promise<T> {
+  const previous = registryEnvironment();
+  const apply = (environment: RegistryEnvironment): void => {
+    for (const name of REGISTRY_VARIABLES) {
+      if (environment[name] === undefined) delete process.env[name];
+      else process.env[name] = environment[name];
+    }
+  };
+  apply(values);
+  try {
+    return await action();
+  } finally {
+    apply(previous);
+  }
+}
+
+/**
+ * FIX-COLLIDING-REGISTRY: a caller HOME whose `.schema-validate/config.json`, and an SDLC_CONFIG directory whose
+ * `config.json`, list two schema roots: a second writeSchemaRoot root, whose fixture schemas have the `$id`s of every
+ * writeSchemaRoot root, and a root holding a copy of a package schema that sdlc-task-delivery/v1 references.
+ */
+async function writeCollidingRegistry(itemSchema: Record<string, unknown>): Promise<{ readonly home: string; readonly sdlcConfig: string }> {
+  const fixtureCopy = await writeSchemaRoot(itemSchema);
+  const packageCopy = await temporaryDirectory('sdlc-colliding-package-');
+  await mkdir(join(packageCopy, 'schemas', 'copy'), { recursive: true });
+  const deliveryType = await readFile(join(packageRoot, 'schemas', 'sdlc-task-delivery', 'v1', 'sdlc-delivery-type.schema.json'), 'utf8');
+  await writeFile(join(packageCopy, 'schemas', 'copy', 'sdlc-delivery-type.schema.json'), deliveryType);
+  const configuration = `${JSON.stringify({ schemaRegistry: { directories: [join(fixtureCopy, 'schemas'), join(packageCopy, 'schemas')] } }, null, 2)}\n`;
+  const home = await temporaryDirectory('sdlc-caller-home-');
+  await mkdir(join(home, '.schema-validate'));
+  await writeFile(join(home, '.schema-validate', 'config.json'), configuration);
+  const sdlcConfig = await temporaryDirectory('sdlc-caller-sdlc-config-');
+  await writeFile(join(sdlcConfig, 'config.json'), configuration);
+  return { home, sdlcConfig };
+}
+
+/** FIX-VALIDATOR-WRAPPER: a shell script that logs its `--document` argument and runs the real schema-validate CLI. */
+async function writeValidatorWrapper(): Promise<{ readonly path: string; readonly log: string }> {
+  const directory = await temporaryDirectory('sdlc-validator-wrapper-');
+  const path = join(directory, 'validator-wrapper.sh');
+  const log = join(directory, 'wrapper-runs.log');
+  await writeFile(log, '');
+  await writeFile(path, [
+    '#!/bin/sh',
+    'document=',
+    'previous=',
+    'for argument in "$@"; do',
+    '  if [ "$previous" = "--document" ]; then document=$argument; fi',
+    '  previous=$argument',
+    'done',
+    `printf '%s\\n' "$document" >> ${JSON.stringify(log)}`,
+    `exec ${JSON.stringify(schemaValidateExecutable())} "$@"`,
+    '',
+  ].join('\n'), { mode: 0o755 });
+  return { path, log };
+}
+
+/** The schema-validate CLI run with the caller's HOME or SDLC_CONFIG, as a validator that does not redirect them would run. */
+async function callerSchemaValidateCli(schemasDirectory: string, schemaPath: string, documentPath: string, cwd: string, caller: RegistryEnvironment): Promise<string> {
+  const environment: NodeJS.ProcessEnv = { ...process.env, HOME: caller.HOME };
+  if (caller.SDLC_CONFIG === undefined) delete environment.SDLC_CONFIG;
+  else environment.SDLC_CONFIG = caller.SDLC_CONFIG;
+  try {
+    const result = await execFileAsync(schemaValidateExecutable(), ['--root', schemasDirectory, '--schema', join(schemasDirectory, schemaPath), '--document', documentPath], { cwd, env: environment, encoding: 'utf8' });
+    return `${result.stdout}${result.stderr}`.trim();
+  } catch (error) {
+    const result = error as { stdout?: string; stderr?: string };
+    return `${result.stdout ?? ''}${result.stderr ?? ''}`.trim();
+  }
+}
+
+/** Replace every temporary document path on a FAIL line, the only text allowed to differ between two validation runs. */
+function maskDocumentPaths<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value).replace(/FAIL [^\s"\\]+/gu, 'FAIL <document>')) as T;
+}
+
+/**
+ * Validate with validateAgainstSchema and validateWorkItem once with the suite's isolated HOME and no SDLC_CONFIG,
+ * and once with `variable` naming the caller registry of FIX-COLLIDING-REGISTRY, on the route `route` selects.
+ */
+async function expectCallerRegistryIgnored(variable: 'HOME' | 'SDLC_CONFIG', route: 'in-process' | 'wrapper'): Promise<void> {
+  const before = registryEnvironment();
+  const scratch = await temporaryDirectory('sdlc-registry-redirect-');
+  const itemSchema = { type: 'object', required: ['name'], properties: { name: { type: 'string' } } };
+  const schemaRoot = await writeSchemaRoot(itemSchema);
+  const document = { item: { name: 5 } };
+  const registry = await writeCollidingRegistry(itemSchema);
+  const root = await createRequestTextRepository();
+  await writeCandidate(root, PLAIN_REQUEST_TEXT);
+  const envelope = fixtureTaskEnvelope('WI-0003', DELIVERY_TASK) as Record<string, any>;
+  await writeFile(join(root, fixtureTaskPath('WI-0003', DELIVERY_TASK)), YAML.stringify(envelope));
+  const wrapper = route === 'wrapper' ? await writeValidatorWrapper() : undefined;
+  const isolated: RegistryEnvironment = { HOME: before.HOME, SDLC_CONFIG: undefined, SDLC_SCHEMA_VALIDATE: wrapper?.path };
+  const caller: RegistryEnvironment = { ...isolated, [variable]: variable === 'HOME' ? registry.home : registry.sdlcConfig };
+  const run = async (environment: RegistryEnvironment) => {
+    const wrapperRunsBefore = wrapper ? (await readFile(wrapper.log, 'utf8')).split('\n').filter((line) => line.length > 0).length : 0;
+    const { result, count } = await countValidatorProcesses(() => withRegistryEnvironment(environment, async () => ({
+      againstSchema: await validateAgainstSchema(FIXTURE_SCHEMA, document, schemaRoot),
+      workItem: await validate(root),
+    })));
+    const wrapperRuns = wrapper ? (await readFile(wrapper.log, 'utf8')).split('\n').filter((line) => line.length > 0).slice(wrapperRunsBefore) : [];
+    return { ...result, count, wrapperRuns };
+  };
+
+  const withoutRegistry = await run(isolated);
+  const withRegistry = await run(caller);
+
+  // The registry changes the findings of a validator that reads it, for a document each function validates.
+  const controls = {
+    againstSchema: await callerSchemaValidateCli(join(schemaRoot, 'schemas'), FIXTURE_SCHEMA, await writeJsonDocument('document.json', document), scratch, caller),
+    workItem: await callerSchemaValidateCli(join(packageRoot, 'schemas'), DELIVERY_SCHEMA, await writeJsonDocument('WI-0003-10000000.payload.json', { status: envelope.task.status, intent: envelope.task.intent, result: envelope.task.result }), root, caller),
+  };
+  expect(controls.againstSchema).toContain(DUPLICATE_IDENTIFIER);
+  expect(controls.workItem).toContain(DUPLICATE_IDENTIFIER);
+
+  // Without the registry, both functions report the real findings.
+  expect(withoutRegistry.againstSchema).toHaveLength(1);
+  expect(withoutRegistry.againstSchema[0]).toMatch(/^FAIL /u);
+  expect(withoutRegistry.againstSchema[0]).not.toContain(DUPLICATE_IDENTIFIER);
+  const deliveryObject = withoutRegistry.workItem.objects.find((object) => object.taskUid === 'WI-0003-10000000');
+  expect(deliveryObject?.findings.length).toBeGreaterThan(0);
+  expect(JSON.stringify(withoutRegistry.workItem)).not.toContain(DUPLICATE_IDENTIFIER);
+
+  // With the caller registry, the findings are the same.
+  expect(withRegistry.againstSchema.map(normalizeFailLine)).toEqual(withoutRegistry.againstSchema.map(normalizeFailLine));
+  expect(maskDocumentPaths(withRegistry.workItem)).toEqual(maskDocumentPaths(withoutRegistry.workItem));
+
+  // Four documents: the validateAgainstSchema document, and the record, envelope, and payload of validateWorkItem.
+  for (const phase of [withoutRegistry, withRegistry]) {
+    if (route === 'in-process') {
+      expect(phase.count).toBeLessThan(4);
+      expect(phase.wrapperRuns).toEqual([]);
+    } else {
+      expect(phase.wrapperRuns.map((path) => path.split('/').pop())).toEqual(['document.json', 'work-item.json', 'WI-0003-10000000.envelope.json', 'WI-0003-10000000.payload.json']);
+      expect(phase.count).toBe(4);
+    }
+  }
+  expect(registryEnvironment()).toEqual(before);
+}
+
+describe('WI-0129 schema validation ignores the caller registry in HOME and SDLC_CONFIG', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0129-10000000_TC-HOME-IN-PROCESS
+  it('WI-0129-10000000_TC-HOME-IN-PROCESS keeps in-process findings unchanged with a caller HOME registry that holds a colliding schema identifier', async () => {
+    await expectCallerRegistryIgnored('HOME', 'in-process');
+  });
+
+  // SDLC-TEST-CASE: WI-0129-10000000_TC-SDLC-CONFIG-IN-PROCESS
+  it('WI-0129-10000000_TC-SDLC-CONFIG-IN-PROCESS keeps in-process findings unchanged with a caller SDLC_CONFIG registry that holds a colliding schema identifier', async () => {
+    await expectCallerRegistryIgnored('SDLC_CONFIG', 'in-process');
+  });
+
+  // SDLC-TEST-CASE: WI-0129-10000000_TC-HOME-WRAPPER
+  it('WI-0129-10000000_TC-HOME-WRAPPER keeps findings unchanged on the process route with a caller HOME registry that holds a colliding schema identifier', async () => {
+    await expectCallerRegistryIgnored('HOME', 'wrapper');
+  });
+
+  // SDLC-TEST-CASE: WI-0129-10000000_TC-SDLC-CONFIG-WRAPPER
+  it('WI-0129-10000000_TC-SDLC-CONFIG-WRAPPER keeps findings unchanged on the process route with a caller SDLC_CONFIG registry that holds a colliding schema identifier', async () => {
+    await expectCallerRegistryIgnored('SDLC_CONFIG', 'wrapper');
+  });
+});
