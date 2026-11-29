@@ -4,7 +4,7 @@ taskUid: WI-0140-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_in_progress
 title: Commit the .claude/.scratch/ ignore rule from install.mjs
 objective: Give scripts/install.mjs a step that appends the `.claude/.scratch/` rule to the repository's `.gitignore` and commits only that file on `main` or `master` when the committed `.gitignore` lacks it, writes nothing when it is present, refuses without changing anything otherwise, and reports which happened in a `gitignore` entry; keep the existing install tests' fixtures working; and add the marked tests.
 references:
@@ -76,7 +76,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -157,4 +157,95 @@ task:
       - Run the existing test files that run install.mjs (tests/install-agents.test.ts, tests/install-skill.test.ts, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts). Where the new step changes what a test observes, for example an extra commit on a fixture's `main` or a `.gitignore` the fixture did not expect, change only that file's fixture setup, for example by committing a `.gitignore` with the rule in its baseline; remove no test and change no existing assertion. Leave a file that passes unchanged.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0140-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for WI-0140-10000000_TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "scripts/install.mjs gains a `.gitignore` step, run on every installation after the binding step inside its own try/catch, and reported as a new `gitignore` entry (`{ path, status: 'committed', commit }`, `{ path, status: 'present' }` or `{ path, status: 'refused', reason }`) after `binding` in the JSON report. Seven marked tests in the new tests/install-gitignore.test.ts prove it. Of the existing test files that run install.mjs, the six owned ones pass unchanged; tests/install-binding.test.ts, which is not in ownedPaths, fails in three tests because its consumer fixtures have no `.gitignore` and the new step now commits one there. A scope request for that file is open; the fixture change is not made yet."
+      changes:
+        - id: WI-0140-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/install.mjs: new installGitignore(root), called after installBinding inside its own try/catch so an unexpected error becomes `{ path, status: 'refused', reason }` and never changes the exit status or the other entries. Order of checks: (1) `present` when a line of `git cat-file blob HEAD:.gitignore`, trimmed, is `.claude/.scratch/` (the test ensureScratchIgnored applies to info/exclude), on any branch; (2) refuse when HEAD is detached, when the branch is not `main` or `master` (the reason names the branch), or when the branch has no commit; (3) refuse when `git status --porcelain=v1 --untracked-files=all --ignored=matching -- .gitignore` lists the file (staged, unstaged or untracked change; the reason names `.gitignore`); (4) otherwise write the committed content plus a newline when it does not end with one plus `.claude/.scratch/\\n` (a missing file becomes the rule alone), `git add -- .gitignore`, and `git commit --quiet --only -m 'chore(sdlc): ignore agent scratch files' -- .gitignore`, which commits only `.gitignore` and keeps every other staged entry staged. The result is `committed` with the new HEAD when HEAD^ is the previous tip. On any failure after writing, restoreGitignore checks out `.gitignore` from HEAD when HEAD holds it, otherwise removes its index entry and file, and the refusal reason carries git's stderr on one line. The commit runs through the repository's own hooks; nothing pushes, tags or passes --no-verify. The `--help` text gains one bullet under \"Every run except --help:\" describing the step (WI-0148-10000000_TC-INSTALL-HELP checks substrings only and still passes). Reuses the binding step's runGit, oneLine, committedBytes and PRIMARY_BRANCHES."
+          objectiveRefs:
+            - WI-0140-20000000_OBJ-001
+            - WI-0140-20000000_OBJ-002
+            - WI-0140-20000000_OBJ-003
+          paths:
+            - scripts/install.mjs
+        - id: WI-0140-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/install-gitignore.test.ts (new): FIX-INSTALL-REPOSITORY is a realpath-resolved temporary parent holding an installer directory (copies of scripts/install.mjs and scripts/git_hooks.mjs, an empty dist/ and a stub bin/cli.js, no package.json, so the binding step refuses there and makes no commit), a sibling temporary HOME, and consumer repositories with a local identity, commit.gpgsign false and core.autocrlf false, on the branch each case names, with a baseline commit of README.md, notes.txt and, unless the case says otherwise, a `.gitignore` of `node_modules/` and `*.log`. Every git and installer process runs with the GIT_* variables removed and GIT_CONFIG_NOSYSTEM=1, as tests/install-binding.test.ts does. Seven tests, each with exactly one SDLC-TEST-CASE marker naming its WI-0140-10000000_TC-* id, which its title contains; TC-SDLC-PRESENT reads this checkout's own .gitignore (FIX-SDLC-GITIGNORE)."
+          objectiveRefs:
+            - WI-0140-20000000_OBJ-001
+            - WI-0140-20000000_OBJ-002
+            - WI-0140-20000000_OBJ-003
+          paths:
+            - tests/install-gitignore.test.ts
+        - id: WI-0140-20000000_CHANGE-003
+          type: documentation
+          summary: "Records: this task planned to active with processingStatus processing_in_progress and this partial result. work-item.json was already `active` from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0140-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0140/steps/WI-0140-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-COMMIT-EXISTING
+          path: tests/install-gitignore.test.ts
+          selector: WI-0140-10000000_TC-COMMIT-EXISTING appends the rule to an existing .gitignore and commits only .gitignore on main
+          traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-COMMIT-EXISTING"
+        - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-COMMIT-CREATE
+          path: tests/install-gitignore.test.ts
+          selector: WI-0140-10000000_TC-COMMIT-CREATE creates .gitignore with the rule and commits it on master
+          traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-COMMIT-CREATE"
+        - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-RERUN-PRESENT
+          path: tests/install-gitignore.test.ts
+          selector: WI-0140-10000000_TC-RERUN-PRESENT reports the rule present on a second run and changes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-RERUN-PRESENT"
+        - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-SDLC-PRESENT
+          path: tests/install-gitignore.test.ts
+          selector: WI-0140-10000000_TC-SDLC-PRESENT is a no-op with the sdlc repository .gitignore on a context branch
+          traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-SDLC-PRESENT"
+        - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-REFUSE-BRANCH
+          path: tests/install-gitignore.test.ts
+          selector: WI-0140-10000000_TC-REFUSE-BRANCH refuses on a branch other than main or master and still installs the hooks
+          traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-REFUSE-BRANCH"
+        - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-REFUSE-DIRTY
+          path: tests/install-gitignore.test.ts
+          selector: WI-0140-10000000_TC-REFUSE-DIRTY refuses when .gitignore has unstaged or staged changes
+          traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-REFUSE-DIRTY"
+        - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-REFUSE-COMMIT-FAILS
+          path: tests/install-gitignore.test.ts
+          selector: WI-0140-10000000_TC-REFUSE-COMMIT-FAILS refuses and changes nothing when the commit cannot be made
+          traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-REFUSE-COMMIT-FAILS"
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0140-20000000_OBJ-001
+        - WI-0140-20000000_OBJ-002
+        - WI-0140-20000000_OBJ-003
+        - WI-0140-20000000_OBJ-004
+      tests:
+        - id: WI-0140-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-COMMIT-EXISTING
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-COMMIT-CREATE
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-RERUN-PRESENT
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-SDLC-PRESENT
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-REFUSE-BRANCH
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-REFUSE-DIRTY
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-REFUSE-COMMIT-FAILS
+          target: tests/install-gitignore.test.ts in the WI-0140 worktree
+          command: npx vitest run tests/install-gitignore.test.ts
+          status: passed
+          result: "With the change: 1 file, 7 tests passed (.claude/.scratch/WI-0140/implementer-pass-after.log). Fail-without-change proof: the same command with scripts/install.mjs replaced by its HEAD (master) version and the final test file failed all 7 tests (.claude/.scratch/WI-0140/implementer-fail-before.log): TC-COMMIT-EXISTING, TC-COMMIT-CREATE and TC-SDLC-PRESENT with `expected undefined to deeply equal { ... }`, and the other four on reading the `gitignore` entry that the unchanged installer does not report. The no-change assertions of TC-RERUN-PRESENT (after its first run), TC-SDLC-PRESENT, TC-REFUSE-BRANCH, TC-REFUSE-DIRTY and TC-REFUSE-COMMIT-FAILS would hold either way, because the unchanged installer writes and commits nothing to `.gitignore`; each of those tests fails without the change only on its `gitignore` report assertions. No WI-0140 test passes without the change."
+        - id: WI-0140-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0140-10000000#test-case/WI-0140-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0140 context branch worktree
+          command: yarn typecheck; yarn test
+          status: failed
+          result: "Interim run, before the final edit: yarn typecheck exit 0; yarn test exit 1 (42 files, 776 tests: 772 passed, 3 failed, 1 skipped; .claude/.scratch/WI-0140/implementer-suite-run-1.log). The three failures are all in tests/install-binding.test.ts (WI-0169-10000000_TC-BIND-COMMIT, TC-SELF and TC-REFUSE-CANNOT-COMMIT): its createConsumer baseline and its createLayout sdlc checkout have no `.gitignore`, so the new step adds a `.gitignore` commit on main/master and moves the tip or the snapshot those tests compare. tests/install-agents.test.ts, tests/install-skill.test.ts, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts, tests/repository-option.test.ts, tests/launch-preflight.test.ts and tests/work-item-dependencies.test.ts pass unchanged. A scratch copy of tests/install-binding.test.ts with a `.gitignore` holding `.claude/.scratch/` added to the createConsumer baseline commit and to the createLayout checkout passes all 8 of its tests with the change (.claude/.scratch/WI-0140/implementer-install-binding-check.test.ts, .claude/.scratch/WI-0140/implementer-binding-check.log). The fixture change waits for the scope request for tests/install-binding.test.ts."
+    limitations:
+      - "tests/install-binding.test.ts is outside ownedPaths and WI-0140_REQ_004_AC_001's file list; its three failing tests need a fixture-only change (a baseline `.gitignore` with the rule). A scope request is open for it."
+      - SKILL.md section 7, which documents every installer step, does not describe the new `.gitignore` step; SKILL.md is outside ownedPaths and the work item's scope, so the documentation gap is a finding for a follow-up.
