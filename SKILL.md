@@ -662,26 +662,60 @@ declaration:
   `$.dependsOn[<index>]`; a global reference to the current repository resolves
   exactly as its bare ID. An entry naming a missing or request-only work item is
   an unresolved target finding;
+- an entry naming another repository's work item is read through the
+  `repositories` registry of the sdlc configuration (`~/.sdlc/config.json`,
+  section 7): validation takes the first registered checkout, in registry order,
+  that exists and whose `repositoryIdentifier` equals the entry's repository ID
+  (percent-decoded), and reads `.docs/work-items/<WI>/work-item.json` from the
+  committed tree of that checkout's primary branch (`master`, otherwise `main`),
+  never from its working tree, with local Git commands only; nothing is fetched.
+  A record there is a resolved `target` reference. A work item that the
+  available repository lacks on that branch, or has only as a request, fails
+  like a missing local work item: an unresolved target finding whose reason
+  names the repository ID and the work-item ID;
 - an entry naming another repository's work item is reported as a `pending`
-  reference whose reason names the repository ID and the work-item ID. Other
-  repositories are not read yet, so it is counted in `pendingReferenceCount` and
-  does not fail validation or the pre-commit hook;
+  reference while that repository is not available: no checkout with its
+  repository ID is registered, the registered checkout no longer exists, or it
+  has neither a `master` nor a `main` branch. The reason names the repository ID
+  and the work-item ID; the reference is counted in `pendingReferenceCount` and
+  does not fail validation or the pre-commit hook. Only the `work-item validate`
+  command passes the registry; other callers of the validation, such as
+  `work-item start`, pass none, so such entries are `pending` there. In a
+  pre-commit hook of a linked worktree, Git exports `GIT_DIR`, which
+  `repositoryIdentifier` inherits, so a registered checkout may not be
+  recognized there and its entries stay `pending`;
 - an entry naming the validated work item itself is a `Dependency policy:`
   self-dependency finding;
 - declared dependencies are traversed from the validated work item, reading each
   record once; a dependency cycle reachable from it is a `Dependency policy:`
   finding with the ordered cycle path (every cyclic group yields at least one
   finding, though overlapping cycles are not all listed), and a deeper
-  dependency record that cannot be read is reported once. An entry of a
-  traversed dependency record that is neither a bare ID nor a global work-item
-  reference, or whose repository segment is not valid percent-encoding, is a
-  `Dependency policy:` finding naming that record and the entry; entries naming
-  another repository are not followed.
+  dependency record that cannot be read is reported once. The traversal keys
+  every record on its identity and follows dependencies on other repositories as
+  far as they resolve. A bare ID inside another repository's record names that
+  repository, and an entry naming the validated repository resolves as its bare
+  ID does there, whether or not the registry names that repository. A deeper
+  dependency that an available repository lacks, or has only as a request, is
+  reported once with its repository-qualified identity; a deeper entry whose
+  repository is not available is neither followed nor reported. A cycle path is
+  written with bare IDs when every node is in the validated repository, and
+  otherwise with every node as `<repository-id>/<WI>`, for example
+  `github.com/example/b/WI-0002 -> github.com/example/b/WI-0003 -> github.com/example/b/WI-0002`.
+  An entry of a traversed dependency record that is neither a bare ID nor a
+  global work-item reference, or whose repository segment is not valid
+  percent-encoding, is a `Dependency policy:` finding naming that record and the
+  entry.
 
 Any of these findings makes the work item invalid. Validation does not check
 whether dependencies are complete, and `work-item start`, merges, and hooks do
 not enforce dependency completion. The CLI does not yet compute an order across
 work items: there is no `work-item linearize` command.
+
+Dependency resolution keeps its own function: `ref resolve` does not resolve
+other repositories, whatever the registry holds. It reports a global reference
+to another repository as belonging to that repository, and every reference
+field other than a work item's `dependsOn` resolves only in the current
+repository.
 
 `work-item next` walks the non-complete work items by priority, highest first
 (`urgent`, `high`, `medium`, `low`, `nit`), and in discovery order within one

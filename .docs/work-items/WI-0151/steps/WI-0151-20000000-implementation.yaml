@@ -4,7 +4,7 @@ taskUid: WI-0151-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Resolve other repositories' dependsOn entries through the repository registry
 objective: Read another repository's dependency from the primary branch of its registered checkout in `work-item validate`, keep an unavailable repository `pending`, fail a missing or request-only foreign work item, traverse foreign records by identity with qualified cycle paths, pass the configuration's registry from `work-item validate`, document the behavior in SKILL.md, and add the marked tests.
 references:
@@ -80,7 +80,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -184,4 +184,134 @@ task:
       - Edit the work-item dependsOn passages of SKILL.md section 5 for the points of WI-0151_REQ_005_AC_001, keeping every phrase the WI-0055 and WI-0142 TC-SKILL-GUIDANCE tests assert where it stays true; if one becomes untrue (for example that another repository's entry is always `pending`), re-pin only that assertion and keep the test's title and marker.
       - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0151-10000000_TC-* id, with the id in the test title.'
       - Run the gates, the diff-scope and network checks, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`work-item validate` now resolves a work-item/v4 `dependsOn` entry that names another repository''s work item through the `repositories` registry of the sdlc configuration. The new src/core/foreign-work-items.ts (`ForeignWorkItemReader`) takes the first registered checkout, in registry order, that is an existing directory and whose `repositoryIdentifier` equals the percent-decoded repository ID, picks `master` when `refs/heads/master` exists and otherwise `main`, and reads `.docs/work-items/<WI>/work-item.json` (and whether `work-item-request.md` exists) from that branch''s committed tree with `git ls-tree` and `git cat-file` only; repository-locating Git variables (GIT_DIR, GIT_INDEX_FILE, ...) are removed from those Git processes. src/core/work-item-dependencies.ts resolves a root foreign entry through the reader (record: resolved `target`; missing, request-only or unparsable: unresolved `target` naming the repository ID and work-item ID; unavailable: WI-0142''s `pending` reference with the reason), keys the traversal, the record cache, the unreadable set and the cycle key on the (repository ID, work-item ID) identity, classifies a record''s entries with the repository that holds it as current (a bare ID inside a foreign record names that repository), resolves any entry naming the validated repository through the existing working-tree resolver, reports a deeper missing or request-only foreign dependency once with its qualified identity, neither follows nor reports a deeper entry of an unavailable repository, and writes cycle paths with bare IDs when every node is in the validated repository, otherwise every node as `<repository-id>/<WI>`. `validateWorkItem` takes the registry as an optional fifth argument (`{ repositories }`); only the `work-item validate` command passes the configuration''s map. `ref resolve` and `resolveReference` are unchanged. SKILL.md section 5 documents the behavior. Eight marked tests in a new describe block of tests/work-item-dependencies.test.ts.'
+      changes:
+      - id: WI-0151-20000000_CHANGE-001
+        type: production-code
+        summary: 'New src/core/foreign-work-items.ts: `RepositoryRegistry` type, `ForeignWorkItem` result union (unavailable with reason not-registered | checkout-missing | no-primary-branch and a detail; missing; request-only; unreadable; record with its checkout) and `ForeignWorkItemReader`, which looks each repository ID up once and reads each (repository ID, work-item ID) once. Lookup: registry entries in order; a path that is not an existing directory is skipped before `repositoryIdentifier` is called (it would fall back to the directory name), and the first existing checkout whose identifier equals the ID is used; its primary branch is `master` if `git rev-parse --verify --quiet refs/heads/master^{commit}` succeeds, otherwise `main`, otherwise unavailable (no-primary-branch). No match: checkout-missing when a registered path does not exist, otherwise not-registered. Read: `git ls-tree --name-only -z refs/heads/<branch> -- .docs/work-items/<WI>/` decides record / request-only / missing, and `git cat-file blob refs/heads/<branch>:<path>` reads the record; invalid JSON is `unreadable`. Every Git failure maps to a result, never an exception. Git runs with the variables `git rev-parse --local-env-vars` lists removed from its environment, so a hook''s GIT_DIR or GIT_INDEX_FILE cannot redirect it to the validated repository. No fetch, pull, ls-remote or other network command.'
+        objectiveRefs:
+        - WI-0151-20000000_OBJ-001
+        - WI-0151-20000000_OBJ-002
+        - WI-0151-20000000_OBJ-006
+        paths:
+        - src/core/foreign-work-items.ts
+      - id: WI-0151-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/work-item-dependencies.ts: `validateWorkItemDependencies` gains an optional `registry` argument (default: nothing registered) and creates one `ForeignWorkItemReader`. Root foreign entries: record -> `target`, resolved, reason `Dependency <WI> of repository <id> resolved to its work-item definition.`; missing/request-only/unreadable -> `target`, unresolved, reason `Dependency <WI> of repository <id> does not exist|is request-only|cannot be read on the primary branch of its registered checkout: <detail>.`; unavailable -> `pending`, reason `Dependency <WI> of repository <id> is in another repository that is not available: <detail>; it is not resolved and does not fail validation.` Current-repository root entries, duplicate and self findings are unchanged. Traversal: nodes are (repository ID, work-item ID); `recordOf` reads a node of the validated repository through `resolveReference` (working tree, as before) and any other through the reader, once each; a record''s entries are classified with `declaredDependencies(record, <its repository ID>)`; edges are every valid entry, by identity; unavailable nodes are not followed or reported; a failed deeper node is one `Dependency policy: <shown>, required by <shown dependent>, cannot be read: <reason>` finding (`shown` is the bare ID in the validated repository, `<repository-id>/<WI>` elsewhere); invalid entries of a foreign record name the record qualified; cycle paths are bare when every node is in the validated repository, otherwise fully qualified. The exports `classifyDependency`, `declaredDependencies`, `invalidDependencyReason` and `DeclaredDependency` that work-item-next.ts imports are unchanged; the private `currentRepositoryEdges` helper was replaced by identity edges.'
+        objectiveRefs:
+        - WI-0151-20000000_OBJ-001
+        - WI-0151-20000000_OBJ-002
+        - WI-0151-20000000_OBJ-003
+        - WI-0151-20000000_OBJ-006
+        paths:
+        - src/core/work-item-dependencies.ts
+      - id: WI-0151-20000000_CHANGE-003
+        type: production-code
+        summary: 'src/core/work-item-validation.ts: new exported `WorkItemValidationOptions` ({ repositories?: RepositoryRegistry }) as an optional fifth parameter of `validateWorkItem`, passed to `validateWorkItemDependencies`. Validation never reads the configuration itself; callers that pass nothing (`work-item start`, `task validate`, the in-process tests) keep every foreign entry `pending`. src/cli/commands/work-item/validate.command.ts passes `{ repositories: context.config?.repositories }` from the command context it already resolves; its help text is unchanged (its golden help file is under tests/fixtures/, a forbidden path).'
+        objectiveRefs:
+        - WI-0151-20000000_OBJ-001
+        - WI-0151-20000000_OBJ-006
+        paths:
+        - src/core/work-item-validation.ts
+        - src/cli/commands/work-item/validate.command.ts
+      - id: WI-0151-20000000_CHANGE-004
+        type: documentation
+        summary: 'SKILL.md section 5 (`### Dependencies, references, and ordering`): the validate list''s foreign bullet is split into a resolution bullet (the `repositories` registry of the sdlc configuration, first existing checkout whose `repositoryIdentifier` equals the decoded repository ID, the committed tree of its primary branch `master` otherwise `main`, never its working tree, nothing fetched; a lacking or request-only work item fails like a missing local work item) and a pending bullet (`... is reported as a `pending` reference while that repository is not available: ...`, which keeps the WI-0142 phrase true; only `work-item validate` passes the registry; the linked-worktree hook limitation below). The traversal bullet now says that the traversal follows other repositories by identity, that a bare ID inside another repository''s record names that repository, how deeper failures and unavailable entries are handled, and that cycle paths leaving the validated repository use `<repository-id>/<WI>` nodes; `entries naming another repository are not followed` was removed. A new paragraph says `ref resolve` does not resolve other repositories. The line breaks the WI-0055 TC-SKILL-GUIDANCE test pins are kept; no existing assertion was re-pinned.'
+        objectiveRefs:
+        - WI-0151-20000000_OBJ-005
+        paths:
+        - SKILL.md
+      - id: WI-0151-20000000_CHANGE-005
+        type: test-code
+        summary: 'tests/work-item-dependencies.test.ts: imports `basename`, `vi` and `main`; new helpers commitAll, commitDependsOn, foreignRepository, registryOf, validateWithRegistry, runCli (main() with a temporary HOME and XDG_CONFIG_HOME, SDLC_CONFIG unset, `.sdlc/config.json` written only when a registry is given, everything restored in finally), validateThroughCli, expectValidationReportConforms and policyFindings; a new describe block `work-item dependsOn entries of other repositories` with eight marked tests, one per executable WI-0151 test case. No existing test, title, marker or assertion changed.'
+        objectiveRefs:
+        - WI-0151-20000000_OBJ-001
+        - WI-0151-20000000_OBJ-002
+        - WI-0151-20000000_OBJ-003
+        - WI-0151-20000000_OBJ-004
+        - WI-0151-20000000_OBJ-005
+        - WI-0151-20000000_OBJ-006
+        paths:
+        - tests/work-item-dependencies.test.ts
+      - id: WI-0151-20000000_CHANGE-006
+        type: documentation
+        summary: 'Task records: this implementation result; test strategy WI-0151-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy.'
+        objectiveRefs:
+        - WI-0151-20000000_OBJ-006
+        paths:
+        - .docs/work-items/WI-0151/steps/WI-0151-20000000-implementation.yaml
+        - .docs/work-items/WI-0151/steps/WI-0151-10000000-test-strategy.yaml
+      testImplementations:
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-RESOLVED
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-FOREIGN-RESOLVED resolves a dependency on another repository's work item from the registered checkout's primary branch
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-RESOLVED'
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-MISSING
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-FOREIGN-MISSING fails a work item that an available repository lacks on its primary branch like a missing local one
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-MISSING'
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-UNAVAILABLE
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-FOREIGN-UNAVAILABLE keeps a dependency on an unavailable repository pending and exits 0
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-UNAVAILABLE'
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-BARE-ID
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-FOREIGN-BARE-ID resolves a bare ID inside another repository's record in that repository
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-BARE-ID'
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-CROSS-REPOSITORY-CYCLE
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-CROSS-REPOSITORY-CYCLE finds cycles through another repository and writes their nodes repository-qualified
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-CROSS-REPOSITORY-CYCLE'
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-TRAVERSAL-ONCE
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-FOREIGN-TRAVERSAL-ONCE reports a shared foreign dependency once and does not follow an unavailable deeper entry
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-TRAVERSAL-ONCE'
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-REF-RESOLVE-UNCHANGED
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-REF-RESOLVE-UNCHANGED keeps ref resolve from resolving another repository whatever the registry holds
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-REF-RESOLVE-UNCHANGED'
+      - testCaseRef: WI-0151-10000000#test-case/WI-0151-10000000_TC-SKILL-GUIDANCE
+        path: tests/work-item-dependencies.test.ts
+        selector: WI-0151-10000000_TC-SKILL-GUIDANCE documents dependencies on other repositories in the SKILL.md dependency section
+        traceMarker: 'SDLC-TEST-CASE: WI-0151-10000000_TC-SKILL-GUIDANCE'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0151-20000000_OBJ-001
+      - WI-0151-20000000_OBJ-002
+      - WI-0151-20000000_OBJ-003
+      - WI-0151-20000000_OBJ-004
+      - WI-0151-20000000_OBJ-005
+      - WI-0151-20000000_OBJ-006
+      tests:
+      - id: WI-0151-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-RESOLVED
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-MISSING
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-UNAVAILABLE
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-BARE-ID
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-CROSS-REPOSITORY-CYCLE
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-TRAVERSAL-ONCE
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-REF-RESOLVE-UNCHANGED
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-SKILL-GUIDANCE
+        target: tests/work-item-dependencies.test.ts
+        command: npx vitest run tests/work-item-dependencies.test.ts
+        status: passed
+        result: 'With the change: 36 tests, 36 passed (the eight WI-0151 tests and every existing WI-0055, WI-0072, WI-0085 and WI-0142 test of the file, assertions unchanged) (.claude/.scratch/WI-0151/implementer-postchange-run-2.txt). Fail-without-change: with the tests added and src/ and SKILL.md as on master, `npx vitest run tests/work-item-dependencies.test.ts -t WI-0151` ran 8 tests, 6 failed and 2 passed (.claude/.scratch/WI-0151/implementer-prechange-run.txt). Failing: FOREIGN-RESOLVED (the reference was `pending`, not a resolved `target`), FOREIGN-MISSING (report valid for WI-0099: the entry was `pending`), FOREIGN-BARE-ID, CROSS-REPOSITORY-CYCLE and FOREIGN-TRAVERSAL-ONCE (each `expected true to be false` on report.valid: foreign entries were never read or followed), and SKILL-GUIDANCE (the section lacked the registry text). Passing either way, as expected: FOREIGN-UNAVAILABLE, because an unavailable repository keeps exactly WI-0142''s `pending` behavior, which is what the case pins (it guards that the registry wiring does not turn these four configurations into failures); and REF-RESOLVE-UNCHANGED, because `ref resolve` is deliberately not changed (it guards that the registry never reaches it). After the source change and before SKILL.md, only SKILL-GUIDANCE failed (.claude/.scratch/WI-0151/implementer-postchange-run-1.txt).'
+      - id: WI-0151-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0151-10000000#test-case/WI-0151-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0151-foreign-depends-on worktree after the final edit
+        command: git diff --name-only master...HEAD; git diff master...HEAD (added lines read for network commands); yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0151 --json; node ./bin/cli.js hook precommit testCase
+        status: passed
+        result: 'Run after the final edit of code, tests, SKILL.md and both task records, in the WI-0151-foreign-depends-on worktree. Diff scope: the branch changes SKILL.md, src/cli/commands/work-item/validate.command.ts, src/core/foreign-work-items.ts (new), src/core/work-item-dependencies.ts, src/core/work-item-validation.ts, tests/work-item-dependencies.test.ts, .docs/work-items/WI-0151/steps/WI-0151-10000000-test-strategy.yaml and .docs/work-items/WI-0151/steps/WI-0151-20000000-implementation.yaml, and nothing else (`git diff --name-only master...HEAD` on the committed branch; the start commit is on master). Network: the added lines run only `git ls-tree`, `git cat-file blob` and `git rev-parse --verify --quiet` through execFile, plus the unchanged `repositoryIdentifier` (`git config --get`); no fetch, pull, ls-remote, clone or other network command; the only URL added is the sdlc/config/v1 schema ID written into a test fixture file. Existing tests: every WI-0055 and WI-0142 test in tests/work-item-dependencies.test.ts passes with its title, marker and assertions unchanged; no SKILL.md phrase they assert became untrue, so nothing was re-pinned. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 37 test files, 704 tests: 703 passed, 1 skipped (the pre-existing opt-in live-data guard in tests/live-work-items-guard.test.ts), 0 failed (.claude/.scratch/WI-0151/implementer-gate2-test.log). Schema gate of SKILL.md section 8 exit 0 with 75 PASS lines and no FAIL (.claude/.scratch/WI-0151/implementer-gate2-schema.log). `node ./bin/cli.js work-item validate --work-item WI-0151 --json` exit 0, valid, no findings (.claude/.scratch/WI-0151/implementer-gate2-validate.json). `node ./bin/cli.js hook precommit testCase` on the staged commit exit 0 with no findings (.claude/.scratch/WI-0151/implementer-hook-testcase.log).'
+    limitations:
+    - '`repositoryIdentifier` (src/core/global-reference.ts, a forbidden path) runs `git -C <checkout> config --get remote.origin.url` with the inherited environment. In a pre-commit hook of a linked worktree Git exports GIT_DIR, so the identifier of a registered checkout is computed from the validated repository''s configuration and the checkout is not recognized: its entries stay `pending` there (safe: the hook does not fail), while the same command outside the hook resolves them. Shown with the built CLI in .claude/.scratch/WI-0151/implementer-gitdir-probe/ (plain run: unresolved `target`; with GIT_DIR set: `pending`, not-registered). The reader''s own Git commands strip these variables. Documented in SKILL.md and filed as a follow-up request for the sdlc repository.'
+    - Only `work-item validate` passes the registry. `work-item start` (which validates the started record in-process) and `task validate` (which does not run dependency validation) pass none, so another repository's entries stay `pending` for them; the scope's registry-wiring item names only the validate command.
+    - A foreign record is accepted as a work-item definition when `work-item.json` exists on the primary branch and parses as JSON; it is not schema-validated and its `workItemId` is not compared with the path, as the WI-0142 local resolution checks only the resolved path.
+    - 'Evidence is local: unit, integration and CLI audit in temporary repositories with a temporary HOME; nothing proves behavior against a real second checkout or a hosted remote. The pre-commit hook itself was not run against a foreign entry; it runs `work-item validate --json` and fails only on a non-zero exit.'
