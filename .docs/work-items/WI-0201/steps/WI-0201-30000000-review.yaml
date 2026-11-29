@@ -1,0 +1,127 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0201
+taskUid: WI-0201-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0201-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review holding integrations until an accepted re-review is integrated
+objective: Independently review the WI-0201 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0201/work-item.json
+    - .docs/work-items/WI-0201/steps/WI-0201-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0201/steps/WI-0201-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .docs/work-items/WI-0086/work-item.json
+    - .docs/work-items/WI-0188/work-item.json
+    - .docs/work-items/WI-0122/work-item.json
+dependsOn:
+  - WI-0201-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0201/steps/WI-0201-30000000-review.yaml
+  commitSubject: "WI-0201: review(orchestrator): inspect the hold after an accepted re-review"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0201
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the kept re-review record, the hold after an accepted re-review, its endings and order, the re-pin, the tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0201-20000000
+      result:
+        ref: WI-0201-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: An `integrate` work item whose current or kept re-review request names a tip on its branch that an accepted review commit follows, with no implementation or rework commit after that tip as `reviewHistory` counts them (a commit that also changes the review record is a review commit), holds every other `integrate` work item sharing a file with it, whatever the priorities, with a reason naming it; this holds for requests of the integrator and of an implementer and after `clear --key rereview`.
+        purpose: Verify WI-0201_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0201-20000000#result/implementation
+      - id: CRIT-002
+        statement: The hold ends when the re-reviewed work item is merged, sent to rework, handed off or flagged, and a kept request does not make a later ordinary acceptance a re-review.
+        purpose: Verify WI-0201_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0201-20000000#result/implementation
+      - id: CRIT-003
+        statement: Of two accepted re-reviews sharing a file, only the later accepted (author date, then id) is held, and it still holds the others it shares a file with; holders are decided before any stage changes, so no two work items wait for each other.
+        purpose: Verify WI-0201_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0201-20000000#result/implementation
+      - id: CRIT-004
+        statement: Unrelated integrations and `plan-integrate` are not held; the WI-0086 hold, the re-review rules, the start order, the cap, the lock, the report keys and every other `clear` key are unchanged; the only changed existing expectation is the WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW re-pin, with its marker and title kept.
+        purpose: Verify WI-0201_REQ_004.
+        required: true
+        evidenceRefs:
+          - WI-0201-20000000#result/implementation
+      - id: CRIT-005
+        statement: The implementation result records whether a command under src/ carries a start order, with the search, and any that does follows the rule.
+        purpose: Verify WI-0201_REQ_005.
+        required: true
+        evidenceRefs:
+          - WI-0201-20000000#result/implementation
+      - id: CRIT-006
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0201/, and no forbidden path; each executable WI-0201 test case has exactly one marker; the gates pass.
+        purpose: Verify the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0201-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0201-20000000#result/implementation
+        purpose: Inspect the script and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0201/steps/WI-0201-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

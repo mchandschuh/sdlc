@@ -1,0 +1,194 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0201",
+  "status": "planned",
+  "title": "BUG: an accepted re-review is outdated before its work item is integrated, because the hold ends when the re-review is accepted",
+  "type": "bug",
+  "priority": "high",
+  "objective": "The dispatch classification of .claude/scripts/sdlc-dispatch-preview.mjs keeps holding integrations after a re-review is accepted: a work item whose re-review was accepted is integrated before every other work item whose branch changes a file its branch also changes, whatever the priorities, and those work items stay listed `blocked` with a reason naming the work item they wait for, until the re-reviewed work item is merged, sent to rework, handed to an implementer, or flagged for the user. Of two re-reviewed work items that share a file, the one whose re-review was accepted first goes first, and no two work items wait for each other. Work items that share no file with a re-reviewed work item, and every `plan-integrate` work item, are classified as today. So that the classification still recognizes an accepted re-review after the reviewer has cleared the request, `STATE clear --key rereview` of .claude/scripts/sdlc-orchestrator-state.mjs keeps the tip of the request it clears. If `sdlc work-item dispatch` carries a start order when this is implemented, it follows the same rule.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0201-hold-after-accepted-rereview",
+      "created": false,
+      "rationale": "Isolates the classification hold, the kept re-review record and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Source: the orchestrator event log (`.git/sdlc-orchestrator/events.jsonl`) of 2026-11-29,\nread by the process review of that date (eleventh review). All times are UTC.\n\nWI-0086 holds every `integrate` work item whose branch changes a file that a work item in re-review also\nchanges (`holdIntegrationsDuringReReview` in `.claude/scripts/sdlc-dispatch-preview.mjs`). The hold ends when\nthe reviewer clears the re-review request, which it does when it accepts. From then on the start order\n(priority, then stage, then work-item id) decides, and it does not prefer the work item that was just\nre-reviewed. Other work items that change the same files land first, and the accepted re-review is out of date\nbefore its work item is integrated. The next integration of that work item rebases again and asks for another\nre-review.\n\nFour work items in the dispatcher session that started at 15:48:43:\n\n| Work item | Re-review accepted | Its next integration started | Landed in between, on a file both change | Outcome |\n| --- | --- | --- | --- | --- |\n| WI-0148 | 18:31:29 | 18:44:00 | WI-0138 (59b01ec, 18:42; `scripts/install.mjs`, `tests/foreign-repository-hooks.test.ts`) | conflict, second `rereview` event at 18:45:16 |\n| WI-0097 | 17:44:44 | 19:25:49 | WI-0147 (9df8f81, 18:15:32) and WI-0170 (6167dd3, 19:21:19), both changing `.claude/scripts/sdlc-orchestrator-lib.mjs`, `.claude/scripts/sdlc-orchestrator-state.mjs` and `tests/claude-entry-dispatch.test.ts` | 4 conflicts, second `rereview` event at 19:27:49; the second re-review ran 858 seconds and used 38,036 output tokens |\n| WI-0098 | 17:59:40 | 19:28:06 | WI-0141 (7df1315, 18:47:09; `.claude/agents/sdlc-planner.md`, `.claude/agents/sdlc-strategy-reviewer.md`, `tests/agent-definitions.test.ts`) and WI-0142 (a63889d, 18:57:44; `schemas/work-item/v4/work-item.schema.json`, `tests/work-item-dependencies.test.ts`) | conflict, `rereview` event at 19:30:15 naming 5 files; the re-review ran 650 seconds and used 27,567 output tokens |\n| WI-0165 | 19:20:58 (request cleared at 19:19:37) | 19:54:00 | WI-0170 (integration claimed at 19:19:48, eleven seconds after the request was cleared; merged 19:21:19; `tests/agent-definitions.test.ts`), then WI-0169 (f9653fc, `SKILL.md`), WI-0109 (3bf666b) and WI-0151 (f701e82, `SKILL.md`) | second `rereview` event at 19:54:17 (`SKILL.md`, `tests/agent-definitions.test.ts`) after a rebase without a conflict |\n\nThe same is about to happen a second time to WI-0098: its re-review was accepted at 19:41:32, WI-0151 was\nintegrated first (claimed 19:51:57, merged f701e82 at 19:53:06, changing `tests/work-item-dependencies.test.ts`),\nand `git merge-tree --write-tree master WI-0098-complexity-ratings` at f701e82 reports a conflict in that file.\n\nOver the whole event log 14 work items have two or more `rereview` events (WI-0044 five, WI-0050 four).\n\nWI-0188 (planned) orders `plan-integrate` and `integrate` within one priority by the author date of the commit at\nthe branch tip, oldest first. A re-review commits a new review record, so the tip of a re-reviewed branch is the\nnewest in the queue. Under that rule a re-reviewed work item starts last within its priority. WI-0122 (accepted,\nnot merged) removes the re-review after a rebase without a conflict; three of the four cases above followed a\nconflict and stay.\n\nEach outdated re-review costs a reviewer run (4 to 14 minutes, 16,000 to 38,000 output tokens in the cases above)\nand one more run of the one integrator, which 27 work items were waiting for at 19:49.\n\n## Required behavior\n\n- A work item whose re-review was accepted is integrated before any other work item whose branch changes a file\n  that its branch also changes, whatever the priorities of the two. The other work items stay held, visible in\n  `items` with a reason that names the work item they wait for, as during the re-review.\n- The hold ends when the re-reviewed work item is merged, is sent to rework, is handed to an implementer, or is\n  flagged for the user.\n- A work item that is held this way, and whose own re-review was also accepted, does not hold the one it waits\n  for: of two re-reviewed work items that share a file, the one whose re-review was accepted first goes first,\n  and no two work items wait for each other.\n- Work items whose branches share no file with a re-reviewed work item are integrated as today, and\n  `plan-integrate` is never held.\n- If `sdlc work-item dispatch` carries a start order when this work item is implemented, it follows the same\n  rule.\n\n## Scope limits\n\n- Classification and start order only. Do not change when a re-review is required (WI-0122 owns that), what a\n  re-review covers, or the integrator's steps. No review is skipped or shortened.\n- The integrator cap stays 1 and the integrator lock is unchanged.\n- Tests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state.\n",
+    "sha256": "b08e9bf579da3dd637c367e233e02de0a6ba9586ba6d0e6a782999ab50a89952"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "hold-after-accepted-rereview",
+      "description": "In .claude/scripts/sdlc-dispatch-preview.mjs, beside the WI-0086 hold (`holdIntegrationsDuringReReview`), treat a work item as having an accepted re-review when it is classified `integrate` (before any hold is applied) and a re-review request recorded for it with `STATE rereview` (the current request or the last cleared one) names a tip on its branch that a review commit follows, with no implementation or rework commit after that tip, counted as `reviewHistory` counts them (a commit that also changes the review record is a review commit, as when the reviewer completes the tasks). Every other `integrate` work item whose branch changes a file that such a work item's branch also changes is listed `blocked`, with a reason naming the work item it waits for, whatever the priorities. Between two such work items that share a file, the one whose re-review was accepted first goes first: the author date of the newest review commit after the tip decides, and equal dates go to the lower work-item id; the later one is held and does not hold the earlier, but still holds the other work items that share a file with it. Which work items hold is decided from the classification before any hold changes a stage. The WI-0086 hold while a re-review is open, the start order and every other stage are unchanged.",
+      "reason": "Request, \"Required behavior\", bullets 1 to 4, and \"Scope limits\": \"Classification and start order only.\""
+    },
+    {
+      "name": "cleared-request-kept",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, `clear --work-item <ID> --key rereview` keeps, in the item state, the tip of the request it removes, so that the classification can recognize the accepted re-review after the reviewer has cleared the request; the kept record is never read as an open re-review request. The `clear` usage line says so. `rereview`, the other `clear` keys, and `clear --key all` are unchanged.",
+      "reason": "Request, \"Observed need\": \"The hold ends when the reviewer clears the re-review request, which it does when it accepts.\" The reviewer's and the integrator's steps stay as they are (scope limits), so the cleared request itself must stay readable."
+    },
+    {
+      "name": "dispatch-command-start-order",
+      "description": "Record in the implementation result whether a command under src/ computes a start list or start order when the implementation starts, and if one does, apply the same rule there.",
+      "reason": "Request, \"Required behavior\", bullet 5."
+    },
+    {
+      "name": "tests",
+      "description": "Add marked tests to tests/claude-entry-dispatch.test.ts in a new describe block beside the WI-0086 hold tests, built on `rereviewFixture`, `requestReReview`, `commitReview`, `dispatch` and `state`, in temporary repositories with the integrator cap of 1. Re-pin the one existing WI-0086 expectation that pins the behavior this work item removes.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "rereview-rule-and-agent-steps",
+      "description": "Do not change when a re-review is required (the recorded request, the off-branch-tip rule, the re-review found from a merge of the primary branch), what a re-review covers, or any agent definition, including the reviewer's clear of the request and the integrator's steps. No review is skipped or shortened.",
+      "reason": "Request, \"Scope limits\": \"Do not change when a re-review is required (WI-0122 owns that), what a re-review covers, or the integrator's steps. No review is skipped or shortened.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cap-and-lock",
+      "description": "Do not change the integrator cap, any other cap or configuration value, or the integrator lock and its handling.",
+      "reason": "Request, \"Scope limits\": \"The integrator cap stays 1 and the integrator lock is unchanged.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "start-order-and-report-shape",
+      "description": "Do not change `START_ORDER` or the sort of the start candidates (WI-0188 owns that), and add no property to the classification report or its items: held work items are `blocked` with a reason, as in the WI-0086 hold. No schema changes.",
+      "reason": "Request, \"Scope limits\": \"Classification and start order only.\" A held work item is never a start candidate, so the start sort needs no change.",
+      "forbiddenFileWrites": [
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "merge-derived-rereview",
+      "description": "A re-review found from a merge of the primary branch into the context branch, without a `STATE rereview` request, keeps the WI-0086 hold while it is open, but its work item gets no precedence once the re-review is accepted.",
+      "reason": "Nothing records which review accepted such a re-review once a review commit follows the merge, and context branches are now brought up to date by rebasing, after which the integrator or the implementer records every re-review with `STATE rereview` (.claude/agents/sdlc-integrator.md, .claude/agents/sdlc-implementer.md). Every case in the request followed a recorded request.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0201_REQ_001",
+        "name": "accepted-rereview-integrates-first",
+        "description": "A work item whose re-review was accepted must be integrated before any other work item whose branch changes a file that its branch also changes, whatever the priorities of the two; the other work items must stay listed in `items` as `blocked`, with a reason that names the work item they wait for. A re-review is accepted when a review commit with an accepted review follows the tip of a re-review request recorded with `STATE rereview`, by the integrator or by an implementer, whether or not the request has been cleared since.",
+        "reason": "Request, \"Required behavior\": \"A work item whose re-review was accepted is integrated before any other work item whose branch changes a file that its branch also changes, whatever the priorities of the two. The other work items stay held, visible in `items` with a reason that names the work item they wait for, as during the re-review.\" \"Observed need\": the re-reviews of WI-0148, WI-0097 and WI-0165 were requested by the integrator, and the first of WI-0098 (17:59:40) by the implementer that resolved its handoff.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0201_REQ_001_AC_001",
+            "description": "With the integrator cap of 1, a `medium` work item W, and a `high` work item X in `integrate` whose branch changes a file that W's branch also changes: after a re-review request recorded by the integrator at W's tip is followed by an accepted review commit, both while the request record is present and after `STATE clear --work-item W --key rereview`, W is listed `integrate`, and X is listed `blocked` with a reason containing W's id and has no start entry."
+          },
+          {
+            "id": "WI-0201_REQ_001_AC_002",
+            "description": "When W's re-review request was recorded by `sdlc-implementer` at a tip that follows an implementation commit (a resolved handoff), the handoff was cleared, an accepted review commit that also sets the implementation task `complete` followed, and the request was cleared, X is listed `blocked` with a reason containing W's id and has no start entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0201_REQ_002",
+        "name": "hold-ends",
+        "description": "The hold must end when the re-reviewed work item is merged, is sent to rework, is handed to an implementer, or is flagged for the user.",
+        "reason": "Request, \"Required behavior\": \"The hold ends when the re-reviewed work item is merged, is sent to rework, is handed to an implementer, or is flagged for the user.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0201_REQ_002_AC_001",
+            "description": "After W's accepted re-review, once W's branch is merged into the primary branch, W is no longer listed and X is listed `integrate`."
+          },
+          {
+            "id": "WI-0201_REQ_002_AC_002",
+            "description": "When W's re-review commits a review that requests changes, W is listed `rework` and X `integrate`; after a rework commit leaves W's implementation `implemented` and an accepted review commit follows, W and X are both listed `integrate` and X is not held."
+          },
+          {
+            "id": "WI-0201_REQ_002_AC_003",
+            "description": "After W's accepted re-review, once `STATE handoff` hands W to an implementer, W is listed `rework` and X `integrate`."
+          },
+          {
+            "id": "WI-0201_REQ_002_AC_004",
+            "description": "After W's accepted re-review, once `STATE flag` flags W for the user, W is listed `needs-user` and X `integrate`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0201_REQ_003",
+        "name": "first-accepted-goes-first",
+        "description": "Of two re-reviewed work items whose re-reviews were both accepted and whose branches share a file, the one whose re-review was accepted first (the earlier author date of the review commit that accepted it; on equal dates, the lower work-item id) must go first and must not be held by the other; the other is held but still holds the work items it shares a file with; no two work items may wait for each other.",
+        "reason": "Request, \"Required behavior\": \"A work item that is held this way, and whose own re-review was also accepted, does not hold the one it waits for: of two re-reviewed work items that share a file, the one whose re-review was accepted first goes first, and no two work items wait for each other.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0201_REQ_003_AC_001",
+            "description": "With W and Z (Z with the higher id) both accepted after a re-review, their branches sharing a file, Z's accepting review commit having the earlier author date, and an `integrate` work item V sharing a file with W but not with Z: Z is listed `integrate` and its reason does not name W; W is listed `blocked` with a reason containing Z's id and has no start entry; V is listed `blocked` with a reason containing W's id."
+          },
+          {
+            "id": "WI-0201_REQ_003_AC_002",
+            "description": "When the two accepting review commits have the same author date, the work item with the lower id is listed `integrate` and the other `blocked` with a reason containing the lower id and no start entry; exactly one of the two is `blocked`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0201_REQ_004",
+        "name": "others-as-today",
+        "description": "Work items whose branches share no file with a re-reviewed work item must be integrated as today, `plan-integrate` must never be held, and the classification must otherwise be unchanged.",
+        "reason": "Request, \"Required behavior\": \"Work items whose branches share no file with a re-reviewed work item are integrated as today, and `plan-integrate` is never held.\" Scope limits: \"Classification and start order only.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0201_REQ_004_AC_001",
+            "description": "Before any re-review is recorded, W and X are both listed `integrate` and neither is `blocked`. After W's accepted re-review, an `integrate` work item Y whose branch shares no file with W's is listed `integrate` with the reason it had before, and an accepted planning branch is listed `plan-integrate`."
+          },
+          {
+            "id": "WI-0201_REQ_004_AC_002",
+            "description": "Every existing test of tests/claude-entry-dispatch.test.ts passes with its expected values unchanged, except the expectation of WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW that X is released once the re-review is committed, which pins the behavior this work item removes and is re-pinned to X held, keeping that test's marker and title; `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and .docs/work-items/WI-0201/; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0201 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0201_REQ_005",
+        "name": "dispatch-command-same-rule",
+        "description": "If `sdlc work-item dispatch` carries a start order when this work item is implemented, it must follow the same rule.",
+        "reason": "Request, \"Required behavior\": \"If `sdlc work-item dispatch` carries a start order when this work item is implemented, it follows the same rule.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0201_REQ_005_AC_001",
+            "description": "The implementation result records whether any command under src/ computes a start list or start order when the implementation starts. If none does (as on master when this plan was written: src/core/work-item-dispatch.ts classifies stages only), the result says so and cites the search. If one does (for example the command WI-0119 adds), it applies the rules of WI-0201_REQ_001 to WI-0201_REQ_004, proven by the WI-0201 tests running through `classifyRepository`."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0201/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Bug fix in the orchestrator's dispatch classification and in the bookkeeping of a cleared re-review request; no CLI command, option, schema or response contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
