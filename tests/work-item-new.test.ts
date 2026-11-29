@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
+import { CommittedButNotStagedError } from '../src/git/git.js';
 import { Git } from '../src/git/index.js';
 
 const execFileAsync = promisify(execFile);
@@ -264,6 +265,86 @@ describe('work-item new', () => {
     expect(errors).toEqual(['Unable to commit the WI-0002 request to master: Branch master is checked out in another worktree']);
     expect(await git(repositoryRoot, ['rev-parse', 'master'])).toBe(parent);
     await expect(access(join(repositoryRoot, '.docs', 'work-items', 'WI-0002'))).rejects.toThrow();
+  });
+
+  // SDLC-TEST-CASE: WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK
+  it('WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK rolls its request commit back when the index lock blocks staging', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+    const masterBefore = await git(repositoryRoot, ['rev-parse', 'master']);
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const args = ['work-item', 'new', '--title', 'Locked index', '--request', 'Staging fails', '--repository-root', repositoryRoot];
+
+    await writeFile(lock, '');
+    try {
+      await expect(main(args)).resolves.toBe(1);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).not.toContain('\n');
+    expect(errors[0]?.startsWith('Unable to commit the WI-0002 request to master')).toBe(true);
+    expect(errors[0]).toContain('rolled back');
+    expect(errors[0]).toContain('nothing was changed');
+    expect(await git(repositoryRoot, ['rev-parse', 'master'])).toBe(masterBefore);
+    expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    await expect(access(join(repositoryRoot, '.docs', 'work-items', 'WI-0002'))).rejects.toThrow();
+
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    await expect(main([...args, '--json'])).resolves.toBe(0);
+    expect((JSON.parse(output.join('\n')) as { workItemId: string }).workItemId).toBe('WI-0002');
+  });
+
+  // SDLC-TEST-CASE: WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED
+  it('WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED keeps a request commit it cannot roll back and names the index entry to fix', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+    const requestPath = '.docs/work-items/WI-0002/work-item-request.md';
+    const title = 'Master moved';
+    const original = Git.prototype.commitToBranch;
+    // Advance master on top of the request commit after the ref update and before the rollback,
+    // without the checkout index: the later commit reuses the request commit's tree.
+    vi.spyOn(Git.prototype, 'commitToBranch').mockImplementation(async function (this: Git, ...parameters: Parameters<Git['commitToBranch']>) {
+      try {
+        return await original.call(this, ...parameters);
+      } catch (error) {
+        if (error instanceof CommittedButNotStagedError) {
+          const later = await git(repositoryRoot, ['commit-tree', `${error.commit}^{tree}`, '-p', error.commit, '-m', 'later commit']);
+          await git(repositoryRoot, ['update-ref', 'refs/heads/master', later, error.commit]);
+        }
+        throw error;
+      }
+    });
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    await writeFile(lock, '');
+    try {
+      await expect(main([
+        'work-item', 'new', '--title', title, '--repository-root', repositoryRoot,
+      ])).resolves.toBe(1);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    const requestCommit = await git(repositoryRoot, ['rev-parse', 'master~1']);
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', requestCommit])).toBe(`WI-0002: request: ${title}`);
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', 'master'])).toBe('later commit');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).not.toContain('\n');
+    expect(errors[0]).toContain('WI-0002');
+    expect(errors[0]).toContain(requestCommit);
+    expect(errors[0]).toContain(`git reset -- ${requestPath}`);
+    expect(errors[0]).toContain('committed on master');
+    expect(errors[0]).not.toContain('Unable to commit');
+    expect(await readFile(join(repositoryRoot, requestPath), 'utf8')).toBe(await gitOutput(repositoryRoot, ['show', `master:${requestPath}`]));
+
+    await git(repositoryRoot, ['reset', '--quiet', '--', requestPath]);
+    expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).not.toContain(requestPath);
   });
 
   it('refuses to overwrite an allocated identifier that exists only in the active worktree', async () => {
