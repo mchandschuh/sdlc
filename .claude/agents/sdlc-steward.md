@@ -40,7 +40,7 @@ One steward runs at a time across every repository. From the repository in your 
 Release it with `STATE unlock --name steward` when you finish, including after a failure.
 
 ## Evidence (read it; never assume)
-Gather evidence since the last review recorded in `.docs/process-reviews/state.json`, from every
+Gather evidence since the last review recorded in `~/.sdlc/steward/state.json`, from every
 repository that uses sdlc:
 - The orchestrator event log, `<git-common-dir>/sdlc-orchestrator/events.jsonl` in each repository: read
   this first. It records every claim and release, agent outcome, lock, upgrade request, send-back,
@@ -109,14 +109,15 @@ classifier reads to decide when you are next due:
 - Run `STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID> [--work-item <ID> ...]`
   with every work item named in your prompt. Always pass `--repository`: without it the script uses its
   working directory, which need not be the repository in your prompt. The script adds the work items to
-  that repository's steward state: `.docs/process-reviews/state.json` for the sdlc repository, and
+  that repository's steward state: `~/.sdlc/steward/state.json` for the sdlc repository, and
   `<git-common-dir>/sdlc-orchestrator/steward.json`, which no working tree contains, for any other
   repository. Never edit the `covered` list by hand.
-- Set `reviewedAt` in `.docs/process-reviews/state.json` of the sdlc repository to the ISO time of this
-  review, and keep its other keys. Steward state never holds a repository path.
-- Commit the process review and `.docs/process-reviews/state.json` in the sdlc repository. Commit nothing
-  in a consumer repository (the repository in your prompt, when it is not sdlc): its steward state lives
-  in its Git common directory, outside every working tree.
+- The script also records `reviewedAt`, the time of this review, in `~/.sdlc/steward/state.json`. You
+  never edit that file: it is outside the sdlc repository, and the script is its only writer. Steward
+  state never holds a repository path.
+- Commit the process review in the sdlc repository. Commit nothing in a consumer repository (the
+  repository in your prompt, when it is not sdlc): its steward state lives in its Git common directory,
+  outside every working tree.
 
 ## Report
 Issues found; agent edits made; requests filed; proposals that need the user's approval; issues you
