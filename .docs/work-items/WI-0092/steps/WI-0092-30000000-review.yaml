@@ -4,7 +4,7 @@ taskUid: WI-0092-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0092-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review checking agent-guard cases without one guard process per case
 objective: Independently review the WI-0092 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,135 @@ task:
         ref: .docs/work-items/WI-0092/steps/WI-0092-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 04c68ec (WI-0092-in-process-guard-checks, merge base 530cf72). The decision is accepted: no high finding. `git diff master...HEAD` changes only tests/agent-definitions.test.ts and WI-0092 records; in the test file only the `runGuard` helper changed, and no line of any test. runGuard now imports .claude/hooks/sdlc-agent-guard.mjs once (dynamic import of the same guardPath) and returns status 2 when its exported `decide(role, JSON.parse(JSON.stringify(input)))` returns a reason and 0 when it returns undefined, exactly the statuses the guard's main() exits with after the same JSON parse and with no --agent, as before. The guard is byte-identical to the merge base (sha256 4588ab3e...). The symlinked hook-command test, the --agent test, and the malformed-input check still start the guard as a process. The reviewer's own process trace (a Node preload logging every process whose script is the guard, so guards started through sh -c count) gives 25 guard processes for the file on the branch and 0 / 0 / 18 / 0 for the four members run alone; the merge-base version of the file gives 35 / 27 / 18 / 17 (167 for the file in a non-git copy, where the steward test stops early; the implementer's 168 in the worktree). Mutations of the guard in a copy outside the worktree (stash rule, rebase --autostash rule, scope-request-reviewer write rule, all Bash decisions) each failed the in-process member tests that check them, so the converted cases still test the real guard. Gates: yarn typecheck 0, yarn build 0, schema-validate 0, work-item validate 0, work-item trace 0 gaps; yarn test failed once under concurrent load (12 failures in four files this diff does not change: 11 timeouts and one cwd cascade after a timeout) and then exited 0 (32 files, 530 tests, 529 passed, 1 skipped). The performance report's member medians and file median were recomputed from the implementer's raw runs 4 to 6 and match. Two lesser findings are recorded and not pursued. The strategy, implementation, and review tasks and the work item are set complete."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Reproduced with the reviewer's own trace (EVID-003): with NODE_OPTIONS=--require of a preload that logs every Node process whose argv[1] is sdlc-agent-guard.mjs, tests/agent-definitions.test.ts on the branch starts 25 guard processes (18 `<role> --agent <agent>` started through each definition's hook command, two per each of the 9 definitions; 6 `read-only --agent sdlc-claude-entry`; 1 `planner` for the malformed input), and none from runGuard. Run alone with -t: `blocks pushing...` 0, `lets agents rebase...` 0, `runs through a symlinked...` 18, `limits the scope-request reviewer...` 0. The merge-base file gives 35, 27, 18, 17, matching the WI-0062 G-06 member table. 25 is below 138."
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+          - WI-0092-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The diff of tests/agent-definitions.test.ts against the merge base touches only runGuard (a GuardModule interface, a cached module promise, a doc comment, and the body). Counts at the merge base and HEAD are equal: 28 it(, 140 expect(, 19 runGuard( calls, 0 skip/only/todo, 0 vi.mock/spyOn/fn. No guard logic is copied: runGuard calls the module's exported decide and maps a reason to 2 and undefined to 0, the same mapping main() applies; the hook input is serialized and parsed as main() parses stdin, and agent stays undefined as the process received no --agent. No test reads GuardResult.stderr, so its changed content affects no assertion (FIND-001). Module-level state: the guard has none that persists between calls, and HOME, cwd, and env are the same in process as in the child the old helper started. The three command-line tests keep their execFile/sh -c calls. Mutation spot checks (EVID-005) show the converted cases fail when the guard's rules break."
+        evidenceRefs:
+          - EVID-001
+          - EVID-005
+          - WI-0092-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0092-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "performance-report.md reports 6 runs, 3 discarded for overlap with the ps checks of each run, 3 used; per-test medians from the JSON reporter and per-file medians of setupDuration + collectDuration + result.duration; a row for each of the 4 members and the file beside its baseline (1740.5 to 121.0, 924.6 to 157.1, 729.1 to 745.8, 727.7 to 204.6; file 6720.8 to 3846.9) with ratios to tests/data-path.test.ts; and guard-process and git-child counts before (138/551 from the request, 168/284 at the start commit, explained by the 30-case scratch-directory test and commit 135c759) and after (25/0). The reviewer recomputed the member and file medians from implementer-run-4..6 (vitest.json and file-durations.json) and they match (EVID-006). The process-trace counts match the reviewer's own trace (EVID-003)."
+        evidenceRefs:
+          - EVID-003
+          - EVID-006
+          - WI-0092-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists .docs/work-items/WI-0092/performance-report.md, the test-strategy and implementation task records, and tests/agent-definitions.test.ts; all are inside the implementation's ownedPaths or the WI-0092 records, and no path touches a forbiddenFileWrites entry. The guard is unchanged. All four test cases are operational or inspection with verification.tests entries EXEC-001 to EXEC-004; the reviewer reproduced each (EVID-002 to EVID-006). No executable case, no testImplementations entry, and no marker is needed: the diff adds or modifies no test, only a helper. Gates: yarn typecheck 0, yarn build 0, yarn test 0 on the second run (529 passed, 1 skipped), schema-validate 0, work-item validate 0, work-item trace 0 gaps (FIND-002 for the first, loaded run)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-007
+        findingRefs:
+          - "#finding/WI-0092-30000000_FIND-002"
+    findings:
+      - id: WI-0092-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. runGuard's GuardResult.stderr now holds the bare reason returned by decide, not the line the guard process writes (`sdlc-agent-guard (<role>): blocked: <reason>.`). No test reads stderr, so no assertion changes, but the field name no longer describes its content. Not pursued: test-only, no reader, and renaming it would only add churn to a file several work items own."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0092-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. The first full `yarn test` ran with 19 other vitest processes before it and about 157 during it (load average about 57) and failed 12 tests: 2 in tests/claude-entry-dispatch.test.ts, 7 in tests/cli.test.ts, 2 in tests/git-hooks.test.ts, and 1 in tests/planning-branch-commits.test.ts: 11 `Test timed out` and one ENOENT in cli.test.ts `documents the WI-0038 CLI response schema family`, which reads files relative to process.cwd() and failed because a timed-out earlier test of the same file was still chdir'd into a temporary directory. None of these files is changed by WI-0092, and the rerun passed 529 of 530 (1 opt-in skip). The timeouts are already filed as WI-0104, WI-0106, and WI-0108; the cwd cascade only follows such a timeout, so it is not filed separately."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli.test.ts
+          - tests/claude-entry-dispatch.test.ts
+          - tests/git-hooks.test.ts
+          - tests/planning-branch-commits.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0092-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 04c68ec (4 files) and the guard's decide, logBlock, and main. The test-file diff is the runGuard helper only; counts of it(, expect(, runGuard(, skip/only/todo, and vi.mock/spyOn/fn are equal at 530cf72 and HEAD (28, 140, 19, 0, 0). Committed sha256: tests/agent-definitions.test.ts 4d95e605..., the hash the report measured; guard 4588ab3e..., unchanged."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "yarn test with the JSON reporter at 04c68ec: run 1 under heavy concurrent load exited 1 with 517 passed, 12 failed, 1 skipped, all failures outside this diff (.claude/.scratch/WI-0092/reviewer-suite.json); run 2 exited 0 with 32 files, 530 tests, 529 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) (.claude/.scratch/WI-0092/reviewer-suite-2.json). All 28 tests of tests/agent-definitions.test.ts passed in both runs."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: tests/agent-definitions.test.ts
+        claim: "Reviewer trace (.claude/.scratch/WI-0092/reviewer-guard-trace.sh, reviewer-guard-preload.cjs; output reviewer-guard-trace-after/): file 25 guard processes, 28 of 28 passed; members alone 0 (blocks pushing), 0 (rebase), 18 (symlinked hook command), 0 (scope-request reviewer). Argv summary of the 25: two `<role> --agent <agent>` per each of the 9 definitions, 6 `read-only --agent sdlc-claude-entry`, 1 `planner`."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: tests/agent-definitions.test.ts
+        claim: "Fail-without-change: the same trace on the merge-base (530cf72) version of the test file, in a copy of the branch tree outside the worktree (git archive HEAD, node_modules symlinked): members alone 35, 27, 18, 17; file 167 (the copy is not a Git repository, so the steward test fails at its first case; the implementer's worktree count is 168)."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Mutation spot checks of the guard in the same copy, running the `sdlc agent guard` block: disabling the stash rule failed `blocks pushing, hook bypass, stash, and tag creation for every role`; disabling the rebase --autostash rule failed `lets agents rebase ...`; letting the scope-request reviewer write anywhere failed `limits the scope-request reviewer ...` and the scratch-directory test; allowing every Bash call failed 9 guard tests. The unmutated copy fails only the steward test, which needs a Git repository at the copy root."
+        tier: unit
+        source: host
+      - id: EVID-006
+        kind: artifact
+        ref: .docs/work-items/WI-0092/performance-report.md
+        claim: "Medians recomputed by the reviewer from .claude/.scratch/WI-0092/implementer-run-{4,5,6}/vitest.json and file-durations.json: 121.0, 157.1, 745.8, 204.6 for the four members and 3846.9 for the file, equal to the report; WI-0062's G-06 member table gives 35/27/18/17 guard processes and 138 with 551 git for the file, as the report cites."
+        tier: inspection
+        source: repository
+      - id: EVID-007
+        kind: validation
+        ref: .docs/work-items/WI-0092/work-item.json
+        claim: "At 04c68ec: yarn typecheck 0, yarn build 0, schema-validate over every schema 0 (isolated HOME), work-item validate --json 0 (valid), task validate WI-0092-30000000 valid, task linearize valid, work-item trace --json 0 (6 rows, 0 gaps, 0 unresolved). STATE gates prints yarn typecheck, yarn build, yarn test."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so no merge-check result exists. `work-item trace` is registered and was run."
+      - "Master moved past the merge base 530cf72 (now 0d49b5c). Of this branch's files, only tests/agent-definitions.test.ts changed there, in 6a39d17 (WI-0084), which adds four tests to the `sdlc agent definitions` block and does not touch runGuard or the guard block. The integrator's rebase will change the file's test count to 32 on both sides; under the re-review rule the rebased branch is reviewed again."
+      - "The fail-without-change trace and the mutations ran in a copy outside the worktree (the session scratchpad), not in .claude/.scratch, so that the root vitest run cannot collect the copy's tests."
+      - "Full suite runs were made under heavy concurrent load from other agents; the first run's failures were judged load-induced from their disjointness from this diff and from the clean rerun."
+      - "The reviewer did not repeat the six timing runs; the medians were recomputed from the implementer's raw run files, and the absence of other vitest processes in runs 4 to 6 rests on the implementer's recorded ps samples."
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0092-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T15:44:00Z
+      finishedAt: 2026-11-29T16:05:00Z
