@@ -4,7 +4,7 @@ taskUid: WI-0117-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Honor TMPDIR in work-item validation
 objective: Create the work-item validation temporary directory under os.tmpdir() instead of /tmp in src/core/work-item-validation.ts, and add the two marked tests to tests/work-item-validate-request-only.test.ts.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -116,4 +116,69 @@ task:
       - "In validateWorkItem in src/core/work-item-validation.ts, change `mkdtemp(join('/tmp', 'sdlc-work-item-validation-'))` to create the directory under `tmpdir()` (already imported from node:os); keep the prefix and the removal in the `finally` block."
       - "Add the two executable tests to tests/work-item-validate-request-only.test.ts using createValidateRepository, run, and the temporaryDirectories cleanup: set TMPDIR to a registered empty temporary directory for the run and restore it afterwards, even when the test fails. Mark each with exactly one `// SDLC-TEST-CASE: <canonical id>` line for WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR and WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR, and put the id in the test title."
       - Run the gates, read the hook's `work-item validate` spawn, and record a verification.tests entry for TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "validateWorkItem in src/core/work-item-validation.ts now creates its `sdlc-work-item-validation-` directory with `mkdtemp(join(tmpdir(), 'sdlc-work-item-validation-'))` instead of the literal `/tmp` parent; `tmpdir` was already imported from node:os, the prefix is unchanged, and the `finally` removal stays. Two marked tests in tests/work-item-validate-request-only.test.ts run `work-item validate` in process with TMPDIR set to a registered empty temporary directory D (restored in a finally) and record the path every mkdtemp call returns through a file-level pass-through `vi.mock('node:fs/promises')`, as strategy review SR-1 proposed; they assert that exactly one `sdlc-work-item-validation-` directory was created, that its parent is D, that it no longer exists, and that D holds no entry with that prefix afterwards, for a passing run (WI-0003) and a failing run (WI-0004, a work-item.json without `objective`)."
+      changes:
+        - id: WI-0117-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-validation.ts: the parent directory of the `sdlc-work-item-validation-` mkdtemp call in validateWorkItem changed from the literal '/tmp' to `tmpdir()`. One line; no import change was needed, and no other line of the file changed."
+          objectiveRefs:
+            - WI-0117-20000000_OBJ-001
+            - WI-0117-20000000_OBJ-002
+          paths:
+            - src/core/work-item-validation.ts
+        - id: WI-0117-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/work-item-validate-request-only.test.ts: imports widened (readdir, existsSync, basename, dirname); a vi.hoisted recorder and a file-level pass-through vi.mock of node:fs/promises that records the path each mkdtemp call returns; helpers runWithTmpdir (creates and registers D under the current tmpdir, clears the recorder, sets TMPDIR for the in-process run, restores or deletes TMPDIR in a finally, and asserts the restored value) and expectCreatedUnderAndRemoved; a new describe block with the two marked tests. The failing-run test writes and commits WI-0004 inside the test after createValidateRepository returns, so the fixture of the three existing WI-0049 tests is unchanged. No existing test, title, marker, or assertion changed."
+          objectiveRefs:
+            - WI-0117-20000000_OBJ-001
+            - WI-0117-20000000_OBJ-002
+          paths:
+            - tests/work-item-validate-request-only.test.ts
+        - id: WI-0117-20000000_CHANGE-003
+          type: documentation
+          summary: "Lifecycle only: the test-strategy task.status moved from defined to awaiting-review for review of this implementation, and this record moved to implemented with its result. No test case, coverage entry, or minimum required reference was added, removed, renamed, or changed."
+          objectiveRefs:
+            - WI-0117-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0117/steps/WI-0117-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0117/steps/WI-0117-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0117-10000000#test-case/WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR
+          path: tests/work-item-validate-request-only.test.ts
+          selector: work-item validate temporary directory WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR creates the validation temporary directory under TMPDIR and removes it after a passing run
+          traceMarker: "SDLC-TEST-CASE: WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR"
+        - testCaseRef: WI-0117-10000000#test-case/WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR
+          path: tests/work-item-validate-request-only.test.ts
+          selector: work-item validate temporary directory WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR removes the validation temporary directory under TMPDIR after a failing run
+          traceMarker: "SDLC-TEST-CASE: WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0117-20000000_OBJ-001
+        - WI-0117-20000000_OBJ-002
+        - WI-0117-20000000_OBJ-003
+      tests:
+        - id: WI-0117-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0117-10000000#test-case/WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR
+            - WI-0117-10000000#test-case/WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR
+          target: tests/work-item-validate-request-only.test.ts before and after the src/core/work-item-validation.ts change
+          command: yarn -s vitest run tests/work-item-validate-request-only.test.ts (once with the tests added and the source unchanged, once after the one-line fix)
+          status: passed
+          result: "Fail without the change: 2 failed, 3 passed (5). Both WI-0117 tests failed on the parent assertion with Expected \"/tmp/sdlc-validate-tmpdir-<random>\" Received \"/tmp\": the recorder held exactly one `sdlc-work-item-validation-` path, so the mock does intercept the source's mkdtemp and the failure is the hardcoded parent, not a missing observation. The failing run's report also shows the schema finding for WI-0004 (`must have required property 'objective'`) under /tmp/sdlc-work-item-validation-<random>/work-item.json, proving the failure came after the directory existed. The three WI-0049 tests passed either way, since they do not depend on the temporary directory's location. After the change: 5 passed (5). Logs: .claude/.scratch/WI-0117/implementer-fail-proof-before-fix.txt and .claude/.scratch/WI-0117/implementer-fail-proof-after-fix.txt."
+        - id: WI-0117-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0117-10000000#test-case/WI-0117-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0117 context branch after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- src/core/work-item-validation.ts tests/work-item-validate-request-only.test.ts; git diff master...HEAD -- scripts/git_hooks.mjs; read scripts/git_hooks.mjs lines 138-141; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0117 --json; sdlc hook precommit testCase
+          status: passed
+          result: "The staged change set (committed as the branch diff against the merge base) is exactly src/core/work-item-validation.ts, tests/work-item-validate-request-only.test.ts, .docs/work-items/WI-0117/steps/WI-0117-10000000-test-strategy.yaml, and .docs/work-items/WI-0117/steps/WI-0117-20000000-implementation.yaml. The src/core/work-item-validation.ts diff is one line, the `sdlc-work-item-validation-` mkdtemp call (`'/tmp'` to `tmpdir()`); no import changed and no literal '/tmp' remains in the file. The test-file diff removes only two import lines (replaced by wider imports) and adds the mock, helpers, and the two marked tests; no existing assertion, title, or marker changed. `git diff master -- scripts/git_hooks.mjs` is empty, and its `work-item validate` spawnSync at lines 138-141 passes only `cwd` and `encoding`, no `env`, so the hook child inherits TMPDIR. After the final code edit: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test` exit 0 (37 test files passed; 697 tests passed, 1 skipped, 698 total; log .claude/.scratch/WI-0117/implementer-suite-run-1.txt). After the final record edit: `node ./bin/cli.js work-item validate --work-item WI-0117 --json` exit 0 with valid true, 4 of 4 objects valid, 0 unresolved references; `sdlc hook precommit testCase` exit 0 with no findings (notices: two added WI-0117 markers, three WI-0049 markers whose line numbers moved with unchanged marker lines)."
+    limitations:
+      - "The hook path is proven by inspection: scripts/git_hooks.mjs lines 138-141 start `work-item validate` with spawnSync options `cwd` and `encoding` only, no `env`, so the child inherits TMPDIR; no end-to-end hook run was made."
+      - "Schema findings name the temporary copy of the validated document (for example `FAIL <temporary directory>/work-item.json`), so their text now shows the TMPDIR directory instead of /tmp/... . The path already varied with mkdtemp's random suffix; findings, valid flags, counts, and exit codes are unchanged."
+      - The tests prove where the directory is created and that it is removed; they do not prove behavior on a file system that is out of inodes.
