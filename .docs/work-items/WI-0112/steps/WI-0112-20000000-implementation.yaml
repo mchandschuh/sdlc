@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -124,4 +124,69 @@ task:
       - For each approach state which commits receive the trailer, where it acts, whether configuration can turn it off, how an open-source user or an LLM coding agent would find and remove it, and its pros and cons.
       - Define the removal and implementation scales, score every approach on both with reasons, and add a side-by-side table.
       - This strategy has no executable test cases, so no `// SDLC-TEST-CASE:` marker is added. Record one verification.tests entry per inspection case with the inspection performed and its result, and one for TC-SCOPE-AND-GATES with each command run after the final edit, its exit code, and the test counts.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Read the commit paths of the sdlc logic on the context branch at the start commit e9b4124: the agent definitions in .claude/agents (the commitTrailer instruction and its Co-Authored-By fallback), Git.commitToBranch and Git.commitScopedAdditions in src/git/git.ts (git commit-tree, no hooks) and their callers, the hook dispatcher and handlers in scripts/git_hooks.mjs and the installer in scripts/install.mjs, the configuration code in .claude/scripts/sdlc-orchestrator-lib.mjs, scripts/launch.mjs and .claude/scripts/sdlc-orchestrator-state.mjs, the agent guard, .claude/settings.json, the dispatch classifier, and package.json. Wrote one new document, .docs/commit-trailer-approaches.md: purpose and summary; how Git parses the requested trailer (neither the example line nor the configured value is a Git trailer, because the token contains spaces); a table of the four commit paths today (agent commits, CLI commits, integrator merges, rebases) with the code and hooks involved and the trailer today; the hooks, the commitTrailer setting (empty default, the value this repository's file sets, the launch snapshot, no command-line override), the guards, and the licence status; a removal scale and an implementation scale (1 to 5, higher better for the author); ten approaches (hard-coded instruction, commit-message hook injection, CLI commit path, fail-closed verification gate, load-bearing trailer, obfuscated injection, integrity check, mechanism outside this repository, upstream host enforcement, licence obligation), each with the commits it covers and where it acts, whether configuration can turn it off, how it is found and removed, pros, cons, and both scores with reasons; a side-by-side score table; unscored observations. No source, schema, script, hook, test, agent definition, configuration, or other work item changed, and no approach was implemented."
+      changes:
+        - id: WI-0112-20000000_CHANGE-001
+          type: documentation
+          summary: "New .docs/commit-trailer-approaches.md. Obfuscation approach: 6 (obfuscated injection), whose find-and-remove point counts the trailer in every commit, behavioural tracing, Git history and this repository's public work-item records, and this document and the WI-0112 records as discovery paths (strategy-review advisory SR-2). Break-on-removal approaches: 4 (fail-closed verification gate), 5 (load-bearing trailer used by the dispatch classifier), 7 (integrity check). Every approach states the commits it covers and where it acts, whether configuration can turn it off, how an open-source user or an LLM coding agent would find and remove it, its pros and cons, and a removal score and an implementation score with reasons; the scores of all ten appear in one table."
+          objectiveRefs:
+            - WI-0112-20000000_OBJ-001
+            - WI-0112-20000000_OBJ-002
+          paths:
+            - .docs/commit-trailer-approaches.md
+        - id: WI-0112-20000000_CHANGE-002
+          type: documentation
+          summary: "Lifecycle: the test strategy WI-0112-10000000 moved from defined to awaiting-review (its file is outside this task's ownedPaths, as in the WI-0081 implementation); no test case was added, removed, or changed. This task moved from planned to implemented. The work item was already active from the `sdlc work-item start` commit e9b4124, so work-item.json is unchanged."
+          objectiveRefs:
+            - WI-0112-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0112/steps/WI-0112-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0112/steps/WI-0112-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0112-20000000_OBJ-001
+        - WI-0112-20000000_OBJ-002
+        - WI-0112-20000000_OBJ-003
+      tests:
+        - id: WI-0112-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0112-10000000#test-case/WI-0112-10000000_TC-APPROACH-CATALOG
+          target: .docs/commit-trailer-approaches.md on the context branch
+          command: "Read each of the ten approach sections and checked, for each, the five points: the commits that receive the trailer and where in the sdlc logic it acts; whether configuration can turn it off; how an open-source user or an LLM coding agent would find and remove it; pros; cons."
+          status: passed
+          result: "Ten approaches. Obfuscation: approach 6 (obfuscated injection) and, by location, approach 8. Break-on-removal: approaches 4 (fail-closed verification gate), 5 (load-bearing trailer) and 7 (integrity check). Every approach has the labelled points Commits and where it acts, Configuration, Found and removed, Pros, and Cons. Approaches 9 and 10, which enforce rather than add the trailer, state that adding stays with approaches 2 and 3 and where they themselves act (host settings and CI; a licence file and package.json). Approach 6 counts this document and the WI-0112 records as a discovery path. No omission found."
+        - id: WI-0112-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0112-10000000#test-case/WI-0112-10000000_TC-REPOSITORY-ACCURACY
+          target: .docs/commit-trailer-approaches.md compared with the repository files it names on the context branch
+          command: "grep -o every backticked item of the document (.claude/.scratch/WI-0112/implementer-named-items.txt); test -e every named path and grep -F every named symbol in its file (.claude/.scratch/WI-0112/implementer-named-items-check.txt); read the code behind each statement; git interpret-trailers --parse on the three trailer lines (.claude/.scratch/WI-0112/implementer-trailer-parse.txt); a throwaway repository under the scratch directory with logging prepare-commit-msg, commit-msg and pre-commit hooks, committing, amending and running git commit-tree; git help githooks and git help merge for the hook-bypass option and merge behaviour."
+          status: passed
+          result: "Every named file exists and every named symbol is present: ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS (pre-commit, post-merge, pre-push), prepareCommitMsg and commitMsg returning 0, prePush and its sdlc.releasePolicy opt-out, dispatch, DEFAULT_CONFIG.commitTrailer '' and validateConfig requiring a string, loadFileConfig, loadConfig falling back to the file only for a missing or non-object snapshot, overrides() without a commitTrailer option, the launch preflight warning, classifyBranch, commitsTouching, reviewHistory and the needs-user stage, Git.commitToBranch (commit-tree and update-ref, called by work-item new, new edit and start) and Git.commitScopedAdditions (no caller in src), resolveConfigJson imported from nodejs-common in src/core/configuration.ts, file:../nodejs-common, UNLICENSED and private in package.json and no LICENSE file, the guard on all nine agent definitions and its self-description, the three deny entries in .claude/settings.json, git merge --no-ff in the integrator definition, the commitTrailer value of .claude/sdlc-orchestrator.json, the trailer instruction in the seven committing agent definitions, origin git@github.com:mchandschuh/sdlc.git, and no CI configuration. Git 2.53.0 parses only the hyphenated trailer. The throwaway repository showed pre-commit, prepare-commit-msg and commit-msg running on commit and on amend, and no hook on git commit-tree. githooks(5) states that the hook-bypass option skips pre-commit and commit-msg and does not suppress prepare-commit-msg; git-merge(1) states that merge runs the pre-merge and commit-msg hooks by default. Corrections made during the inspection: the agents that carry the trailer instruction (seven, not every definition), the loadConfig fallback condition, and the reason deleting nodejs-common breaks the CLI. No remaining contradiction found. The snapshot value of commitTrailer is a runtime observation of this repository's common directory, stated as such."
+        - id: WI-0112-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0112-10000000#test-case/WI-0112-10000000_TC-APPROACH-SCORES
+          target: .docs/commit-trailer-approaches.md on the context branch
+          command: "Read the Scales section, the two score lines of each approach, and the side-by-side table, and compared each table row with its section."
+          status: passed
+          result: "The removal score R and the implementation score I are integers 1 to 5, each level defined, with the direction stated (higher is harder to remove; higher is easier to implement). All ten approaches have both scores, each followed by its reason, all inside the scales. The table lists all ten with both scores, matching the sections (R/I: 1: 1/5, 2: 2/4, 3: 2/4, 4: 3/3, 5: 3/2, 6: 2/3, 7: 3/2, 8: 3/2, 9: 5/3, 10: 4/1)."
+        - id: WI-0112-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0112-10000000#test-case/WI-0112-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0112 context worktree after the final edit
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0112 --json; node ./bin/cli.js hook precommit testCase (with the changes staged); git diff --name-only master...HEAD (after the commit)"
+          status: passed
+          result: "After every edit, this result text included, in one sequence: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 36 test files passed, 665 tests passed, 1 skipped, 0 failed (dependencies installed with yarn install --frozen-lockfile --offline); node ./bin/cli.js work-item validate --work-item WI-0112 --json exit 0 with valid true, pendingReferenceCount 0 and no findings; node ./bin/cli.js hook precommit testCase (with the changes staged) exit 0 with no findings. git diff --name-only master...HEAD after the commit lists only .docs/commit-trailer-approaches.md and paths under .docs/work-items/WI-0112/, so no new work-item directory is on the context branch. No `sdlc work-item new` or `sdlc work-item new edit` was run while processing this work item (strategy-review advisory SR-1). Output: .claude/.scratch/WI-0112/implementer-final-gates.txt."
+    limitations:
+      - "The document is checked against the code on this branch (start commit e9b4124). WI-0099 (configuration reload) and WI-0133 (agent-guard rules for commits on the primary branch) had not landed on master when the gates ran, so no rebase was needed."
+      - "Inspection proves that the document is complete, reasoned, and agrees with the code; it does not prove that any approach resists removal by a real LLM agent or that the scores are correct estimates. No approach was implemented and no LLM agent was run against the repository."
+      - "The throwaway hook experiment did not run git merge or git rebase: the agent guard blocks merges into a branch it treats as primary, and the implementer did not work around it. Merge and hook-bypass behaviour is stated from git-merge(1) and githooks(5), and the document makes no claim about which hooks run during a rebase."
+      - "No executable test case exists, so there is no test that fails without the change; the fail-without-change proof does not apply."
