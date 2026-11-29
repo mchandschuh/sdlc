@@ -1,0 +1,47 @@
+{
+  "workItemId": "WI-0073",
+  "round": 1,
+  "commit": "b7405a934a7c3f758b95a289aa12c8bea024ecaf",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED (and WI-0073_REQ_003_AC_003)",
+      "problem": "The pass criterion 'the implementer entry of `start` is WI-0002 with stage `implement`' under an implementer cap of 1 is false for a correct implementation on FIX-DISPATCH-REPO. `fixture()` of tests/claude-entry-dispatch.test.ts also has WI-0006 in stage `rework`; once WI-0003 is blocked, every implementer candidate is `medium`, so START_ORDER (`rework` before `implement`) gives the single implementer slot to WI-0006, not WI-0002. The plan contradicts itself: TC-DISPATCH-PRIORITY-BEFORE-STAGE asserts that WI-0006 takes that slot on the same base fixture. The fixture also leaves an uncommitted WI-0001/work-item.json draft (status planned) that the file's `commitAll` (`git add -A`) commits, which adds WI-0001 as a third `medium` `implement` candidate with a lower id than WI-0002. Reproduced against the current script, whose order matches the planned priority-first order when all candidates are `medium`: cap 1 starts only WI-0006, cap 2 starts WI-0006 and WI-0001, cap 3 also starts WI-0002 (.claude/.scratch/WI-0073/strategy-reviewer-blocked-check.out, .claude/.scratch/WI-0073/strategy-reviewer-blocked-check-draft.out).",
+      "fix": "In TC-DISPATCH-BLOCKED-NOT-STARTED, classify with an implementer cap of 3 (enough for every ready implementer candidate of the fixture, WI-0006, WI-0001 and WI-0002, whether or not the WI-0001 draft is committed) instead of 1. Pass criteria: WI-0003 is in `items` with stage `blocked` and `dependsOn` [WI-0002] and has no entry in `start`; WI-0002 has an entry in `start` with stage `implement` and agent `sdlc-implementer`. Keep 'the test fails if WI-0003 is started' (a priority-first sort that ignored blocking would put urgent WI-0003 first and into `start`). Update `steps`, `expectedOutcome` ('WI-0003 is blocked and not started; WI-0002 is started') and the strategy's REQ-003-AC-003 statement to match. In work-item.json, reword WI-0073_REQ_003_AC_003 from 'is the implementer entry of `start`' to 'has an implementer entry in `start`'."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0073-10000000_TC-DISPATCH-PRIORITY-START",
+      "problem": "The criterion 'WI-0001 is in `items` as `plan`' holds only while fixture()'s uncommitted WI-0001/work-item.json draft stays uncommitted. Committing the added items with the file's `commitAll` (`git add -A`) also commits the draft, which turns WI-0001 into a `medium` `implement` item, leaving the added request as the only planner candidate, so the planner half would no longer distinguish priority from id order (.claude/.scratch/WI-0073/strategy-reviewer-blocked-check-draft.out shows WI-0001 as `implement` once committed). The case also says 'as today's order would pick' the lower id, but today WI-0006 (`rework`) takes the implementer slot, not WI-0002. The case still fails without the change, so the assertion is sound.",
+      "fix": "Add to the case's passCriteria or the FIX-DISPATCH-REPO purpose that WI-0001 stays request-only on the primary branch (the fixture's uncommitted draft is not committed: stage only the added paths, or stash it as the re-review test does). Change 'as today's order would pick' to 'as today's stage-then-id order would pick (WI-0006 for the implementer, WI-0001 for the planner)'."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0073-10000000_INV-002 and review CRIT-004",
+      "problem": "INV-002 and CRIT-004 say every test runs with an empty HOME. tests/claude-entry-dispatch.test.ts does not set HOME; `classifyRepository` does not read HOME when the configuration is passed, but `readStewardState()` reads the sdlc checkout's own .docs/process-reviews/state.json (STEWARD_STATE_FILE in .claude/scripts/sdlc-orchestrator-lib.mjs). That read is pre-existing in every dispatch test, and for a temporary root it cannot change the implementer or planner entries the cases assert, so it is not a determinism defect; the invariant overstates the isolation.",
+      "fix": "Reword INV-002 (and CRIT-004) to: the work-item-next tests run with an empty HOME and no SDLC_CONFIG; the dispatch tests pass the configuration explicitly; and the dispatch cases assert only implementer and planner entries of `start`, not the steward entry."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1", "SR-2"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-3"]
+  },
+  "unverified": [
+    "src/core/work-item-request.ts, `parseRequestDocument`, `REQUEST_PRIORITIES`, `DEFAULT_REQUEST_PRIORITY`, the work-item v3 `priority` property and front-matter discovery are not on master or this planning branch; they come from the declared dependency WI-0072 (status active) and were checked on its context branch WI-0072-request-priority at 4d94431, which may still change before it lands.",
+    "The dispatch reproductions ran against the current, pre-change .claude/scripts/sdlc-dispatch-preview.mjs (identical on master and this branch, loaded from the main checkout because this worktree has no node_modules). With WI-0003 blocked every start candidate is `medium`, so the planned priority-first order gives the same start list; the post-change behavior itself was not executed.",
+    "No test suite, typecheck or build was run; planning changes only .docs/work-items/WI-0073/."
+  ]
+}
