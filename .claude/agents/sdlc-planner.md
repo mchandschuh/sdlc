@@ -132,6 +132,10 @@ you are resuming. Do all further work in the planning worktree.
    recorded command run in the implementation result, not by a marked test. Record the strategy as
    `defined` (task.status defined, result.status defined). It stays `defined` through implementation and
    becomes `complete` only after the reviewer's trace gate.
+   Plan no test case for adding or removing an entry in a list an existing test pins (for example the
+   expected command modules in `tests/command-discovery.test.ts`); the work item's own test cases prove the
+   behavior the entry stands for. A required executable case for the entry would put this work item's
+   marker on a test that other work items extend too, and only one marker fits there.
 5. Implementation task: planned, result null, depending on the strategy. Its ownedPaths are the impact
    estimate used to limit overlap between concurrent work items: list individual files, and use a
    directory only for new files whose names are not yet known. Include every test that pins what the
@@ -139,6 +143,8 @@ you are resuming. Do all further work in the planning worktree.
    `tests/command-discovery.test.ts` and `tests/agent-definitions.test.ts`. In the commit's Decisions section, name the
    other non-complete work items whose ownedPaths overlap these. Its objectives cite test cases as
    `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.
+   An entry added to or removed from a pinned list gets no marker: the work item owns that test file for
+   the entry, not for a test case.
 6. Review task, and any further task types the repository uses: planned, depending on the implementation
    task, targeting `<implementation-task>#result/implementation`.
 
