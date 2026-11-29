@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0119
+taskUid: WI-0119-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0119-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the dispatch-agents command and the dispatcher switch
+objective: Independently review the WI-0119 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0119/work-item.json
+    - .docs/work-items/WI-0119/steps/WI-0119-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0119/steps/WI-0119-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - src/core/work-item-dispatch.ts
+    - tests/work-item-dispatch.test.ts
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0070/steps/WI-0070-30000000-review.yaml
+    - .docs/work-items/WI-0121/work-item.json
+    - .claude/hooks/sdlc-agent-guard.mjs
+dependsOn:
+  - WI-0119-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0119/steps/WI-0119-30000000-review.yaml
+  commitSubject: "WI-0119: review(work-item): inspect work-item dispatch agents and the switch"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0119
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the ported classification against the interim script it replaces, the new command and schema, the adapter, the dispatcher definition, the re-pins, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0119-20000000
+      result:
+        ref: WI-0119-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The new command reports what the interim script's classification reported on master before this branch, for every rule including those of WI-0073, WI-0097, WI-0099, WI-0110 and WI-0111, applies the configured review and strategy round limits, writes nothing, and its response conforms to the closed new schema, which declares every property the core module can emit at the top level and on items, start entries, attention entries and locks; `sdlc work-item dispatch` is unchanged.
+        purpose: Verify the port, the contract and the read-only rule.
+        required: true
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+      - id: CRIT-002
+        statement: The interim script's classifyRepository is a synchronous adapter that returns the command's report and holds no classification rule; any write the script's classification made stays in the adapter; planningOverlap and scopeRequestCheck are unchanged; its header and the implementation result say why it and tests/claude-entry-dispatch.test.ts stay.
+        purpose: Verify the retirement and the recorded reasons.
+        required: true
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+      - id: CRIT-003
+        statement: The dispatcher definition runs `SDLC work-item dispatch agents --json` through the CLI of the same checkout, names the interim script nowhere, and the guard allows the call.
+        purpose: Verify the dispatcher switch.
+        required: true
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+      - id: CRIT-004
+        statement: Every existing test changes only by re-pinned expected values under the WI-0121 rule, with no marker or title added, removed, moved or renamed; every new test carries exactly one WI-0119 marker; the rework test fails when rework records do not count as implementation; the diff stays within the owned paths and the gates pass.
+        purpose: Verify traceability, scope and gates.
+        required: true
+        evidenceRefs:
+          - WI-0119-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0119-20000000#result/implementation
+        purpose: Inspect the core module, command, schema, adapter, definition and test changes, the list of re-pinned lines, and the recorded fail-before-change runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0119/steps/WI-0119-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

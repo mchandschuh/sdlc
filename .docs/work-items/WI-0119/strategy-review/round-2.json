@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0119",
+  "round": 2,
+  "commit": "a28c6a65b4dae1bfbd62723e9d0d0bf78b336edc",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-8",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0119-10000000_TC-AGENTS-REPORT",
+      "problem": "The stale claim added for SR-6 is made stale by an `entryPid` that \"names a process that is not running\". isStale() in .claude/scripts/sdlc-orchestrator-lib.mjs treats a claim as stale in two cases: its entryPid is dead, or a live entry session with another pid holds the repository. A pid taken from a process that has exited can be reused by the operating system, so the dead-pid form is the less deterministic of the two. No existing test sets a non-null entryPid, so there is no helper to follow. Also, classifyRepository counts every claim, stale or not, toward its role's `running` total before it applies the caps. The default strategyReviewer cap is 1, so a stale claim in a stage that the strategy reviewer handles can remove the asserted WI-0001 start entry when that cap is 1.",
+      "fix": "Make the WI-0004 claim stale without depending on a pid: either hold the entry lock with the test process's own pid and give the claim a different integer entryPid, or use an entryPid above the system's pid limit. Give the claim a stage whose role does not have to start any of the asserted start entries."
+    },
+    {
+      "id": "SR-9",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0119-10000000_TC-AGENTS-REPORT, WI-0119-10000000_TC-CONFIGURED-ROUND-LIMITS, WI-0119-10000000_TC-REWORK-RECORD-NEXT-ROUND",
+      "problem": "Since SR-2 and SR-3, these cases validate the whole dispatch-agents report against the closed schema. The report includes `locks.steward`, which lockOwner() reads from the sdlc checkout's Git common directory, the one all worktrees share. Its value is `null`, the owner record of a steward that is running, or `{}`. The existing tests strip that value before they assert (`withoutSteward`, `stateValues`), but the new validations do not. A schema that accepts only `null` for the steward lock, or only the owner shape of the fixture's own locks, would pass or fail depending on whether a steward is running while the suite runs.",
+      "fix": "In TC-AGENTS-SCHEMA-CLOSED's expected outcome, or in the schema step of the implementation task, state that each lock in `locks` is either `null` or an owner object, with the steward lock's owner open to the fields acquireLock writes (or with no closed set of keys). That way validation does not depend on the sdlc checkout's steward lock."
+    },
+    {
+      "id": "SR-10",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0119-10000000_TC-AGENTS-READ-ONLY",
+      "problem": "The case now hashes the bytes of every file under the Git common directory, and that includes `.git/index`. The existing `snapshot()` in tests/work-item-dispatch.test.ts hashes the files first and then runs `git status --porcelain`, which can refresh and rewrite the index. If the new snapshot keeps that order, the first snapshot's own status call can change the index's bytes, and the case fails although the command wrote nothing.",
+      "fix": "In the step, say that the snapshot runs `git status` before it hashes the Git common directory, or runs it with GIT_OPTIONAL_LOCKS=0, so that only the command's runs fall between the two hashes."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-10"],
+    "7": "pass",
+    "8": ["SR-8", "SR-9"]
+  },
+  "unverified": [
+    "WI-0099 is not merged. The reload trigger in the SR-1 fix (session.json holding configFile and overrides; reloadConfig resolves session.configFile, stores config.json and logs `config-changed`) is taken from its unreviewed branch WI-0099-live-config-reload, and the plan leaves the final file and key names to the implementer.",
+    "The rules of WI-0097, WI-0110 and WI-0111 are not on master yet, so the full key set of the report could not be checked against the schema. Review CRIT-001 now requires the schema to declare every key the core module can emit."
+  ]
+}
