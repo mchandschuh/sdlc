@@ -4,7 +4,7 @@ taskUid: WI-0078-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Drop the record path and fit titles to the terminal in work-item list
 objective: Remove the record path from plain work-item list item lines, shorten titles that would make a line wider than the terminal so the line fills it exactly, print titles in full when standard output is not a terminal, keep the JSON output unchanged, and add the WI-0078 tests next to the WI-0042 list tests.
 references:
@@ -66,7 +66,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -141,4 +141,100 @@ task:
     - 'Add one test per executable test case of WI-0078-10000000 to tests/work-item-list-filter.test.ts, in a new describe block with its own FIX-WIDTH-REPO fixture built with createWorkItemFixtureRepository, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0078-10000000_TC-* id, with that id in the test title. Each test sets the terminal state it asserts on (a terminal of the stated column count, or not a terminal) and restores the previous state afterwards.'
     - Run TC-PATH-DROPPED and TC-WIDTH-SHORTENS against the unchanged list command and record that they fail (fail-without-change evidence); then run them after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0078).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: Plain `work-item list` item lines are now `  <id>  <status padded to 12> <title>` without the ` (<path>)` suffix. When standard output is a terminal reporting a positive integer column count, a line longer than that count is printed as its first that-many characters, with no marker; a line that fits, including one exactly as wide, keeps its full title. When standard output is not a terminal, titles are printed in full. No configuration value, default length, or option was added, and the `--json` output is unchanged. Five marked tests in a new WI-0078 describe block of tests/work-item-list-filter.test.ts present a controlled terminal state to main(), and the two WI-0042 expectations that pinned the path suffix were updated.
+      changes:
+        - id: WI-0078-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-list-filter.ts: two exported pure functions appended. terminalWidth(stream) returns stream.columns when stream.isTTY is exactly true and columns is a positive integer, otherwise undefined. formatWorkItemListLine(item, width?) builds `  <id>  <status padded to 12> <title>` and, when width is defined and the line is longer, returns line.slice(0, width). Existing parsing, filtering, sorting, and limiting are unchanged."
+          objectiveRefs:
+            - WI-0078-20000000_OBJ-001
+            - WI-0078-20000000_OBJ-002
+            - WI-0078-20000000_OBJ-003
+          paths:
+            - src/core/work-item-list-filter.ts
+        - id: WI-0078-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/list.command.ts: the plain branch reads terminalWidth(process.stdout) once per run and prints each item with console.log(formatWorkItemListLine(item, width)) instead of the old template that appended ` (${item.path})`. The `Work items:` header, the `  none` line, the `Finding:` lines on stderr, the JSON branch, options, usage text, and exit codes are unchanged."
+          objectiveRefs:
+            - WI-0078-20000000_OBJ-001
+            - WI-0078-20000000_OBJ-002
+            - WI-0078-20000000_OBJ-003
+            - WI-0078-20000000_OBJ-004
+          paths:
+            - src/cli/commands/work-item/list.command.ts
+        - id: WI-0078-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/work-item-list-filter.test.ts: (1) WI-0042 edits limited to the two expected plain lines of TC-STATUS-SELECTION (path suffix removed) and the PLAIN_LINE pattern used by TC-JSON-CONTRACT (trailing ` \\((.+)\\)` group removed); WI-0042 titles, assertion intent, and markers are unchanged. (2) A new describe block `WI-0078 work-item list lines without record paths, fitted to the terminal width` with its own FIX-WIDTH-REPO built by createWorkItemFixtureRepository: WI-0001 qualified planned short title, WI-0002 request-only short title, WI-0003 whose full line is exactly 60 characters, WI-0004 whose full line is 61, and WI-0005 request-only with a 111-character title (line 135). A runWithTerminal helper sets process.stdout isTTY and columns with Object.defineProperty for the run (a terminal of a stated width, or isTTY false with columns undefined) and restores the saved own-property descriptors, deleting the properties that were not own properties before. Five tests, each preceded by exactly one SDLC-TEST-CASE marker naming its WI-0078-10000000_TC-* id."
+          objectiveRefs:
+            - WI-0078-20000000_OBJ-001
+            - WI-0078-20000000_OBJ-002
+            - WI-0078-20000000_OBJ-003
+            - WI-0078-20000000_OBJ-004
+          paths:
+            - tests/work-item-list-filter.test.ts
+        - id: WI-0078-20000000_CHANGE-004
+          type: documentation
+          summary: "Records: test strategy WI-0078-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0078-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0078/steps/WI-0078-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0078/steps/WI-0078-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0078-10000000#test-case/WI-0078-10000000_TC-PATH-DROPPED
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0078-10000000_TC-PATH-DROPPED prints qualified and request-only item lines without the record path
+          traceMarker: "SDLC-TEST-CASE: WI-0078-10000000_TC-PATH-DROPPED"
+        - testCaseRef: WI-0078-10000000#test-case/WI-0078-10000000_TC-WIDTH-FITS
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0078-10000000_TC-WIDTH-FITS prints titles in full when the line fits the terminal, including a line exactly as wide
+          traceMarker: "SDLC-TEST-CASE: WI-0078-10000000_TC-WIDTH-FITS"
+        - testCaseRef: WI-0078-10000000#test-case/WI-0078-10000000_TC-WIDTH-SHORTENS
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0078-10000000_TC-WIDTH-SHORTENS shortens lines too wide for the terminal to exactly its width
+          traceMarker: "SDLC-TEST-CASE: WI-0078-10000000_TC-WIDTH-SHORTENS"
+        - testCaseRef: WI-0078-10000000#test-case/WI-0078-10000000_TC-NOT-TERMINAL-FULL
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0078-10000000_TC-NOT-TERMINAL-FULL prints every title in full when standard output is not a terminal
+          traceMarker: "SDLC-TEST-CASE: WI-0078-10000000_TC-NOT-TERMINAL-FULL"
+        - testCaseRef: WI-0078-10000000#test-case/WI-0078-10000000_TC-JSON-UNCHANGED
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0078-10000000_TC-JSON-UNCHANGED keeps full titles and paths in JSON output on a narrow terminal
+          traceMarker: "SDLC-TEST-CASE: WI-0078-10000000_TC-JSON-UNCHANGED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0078-20000000_OBJ-001
+        - WI-0078-20000000_OBJ-002
+        - WI-0078-20000000_OBJ-003
+        - WI-0078-20000000_OBJ-004
+      tests:
+        - id: WI-0078-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0078-10000000#test-case/WI-0078-10000000_TC-PATH-DROPPED
+            - WI-0078-10000000#test-case/WI-0078-10000000_TC-WIDTH-FITS
+            - WI-0078-10000000#test-case/WI-0078-10000000_TC-WIDTH-SHORTENS
+            - WI-0078-10000000#test-case/WI-0078-10000000_TC-NOT-TERMINAL-FULL
+            - WI-0078-10000000#test-case/WI-0078-10000000_TC-JSON-UNCHANGED
+          target: tests/work-item-list-filter.test.ts in the WI-0078 worktree
+          command: npx vitest run tests/work-item-list-filter.test.ts
+          status: passed
+          result: "With the change: 1 file, 20 tests passed (15 WI-0042, 5 WI-0078). Fail-without-change proof: with the tests and WI-0042 edits in place and src/ unchanged, the same command exited 1 with 5 failed and 15 passed. TC-PATH-DROPPED, TC-WIDTH-FITS, and TC-NOT-TERMINAL-FULL failed because every item line ended with ` (<path>)`; TC-WIDTH-SHORTENS failed because the WI-0004 and WI-0005 lines were not shortened to 60 characters; WI-0042 TC-STATUS-SELECTION failed on its updated expected lines. TC-JSON-UNCHANGED passed either way: it is a regression guard for the unchanged JSON branch, which never read the terminal state. WI-0042 TC-JSON-CONTRACT passed either way because the loosened PLAIN_LINE pattern also matches the old suffix. TC-NOT-TERMINAL-FULL's full-title assertion would also pass on the old code (it never shortened titles); only its exact-line assertion depends on the change."
+        - id: WI-0078-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0078-10000000#test-case/WI-0078-10000000_TC-QUALITY-GATES
+          target: the WI-0078 context branch worktree after the final edit
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0078 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final source edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (27 files, 477 passed, 1 skipped: a pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts); node ./bin/cli.js work-item validate --work-item WI-0078 --json exit 0 (valid, 0 invalid objects, 0 pending references) after the records were final; node ./bin/cli.js hook precommit testCase with the commit staged exit 0 with no findings. Each WI-0078 executable case has exactly one SDLC-TEST-CASE marker in tests/work-item-list-filter.test.ts, and `task test-implementation list --task WI-0078-20000000` lists all five. No README.md, SKILL.md, or other test pins the removed ` (<path>)` suffix, so no path outside ownedPaths was needed. Output: .claude/.scratch/WI-0078/implementer-gates-run-2.txt."
+    limitations:
+      - "Shortening counts UTF-16 code units (String.prototype.slice), so a title with wide (East Asian, emoji) or combining characters can still occupy more or fewer terminal columns than its length, and a cut could split a surrogate pair. The strategy's fixtures are ASCII, where characters, code units, and columns coincide; column-width handling was not requested."
+      - "The tests present the terminal state in-process by redefining process.stdout.isTTY and columns; they do not run a real terminal emulator or prove how a terminal renders a line of exactly its width (some terminals defer the wrap of a full-width line until the next character)."
+      - "Terminals narrower than the 24-character id and status prefix are a strategy non-goal; the line is still cut to the width, so the status column is cut too."
+      - "Commits on a linked worktree branch run the main checkout's hook and built CLI; the trace check was also run directly with this branch's CLI."
+      - Local checks do not establish remote publication, deployment, or production readiness.
