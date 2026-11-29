@@ -1,0 +1,183 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0147
+taskUid: WI-0147-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Keep a consumer repository's steward state in its Git common directory
+objective: Make steward-baseline and the dispatch classifier use `<git-common-dir>/sdlc-orchestrator/steward.json` for a consumer repository and the committed state.json, migrated to a plain `covered` list, for the sdlc repository; add `steward-reviewed`; change the steward's Record section to use it and commit only in sdlc; add the tests of the WI-0147 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0147/work-item.json
+    - .docs/work-items/WI-0147/steps/WI-0147-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - scripts/launch.mjs
+    - .claude/agents/sdlc-steward.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+    - .docs/process-reviews/state.json
+  informational:
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .docs/work-items/WI-0091/work-item.json
+dependsOn:
+  - WI-0147-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0147/steps/WI-0147-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - scripts/launch.mjs
+    - .claude/agents/sdlc-steward.md
+    - .docs/process-reviews/state.json
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0147: fix(orchestrator): keep consumer steward state out of sdlc"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0147
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: "Split the steward state by repository: the consumer's Git common directory for a consumer, the committed state.json for sdlc; add steward-reviewed; update the steward's Record section, the comments, and the tests."
+    changeTypes:
+      - production-code
+      - migration
+      - documentation
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0147-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0147#work-item.json#requirement/WI-0147_REQ_001
+        purpose: Launching the orchestrator for a repository other than sdlc must not modify any file in the sdlc repository's working tree or index.
+        required: true
+      - id: WI-0147-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0147#work-item.json#requirement/WI-0147_REQ_002
+        purpose: The steward state of a consumer repository must live in its Git common directory, at `<git-common-dir>/sdlc-orchestrator/steward.json`, written by steward-baseline and read by the dispatch classifier.
+        required: true
+      - id: WI-0147-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0147#work-item.json#requirement/WI-0147_REQ_003
+        purpose: The steward must record the work items a review of a consumer repository covered in that repository's steward state, through the orchestrator state script, and commit its process reviews in the sdlc repository only.
+        required: true
+      - id: WI-0147-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0147#work-item.json#requirement/WI-0147_REQ_004
+        purpose: "The sdlc repository's own steward state must keep working: it stays in the committed .docs/process-reviews/state.json, and its existing entry is migrated."
+        required: true
+      - id: WI-0147-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0147#work-item.json#requirement/WI-0147_REQ_005
+        purpose: No absolute, machine-specific path may be committed in steward state.
+        required: true
+      - id: WI-0147-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0147#work-item.json#requirement/WI-0147_REQ_006
+        purpose: Existing behavior is otherwise unchanged, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0147-20000000_OBJ-001
+        statement: steward-baseline writes a consumer's state to `<git-common-dir>/sdlc-orchestrator/steward.json` and nothing into the sdlc checkout, and keeps existing state.
+        inputRefs:
+          - WI-0147-20000000_INPUT-REQ-001
+          - WI-0147-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-CONSUMER-BASELINE
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-CONSUMER-BASELINE-KEPT
+      - id: WI-0147-20000000_OBJ-002
+        statement: classifyRepository reads a consumer's covered list from its steward.json, with the unchanged stewardEvery rule.
+        inputRefs:
+          - WI-0147-20000000_INPUT-REQ-002
+          - WI-0147-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-CONSUMER-DISPATCH
+      - id: WI-0147-20000000_OBJ-003
+        statement: steward-reviewed adds work items to the covered list of the repository it runs for and refuses missing or malformed identifiers without a change; the steward's Record section uses it and commits only in sdlc.
+        inputRefs:
+          - WI-0147-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION
+      - id: WI-0147-20000000_OBJ-004
+        statement: The sdlc repository's state.json is migrated to `reviewedAt` and a `covered` list, the scripts use that form for the sdlc repository, and no steward state holds a path.
+        inputRefs:
+          - WI-0147-20000000_INPUT-REQ-004
+          - WI-0147-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-SDLC-OWN-STATE
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-SDLC-STATE-MIGRATED
+      - id: WI-0147-20000000_OBJ-005
+        statement: Only the owned paths change, the existing tests keep their assertions, and the gates pass.
+        inputRefs:
+          - WI-0147-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0147-10000000#test-case/WI-0147-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      - scripts/launch.mjs
+      - .claude/agents/sdlc-steward.md
+      - .docs/process-reviews/state.json
+      - tests/claude-entry-dispatch.test.ts
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change stewardEvery, the due rule, or the content of a process review (the Evidence, classification, Improve and File sections of sdlc-steward.md).
+      - Do not change the agent guard, the Git hooks, the sdlc CLI, or any schema, and do not rewrite existing process-review records or work-item records.
+      - Do not read or write the repository's own .docs data, its live orchestrator state or event log, the real HOME configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0095, WI-0096, WI-0097, WI-0099, WI-0108, WI-0110, WI-0111, WI-0113, WI-0116, WI-0122, WI-0123, WI-0124 and WI-0127 also own .claude/scripts/sdlc-orchestrator-state.mjs, sdlc-orchestrator-lib.mjs or sdlc-dispatch-preview.mjs; WI-0110, WI-0113, WI-0116, WI-0123 and WI-0127 own sdlc-steward.md; WI-0096, WI-0099, WI-0108, WI-0110, WI-0112, WI-0116, WI-0124 and WI-0126 own scripts/launch.mjs; many open work items own the two test files. The live steward keeps committing .docs/process-reviews/state.json in the old shape on master: after every rebase, redo the migration from the new master's entry and `reviewedAt` instead of merging the two shapes by hand."
+      - "In .claude/scripts/sdlc-orchestrator-lib.mjs, decide whether a repository is the sdlc repository by comparing its Git common directory with that of SDLC_ROOT. Replace the single STEWARD_STATE_FILE reader with reading and writing by repository: for the sdlc repository the `covered` list of <SDLC_ROOT>/.docs/process-reviews/state.json (with `reviewedAt`), otherwise the `covered` list of `<git-common-dir>/sdlc-orchestrator/steward.json`. Update the runtime-state list in the header comment."
+      - In .claude/scripts/sdlc-orchestrator-state.mjs, make steward-baseline use that state (print `created`, the repository, the count, and on creation the file), add `steward-reviewed --work-item <ID> [--work-item <ID> ...]` (exit 1 without a work item or with a malformed identifier, before any write), and document both in the usage comment. `parse()` keeps only the last value of an option outside its REPEATABLE set (`path` and `file`). Make `--work-item` repeatable for steward-reviewed only; every other command still receives a single `--work-item` value.
+      - In .claude/scripts/sdlc-dispatch-preview.mjs, take the covered list of the classified repository from that state; keep the `steward` report fields and the due rule as they are.
+      - 'Migrate .docs/process-reviews/state.json to `{ "reviewedAt": <unchanged>, "covered": [<the identifiers of the /home/michael/src/github/sdlc entry>] }`. Update the comment before the steward-baseline call in scripts/launch.mjs, which says the steward commits that file.'
+      - "In the Record section of .claude/agents/sdlc-steward.md, replace the JSON example keyed by `<absolute repository root>` and the instruction to edit the list by hand with: run `STATE steward-reviewed --repository <the repository in the prompt> --work-item <ID> ...` with the work items in the prompt (without `--repository` the state script uses its working directory, which need not be the repository in the prompt); set `reviewedAt` in .docs/process-reviews/state.json; commit the process review and state.json in the sdlc repository; commit nothing in a consumer repository. Keep every other section's rules; the Evidence section may still read `reviewedAt` from state.json."
+      - "Add one test per executable case: WI-0147-10000000_TC-CONSUMER-BASELINE, WI-0147-10000000_TC-CONSUMER-BASELINE-KEPT, WI-0147-10000000_TC-CONSUMER-DISPATCH, WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER, WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED and WI-0147-10000000_TC-SDLC-OWN-STATE in a new describe block of tests/claude-entry-dispatch.test.ts, built on its `git`, `write`, `commitAll` and `workItem` fixture helpers; WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION in the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, built on `loadAgents`, `markdownSection` and `flat`. Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
+      - "Run every script case from a disposable sdlc checkout (FIX-DISPOSABLE-SDLC), never from the checkout under test: on the unchanged scripts a steward-baseline run writes the running checkout's .docs/process-reviews/state.json. During planning, a copy of .claude/scripts outside the repository failed to import the `yaml` package until a node_modules was reachable from it."
+      - Record fail-before evidence that the executable cases fail against the unchanged scripts and definition, and pass after the change.
+      - Run the gates after the final edit and record verification.tests entries for WI-0147-10000000_TC-SDLC-STATE-MIGRATED and WI-0147-10000000_TC-SCOPE-AND-GATES.
+  result: null
