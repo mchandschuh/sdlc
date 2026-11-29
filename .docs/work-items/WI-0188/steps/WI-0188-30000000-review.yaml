@@ -4,7 +4,7 @@ taskUid: WI-0188-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0188-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review starting integrations and planning merges by waiting time
 objective: Independently review the WI-0188 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -120,4 +120,140 @@ task:
         ref: .docs/work-items/WI-0188/steps/WI-0188-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review in round 1 of branch tip e352e533 (WI-0188-integrator-start-order after the integrator's clean rebase onto master db61dc6f; four commits: d414fd64 implementation, 6d4aabe2 approved scope extension, ea7b832f final implementation, e352e533 the round-1 review that accepted b5c3f229 on base 0f17cc04). The integrator named .claude/scripts/sdlc-dispatch-preview.mjs, SKILL.md and tests/claude-entry-dispatch.test.ts as changed on master too. Master changed them for WI-0152 (38faa3bc: foreign dependencies block next and dispatch; script, SKILL.md section 5, tests), WI-0201 (b709ff43: hold integrations after an accepted re-review; script, tests), WI-0197 (c39f6c70: gates validate worktrees with their own schemas; tests), and WI-0165 (1daa81ea), WI-0183 (9f0fb349) and WI-0187 (1ccc49c1), which add SKILL.md sections 3.4, 3.1 and 7. None of them changes the start-candidate sort, START_ORDER or the SKILL.md start-order sentence, and their requirements do not compete with WI-0188's: WI-0201 decides which items stay `integrate` (the hold runs before the sort and turns held items `blocked`, which the sort's filter drops), WI-0152 decides which items are `blocked` on dependencies, and WI-0188 orders only what remains. The merged content serves both sides: the WI-0188 hunk of the script still sits in `classify` after the WI-0201 holds, the SKILL.md sentence keeps WI-0152's surrounding text, and the test diff against master is still the GIT_AUTHOR_DATE pin plus the new WI-0188 block; every WI-0201 test that depends on author dates passes `--date` explicitly, which overrides the pin. The decision stays accepted: no high finding. The reviewer reran the gates on e352e533: yarn typecheck 0, yarn build 0, vitest --reporter=json exit 0 (817 tests: 816 passed, 0 failed, 1 skipped, the pre-existing conditional runIf case WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all 91 tests of tests/claude-entry-dispatch.test.ts passed, the three WI-0188 tests among them), STATE validate and work-item validate valid with 0 findings and 0 pending, work-item trace 10 rows with 0 gaps and 0 unresolved, task validate 0 for all three tasks, `git diff master...HEAD --check` clean. work-item merge-check is not registered in this build. Four mutations in a copy outside the worktree were each caught by the intended WI-0188 test. One new lesser finding (FIND-004, the WI-0201 interaction with FIND-001); its request could not be filed because the permission system denied `sdlc work-item new`."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "On the rebased script (.claude/scripts/sdlc-dispatch-preview.mjs, sort at lines 1145-1150) two same-priority items of either integrator stage compare by the author date of the tip of item.branch (tipAuthorTime, read once per candidate), oldest first, then START_ORDER (plan-integrate first), then the numeric id; the date is a per-item constant and Infinity when unreadable, so the comparator stays a total order. TC-INTEGRATE-WHILE-PLANS-ARRIVE (marker tests/claude-entry-dispatch.test.ts:1089) runs four classifications with the integrator cap of 1: I1 (integrate) starts while planning merges wait, then P1 and P2 while I2 waits, then I2 before the newer P3 to P5. TC-EQUAL-WAITING-TODAYS-ORDER (:1128) pins the tie order. Fail-without-change on the rebased base: with master db61dc6f's script (which includes the WI-0152 and WI-0201 changes) TC-INTEGRATE-WHILE-PLANS-ARRIVE fails and the 90 other tests pass; newest-first ordering also fails it; dropping the START_ORDER tie-break fails TC-EQUAL-WAITING-TODAYS-ORDER (and the WI-0091 planning characterization). The WI-0201 holds do not compete with the rule: they run before the sort, and a held item is `blocked`, outside START_ORDER. Lesser: FIND-001, FIND-002, FIND-004."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0188-30000000_FIND-001"
+          - "#finding/WI-0188-30000000_FIND-002"
+          - "#finding/WI-0188-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Priority is still the first sort key; TC-PRIORITY-BEFORE-WAITING (:1145) starts a newer high item of each integrator stage before an older medium item of the other, and comparing waiting time before priority fails it. startPlace keeps the START_ORDER index of every other stage, and the date key applies only between two integrator items, so the other stages keep their order; caps, claims, locks, the WI-0201 and WI-0086 holds, the primary-gates hold and every report key are untouched (the WI-0091 report characterization passes). `git diff master...HEAD -- tests/claude-entry-dispatch.test.ts` removes only the old gitEnvironment line, so every test master added (WI-0152, WI-0197, WI-0201, including WI-0201's re-pin of WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW) keeps its expected values. Determinism on the rebased file: every git, state-script and node spawn passes gitEnvironment or a copy of it (lines 36, 230, 765, 1179, 1494, 2244, 2655, and wi0197Environment at 3516-3520 used at 3675; line 3483 only runs `command -v git`); the WI-0201 tests that order by acceptance date pass `git commit --date`, and the WI-0097 test asserting that the lower id starts among two integrations (around line 3349) relies on equal author dates, which the pin guarantees. No other test file classifies a repository (install-binding.test.ts and agent-definitions.test.ts only name the script). All 91 tests of the file pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The comment above START_ORDER, the SKILL.md start-list sentence (lines 814-820, after the rebase still followed by the WI-0152 paragraphs on foreign dependencies, which master changed around it without touching the sentence), the current-statuses.md sentence on what the start list reads, recommended-statuses.md items 2 and 3, approaches.md approach C and the README.md summary state the rule; none says that plan-integrate always precedes integrate or lets the id decide between items of different waiting times. The reviewer's search of *.md, *.mjs and *.ts outside .docs/work-items, .docs/process-reviews, dist, node_modules and tests on the rebased tree (.claude/.scratch/WI-0188/rereviewer-doc-search.txt) finds no new statement of the start order from the master changes: WI-0201's acceptance order is an order between holds, not the start order. Lesser: FIND-003."
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0188-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "The implementation result (CHANGE-004, EXEC-004) records the search and its outcome. Reproduced on the rebased tree, which now includes WI-0152's changes to src/: `grep -rnE \"START_ORDER|startOrder|start list|start order|plan-integrate|\\bcaps\\b\" src/` finds nothing, and src/core/work-item-dispatch.ts only sorts names and work-item ids (.claude/.scratch/WI-0188/rereviewer-req004-search.txt). No command under src/ carries a start order."
+        evidenceRefs:
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists .claude/scripts/sdlc-dispatch-preview.mjs, tests/claude-entry-dispatch.test.ts, SKILL.md, the four .docs/work-item-statuses/ files and the WI-0188 records, all inside the implementation ownedPaths (after the scope extension 6d4aabe2) or .docs/work-items/WI-0188/; no path under a forbiddenFileWrites entry changes. Each of the three executable cases has one testImplementations entry and one committed marker directly above a test whose title starts with the id (lines 1089, 1128, 1145 after the rebase); `git grep` finds no other WI-0188 marker. The operational and inspection cases have verification entries (EXEC-002 to EXEC-004), which the reviewer reproduced on the rebased tree. The tests build temporary repositories under the system temporary directory with GIT_CONFIG_GLOBAL=/dev/null, a pinned author date and an explicit configuration with the integrator cap of 1; no .docs data, HOME configuration, network or provider. Gates pass (EVID-002, EVID-005)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-005
+        findingRefs: []
+    findings:
+      - id: WI-0188-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued as a separate item (see FIND-004, which carries it forward with the WI-0201 interaction). The waiting time is the author date of the branch tip, so a commit added after acceptance restarts it: a re-review commit after a rebase that changed a shared file, or a merge of the primary branch into an accepted planning branch, puts the work item behind every item accepted earlier. This is the rule the plan chose (WI-0188_REQ_001), and it cannot starve anything: items that arrive later still have newer tips. A rebase alone keeps author dates, which is why the author date and not the committer date is used."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0188-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The Infinity fallback of tipAuthorTime (an unreadable tip sorts after every dated integrator candidate) is not tested, as the implementation result records. It is defensive only: a work item is classified into plan-integrate or integrate only after its branch has been read from the same committed objects, so the branch tip exists."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0188-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The current-statuses.md sentence on what the start list reads nests the rule in a parenthesis and names START_ORDER twice; it is correct but dense. A documentation nit, and the document describes today's statuses for a research set that later work items rewrite."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-item-statuses/current-statuses.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0188-30000000_FIND-004
+        severity: informational
+        status: open
+        message: "Priority lesser; worth filing, but not filed: the permission system denied `sdlc work-item new` in this review session. Since the rebase the WI-0201 hold is on master: an `integrate` item whose re-review was accepted keeps every `integrate` item sharing a file with it `blocked` until it lands (holdIntegrationsAfterAcceptedReReview). Under WI-0188 that accepted item's waiting time is the author date of its re-review commit (FIND-001), so it sorts behind every same-priority integrator candidate with an older tip, and the items it holds wait with it. Nothing starves (new arrivals have newer tips) and WI-0201's requirements only demand that file-sharing items be blocked, which the code still does, so neither work item's requirement is violated; but the work items a rebase made re-review are started last. No test puts an accepted re-reviewed item beside an older unrelated integrator candidate. The request draft, with Observed need, Required behavior (keep the pre-re-review waiting time, for example the author date of the re-review request's tip) and Scope limits, is .claude/.scratch/WI-0188/rereviewer-request-rereview-waiting-time.md; no duplicate exists in `work-item list` (WI-0122, WI-0201 and WI-0213 are related but different)."
+        requestedChange: "None in this work item. File the drafted request in the sdlc repository (priority low) with sdlc work-item new."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0188-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` of e352e533 on base db61dc6f, the classify function with the WI-0201 holds before the sort, tipAuthorTime and CommittedObjects, every added WI-0188 test and helper, the WI-0201 and WI-0086 tests around them, and the master commits 38faa3bc, b709ff43, c39f6c70, 1daa81ea, 9f0fb349 and 1ccc49c1 for the three overlapping files, with WI-0201's requirements from its work-item.json."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "npx vitest run --reporter=json on e352e533 exited 0: 817 tests in 41 files, 816 passed, 0 failed, 1 skipped (pre-existing conditional runIf case WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, not a WI-0188 marker); all 91 tests of tests/claude-entry-dispatch.test.ts passed, among them the three WI-0188 tests and every WI-0073, WI-0086, WI-0091, WI-0152, WI-0197 and WI-0201 test (.claude/.scratch/WI-0188/rereviewer-suite.json, rereviewer-suite.txt)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .claude/scripts/sdlc-dispatch-preview.mjs
+        claim: "In a copy of e352e533 outside the worktree, running tests/claude-entry-dispatch.test.ts: unmutated 91 passed; master db61dc6f's script fails only TC-INTEGRATE-WHILE-PLANS-ARRIVE; newest-first ordering fails only TC-INTEGRATE-WHILE-PLANS-ARRIVE; dropping the START_ORDER tie-break fails TC-EQUAL-WAITING-TODAYS-ORDER and WI-0091-10000000_TC-REPORT-PLANNING; comparing waiting time before priority fails only TC-PRIORITY-BEFORE-WAITING (.claude/.scratch/WI-0188/rereviewer-mutations.txt)."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0188/steps/WI-0188-20000000-implementation.yaml
+        claim: "Reproduced EXEC-003 and EXEC-004 on the rebased tree: the document search finds no other statement of the start order (rereviewer-doc-search.txt), and the search of src/ finds no start list or start order (rereviewer-req004-search.txt)."
+        tier: inspection
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0188/steps/WI-0188-20000000-implementation.yaml
+        claim: "Reproduced EXEC-002 on e352e533: yarn typecheck 0 (rereviewer-typecheck.txt), yarn build 0 (rereviewer-build.txt), the suite 0, STATE validate --work-item WI-0188 0 (rereviewer-state-validate.txt), work-item validate valid with 0 findings and 0 pending (rereviewer-validate.json), work-item trace 10 rows with 0 gaps and 0 unresolved (rereviewer-trace.txt, rereviewer-trace.json), task validate 0 for all three tasks (rereviewer-task-validate-*.json), `git diff master...HEAD --check` clean; STATE gates lists exactly yarn typecheck, yarn build and yarn test."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "This re-review covers e352e533 on base db61dc6f; master was db61dc6f when it ran. The record commit adds a review commit on top, which changes no reviewed path."
+      - "The tests classify temporary repositories; no dispatcher or integrator ran, so the review does not show that a live queue drains."
+      - "work-item merge-check is not registered in this build, so no merge-check result exists."
+      - "FIND-004 could not be filed: the permission system denied `sdlc work-item new` in this session. The request draft stays in .claude/.scratch/WI-0188/, which is deleted with the worktree."
+      - "The marked test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA was skipped by its own runIf condition, as in every full run; it predates and is unrelated to WI-0188."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0188-30000000_EXEC-REREVIEW-R1
+      status: succeeded

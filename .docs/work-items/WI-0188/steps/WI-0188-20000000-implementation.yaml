@@ -33,6 +33,8 @@ governance:
     - SKILL.md
     - .docs/work-item-statuses/current-statuses.md
     - .docs/work-item-statuses/recommended-statuses.md
+    - .docs/work-item-statuses/approaches.md
+    - .docs/work-item-statuses/README.md
   commitSubject: "WI-0188: fix(orchestrator): start integrator stages by waiting time"
   commitBody:
     requiredSections:
@@ -72,7 +74,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -137,6 +139,8 @@ task:
       - SKILL.md
       - .docs/work-item-statuses/current-statuses.md
       - .docs/work-item-statuses/recommended-statuses.md
+      - .docs/work-item-statuses/approaches.md
+      - .docs/work-item-statuses/README.md
     nonGoals:
       - Do not change any cap, the configuration or its validation, the priority of any work item, or how priority is read; no priority inheritance.
       - Do not change the stage classification, the stages, rounds, prompts or any key of the classification report, the re-review hold, or the gates the integrator repeats after a record-only landing (WI-0122, WI-0128).
@@ -150,4 +154,106 @@ task:
       - "Add one test per executable case: WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE, WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER and WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING, in a new describe block of tests/claude-entry-dispatch.test.ts built on its fixture helpers and the integrator-cap-1 classification the WI-0086 tests use. Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title."
       - Record fail-before evidence that WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE fails against the unchanged script, and that every executable WI-0188 case passes after the change.
       - Run the gates after the final edit and record a verification.tests entry for WI-0188-10000000_TC-EXISTING-ORDER-AND-GATES, and the inspection outcomes of WI-0188-10000000_TC-RULE-DOCUMENTED and WI-0188-10000000_TC-DISPATCH-COMMAND-ORDER.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The dispatch start list of .claude/scripts/sdlc-dispatch-preview.mjs now gives `plan-integrate` and `integrate` one shared place in the stage order within one priority, and between two work items of those stages starts the one whose landed branch (planning branch or context branch) has the oldest tip author date; equal author dates keep `plan-integrate` before `integrate`, then the lower work-item id. Priority still decides first and the other stages keep their order. The comment above `START_ORDER`, the SKILL.md start-order sentence, the current-statuses.md `START_ORDER` sentence and items 2 and 3 of the recommended-statuses.md candidate order state the rule. Three marked tests cover the sequence, the tie order and priority. The two further statements of the start order that the document search found, in .docs/work-item-statuses/approaches.md and .docs/work-item-statuses/README.md, were added to ownedPaths by the approved scope request (commit 13f4fe47) and now state the rule too."
+      changes:
+        - id: WI-0188-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: the comment above `START_ORDER` states the rule and why (one integrator serves both stages; a fixed order let arriving planning merges keep every integration from starting, although an integration completes a work item). New `INTEGRATOR_STAGES`, `startPlace(stage)` (both integrator stages place 0, other stages their `START_ORDER` index), `tipAuthorTime(objects, branch)` (parses the `author` line of the `refs/heads/<branch>^{commit}` object that prefetchRecords already read with `git cat-file --batch`, falling back to `git log -1 --format=%at`; Infinity when unreadable, so such an item sorts after every dated one and the comparator stays a total order) and `compareNumbers`. The candidate sort is now priority, startPlace, the tip author time only when both items are in an integrator stage (read lazily, once per candidate), `START_ORDER` index, work-item id. `START_ORDER` itself, the filter, caps, claims, locks and every key of the report are unchanged; no item or start entry gains a key."
+          objectiveRefs:
+            - WI-0188-20000000_OBJ-001
+            - WI-0188-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0188-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: (1) shared fixture helper change, as the implementation step requires: `gitEnvironment` gains `GIT_AUTHOR_DATE: '@1767225600 +0000'`, so every fixture commit of the file has the same author date unless a test passes `git commit --date`; committer dates are untouched. Without it, existing tests whose expected integrator entry is a `plan-integrate` item next to an `integrate` item (WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD, the WI-0091 planning characterization) would depend on whether their commits fall in the same second. Every git, state-script and node spawn in the file already passes `gitEnvironment`. (2) A new describe block after the WI-0073 block with helpers `authorDate`, `commitAt`, `queueRepository` (FIX-INTEGRATOR-QUEUE), `addIntegration`, `addPlanning`, `land` (a --no-ff merge into master), `integratorEntries`, `stagesOf`, `listedIn`, reusing `dispatch` (integrator cap 1), and three marked tests. No existing test, expect call or expected literal was removed or changed: the only removed line of the diff is the old `gitEnvironment` line."
+          objectiveRefs:
+            - WI-0188-20000000_OBJ-001
+            - WI-0188-20000000_OBJ-002
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0188-20000000_CHANGE-003
+          type: documentation
+          summary: "SKILL.md (section 5, start-list sentence), .docs/work-item-statuses/current-statuses.md (the sentence on what the `start` list reads, which now also names the tip author dates of the two integrator stages) and .docs/work-item-statuses/recommended-statuses.md (candidate order items 2 and 3: `plan-accepted` and `approved` share one place; within them the candidate that has waited longest first, equal dates `plan-accepted` first, then the lower id) state the rule."
+          objectiveRefs:
+            - WI-0188-20000000_OBJ-003
+          paths:
+            - SKILL.md
+            - .docs/work-item-statuses/current-statuses.md
+            - .docs/work-item-statuses/recommended-statuses.md
+        - id: WI-0188-20000000_CHANGE-005
+          type: documentation
+          summary: "After the approved scope request (13f4fe47): .docs/work-item-statuses/approaches.md (approach C, the sentence on the dispatch rule it keeps) and .docs/work-item-statuses/README.md (the summary of the recommended candidate order) no longer say \"priority, then closeness to done, then identifier\": both add that within `plan-accepted` and `approved`, which share one place, the candidate that has waited longest (oldest tip author date of the branch the integrator lands) comes before the identifier, and README.md names the tip author dates among the facts selection needs."
+          objectiveRefs:
+            - WI-0188-20000000_OBJ-003
+          paths:
+            - .docs/work-item-statuses/approaches.md
+            - .docs/work-item-statuses/README.md
+        - id: WI-0188-20000000_CHANGE-004
+          type: documentation
+          summary: "Lifecycle and REQ_004: the implementation task moved planned to active. work-item.json was already `active` from the start commit 0f17cc04 on master and is unchanged. Search for a CLI start order (.claude/.scratch/WI-0188/implementer-req004-search.txt): `grep -rnE \"START_ORDER|startOrder|start list|start order|caps\\b|\\bcaps\\.\" src/` and `grep -rnE plan-integrate src/` find nothing; src/cli/commands/work-item/dispatch.command.ts and src/core/work-item-dispatch.ts (`classifyWorkItems`) classify stages and report `items` and `locks` only, with no caps, no start list and no sort beyond work-item ids. No command under src/ carries a start order, so the rule has nowhere else to apply. No strategy test case was added or changed."
+          objectiveRefs:
+            - WI-0188-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0188/steps/WI-0188-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0188-10000000#test-case/WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE starts integrations while planning merges of the same priority keep arriving, and still starts planning merges
+          traceMarker: "SDLC-TEST-CASE: WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE"
+        - testCaseRef: WI-0188-10000000#test-case/WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal
+          traceMarker: "SDLC-TEST-CASE: WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER"
+        - testCaseRef: WI-0188-10000000#test-case/WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other
+          traceMarker: "SDLC-TEST-CASE: WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0188-20000000_OBJ-001
+        - WI-0188-20000000_OBJ-002
+        - WI-0188-20000000_OBJ-003
+        - WI-0188-20000000_OBJ-004
+      tests:
+        - id: WI-0188-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0188-10000000#test-case/WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE
+            - WI-0188-10000000#test-case/WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER
+            - WI-0188-10000000#test-case/WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING
+          target: The three marked WI-0188 tests and the rest of tests/claude-entry-dispatch.test.ts, first with the test file changed and the script unchanged from the start commit 0f17cc04, then after the script change
+          command: npx vitest run tests/claude-entry-dispatch.test.ts (before and after)
+          status: passed
+          result: "Fail before (.claude/.scratch/WI-0188/implementer-fail-before.txt): exit 1, 1 failed and 74 passed of 75. WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE failed at its first start assertion: expected [[WI-0024, integrate]] (the oldest tip), received [[WI-0021, plan-integrate]] (today's stage order, then the lowest id). WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER and WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING pass either way: equal dates reproduce today's order by design, and priority decided first before the change too; they guard the tie order and the priority order against the new key. The 72 existing tests passed with the GIT_AUTHOR_DATE pin alone, so the pin changes no existing expectation. After (.claude/.scratch/WI-0188/implementer-after-change.txt): exit 0, 75 passed."
+        - id: WI-0188-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0188-10000000#test-case/WI-0188-10000000_TC-EXISTING-ORDER-AND-GATES
+          target: Repository quality commands and diff scope in the WI-0188 worktree after the final code and document edit (the approaches.md and README.md edit of the resumed run; dependencies installed with yarn install --frozen-lockfile)
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests/claude-entry-dispatch.test.ts (removed lines); yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0188 --json
+          status: passed
+          result: "After the final edit (resumed run): yarn typecheck exit 0 (.claude/.scratch/WI-0188/implementer-typecheck-2.txt); yarn build exit 0 (implementer-build-2.txt); yarn test exit 0, 40 test files passed, 755 tests passed and 1 skipped of 756 (implementer-suite-run-3.txt); node ./bin/cli.js work-item validate --work-item WI-0188 --json exit 0, valid; sdlc hook precommit testCase with the final records staged: no findings. git diff --name-only master...HEAD lists only .claude/scripts/sdlc-dispatch-preview.mjs, tests/claude-entry-dispatch.test.ts, SKILL.md, the four .docs/work-item-statuses/ files in ownedPaths and .docs/work-items/WI-0188/. The test-file diff removes only the old `gitEnvironment` line, so every existing test (WI-0073, WI-0086, WI-0091 among them) keeps its expected values. Earlier run 1 of the first instance (implementer-suite-run-1.txt) had one unrelated 5000 ms timeout in tests/cli.test.ts; runs 2 and 3 passed."
+        - id: WI-0188-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0188-10000000#test-case/WI-0188-10000000_TC-RULE-DOCUMENTED
+          target: The comment above `START_ORDER`, SKILL.md, current-statuses.md, recommended-statuses.md, approaches.md, README.md, and a search of the repository's documents outside .docs/work-items/ and .docs/process-reviews/
+          command: Read the six texts; grep -rn "START_ORDER|start order|start list|closest to done|plan-integrate.*integrate" over *.md outside .docs/work-items and .docs/process-reviews (first run); grep -rnE "START_ORDER|start order|start list|closest to done|closeness to done|then identifier|only other facts" --include=*.md . (after the final edit)
+          status: passed
+          result: "The four texts the case names state the rule and no longer state that `plan-integrate` always precedes `integrate` or that the id decides between two such items of different waiting times. The first search (.claude/.scratch/WI-0188/implementer-doc-search.txt) found two more statements of the start order outside the first ownedPaths, .docs/work-item-statuses/approaches.md and .docs/work-item-statuses/README.md (\"priority, then closeness to done, then identifier\"); after the approved scope request both state the rule (CHANGE-005). The repeated search after the final edit (implementer-doc-search-2.txt, grep -rnE \"START_ORDER|start order|start list|closest to done|closeness to done|then identifier|only other facts\" over *.md) finds no other document outside .docs/work-items/ and .docs/process-reviews/ that states the start order; approaches.md line 148 names the registry's \"closest to done\" tie-breaker without an order between statuses."
+        - id: WI-0188-20000000_EXEC-004
+          type: inspection
+          testCaseRefs:
+            - WI-0188-10000000#test-case/WI-0188-10000000_TC-DISPATCH-COMMAND-ORDER
+          target: src/ on the WI-0188 context branch (master 0f17cc04, no rebase needed)
+          command: grep -rnE "START_ORDER|startOrder|start list|start order|caps\b|\bcaps\." src/; grep -rnE plan-integrate src/; grep -n "start|sort|order" src/cli/commands/work-item/dispatch.command.ts; grep -n "sort|start" src/core/work-item-dispatch.ts
+          status: passed
+          result: "No command under src/ computes a start list or start order: the first two searches find nothing, and `sdlc work-item dispatch` (src/core/work-item-dispatch.ts `classifyWorkItems`) reports items and locks without caps or a start list; its only sort is of work-item ids. Output: .claude/.scratch/WI-0188/implementer-req004-search.txt."
+    limitations:
+      - "The tests classify temporary repositories; no dispatcher or integrator runs, so they do not prove that a live queue drains."
+      - "A work item whose tip commit cannot be read sorts after every dated integrator candidate of its priority (Infinity); that defensive branch is not tested."
