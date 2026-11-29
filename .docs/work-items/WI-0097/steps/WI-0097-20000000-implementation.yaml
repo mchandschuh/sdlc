@@ -1,0 +1,175 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0097
+taskUid: WI-0097-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Record the primary branch's gate result and hold integrations while it fails
+objective: Add `primary-gates` and `primary-gates-show` to .claude/scripts/sdlc-orchestrator-state.mjs, change `classifyRepository` in .claude/scripts/sdlc-dispatch-preview.mjs to report a failing primary tip once and hold `integrate` while it fails, and add the WI-0097 tests to tests/claude-entry-dispatch.test.ts.
+references:
+  required:
+  - .docs/work-items/WI-0097/work-item.json
+  - .docs/work-items/WI-0097/steps/WI-0097-10000000-test-strategy.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/scripts/sdlc-dispatch-watch.mjs
+  - .claude/sdlc-orchestrator.json
+dependsOn:
+- WI-0097-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0097/steps/WI-0097-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - tests/claude-entry-dispatch.test.ts
+  commitSubject: 'WI-0097: feat(orchestrator): hold integrations while the primary gates fail'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0097
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: '`primary-gates` runs the configured gates on a clean checkout of the primary tip and records the result in the orchestrator state, reusing it for the same tip; `primary-gates-show` prints it read-only; `classifyRepository` reads it and, while the current tip failed, adds one `primary-gates-failed` attention entry and lists every `integrate` item as `blocked`; eleven executable WI-0097 cases go into tests/claude-entry-dispatch.test.ts, and one operational run proves the real gates run in the clean checkout.'
+    changeTypes:
+    - production-code
+    - test-code
+    changeIntent: feature
+    inputs:
+    - id: WI-0097-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0097#work-item.json#requirement/WI-0097_REQ_001
+      purpose: Run the configured gates on a clean checkout of the primary tip and record the result for that commit.
+      required: true
+    - id: WI-0097-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0097#work-item.json#requirement/WI-0097_REQ_002
+      purpose: Reuse the recorded result until the primary tip changes.
+      required: true
+    - id: WI-0097-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0097#work-item.json#requirement/WI-0097_REQ_003
+      purpose: Report a failing primary tip once and hold `integrate`, keeping held items visible.
+      required: true
+    - id: WI-0097-20000000_INPUT-REQ-004
+      kind: requirement
+      ref: WI-0097#work-item.json#requirement/WI-0097_REQ_004
+      purpose: Release held items when the primary tip passes; a failure for an earlier commit holds nothing.
+      required: true
+    - id: WI-0097-20000000_INPUT-REQ-005
+      kind: requirement
+      ref: WI-0097#work-item.json#requirement/WI-0097_REQ_005
+      purpose: Print the recorded result read-only.
+      required: true
+    - id: WI-0097-20000000_INPUT-REQ-006
+      kind: requirement
+      ref: WI-0097#work-item.json#requirement/WI-0097_REQ_006
+      purpose: Leave the classification otherwise unchanged; existing tests and gates pass.
+      required: true
+    objectives:
+    - id: WI-0097-20000000_OBJ-001
+      statement: '`primary-gates` runs every configured gate on a clean checkout of the primary tip, records each gate''s result for that commit, exits 0 or 3 by that result, and exits 1 recording nothing when it cannot run the gates.'
+      inputRefs:
+      - WI-0097-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-RUN-PASS
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-RUN-FAIL
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-CLEAN-CHECKOUT
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-NO-PRIMARY
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-REAL-GATES
+    - id: WI-0097-20000000_OBJ-002
+      statement: The recorded result is reused for the same primary tip and replaced for a new one.
+      inputRefs:
+      - WI-0097-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-REUSE
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-NEW-TIP
+    - id: WI-0097-20000000_OBJ-003
+      statement: A failing result for the current primary tip yields exactly one `primary-gates-failed` needs-user attention entry and lists every `integrate` item as `blocked` with that reason; the classification never runs a gate.
+      inputRefs:
+      - WI-0097-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-HOLD
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW-NONE
+    - id: WI-0097-20000000_OBJ-004
+      statement: The hold ends when the primary tip passes, and a failing result for an earlier commit holds nothing.
+      inputRefs:
+      - WI-0097-20000000_INPUT-REQ-004
+      testCaseRefs:
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-RELEASE-PASS
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-STALE-FAILURE
+    - id: WI-0097-20000000_OBJ-005
+      statement: '`primary-gates-show` prints the current tip, the recorded result, and whether it is for the current tip, and writes nothing.'
+      inputRefs:
+      - WI-0097-20000000_INPUT-REQ-005
+      testCaseRefs:
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW-NONE
+    - id: WI-0097-20000000_OBJ-006
+      statement: Without a failing result for the current tip the classification is unchanged, and the existing tests and the quality gates pass.
+      inputRefs:
+      - WI-0097-20000000_INPUT-REQ-006
+      testCaseRefs:
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW-NONE
+      - WI-0097-10000000#test-case/WI-0097-10000000_TC-QUALITY-GATES
+    ownedPaths:
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+    - No Git hook, agent definition, .claude/hooks/ file, or .claude/sdlc-orchestrator.json changes; the gate list stays the configured one.
+    - The command never changes a ref, the main checkout, or a work item, and never fixes, reverts or skips anything; no stage other than `integrate` changes, and `plan-integrate` is not held.
+    - Do not change `sdlc work-item dispatch`, src/, or schemas/.
+    - Do not change the assertions of existing tests in tests/claude-entry-dispatch.test.ts, and do not read the repository's .docs data, its live orchestrator state, or the real HOME configuration in tests, or run the repository's real gates.
+    steps:
+    - Rebase the context branch onto master first if master has moved (never merge master into it). WI-0086 (active), WI-0073 (planned) and WI-0091 (in planning) also change .claude/scripts/sdlc-dispatch-preview.mjs and tests/claude-entry-dispatch.test.ts, and WI-0091 also the state script and the library; if any has landed, keep both changes. WI-0086 also lists `integrate` items as `blocked`; both holds may apply to one item.
+    - 'In .claude/scripts/sdlc-orchestrator-state.mjs, add `primary-gates [--primary <branch>]` and `primary-gates-show [--primary <branch>]`, documented in the header comment with the exit statuses. `primary-gates` creates a clean checkout of the primary tip outside the main checkout''s working tree, prepares it so the configured gates can run there (the test fixtures have no package manifest, so the preparation must work without one), runs every command of `loadConfig(root).gates` in order, records `{ branch, commit, passed, gates: [{ command, passed, exitCode, summary }] }` in the orchestrator state directory for that branch, removes the checkout, prints the result, and exits 0 or 3. It exits 1 and records nothing when the branch is missing or the checkout cannot be created or prepared. It runs nothing while the recorded result names the current tip.'
+    - 'In `classifyRepository`, after the item loop and before the start list, read the recorded result for the primary branch (never run a gate). When it names the current tip and failed, push one attention entry `{ kind: ''primary-gates-failed'', stage: ''needs-user'', branch, commit, gates, reason }` and list every item whose stage is `integrate` with stage `blocked` and that reason. Change nothing else.'
+    - 'Add one test per executable test case of WI-0097-10000000 to tests/claude-entry-dispatch.test.ts, built on the file''s `fixture()`, `state()` and `classifyRepository` helpers, each case writing its own gate list into the fixture''s orchestrator configuration and passing the configuration to `classifyRepository`, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0097-10000000_TC-* id, with that id in the test title.'
+    - Run TC-HOLD against the unchanged classification and record that it fails (fail-without-change evidence); then run it after the change.
+    - Run `primary-gates` once against a temporary clone of this repository at the implementation commit with the real gate list, and record its command, exit status and printed result as the verification.tests entry for TC-REAL-GATES.
+    - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0097).
+  result: null
