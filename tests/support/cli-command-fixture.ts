@@ -41,6 +41,8 @@ export const INFORMATIONAL_GROUPS: readonly string[] = ['task', 'work-item', 're
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';
 
+/** The origin options `work-item new` requires without --file (WI-0150). */
+const REQUEST_ORIGIN = ['--authored-by', 'cli-command-fixture', '--from-repository', 'fixture-repository'] as const;
 /** The WI-0902 test-strategy record that defineReferencedTestCases() adds. */
 export const WI_0902_TEST_STRATEGY = 'WI-0902-05000000';
 /** The test case added to the WI-0902 test-strategy record for FIX-STAGED-MARKER; its id names that record. */
@@ -175,7 +177,7 @@ export async function createCliRepository(prefix = 'sdlc-wi0060-cli-'): Promise<
   await fixtureGit(fixture, ['config', 'user.email', 'wi0060-characterization@example.invalid']);
   await fixtureGit(fixture, ['config', 'commit.gpgsign', 'false']);
   await writeText(join(fixture.root, 'notes.txt'), 'Fixture notes.\n');
-  await writeText(join(fixture.root, 'request.md'), '---\ntitle: File fixture request\npriority: high\n---\n\nA request read from a file.\n');
+  await writeText(join(fixture.root, 'request.md'), '---\ntitle: File fixture request\npriority: high\nauthoredBy: cli-command-fixture\nfromRepository: fixture-repository\n---\n\nA request read from a file.\n');
   await writeWorkItemFromTemplate(fixture.root, 'WI-0901', 'WI-0901-fixture');
   await writeWi0902(fixture.root);
   await writeWorkItemFromTemplate(fixture.root, 'WI-0903', 'WI-0903-fixture');
@@ -623,12 +625,14 @@ const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
     { kind: 'unknown', args: ['--bogus'] },
   ],
   'work-item new': [
-    { kind: 'success', args: ['--title', 'Fixture request'], fixture: 'fresh', mutating: true },
-    { kind: 'json', args: ['--title', 'Fixture request', '--request', 'Fixture request body.', '--json'], fixture: 'fresh', mutating: true },
+    { kind: 'success', args: ['--title', 'Fixture request', ...REQUEST_ORIGIN], fixture: 'fresh', mutating: true },
+    { kind: 'json', args: ['--title', 'Fixture request', ...REQUEST_ORIGIN, '--request', 'Fixture request body.', '--json'], fixture: 'fresh', mutating: true },
     { kind: 'success', args: ['--file', 'request.md'], fixture: 'fresh', mutating: true, label: 'file' },
     { kind: 'missing', args: ['--request', 'Fixture request body.'], omits: 'title', conditional: true },
+    { kind: 'missing', args: ['--title', 'Fixture request', '--from-repository', 'fixture-repository'], omits: 'authored-by', conditional: true },
+    { kind: 'missing', args: ['--title', 'Fixture request', '--authored-by', 'cli-command-fixture'], omits: 'from-repository', conditional: true },
     { kind: 'invalid', args: ['--title', '   '] },
-    { kind: 'invalid', args: ['--title', 'Fixture request', '--priority', 'someday'], label: 'priority' },
+    { kind: 'invalid', args: ['--title', 'Fixture request', ...REQUEST_ORIGIN, '--priority', 'someday'], label: 'priority' },
     { kind: 'unknown', args: ['--title', 'Fixture request', '--bogus'] },
   ],
   'work-item new edit': [
@@ -966,7 +970,7 @@ export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
   "work-item data": {"command":"work-item data","keys":["help","json","path","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item dispatch": {"command":"work-item dispatch","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item list": {"command":"work-item list","keys":["help","json","limit","priority","search","sort","status","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","limit":"string","priority":"string","search":"string","sort":"string","status":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item new": {"command":"work-item new","keys":["depends-on","file","help","json","priority","repository-root","request","title","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"depends-on":"string","file":"string","help":"boolean","json":"boolean","priority":"string","repository-root":"string","request":"string","title":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
+  "work-item new": {"command":"work-item new","keys":["authored-by","depends-on","file","from-repository","help","json","priority","repository-root","request","title","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"authored-by":"string","depends-on":"string","file":"string","from-repository":"string","help":"boolean","json":"boolean","priority":"string","repository-root":"string","request":"string","title":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item new edit": {"command":"work-item new edit","keys":["help","json","repository-root","request","title","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","request":"string","title":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":["work-item"],"positionals":[]},
   "work-item next": {"command":"work-item next","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item start": {"command":"work-item start","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
@@ -1065,12 +1069,14 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "invalid #priority : work-item list --priority someday": {"code":1,"stdout":[],"stderr":["Unknown --priority value: someday. Accepted values: urgent, high, medium, low, nit."]},
   "invalid : work-item list --work-item WI-0999": {"code":1,"stdout":["Work items:","  none"],"stderr":["Finding: Work item not found: WI-0999"]},
   "unknown : work-item list --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : work-item new --title Fixture request": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"7008e610a60504db90d0e0ba517e0a648d496b2d4e7722bfc58add38f188affe"}}},
-  "json : work-item new --title Fixture request --request Fixture request body. --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-new/v1\",\n  \"workItemId\": \"WI-0905\",\n  \"requestPath\": \".docs/work-items/WI-0905/work-item-request.md\",\n  \"commit\": \"<oid>\",\n  \"message\": \"WI-0905: request: Fixture request\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"170f86f27fae80a4a1579048a76b8be68d9f88c93591eb57d9775d2ffdadac02"}}},
-  "success #file : work-item new --file request.md": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: File fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"30b6636cf2ebf8adc7ec37aaf44beb3d1b5ea1491fc3ad56d0fdcc459c9303fa"}}},
+  "success : work-item new --title Fixture request --authored-by cli-command-fixture --from-repository fixture-repository": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"ff2187bcdaae62b248839bdd66e968ef32f21ddb5d6c577e49c2d9284edf502b"}}},
+  "json : work-item new --title Fixture request --authored-by cli-command-fixture --from-repository fixture-repository --request Fixture request body. --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-new/v1\",\n  \"workItemId\": \"WI-0905\",\n  \"requestPath\": \".docs/work-items/WI-0905/work-item-request.md\",\n  \"commit\": \"<oid>\",\n  \"message\": \"WI-0905: request: Fixture request\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"79e502f4a6004f30cb13dd8b93041d9cbaa6f6bd4b56b437e2fea1861cd88a25"}}},
+  "success #file : work-item new --file request.md": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: File fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"98eb97fcdbb409e0b7a814d2f644f4c060e74527fbd365a528ef37cf7edd8fe2"}}},
   "missing : work-item new --request Fixture request body.": {"code":1,"stdout":[],"stderr":["Missing required argument: title"]},
+  "missing : work-item new --title Fixture request --from-repository fixture-repository": {"code":1,"stdout":[],"stderr":["Missing required argument: authored-by"]},
+  "missing : work-item new --title Fixture request --authored-by cli-command-fixture": {"code":1,"stdout":[],"stderr":["Missing required argument: from-repository"]},
   "invalid : work-item new --title    ": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "invalid #priority : work-item new --title Fixture request --priority someday": {"code":1,"stdout":[],"stderr":["--priority must be one of urgent, high, medium, low, nit."]},
+  "invalid #priority : work-item new --title Fixture request --authored-by cli-command-fixture --from-repository fixture-repository --priority someday": {"code":1,"stdout":[],"stderr":["--priority must be one of urgent, high, medium, low, nit."]},
   "unknown : work-item new --title Fixture request --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
   "success : work-item next": {"code":0,"stdout":["Next work item: WI-0901  planned  Fixture WI-0901"],"stderr":[]},
   "json : work-item next --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3\",\n  \"selection\": \"selected\",\n  \"workItem\": {\n    \"workItemId\": \"WI-0901\",\n    \"status\": \"planned\",\n    \"title\": \"Fixture WI-0901\",\n    \"path\": \".docs/work-items/WI-0901/work-item.json\"\n  },\n  \"skipped\": [],\n  \"findings\": []\n}"],"stderr":[]},
@@ -1179,7 +1185,7 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "control : work-item list --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
   "help : work-item new --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : work-item new -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item new --title Fixture request --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help #valid-options : work-item new --title Fixture request --authored-by cli-command-fixture --from-repository fixture-repository --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : work-item new --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : work-item new --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
   "help : work-item next --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
