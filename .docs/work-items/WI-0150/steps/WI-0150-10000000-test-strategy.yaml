@@ -416,6 +416,38 @@ task:
       fixtureRefs:
       - FIX-CONTEXT-WORKTREE
       limitations: []
+    - id: WI-0150-10000000_TC-NEW-FILE-ORIGIN
+      title: work-item new --file commits a request document that states its origin unchanged
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: positive case for WI-0150_REQ_002_AC_001 on the `--file` path that WI-0183 added after planning. A `--file` document is committed byte for byte, so the origin cannot be written into it; it must state `authoredBy` and `fromRepository` itself.'
+      procedure:
+        executionMode: executable
+        target: '`work-item new --file` through `main` on FIX-NEW-REPO'
+        steps:
+        - 'Write a front-matter document with `title`, `priority`, `authoredBy`, and `fromRepository`, where the origin values contain `: ` and ` #`, and run `work-item new --file <path> --json` without the origin options; read the committed request from master.'
+      expectedOutcome: The document is committed unchanged and its origin values are read back.
+      passCriteria: 'Exit 0; the committed request equals the file byte for byte; its front matter parses to exactly `{ title, priority, authoredBy, fromRepository }` and validates against work-item-request/v1; the commit subject is `<id>: request: <title>`; `work-item list` reports the item as `written` with no finding. The test fails if a four-key document is refused or changed, or if `--file` demands the origin options.'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-NEW-REPO
+      limitations: []
+    - id: WI-0150-10000000_TC-NEW-FILE-ORIGIN-REJECTED
+      title: work-item new --file refuses a document without its origin and the origin options next to --file
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: negative case for WI-0150_REQ_001_AC_001 on the `--file` path that WI-0183 added after planning: invalid input, error exit, and no mutation on failure.'
+      procedure:
+        executionMode: executable
+        target: '`work-item new --file` through `main` on FIX-NEW-REPO'
+        steps:
+        - Run `work-item new --file <path>` for documents that hold only `title` and `priority`, lack `authoredBy`, lack `fromRepository`, or have an empty `authoredBy`; then run it with a four-key document combined with `--authored-by`, with `--from-repository`, and with both; record master, `git status --porcelain`, and the work-item directories before and after each.
+      expectedOutcome: Every invocation fails before anything is written.
+      passCriteria: Each invocation exits 1 with exactly one stderr line; a refused document's line names the file and both `authoredBy` and `fromRepository`; a combination gives `--file cannot be combined with <the given origin options>.`; master, `git status --porcelain`, and the work-item directories are unchanged after each. The test fails if any invocation exits 0, prints more than one line, or writes or commits anything.
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-NEW-REPO
+      limitations: []
     fixtures:
     - id: FIX-NEW-REPO
       name: work-item-new-repository
@@ -469,6 +501,7 @@ task:
       - WI-0150-10000000_TC-NEW-ORIGIN-REJECTED
       - WI-0150-10000000_TC-NEW-ORIGIN
       - WI-0150-10000000_TC-GUIDANCE
+      - WI-0150-10000000_TC-NEW-FILE-ORIGIN-REJECTED
       rationale: Every way to omit or spoil an option is rejected without mutation, the usage line shows both as required, and the documented commands pass them.
     - id: COV-002
       requirementRefs:
@@ -483,6 +516,7 @@ task:
       - WI-0150-10000000_TC-NEW-ORIGIN
       - WI-0150-10000000_TC-READERS-ORIGIN
       - WI-0150-10000000_TC-REQUEST-SCHEMA-ORIGIN
+      - WI-0150-10000000_TC-NEW-FILE-ORIGIN
       rationale: The written front matter, the CLI rule for four-key, two-key, heading, and invalid documents, and the schema document are each asserted.
     - id: COV-003
       requirementRefs:
@@ -518,6 +552,8 @@ task:
     - WI-0150-10000000_TC-EDIT-KEEPS-ORIGIN
     - WI-0150-10000000_TC-GUIDANCE
     - WI-0150-10000000_TC-SCOPE-AND-GATES
+    - WI-0150-10000000_TC-NEW-FILE-ORIGIN
+    - WI-0150-10000000_TC-NEW-FILE-ORIGIN-REJECTED
     recommendedTestCaseRefs: []
     evidenceLimitations:
     - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.

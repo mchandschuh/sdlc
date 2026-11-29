@@ -932,3 +932,59 @@ describe('work-item list, summary and next with a request dependency declaration
     });
   });
 });
+
+describe('work-item list and summary request origin', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-READERS-ORIGIN
+  it('WI-0150-10000000_TC-READERS-ORIGIN accepts the origin keys and rejects invalid origin values in list and summary', async () => {
+    const body = '## Details\n\nThe request.';
+    const valid: ReadonlyArray<readonly [string, string, string]> = [
+      ['four keys', 'Four keys', `---\ntitle: Four keys\npriority: high\nauthoredBy: "sdlc-steward: a # b"\nfromRepository: other-repository\n---\n\n${body}\n`],
+      ['two keys', 'Two keys', `---\ntitle: Two keys\npriority: high\n---\n\n${body}\n`],
+      ['heading', 'Heading title', `# Heading title\n\n${body}\n`],
+    ];
+    for (const [label, title, content] of valid) {
+      const root = await createRepository();
+      await writeFixture(root, requestPath('WI-0001'), content);
+
+      const list = await run(['work-item', 'list', '--json'], root);
+      expect(list.code, label).toBe(0);
+      expect(listReport(list).findings, label).toEqual([]);
+      expect(listReport(list).items, label).toEqual([{ workItemId: 'WI-0001', status: 'written', title, path: requestPath('WI-0001') }]);
+
+      const plain = await summary(root, 'WI-0001');
+      expect(plain.code, label).toBe(0);
+      expect(plain.stderr, label).toBe('');
+      expect(plain.stdout, label).toEqual([`WI-0001: ${title}`, 'Status: written', '', 'Tasks: none', '', ...body.split('\n')]);
+      const json = await summary(root, 'WI-0001', true);
+      expect(json.code, label).toBe(0);
+      const parsed = JSON.parse(json.stdout.join('\n')) as { title: string; request: string };
+      expect(parsed, label).toEqual(expect.objectContaining({ title, request: body }));
+      for (const output of [plain.stdout.join('\n'), parsed.request]) {
+        for (const line of ['---', 'title:', 'priority:', 'authoredBy:', 'fromRepository:']) expect(output, label).not.toContain(line);
+      }
+    }
+
+    const invalid: ReadonlyArray<readonly [string, string]> = [
+      ['empty authoredBy', '---\ntitle: T\npriority: high\nauthoredBy: ""\nfromRepository: r\n---\n\nBody.\n'],
+      ['blank authoredBy', '---\ntitle: T\npriority: high\nauthoredBy: "   "\nfromRepository: r\n---\n\nBody.\n'],
+      ['numeric fromRepository', '---\ntitle: T\npriority: high\nauthoredBy: a\nfromRepository: 7\n---\n\nBody.\n'],
+      ['list fromRepository', '---\ntitle: T\npriority: high\nfromRepository: [a, b]\n---\n\nBody.\n'],
+    ];
+    for (const [label, content] of invalid) {
+      const root = await createRepository();
+      await writeFixture(root, requestPath('WI-0001'), content);
+
+      const list = await run(['work-item', 'list', '--json'], root);
+      expect(list.code, label).toBe(1);
+      const report = listReport(list);
+      expect(report.items.map((item) => item.workItemId), label).not.toContain('WI-0001');
+      expect(report.findings.some((finding) => finding.startsWith('Invalid work-item request document: ') && finding.endsWith(`/${requestPath('WI-0001')}`)), `${label}\n${report.findings.join('\n')}`).toBe(true);
+      for (const json of [false, true]) {
+        const result = await summary(root, 'WI-0001', json);
+        expect(result.code, label).toBe(1);
+        expect(result.stdout, label).toEqual([]);
+        expect(result.stderr, label).toBe('Invalid work-item request document: .docs/work-items/WI-0001/work-item-request.md');
+      }
+    }
+  });
+});

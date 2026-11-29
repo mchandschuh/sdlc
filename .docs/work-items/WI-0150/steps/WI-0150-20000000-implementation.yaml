@@ -86,7 +86,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -191,4 +191,69 @@ task:
     - In the existing tests that run `work-item new` (tests/work-item-new.test.ts, tests/work-item-new-edit.test.ts, tests/cli-parse-failure.test.ts, tests/git-hooks.test.ts), pass the two options in every invocation whose expected result is not about them, so that a test of an unknown option, a duplicate option, or an empty title keeps asserting its own message, and update only the assertions that pin the front-matter bytes or keys, the usage line, and the missing-option message; remove no test and move no existing marker.
     - Run TC-NEW-ORIGIN and TC-NEW-ORIGIN-REJECTED before the change and record that they fail (fail-without-change evidence); then run them after it.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, schema-validate of the two changed schemas, and work-item validate for WI-0150), and the inspection of TC-GUIDANCE.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: In progress, stopped for a scope request. `sdlc work-item new` requires `--authored-by <author>` and `--from-repository <repository>` without `--file` and writes them as `authoredBy` and `fromRepository` after `priority`; a `--file` document must state both keys itself and the two options cannot be combined with `--file`. The request-document rule, work-item-request/v1, and work-item/v4 accept the two optional keys; `work-item new edit` keeps them; the planner, SKILL.md, and the five filing agent definitions pass or copy them. All eight executable WI-0150 tests pass. Four test files outside ownedPaths still pin the old command (tests/agent-definitions.test.ts, tests/repository-option.test.ts, tests/fixtures/cli-help/work-item-new.txt, tests/support/cli-command-fixture.ts); a scope request for them is open.
+      changes:
+        - id: WI-0150-20000000_CHANGE-001
+          type: production-code
+          summary: 'src/core/work-item-request.ts: RequestOrigin and REQUEST_ORIGIN_KEYS; RequestDocument gains optional authoredBy and fromRepository; parseFrontMatter accepts the keys title, priority, authoredBy, fromRepository only, requires title and priority, and requires each origin key that is present to be a non-empty single-line string (the title pattern); formatRequestDocument takes an optional origin and writes the two keys after priority, one line each.'
+          objectiveRefs:
+            - WI-0150-20000000_OBJ-002
+          paths:
+            - src/core/work-item-request.ts
+        - id: WI-0150-20000000_CHANGE-002
+          type: production-code
+          summary: 'src/core/work-item-new.ts: originValue trims and checks each origin value like titleValue (`--<option> requires a non-empty value.`, `--<option> must be a single line.`); createWorkItemNew takes the origin, checks it before anything is written, and passes it to formatRequestDocument; requestFile refuses a document without authoredBy or fromRepository with its single nonconforming-file line, now naming both keys. src/cli/commands/work-item/new.command.ts: options authored-by and from-repository (global: false, requiredWhen ''--file is not given''), an explicit synopsis that shows both outside square brackets, duplicates refused as `Duplicate --<option> option.`, `--file` refused with either, and `Missing required argument(s): ...` when either is absent without --file. src/core/work-item-new-edit.ts: the edit result must keep the origin, and the invalid-document message names the optional keys.'
+          objectiveRefs:
+            - WI-0150-20000000_OBJ-001
+            - WI-0150-20000000_OBJ-005
+          paths:
+            - src/core/work-item-new.ts
+            - src/cli/commands/work-item/new.command.ts
+            - src/core/work-item-new-edit.ts
+        - id: WI-0150-20000000_CHANGE-003
+          type: schema
+          summary: 'schemas/work-item-request/v1/work-item-request.schema.json and schemas/work-item/v4/work-item.schema.json: optional authoredBy and fromRepository (string, minLength 1, the title pattern), a request example with both keys; required unchanged.'
+          objectiveRefs:
+            - WI-0150-20000000_OBJ-002
+            - WI-0150-20000000_OBJ-003
+          paths:
+            - schemas/work-item-request/v1/work-item-request.schema.json
+            - schemas/work-item/v4/work-item.schema.json
+        - id: WI-0150-20000000_CHANGE-004
+          type: documentation
+          summary: SKILL.md section 2 example and section 3.1; .claude/agents/sdlc-planner.md step 3 and its filing command; the filing commands of sdlc-implementer.md, sdlc-integrator.md, sdlc-reviewer.md (both), and sdlc-steward.md (both).
+          objectiveRefs:
+            - WI-0150-20000000_OBJ-003
+            - WI-0150-20000000_OBJ-004
+          paths:
+            - SKILL.md
+            - .claude/agents/sdlc-planner.md
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-reviewer.md
+            - .claude/agents/sdlc-steward.md
+        - id: WI-0150-20000000_CHANGE-005
+          type: test-code
+          summary: Eight marked WI-0150 tests (tests/work-item-new.test.ts, tests/work-item-summary.test.ts, tests/work-item-dependencies.test.ts, tests/work-item-new-edit.test.ts); existing tests in owned files pass the two options and expect the two keys and the new usage line.
+          objectiveRefs:
+            - WI-0150-20000000_OBJ-001
+            - WI-0150-20000000_OBJ-002
+            - WI-0150-20000000_OBJ-003
+            - WI-0150-20000000_OBJ-005
+          paths:
+            - tests/work-item-new.test.ts
+            - tests/work-item-summary.test.ts
+            - tests/work-item-dependencies.test.ts
+            - tests/work-item-new-edit.test.ts
+            - tests/cli-parse-failure.test.ts
+            - tests/git-hooks.test.ts
+      testImplementations: []
+    verification:
+      status: not-run
+      objectiveRefs: []
+      tests: []
+    limitations:
+      - 'Unfinished: tests/agent-definitions.test.ts (WI-0141-10000000_TC-TARGET-REPOSITORY-FILING, WI-0141-10000000_TC-NO-BARE-SDLC-FILING), tests/repository-option.test.ts (WI-0138-10000000_TC-REPOSITORY-NEW), tests/fixtures/cli-help/work-item-new.txt and tests/support/cli-command-fixture.ts (WI-0060 help and characterization tests) fail until a scope request for them is approved (.claude/.scratch/WI-0150/implementer-suite-run-1.txt).'
