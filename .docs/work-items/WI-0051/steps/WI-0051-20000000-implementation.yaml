@@ -81,7 +81,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: implemented
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -173,6 +173,10 @@ task:
           - WI-0051-10000000#test-case/WI-0051-10000000_TC-TITLE-AND-REQUEST
           - WI-0051-10000000#test-case/WI-0051-10000000_TC-COMMIT-CONTRACT
           - WI-0051-10000000#test-case/WI-0051-10000000_TC-NO-OP-EDIT
+          - WI-0051-10000000#test-case/WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE
+          - WI-0051-10000000#test-case/WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE
+          - WI-0051-10000000#test-case/WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED
+          - WI-0051-10000000#test-case/WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID
       - id: WI-0051-20000000_OBJ-004
         statement: A non-master checkout is restored exactly, a clean master checkout follows the new commit, local request changes on master are refused, commit failures are one actionable line with no residue, SKILL.md documents the command, and all gates pass.
         inputRefs:
@@ -219,7 +223,7 @@ task:
       - Document `work-item new edit` in the SKILL.md command table and section 3.1.
       - "Implement every WI-0051 test case in tests/work-item-new-edit.test.ts with temporary-repository fixtures modeled on tests/work-item-new.test.ts and an `// SDLC-TEST-CASE: <canonical id>` marker copying each canonical test-case identifier, then run the gates."
   result:
-    status: implemented
+    status: partial
     implementation:
       summary: "`sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]` is a nested subcommand of `work-item new` that rewrites the title line, the body, or both of a request-only work item's request. It reads the request and the qualification check from master's tree, commits a changing edit to master as one commit of the request path through Git.commitToBranch with the subject `<id>: request(edit): <resulting title>`, commits nothing for a byte-identical result, restores a non-master checkout exactly, refuses local request changes on a master checkout, and reports the result in the new cli-work-item-new-edit/v1 schema. tests/work-item-new-edit.test.ts implements every WI-0051 test case against temporary repositories."
       changes:
@@ -245,7 +249,7 @@ task:
           paths: [src/cli/commands/work-item/new-edit.command.ts, src/cli/commands/work-item/new.command.ts]
         - id: WI-0051-20000000_CHANGE-005
           type: production-code
-          summary: "In src/cli/command-runner.ts the command tree of a nested group now carries the `<group> <collection> list` command as a collection node that registers one `<collection> list` child per collection, as the flat group path does. A three-token `work-item new edit` makes the work-item group nested, so the WI-0047 tree path (which already registers `new edit` inside `new`'s builder) now serves the work-item group without losing its collection help. The WI-0058 parse-failure guard (invokeHandler) was already present and is unchanged."
+          summary: "In src/cli/command-runner.ts the command tree of a nested group now carries the `<group> <collection> list` command as a collection node that registers one `<collection> list` child per collection, as the flat group path does. A three-token `work-item new edit` makes the work-item group nested, so the WI-0047 tree path (which already registers `new edit` inside `new`'s builder) now serves the work-item group without losing its collection help. The WI-0058 parse-failure guard (invokeHandler) was already present and is unchanged. Superseded: master removed the collection-list commands (WI-0050, 5180284), and the rebase onto 31c9688 took master's src/cli/command-runner.ts unchanged, so this branch no longer changes that file; master's command tree registers `new edit` inside `new` without it."
           objectiveRefs: [WI-0051-20000000_OBJ-001]
           paths: [src/cli/command-runner.ts]
         - id: WI-0051-20000000_CHANGE-006
@@ -293,6 +297,21 @@ task:
           summary: "SKILL.md: the rebase resolution keeps master's command table and section 3.1 (front-matter request documents), adds the `work-item new edit` row after `work-item new` and the two edit paragraphs, and says that the edit handles legacy `# Title` requests and refuses a front-matter request with its heading message. Section 3.1 now also describes the compare-and-swap on the tip the request was read from and the staging-failure rollback. Strategy additions in .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml: TC-STAGING-FAILURE-ROLLBACK, TC-STAGING-FAILURE-MASTER-MOVED, and TC-MASTER-MOVED-BEFORE-COMMIT (required, executable, COV-004, minimumRequiredTestCaseRefs) for FIND-009 and the compare-and-swap it relies on, an added step in TC-PARSE-FAILURE-NO-MUTATION for the inherited `--priority`, and the strategy evidence limitation about undetected concurrent master commits updated to say that they are now detected."
           objectiveRefs: [WI-0051-20000000_OBJ-001, WI-0051-20000000_OBJ-004]
           paths: [SKILL.md, .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml]
+        - id: WI-0051-20000000_CHANGE-015
+          type: production-code
+          summary: "Requirement amendment (user decision): `work-item new edit` edits both request document formats and enforces the work-item-request rule. editWorkItemRequest decides the format and the rule with parseRequestDocument from src/core/work-item-request.ts, the check `work-item list` and `work-item summary` apply, instead of its own heading regular expression. A master request that breaks the rule, or whose head is not valid UTF-8, is refused with `Invalid work-item request document on master: <path>; ...`. In a front-matter document, `--title` replaces the `title` value through the yaml document model with a new node, so it is quoted as formatRequestDocument quotes it, and keeps the priority, the key order, comments, and every byte from the closing `---` line on; an unchanged title keeps the head bytes, so a repeated edit commits nothing. `--request` keeps the front matter byte for byte and writes a blank line and the content below the closing `---` line. Legacy heading documents are edited as before. The rebuilt document is parsed with parseRequestDocument and must carry the intended title, the original priority, and the intended body before anything is written; otherwise one line says that nothing was written or committed. No `--priority` option was added to the edit."
+          objectiveRefs: [WI-0051-20000000_OBJ-003]
+          paths: [src/core/work-item-new-edit.ts]
+        - id: WI-0051-20000000_CHANGE-016
+          type: test-code
+          summary: "Added FIX-FRONT-MATTER-REPO and the marked tests WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE, TC-FRONT-MATTER-REQUEST-REWRITE, TC-INVALID-REQUEST-DOCUMENT-REFUSED, and TC-EDITED-DOCUMENT-INVALID to tests/work-item-new-edit.test.ts."
+          objectiveRefs: [WI-0051-20000000_OBJ-003]
+          paths: [tests/work-item-new-edit.test.ts]
+        - id: WI-0051-20000000_CHANGE-017
+          type: documentation
+          summary: "Requirement amendment in .docs/work-items/WI-0051/work-item.json (user decision, outside this task's ownedPaths): the objective and the request-edit-core scope name both request formats and the rule check; REQ_004 and REQ_005 cover front-matter title and body edits; REQ_004_AC_003 refuses a first line that is neither `---` nor a heading; REQ_005_AC_003 covers both formats; added REQ_004_AC_004, REQ_005_AC_004, and REQ_010 (request-document-rules) with AC_001 (refuse a master request that breaks the rule) and AC_002 (check the document to be written). request.text and request.sha256 are unchanged. The strategy mirrors these in its inputs, requirements, OBJ-003, COV-003, and a new COV-005, adds FIX-FRONT-MATTER-REPO and the four cases, and points TC-MALFORMED-REQUEST-DOCUMENT's limitation at parseRequestDocument. SKILL.md's table row and section 3.1 describe both formats and the rule enforcement, and no longer state the legacy-only limitation. The response schema's `fields` descriptions no longer say `first-line heading`."
+          objectiveRefs: [WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
+          paths: [.docs/work-items/WI-0051/work-item.json, .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml, SKILL.md, schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json]
       testImplementations:
         - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
           path: tests/work-item-new-edit.test.ts
@@ -390,8 +409,24 @@ task:
           path: tests/work-item-new-edit.test.ts
           selector: "WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT fails without committing when master moves after the request was read"
           traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE rewrites the front-matter title and keeps the priority, key order, and body"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE replaces the body below the front matter and keeps the front matter"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED refuses a master request that breaks the request document rule"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID
+          path: tests/work-item-new-edit.test.ts
+          selector: "WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID refuses an edit whose result would break the request document rule"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID"
     verification:
-      status: passed
+      status: partial
       objectiveRefs: [WI-0051-20000000_OBJ-001, WI-0051-20000000_OBJ-002, WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
       tests:
         - id: WI-0051-20000000_EXEC-001
@@ -430,7 +465,7 @@ task:
           target: Each of the two command-registration changes reverted alone
           command: "for f in src/cli/commands/work-item/new.command.ts src/cli/command-runner.ts; do git checkout -- $f; npx vitest run tests/work-item-new-edit.test.ts tests/cli.test.ts tests/cli-parse-failure.test.ts tests/command-discovery.test.ts; <restore $f>; done"
           status: passed
-          result: "Without `global: false` on new's --title, 7 edit tests failed (every edit invocation without --title, including TC-PARENT-TITLE-OPTIONAL, inherits `Missing required argument: title`). Without the collection node in the command tree, the existing `CLI interface > lists every registry-backed collection under its resource help` test failed because the work-item group's collection lists vanished from its help. With both changes all 160 tests passed."
+          result: "Without `global: false` on new's --title, 7 edit tests failed (every edit invocation without --title, including TC-PARENT-TITLE-OPTIONAL, inherits `Missing required argument: title`). Without the collection node in the command tree, the existing `CLI interface > lists every registry-backed collection under its resource help` test failed because the work-item group's collection lists vanished from its help. With both changes all 160 tests passed. The command-runner half is superseded with CHANGE-005: the branch no longer changes src/cli/command-runner.ts."
         - id: WI-0051-20000000_EXEC-003
           type: cli-audit
           testCaseRefs:
@@ -475,16 +510,28 @@ task:
           command: "touch .git/index.lock; node <worktree>/bin/cli.js work-item new edit --repository-root <repo> --work-item WI-0001 --title 'New title'; rm .git/index.lock; git log --oneline; git status --porcelain"
           status: passed
           result: "Exit 1 with the one line `Unable to commit the WI-0001 request edit to master: staging the request in this checkout failed (Unable to create '<repo>/.git/index.lock': File exists; another Git process holds the index lock of this checkout); nothing was committed: master, the working tree, and the index are unchanged. Run the edit again once the cause is resolved.` git log showed only the fixture commit and git status --porcelain was empty. Rerunning the edit after the lock was removed committed `WI-0001: request(edit): New title`."
+        - id: WI-0051-20000000_EXEC-009
+          type: unit
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID
+          target: "The front-matter and request-rule tests on the branch rebased onto master 31c9688, with src/core/work-item-new-edit.ts first at its committed pre-amendment version (git show HEAD, tip 7453609) and then with CHANGE-015"
+          command: "npx vitest run tests/work-item-new-edit.test.ts --exclude '.claude/**'"
+          status: passed
+          result: "Fail-without-change check passed: with the pre-amendment edit core 4 of 27 tests failed, exactly the four new cases (.claude/.scratch/WI-0051/implementer-fm-without-change.txt). TC-FRONT-MATTER-TITLE-REWRITE and TC-FRONT-MATTER-REQUEST-REWRITE exited 1 because the heading check refused the front-matter requests; TC-INVALID-REQUEST-DOCUMENT-REFUSED got `Request has no \"# <title>\" heading ...` instead of the `Invalid work-item request document on master:` line (the old code also refused these documents, so only the message proves the new rule check); TC-EDITED-DOCUMENT-INVALID exited 0 because the U+2028 title was committed. With CHANGE-015 all 27 passed. `--exclude '.claude/**'` keeps a reviewer's clone under .claude/.scratch/WI-0051/reviewer-r3-clone out of the run."
         - id: WI-0051-20000000_EXEC-005
           type: operational
           testCaseRefs:
             - WI-0051-10000000#test-case/WI-0051-10000000_TC-QUALITY-GATES
-          target: Repository gates in the WI-0051 worktree after the final source edit of rework round 3 (branch rebased onto master c88faed)
-          command: "yarn typecheck; yarn build; yarn test; npm run test; HOME=$PWD/.schema-validate-home env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0051 --json"
-          status: passed
-          result: "Rework round 3, after the final source edit (the TC-MASTER-MOVED-BEFORE-COMMIT follow-up): yarn typecheck exit 0; yarn build exit 0; npm run test exit 0 with 33 files, 577 passed and 1 skipped (578 tests); schema-validate over every schema exit 0 with 75 PASS and 0 FAIL (the 21 earlier failures were fixed on master); work-item validate exit 0 with valid true. yarn test exited 1 once under a load average of about 40 from concurrent agent suites, on three 5000 ms timeouts in files this work item does not change (tests/claude-entry scope-request tests and the git-hooks dispatcher test), then exited 0 on the immediate rerun with 33 files, 577 passed and 1 skipped. Outputs: .claude/.scratch/WI-0051/implementer-rework3b-*.txt (scratch, deleted with the worktree). Earlier rounds: round 2 had 24 files, 428 passed and 1 skipped, with schema-validate failing on 21 pre-existing schemas (WI-0075)."
+          target: Repository gates in the WI-0051 worktree after the final source edit of the front-matter amendment (branch rebased onto master 31c9688)
+          command: "yarn typecheck; yarn build; yarn test; npx vitest run --exclude '.claude/**'; HOME=$PWD/.schema-validate-home env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0051 --json"
+          status: failed
+          result: "yarn typecheck exit 0; yarn build exit 0; schema-validate exit 0 with 74 PASS and 0 FAIL; work-item validate exit 0. The suite on this worktree's own tests (`npx vitest run --exclude '.claude/**'`) exits 1: 34 files, 579 passed, 2 failed, 1 skipped. (1) tests/collection-list-removal.test.ts `WI-0050-10000000_TC-COMMAND-REGRESSION` pins the exact list of command modules that master's WI-0050 left, which lacks cli/commands/work-item/new-edit.command.ts; the file is outside this task's ownedPaths, so it needs a scope extension (one added list entry and a WI-0051 marker). (2) tests/git-config-isolation.test.ts `WI-0068-10000000_TC-HOSTILE-GUARD` fails because its child vitest run also collects the reviewer clone under .claude/.scratch/WI-0051/reviewer-r3-clone (5 extra test files), not because of this change. Plain `yarn test` collects that clone as well (67 files: 5 failed, 1153 passed, 2 skipped; the extra failures are the live-work-item guard tests run from the clone). Outputs: .claude/.scratch/WI-0051/implementer-fm-*.txt. Earlier: rework round 3 at caac4f7 passed every gate (33 files, 577 passed, 1 skipped)."
     limitations:
-      - "After the rebase onto master c88faed, `work-item new` writes front-matter request documents, and `work-item new edit` refuses them with its `# <title>` heading message, as REQ_004_AC_003 requires; it can edit only legacy `# Title` requests. Supporting front matter would change REQ_004 and REQ_005 and is not part of this rework."
+      - "Superseded by the requirement amendment (CHANGE-015 to CHANGE-017): `work-item new edit` now edits front-matter and legacy requests. Front matter is rewritten through the yaml document model, which keeps the priority value, the key order, and comments but may reprint the formatting of the other entry."
+      - "Open: tests/collection-list-removal.test.ts (WI-0050, outside ownedPaths) pins the command-module list without new-edit.command.ts, so the full suite fails until that path is granted and the entry is added. The task is left `active` for that reason."
       - "TC-QUALITY-GATES was defined with executionMode executable although it is a gate run; its executionMode was corrected to operational (see CHANGE-009) for the reviewer to confirm, and it is proven by EXEC-005 rather than by a marked test."
       - "The work item planned to move work-item new's --title check from yargs demandOption into its handler. That would change `work-item new`'s missing-title message, which tests/cli-parse-failure.test.ts (WI-0058, outside ownedPaths) pins as `Missing required argument: title`, so --title is kept demanded but declared `global: false`, which stops the nested edit from inheriting the demand."
       - "The planned parse-failure guard already exists (WI-0058 invokeHandler); no new guard was added."

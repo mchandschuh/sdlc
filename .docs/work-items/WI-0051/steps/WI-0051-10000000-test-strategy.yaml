@@ -226,6 +226,31 @@ task:
         ref: WI-0051#work-item.json#acceptance-criterion/WI-0051_REQ_009_AC_002
         purpose: Trace WI-0051_REQ_009_AC_002.
         required: true
+      - id: WI-0051-10000000_INPUT-AC-025
+        kind: acceptanceCriterion
+        ref: WI-0051#work-item.json#acceptance-criterion/WI-0051_REQ_004_AC_004
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule): trace WI-0051_REQ_004_AC_004."
+        required: true
+      - id: WI-0051-10000000_INPUT-AC-026
+        kind: acceptanceCriterion
+        ref: WI-0051#work-item.json#acceptance-criterion/WI-0051_REQ_005_AC_004
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule): trace WI-0051_REQ_005_AC_004."
+        required: true
+      - id: WI-0051-10000000_INPUT-REQ-010
+        kind: requirement
+        ref: WI-0051#work-item.json#requirement/WI-0051_REQ_010
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule): the edit enforces the work-item-request document rule on the request it reads and on the document it writes."
+        required: true
+      - id: WI-0051-10000000_INPUT-AC-027
+        kind: acceptanceCriterion
+        ref: WI-0051#work-item.json#acceptance-criterion/WI-0051_REQ_010_AC_001
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule): trace WI-0051_REQ_010_AC_001."
+        required: true
+      - id: WI-0051-10000000_INPUT-AC-028
+        kind: acceptanceCriterion
+        ref: WI-0051#work-item.json#acceptance-criterion/WI-0051_REQ_010_AC_002
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule): trace WI-0051_REQ_010_AC_002."
+        required: true
       - id: WI-0051-10000000_INPUT-DESIGN-001
         kind: design
         ref: WI-0051#work-item.json#requirement/WI-0051_REQ_002
@@ -306,7 +331,7 @@ task:
         required: true
       - id: REQ-004
         kind: requirement
-        statement: "`--title <title>` must replace the first line of the master request with `# <title>` and keep every byte after that line, computed from master's content rather than the working tree."
+        statement: "`--title <title>` must replace the title of the master request, computed from master's content rather than the working tree: the `title` value of a front-matter document, quoted as `work-item new` writes it, keeping the `priority`, the key order, and every byte from the closing `---` line on; or the first line of a legacy document, with `# <title>`, keeping every byte after that line."
         inputRefs:
           - WI-0051-10000000_INPUT-REQ-004
         required: true
@@ -324,13 +349,19 @@ task:
         required: true
       - id: REQ-004-AC-003
         kind: acceptanceCriterion
-        statement: A master request whose first line is not a level-one heading exits 1 with one line naming the request path, and master is unchanged.
+        statement: A master request whose first line is neither `---` nor a level-one heading exits 1 with one line naming the request path, and master is unchanged.
         inputRefs:
           - WI-0051-10000000_INPUT-AC-012
         required: true
+      - id: REQ-004-AC-004
+        kind: acceptanceCriterion
+        statement: "For the front-matter request `---\\ntitle: Old title\\npriority: high\\n---\\n\\nBody line\\n`, `--title \"BUG: new # title\"` makes the master request exactly `---\\ntitle: \"BUG: new # title\"\\npriority: high\\n---\\n\\nBody line\\n`, whose `title:` line equals the one `work-item new` writes; a priority-first document keeps its key order and priority."
+        inputRefs:
+          - WI-0051-10000000_INPUT-AC-025
+        required: true
       - id: REQ-005
         kind: requirement
-        statement: "`--request` must replace everything below the title line with a blank line and the new content verbatim; with both options the request becomes `# <title>`, a blank line, and the content."
+        statement: "`--request` must replace everything below the closing `---` line of a front-matter document, keeping the front matter byte for byte, or below the title line of a legacy document, with a blank line and the new content verbatim; with both options the title is replaced as in REQ-004 and the body as here."
         inputRefs:
           - WI-0051-10000000_INPUT-REQ-005
         required: true
@@ -348,9 +379,15 @@ task:
         required: true
       - id: REQ-005-AC-003
         kind: acceptanceCriterion
-        statement: "`--title` and `--request` together produce one commit whose request is `# <title>\\n\\n<content>`."
+        statement: "`--title` and `--request` together produce one commit whose request is `# <title>\\n\\n<content>` for a legacy request, and the front matter with the new title, a blank line, and the content for a front-matter request."
         inputRefs:
           - WI-0051-10000000_INPUT-AC-015
+        required: true
+      - id: REQ-005-AC-004
+        kind: acceptanceCriterion
+        statement: "For the front-matter request `---\\ntitle: Kept title\\npriority: low\\n---\\n\\nOld body\\n`, `--request \"New body\"` makes the master request exactly `---\\ntitle: Kept title\\npriority: low\\n---\\n\\nNew body`, with the front matter byte-identical."
+        inputRefs:
+          - WI-0051-10000000_INPUT-AC-026
         required: true
       - id: REQ-006
         kind: requirement
@@ -430,6 +467,24 @@ task:
         inputRefs:
           - WI-0051-10000000_INPUT-AC-024
         required: true
+      - id: REQ-010
+        kind: requirement
+        statement: The edit must refuse a master request that breaks the work-item-request document rule applied by `work-item list` and `work-item summary`, and must check the document it would write against the same rule and against the intended title, priority, and body before writing or committing anything.
+        inputRefs:
+          - WI-0051-10000000_INPUT-REQ-010
+        required: true
+      - id: REQ-010-AC-001
+        kind: acceptanceCriterion
+        statement: A master request with an unclosed front-matter block, an extra front-matter key, a priority outside the list, or an empty title exits 1 with one line naming the request path, for `--title` and for `--request`, and master, the working tree, and the index are unchanged.
+        inputRefs:
+          - WI-0051-10000000_INPUT-AC-027
+        required: true
+      - id: REQ-010-AC-002
+        kind: acceptanceCriterion
+        statement: An edit whose result would break the rule or would not carry the intended title, priority, and body, such as a `--title` containing U+2028 on a legacy heading request, exits 1 with one line before any write, and master, the working tree, and the index are unchanged.
+        inputRefs:
+          - WI-0051-10000000_INPUT-AC-028
+        required: true
     invariants:
       - id: WI-0051-10000000_INV-001
         statement: Every failing invocation leaves the master SHA, the working tree, and the index exactly as they were before it.
@@ -508,6 +563,11 @@ task:
           - WI-0051-10000000_INPUT-REQ-006
           - WI-0051-10000000_INPUT-AC-016
           - WI-0051-10000000_INPUT-AC-017
+          - WI-0051-10000000_INPUT-AC-025
+          - WI-0051-10000000_INPUT-AC-026
+          - WI-0051-10000000_INPUT-REQ-010
+          - WI-0051-10000000_INPUT-AC-027
+          - WI-0051-10000000_INPUT-AC-028
         requirementRefs:
           - REQ-004
           - REQ-004-AC-001
@@ -520,6 +580,11 @@ task:
           - REQ-006
           - REQ-006-AC-001
           - REQ-006-AC-002
+          - REQ-004-AC-004
+          - REQ-005-AC-004
+          - REQ-010
+          - REQ-010-AC-001
+          - REQ-010-AC-002
         invariantRefs:
           - WI-0051-10000000_INV-002
           - WI-0051-10000000_INV-003
@@ -759,7 +824,7 @@ task:
         fixtureRefs:
           - FIX-EDIT-REPO
         limitations:
-          - Uses the heading rule of requestDocumentTitle in src/core/discovery.ts.
+          - "Uses the request document rule of parseRequestDocument in src/core/work-item-request.ts (updated during implementation; it was the heading rule of requestDocumentTitle in src/core/discovery.ts)."
       - id: WI-0051-10000000_TC-REQUEST-REWRITE
         title: Rewrite the body from inline content and from a file
         type: cli
@@ -1033,6 +1098,79 @@ task:
           - FIX-EDIT-REPO
         limitations:
           - The concurrent master move is simulated in process by wrapping Git.commitToBranch.
+      - id: WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE
+        title: Rewrite the front-matter title and keep the priority, key order, and body
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule). Positive case: `--title` on a front-matter request replaces only the `title` value, quoted as `work-item new` writes it, keeps the priority and the key order, and leaves a document that `work-item summary` reads."
+        procedure:
+          executionMode: executable
+          target: main() on FIX-FRONT-MATTER-REPO
+          steps:
+            - "Run `work-item new edit --work-item WI-0010 --title \"BUG: new # title\" --json`, then repeat it."
+            - Run `work-item new edit --work-item WI-0011 --title "New title"`.
+            - Create a request with `work-item new --title Made --priority high --request "Made body"`, edit it with `--title "Made again"`, and run `work-item summary --work-item <id> --json`.
+        expectedOutcome: "WI-0010 becomes `---\\ntitle: \"BUG: new # title\"\\npriority: high\\n---\\n\\nBody line\\n`, and its `title:` line equals the one formatRequestDocument writes; the repeat reports `changed: false`. WI-0011 keeps `priority: urgent # set at intake` as its first key and its body. The created request equals formatRequestDocument(\"Made again\", high, \"Made body\"), and summary exits 0 naming the new title."
+        passCriteria: "Exact master bytes for WI-0010, WI-0011, and the created request; the reported message is `WI-0010: request(edit): BUG: new # title`; the repeat has changed false; summary exits 0 and prints the new title."
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-FRONT-MATTER-REPO
+        limitations:
+          - The front matter is rewritten through the yaml package's document model; formatting of the `priority` entry other than its value and position is kept as the yaml package prints it.
+      - id: WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE
+        title: Replace the body below the front matter and keep the front matter
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule). Positive case: `--request` on a front-matter request replaces everything below the closing `---` line and keeps the front matter byte for byte, including a priority-first block with a comment; with `--title` both change in one edit."
+        procedure:
+          executionMode: executable
+          target: main() on FIX-FRONT-MATTER-REPO
+          steps:
+            - Run `work-item new edit --work-item WI-0012 --request "New body"`.
+            - "Run `work-item new edit --work-item WI-0011 --request \"Other body\\n\"`."
+            - Run `work-item new edit --work-item WI-0010 --title Both --request "Both body"`.
+        expectedOutcome: "WI-0012 becomes `---\\ntitle: Kept title\\npriority: low\\n---\\n\\nNew body`; WI-0011 keeps its front matter bytes with the body `Other body\\n`; WI-0010 becomes `---\\ntitle: Both\\npriority: high\\n---\\n\\nBoth body`."
+        passCriteria: Each run exits 0 and each master request equals the expected bytes exactly.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-FRONT-MATTER-REPO
+        limitations:
+          - A body cannot break either request format, so no negative body case exists; refusal of a broken result is proven by WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID.
+      - id: WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED
+        title: Refuse a master request that breaks the request document rule
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule). Negative case: a master request that breaks the work-item-request rule is refused with one line naming it, for both options, with nothing changed."
+        procedure:
+          executionMode: executable
+          target: main() on FIX-FRONT-MATTER-REPO
+          steps:
+            - For each of WI-0020 (unclosed front matter), WI-0021 (an extra key), WI-0022 (priority `critical`), and WI-0023 (an empty title), run `work-item new edit --work-item <id> --title Fixed` and `--request Body`.
+        expectedOutcome: Every run exits 1 with one line starting `Invalid work-item request document on master:` that names the request path; master, the master work-item directories, the status, the index, and the request bytes are unchanged.
+        passCriteria: Exit code 1 and one stderr line with that prefix and path per run, and the recorded repository state and request bytes unchanged after each run.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-FRONT-MATTER-REPO
+        limitations:
+          - The rule itself is parseRequestDocument in src/core/work-item-request.ts, owned by WI-0072; this case proves the edit applies it.
+      - id: WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID
+        title: Refuse an edit whose result would break the request document rule
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule). Negative case: an edit whose resulting document would break the rule is refused before any write, on a master checkout and on a branch checkout."
+        procedure:
+          executionMode: executable
+          target: main() on FIX-EDIT-REPO (master) and FIX-BRANCH-CHECKOUT (branch `work`)
+          steps:
+            - Record the repository state and the WI-0001 request bytes, then run `work-item new edit --work-item WI-0001 --title "Split<U+2028>title"` on the legacy `# Old title` request.
+        expectedOutcome: Exit 1 with one line saying the edited request would not be a valid work-item request document and that nothing was written or committed; the repository state, the working-tree request, and the master request are unchanged.
+        passCriteria: Exit code 1, one stderr line without CR or LF containing that text, the recorded state and bytes unchanged, and the master request still `# Old title\\n\\nBody line\\n`.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-EDIT-REPO
+          - FIX-BRANCH-CHECKOUT
+        limitations:
+          - "An empty or multi-line `--title` never reaches the document check: titleValue refuses it first (WI-0051-10000000_TC-INVALID-TITLE). U+2028 is the title the option accepts that a heading line cannot hold."
     fixtures:
       - id: FIX-EDIT-REPO
         name: edit-fixture-repository
@@ -1073,6 +1211,15 @@ task:
         sourceRefs:
           - WI-0051#work-item.json#acceptance-criterion/WI-0051_REQ_005_AC_002
           - WI-0051#work-item.json#acceptance-criterion/WI-0051_REQ_003_AC_003
+      - id: FIX-FRONT-MATTER-REPO
+        name: front-matter-fixture-repository
+        purpose: "Added during implementation (requirement amendment for front-matter requests and the request document rule): provide front-matter requests and requests that break the request document rule on master."
+        setup: "FIX-EDIT-REPO plus one commit adding WI-0010 `---\\ntitle: Old title\\npriority: high\\n---\\n\\nBody line\\n`, WI-0011 with `priority: urgent # set at intake` before a quoted title and the body `Kept body\\n`, WI-0012 `---\\ntitle: Kept title\\npriority: low\\n---\\n\\nOld body\\n`, and WI-0020 to WI-0023 that break the rule (unclosed block, extra key, priority `critical`, empty title)."
+        teardown: Delete the temporary repository.
+        sourceRefs:
+          - WI-0051#work-item.json#requirement/WI-0051_REQ_004
+          - WI-0051#work-item.json#requirement/WI-0051_REQ_005
+          - WI-0051#work-item.json#requirement/WI-0051_REQ_010
       - id: FIX-QUALITY-GATES
         name: quality-gate-fixtures
         purpose: Identify the repository tree and WI-0051 artifacts required by the final gate and inspection.
@@ -1133,6 +1280,8 @@ task:
           - REQ-006
           - REQ-006-AC-001
           - REQ-006-AC-002
+          - REQ-004-AC-004
+          - REQ-005-AC-004
         invariantRefs:
           - WI-0051-10000000_INV-002
           - WI-0051-10000000_INV-003
@@ -1145,7 +1294,9 @@ task:
           - WI-0051-10000000_TC-TITLE-AND-REQUEST
           - WI-0051-10000000_TC-COMMIT-CONTRACT
           - WI-0051-10000000_TC-NO-OP-EDIT
-        rationale: These cases prove exact rewrite bytes from master, the refusal of a malformed document, the one-path commit and response contract, and the commit-free no-op.
+          - WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE
+          - WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE
+        rationale: These cases prove exact rewrite bytes from master in both request formats, the refusal of a malformed document, the one-path commit and response contract, and the commit-free no-op.
       - id: COV-004
         requirementRefs:
           - REQ-007
@@ -1175,6 +1326,21 @@ task:
           - WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
           - WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
         rationale: These cases prove checkout preservation and refusal, actionable commit failures without residue, including a staging failure after master moved, the guidance, and the gates.
+      - id: COV-005
+        requirementRefs:
+          - REQ-010
+          - REQ-010-AC-001
+          - REQ-010-AC-002
+        invariantRefs:
+          - WI-0051-10000000_INV-001
+          - WI-0051-10000000_INV-002
+        objectiveRefs:
+          - WI-0051-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED
+          - WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID
+          - WI-0051-10000000_TC-MALFORMED-REQUEST-DOCUMENT
+        rationale: "Added during implementation (requirement amendment for front-matter requests and the request document rule): these cases prove that a request breaking the rule is refused and that a result breaking it is never written."
     minimumRequiredTestCaseRefs:
       - WI-0051-10000000_TC-HELP-USAGE
       - WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL
@@ -1202,6 +1368,10 @@ task:
       - WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
       - WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
       - WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
+      - WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE
+      - WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE
+      - WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED
+      - WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.

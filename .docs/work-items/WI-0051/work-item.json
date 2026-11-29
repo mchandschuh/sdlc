@@ -4,7 +4,7 @@
   "status": "planned",
   "title": "Support work-item new edit [--title] [--request]",
   "type": "feature",
-  "objective": "Add `sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]`, a nested subcommand of `work-item new` that rewrites the title line, the body below it, or both, of a request-only work item's work-item-request.md on master. It reads the current request from master, commits the edit atomically to master with Git.commitToBranch, and leaves master and the current checkout unchanged on every failure. The request does not say how the work item is chosen, so a required `--work-item` names it, as every other per-work-item command does. Because the request says \"on master\" and qualification copies the request into work-item.json `request.text` with a digest, only request-only work items can be edited; qualified ones are refused.",
+  "objective": "Add `sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]`, a nested subcommand of `work-item new` that rewrites the title, the body below it, or both, of a request-only work item's work-item-request.md on master, in either request document format (front matter or a legacy `# Title` heading), and refuses to edit or write a document that breaks the work-item-request rule. It reads the current request from master, commits the edit atomically to master with Git.commitToBranch, and leaves master and the current checkout unchanged on every failure. The request does not say how the work item is chosen, so a required `--work-item` names it, as every other per-work-item command does. Because the request says \"on master\" and qualification copies the request into work-item.json `request.text` with a digest, only request-only work items can be edited; qualified ones are refused.",
   "repository": {
     "root": "/home/michael/src/github/sdlc",
     "authority": "local"
@@ -38,7 +38,7 @@
     },
     {
       "name": "request-edit-core",
-      "description": "Add src/core/work-item-new-edit.ts: validate `--work-item` (`^WI-[0-9]{4}$`), `--title` (trimmed, non-empty, single line) and `--request` (non-empty content or a path to a regular file, read verbatim) by reusing or sharing the helpers of src/core/work-item-new.ts; read `.docs/work-items/<id>/work-item-request.md` and check for `work-item.json` in the master tree (not the working tree); rebuild the document; detect a byte-identical result; and commit only that path to master through Git.commitToBranch with the subject `<id>: request(edit): <resulting title>`.",
+      "description": "Add src/core/work-item-new-edit.ts: validate `--work-item` (`^WI-[0-9]{4}$`), `--title` (trimmed, non-empty, single line) and `--request` (non-empty content or a path to a regular file, read verbatim) by reusing or sharing the helpers of src/core/work-item-new.ts; read `.docs/work-items/<id>/work-item-request.md` and check for `work-item.json` in the master tree (not the working tree); rebuild the document in its own format (front matter or legacy heading) and check both the current and the rebuilt document with the request document rule of src/core/work-item-request.ts; detect a byte-identical result; and commit only that path to master through Git.commitToBranch with the subject `<id>: request(edit): <resulting title>`.",
       "reason": "The request asks for title and body rewrites on master, and the notes ask to reuse the WI-0054 master-commit primitive and the `work-item new` input handling."
     },
     {
@@ -182,8 +182,8 @@
       {
         "id": "WI-0051_REQ_004",
         "name": "title-rewrite",
-        "description": "`--title <title>` must replace the first line of the master request with `# <title>` and keep every byte after that line unchanged, computed from master's content rather than the working tree.",
-        "reason": "The request asks to rewrite the title on master.",
+        "description": "`--title <title>` must replace the title of the master request and keep everything else, computed from master's content rather than the working tree: in a front-matter document it replaces the `title` value, quoted where YAML needs it as `work-item new` writes it, and keeps the `priority` value, the key order, the closing `---` line, and every byte of the body; in a legacy heading document it replaces the first line with `# <title>` and keeps every byte after that line.",
+        "reason": "The request asks to rewrite the title on master, and `work-item new` now writes front-matter request documents while legacy heading documents stay valid.",
         "acceptanceCriteria": [
           {
             "id": "WI-0051_REQ_004_AC_001",
@@ -195,15 +195,19 @@
           },
           {
             "id": "WI-0051_REQ_004_AC_003",
-            "description": "A master request whose first line does not match `^#\\s+(.+?)\\s*$` exits 1 with one line naming the request path, and master is unchanged."
+            "description": "A master request whose first line is neither `---` nor matches `^#\\s+(.+?)\\s*$` exits 1 with one line naming the request path, and master is unchanged."
+          },
+          {
+            "id": "WI-0051_REQ_004_AC_004",
+            "description": "For a master request `---\\ntitle: Old title\\npriority: high\\n---\\n\\nBody line\\n`, `--title \"BUG: new # title\"` makes the master request exactly `---\\ntitle: \"BUG: new # title\"\\npriority: high\\n---\\n\\nBody line\\n`, whose `title:` line equals the one `work-item new` writes for that title; for a front-matter document whose `priority` key comes first, the key order and the `priority` value are kept."
           }
         ]
       },
       {
         "id": "WI-0051_REQ_005",
         "name": "request-rewrite",
-        "description": "`--request <request | file path>` must replace everything below the title line, so the master request becomes the existing title line, a blank line, and the new content verbatim; with both options it becomes `# <title>`, a blank line, and the content.",
-        "reason": "The request asks to rewrite the body portion of work-item-request.md on master, in the layout `work-item new` writes.",
+        "description": "`--request <request | file path>` must replace everything below the title: below the closing `---` line of a front-matter document, whose front matter stays byte-identical, or below the heading line of a legacy document. The master request becomes the kept part, a blank line, and the new content verbatim; with both options the title is replaced as in WI-0051_REQ_004 and the body as here.",
+        "reason": "The request asks to rewrite the body portion of work-item-request.md on master, in the layout `work-item new` writes, for both request document formats.",
         "acceptanceCriteria": [
           {
             "id": "WI-0051_REQ_005_AC_001",
@@ -215,7 +219,11 @@
           },
           {
             "id": "WI-0051_REQ_005_AC_003",
-            "description": "`--title` and `--request` together produce one commit whose request is `# <title>\\n\\n<content>`."
+            "description": "`--title` and `--request` together produce one commit whose request is `# <title>\\n\\n<content>` for a legacy request, and the front matter with the new title, a blank line, and the content for a front-matter request."
+          },
+          {
+            "id": "WI-0051_REQ_005_AC_004",
+            "description": "For a master request `---\\ntitle: Kept title\\npriority: low\\n---\\n\\nOld body\\n`, `--request \"New body\"` makes the master request exactly `---\\ntitle: Kept title\\npriority: low\\n---\\n\\nNew body`, with the front matter byte-identical."
           }
         ]
       },
@@ -284,6 +292,22 @@
           {
             "id": "WI-0051_REQ_009_AC_002",
             "description": "`yarn typecheck`, `yarn build`, `npm run test`, schema validation of every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0051 --json` all exit 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0051_REQ_010",
+        "name": "request-document-rules",
+        "description": "The edit must enforce the work-item-request document rule that `work-item list` and `work-item summary` apply (parseRequestDocument in src/core/work-item-request.ts, documented by schemas/work-item-request/v1): it must refuse to edit a master request that breaks the rule, and it must check the document it is about to write against the same rule, and against the intended title, priority, and body, before writing or committing anything.",
+        "reason": "The user requires `work-item new edit` to enforce the rules and schema of work-item-request.md, reusing the existing validator rather than duplicating it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0051_REQ_010_AC_001",
+            "description": "A master request that breaks the rule (an unclosed front-matter block, a front-matter key other than `title` and `priority`, a `priority` outside urgent, high, medium, low, and nit, or an empty `title`) exits 1 with one line naming the request path, for `--title` and for `--request`, and master, the working tree, and the index are unchanged."
+          },
+          {
+            "id": "WI-0051_REQ_010_AC_002",
+            "description": "An edit whose resulting document would break the rule or would not carry the intended title, priority, and body (for example a `--title` containing U+2028 on a legacy heading request, which the title option accepts but which cannot be part of a heading line) exits 1 with one line before any write, and master, the working tree, and the index are unchanged; an empty or multi-line `--title` is refused as in WI-0051_REQ_003_AC_002."
           }
         ]
       }
