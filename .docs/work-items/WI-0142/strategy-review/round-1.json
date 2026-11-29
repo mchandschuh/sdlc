@@ -1,0 +1,56 @@
+{
+  "workItemId": "WI-0142",
+  "round": 1,
+  "commit": "14ab2b0067a9a8cb12187739784de4e61eccf6a6",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0142_REQ_006_AC_002",
+      "problem": "The plan says no existing next test changes, but the existing WI-0064-10000000_TC-DECLARED-EDGES test in tests/work-item-next.test.ts (about lines 334-358) requires the behavior this plan removes. Its row 'only malformed entries' (dependsOn ['not-an-id', 42]) expects exit 0 with WI-0001 selected. Its row 'malformed beside well-formed' (['not-an-id', 'WI-0002']) expects exit 0 with no findings. It also computes `fromDeclared` as `[...new Set(declaredDependencies(record))].filter((id) => statuses.get(id) ...)`, so it relies on `declaredDependencies` returning bare-ID strings. WI-0142_REQ_002_AC_002 and TC-NEXT-UNEVALUABLE-ENTRY require the opposite: WI-0001 is not selected, a finding is reported, and the exit code is 1. The implementation step also changes `declaredDependencies` to return classified entries. Yet several places say the existing tests stay as they are: WI-0142_REQ_006_AC_002 ('`yarn test` (which runs the unchanged WI-0055 dependency and WI-0064 next tests)'), the TC-SCOPE-AND-GATES purpose and the COV-013 rationale, review CRIT-002 ('the only change to an existing test is `dependsOn` excluded from the TC-V4-CONTRACT equality loop'), the implementation summary, and the Decisions line 'Tests: extended, existing titles and markers unchanged'. As planned, the implementer must either break `yarn test` or edit a pinned test that the plan says stays unchanged, and the reviewer would flag that edit as out of scope.",
+      "fix": "Add no test case. In the implementation task steps, name the re-pin of WI-0064-10000000_TC-DECLARED-EDGES, as the plan already does for WI-0085 TC-V4-CONTRACT. Keep its title and its marker. For the rows 'only malformed entries' and 'malformed beside well-formed', expect exit 1, a `findings` entry naming WI-0001 and the malformed entry, and WI-0001 not selected. State what the row 'a string instead of an array' (`dependsOn: 'WI-0002'`) expects, because that value has no entries. Make the test's `fromDeclared` computation fit the new return shape of `declaredDependencies`, or keep a string-returning accessor for it. Then replace 'unchanged WI-0064 next tests' in WI-0142_REQ_006_AC_002 and in the TC-SCOPE-AND-GATES purpose and the COV-013 rationale with 'the WI-0064 next tests, with TC-DECLARED-EDGES re-pinned for malformed entries'. Change review CRIT-002 and the implementation summary to allow both re-pins."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0142-20000000",
+      "problem": "Implementation step 2 says tests/live-work-items-guard.test.ts 'requires the existing WI-0055 and WI-0064 test titles and markers to stay unchanged' and forbids skip and similar markers 'in these files'. The guard names only tests/cli.test.ts and tests/work-item-dependencies.test.ts (`DEPENDENCIES`) and pins only `dependencyCase(...)` WI-0055 titles. It does not cover tests/work-item-next.test.ts or any WI-0064 title.",
+      "fix": "Say that the guard pins the WI-0055 titles and markers in tests/work-item-dependencies.test.ts only, so the implementer is not misled when re-pinning TC-DECLARED-EDGES (SR-1)."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY",
+      "problem": "The plan keeps the next contract at v2, where `skipped[].blockedBy` has `minItems: 1` and `blockedBy[].workItemId` has the bare-ID pattern. The expected outcome checks exit code, selection, workItem and findings, but not `skipped`. An implementation that puts WI-0001 into `skipped` with an empty `blockedBy`, or with the raw global entry as `workItemId`, would pass the case and break the unchanged v2 contract.",
+      "fix": "Add to the expected outcome that `skipped` is empty in both runs. Optionally also assert that the response conforms to sdlc-cli-work-item-next/v2, using the existing NEXT_RESPONSE_SCHEMA check of that file."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED",
+      "problem": "The case wants 'a finding at `$.dependsOn[1]`'. Schema findings from validateDocument name the instance path as `/dependsOn/1 [keyword]`, not `$.dependsOn[1]`; the WI-0055 TC-SCHEMA-REJECTIONS test matches them with `/\\/dependsOn\\/0\\b/`. The parenthesis 'a schema finding naming that location' leaves the format to the implementer, and TC-V3-UNCHANGED has the same wording.",
+      "fix": "In both cases, state the accepted forms: a schema finding that matches `/\\/dependsOn\\/1\\b/` (TC-V3-UNCHANGED: `/0`), or a work-item finding that starts with `$.dependsOn[1]`."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1", "SR-2"],
+    "5": "pass",
+    "6": ["SR-3", "SR-4"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "Whether the schema-validate/Ajv build supports regex backreferences for the selector-names-the-same-work-item rule; the plan allows enforcing it in code instead, so this does not block.",
+    "That a `$ref` by `$id` to https://schemas.handschuh.dev/sdlc/reference/v1 from schemas/work-item/v4 resolves at validation time. Other schemas already $ref other files by $id (for example any-reference/v1), so it is expected to work, but it was not executed.",
+    "The test suite was not run; executability was judged by reading the test helpers and source.",
+    "Human-mode `work-item next` output for the new finding: next.command.ts does not print `report.findings`, as today for discovery findings. AC_002_002 covers only `--json`, so this was not judged."
+  ]
+}
