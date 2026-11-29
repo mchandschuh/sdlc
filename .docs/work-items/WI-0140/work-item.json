@@ -1,0 +1,176 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0140",
+  "status": "planned",
+  "title": "install.mjs commits the .claude/.scratch/ ignore rule to the target repository",
+  "type": "feature",
+  "objective": "Make scripts/install.mjs give the repository it runs in the `.claude/.scratch/` ignore rule that the sdlc repository commits to its own `.gitignore`. When the `.gitignore` committed at HEAD has no line `.claude/.scratch/`, the checkout is on `main` or `master`, and `.gitignore` has no uncommitted changes, the installer appends the rule (creating `.gitignore` when it does not exist) and commits only `.gitignore` on that branch. When the rule is already present it writes and commits nothing, so reruns, and runs in the sdlc repository, are no-ops for this step. Otherwise it refuses and changes nothing; other uncommitted or untracked files are never staged or changed. The JSON report gains a `gitignore` entry stating which of the three happened: committed with the commit, already present, or refused with the reason. launch.mjs keeps adding the rule to `info/exclude` as it does now.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0140-scratch-ignore-rule",
+      "created": false,
+      "rationale": "Isolates the installer's .gitignore step and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nInstalling sdlc into another repository (~/src/github/llm) with `node <sdlc>/scripts/install.mjs --hooks`\nleaves that repository's `.gitignore` without a `.claude/.scratch/` rule. Agents keep scratch files under\n`.claude/.scratch/<ID>/` in every worktree. Only `scripts/launch.mjs` covers it, by appending the rule to\nthe shared `info/exclude`, which is local to one clone and invisible to other clones and tools. The sdlc\nrepository itself commits the rule to its own `.gitignore`; consumer repositories should get the same.\n\n## Required behavior\n\n- When install.mjs runs inside a Git repository whose committed `.gitignore` has no `.claude/.scratch/`\n  rule, it adds the rule (creating `.gitignore` if it does not exist) and commits only `.gitignore` to\n  that repository's primary branch (`main` or `master`).\n- When the rule is already present, nothing is written or committed, so reruns are idempotent.\n- The JSON report states which happened: added and committed (with the commit), already present, or\n  refused (with the reason).\n- It refuses, changing nothing, when the checkout is not on the primary branch or `.gitignore` has\n  uncommitted changes. Other uncommitted or untracked files are never staged or changed.\n- Running install.mjs in the sdlc repository is a no-op for this step, because the rule is present.\n\n## Scope limits\n\n- launch.mjs keeps adding the rule to `info/exclude` as it does now.\n- No other `.gitignore` entries are added; no push.",
+    "sha256": "c9748f929bf834aa2e66493debdbb35d2c29660e174d66baa30dbc190dd1145c"
+  },
+  "scope": [
+    {
+      "name": "installer-commits-scratch-rule",
+      "description": "scripts/install.mjs appends the line `.claude/.scratch/` to `.gitignore`, creating the file when it does not exist, and commits only `.gitignore` on the checked-out `main` or `master` branch when the `.gitignore` committed at HEAD has no such line and `.gitignore` has no uncommitted changes.",
+      "reason": "Request, \"Required behavior\": \"When install.mjs runs inside a Git repository whose committed `.gitignore` has no `.claude/.scratch/` rule, it adds the rule (creating `.gitignore` if it does not exist) and commits only `.gitignore` to that repository's primary branch (`main` or `master`).\""
+    },
+    {
+      "name": "installer-skips-present-rule",
+      "description": "When the `.gitignore` committed at HEAD already has the line `.claude/.scratch/`, the step writes and commits nothing, on any branch, which makes reruns and runs in the sdlc repository no-ops for this step.",
+      "reason": "Request, \"Required behavior\": \"When the rule is already present, nothing is written or committed, so reruns are idempotent.\" and \"Running install.mjs in the sdlc repository is a no-op for this step, because the rule is present.\""
+    },
+    {
+      "name": "installer-refuses-unsafe-checkout",
+      "description": "The step refuses and changes nothing when the checkout is not on `main` or `master`, when `.gitignore` has uncommitted changes, when the branch has no commit yet, or when the commit cannot be made; it never stages or changes any other file.",
+      "reason": "Request, \"Required behavior\": \"It refuses, changing nothing, when the checkout is not on the primary branch or `.gitignore` has uncommitted changes. Other uncommitted or untracked files are never staged or changed.\""
+    },
+    {
+      "name": "installer-report",
+      "description": "The installer's JSON report gains a `gitignore` entry whose `status` is `committed` (with the commit), `present`, or `refused` (with the reason).",
+      "reason": "Request, \"Required behavior\": \"The JSON report states which happened: added and committed (with the commit), already present, or refused (with the reason).\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in a new tests/install-gitignore.test.ts, and fixture setup in the existing test files that run install.mjs where the new step would otherwise change what they observe.",
+      "reason": "Every requirement needs a test; tests/install-agents.test.ts, tests/install-skill.test.ts, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts and tests/precommit-trace-enforcement.test.ts run install.mjs in temporary repositories that have no `.claude/.scratch/` rule."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "launch-unchanged",
+      "description": "Do not change how scripts/launch.mjs adds the rule to the shared `info/exclude`, or the orchestrator library that implements it.",
+      "reason": "Request, \"Scope limits\": \"launch.mjs keeps adding the rule to `info/exclude` as it does now.\"",
+      "forbiddenFileWrites": [
+        "scripts/launch.mjs",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-entries-no-push",
+      "description": "Add no `.gitignore` entry other than `.claude/.scratch/`, do not change the sdlc repository's own `.gitignore`, and never push, tag, or contact a remote from the installer.",
+      "reason": "Request, \"Scope limits\": \"No other `.gitignore` entries are added; no push.\"",
+      "forbiddenFileWrites": [
+        ".gitignore"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "neighbouring-requests",
+      "description": "Do not add installer options, help or argument checking (WI-0148), a repository registry in ~/.sdlc/config.json (WI-0138), or change which hooks are installed, what they run, the CLI, or the schemas.",
+      "reason": "Separate requests; this request asks for the ignore rule only.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "src/",
+        "bin/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its hooks or Git configuration, the user's HOME or configuration, or the network; they use temporary repositories and a temporary HOME. Running the installer in the real sdlc checkout is not a test procedure, because it writes to the real HOME.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0140_REQ_001",
+        "name": "commit-missing-rule",
+        "description": "When the `.gitignore` committed at HEAD has no `.claude/.scratch/` line, the checkout is on `main` or `master`, and `.gitignore` has no uncommitted changes, install.mjs must append the line `.claude/.scratch/` to `.gitignore`, creating the file when it does not exist, commit only `.gitignore` on that branch, never stage or change any other file, and report `gitignore.status` `committed` with the commit.",
+        "reason": "Request, \"Required behavior\": \"When install.mjs runs inside a Git repository whose committed `.gitignore` has no `.claude/.scratch/` rule, it adds the rule (creating `.gitignore` if it does not exist) and commits only `.gitignore` to that repository's primary branch (`main` or `master`).\", \"Other uncommitted or untracked files are never staged or changed.\", and \"The JSON report states which happened: added and committed (with the commit), ...\"; \"Scope limits\": \"No other `.gitignore` entries are added\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0140_REQ_001_AC_001",
+            "description": "In a repository on `main` whose committed `.gitignore` lacks the rule, with another tracked file modified and staged and an untracked file present, install.mjs exits 0 and reports `gitignore.status` `committed` and `gitignore.commit` equal to the new tip of `main`; that commit's parent is the previous tip, it changes only `.gitignore`, and the committed and working-tree `.gitignore` are the previous content followed by one added line `.claude/.scratch/`, with no other line added or removed; the staged file is still staged with its content and is not in the commit, and the untracked file is still untracked with its content."
+          },
+          {
+            "id": "WI-0140_REQ_001_AC_002",
+            "description": "In a repository on `master` that has commits but no `.gitignore`, install.mjs exits 0, reports `gitignore.status` `committed` with the new tip of `master`, and that commit adds `.gitignore` whose only line is `.claude/.scratch/` and changes no other path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0140_REQ_002",
+        "name": "present-rule-is-a-no-op",
+        "description": "When the `.gitignore` committed at HEAD already has a line `.claude/.scratch/`, install.mjs must write and commit nothing for this step, on any branch, and report `gitignore.status` `present`; reruns are idempotent and a run in the sdlc repository, whose `.gitignore` has the rule, is a no-op for this step.",
+        "reason": "Request, \"Required behavior\": \"When the rule is already present, nothing is written or committed, so reruns are idempotent.\", \"Running install.mjs in the sdlc repository is a no-op for this step, because the rule is present.\", and \"The JSON report states which happened: ..., already present, ...\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0140_REQ_002_AC_001",
+            "description": "A second install.mjs run in the repository of WI-0140_REQ_001_AC_001 exits 0 and reports `gitignore.status` `present`; the tip of `main`, the `.gitignore` bytes and `git status --porcelain` are the same as after the first run."
+          },
+          {
+            "id": "WI-0140_REQ_002_AC_002",
+            "description": "In a repository whose committed `.gitignore` is the sdlc repository's own `.gitignore`, checked out on a branch other than `main` or `master` as sdlc worktrees are, install.mjs exits 0 and reports `gitignore.status` `present`; HEAD, every branch, the `.gitignore` bytes and `git status --porcelain` are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0140_REQ_003",
+        "name": "refuse-without-change",
+        "description": "When the rule is absent and the checkout is not on `main` or `master`, or `.gitignore` has uncommitted changes, or the branch has no commit yet, or the commit cannot be made, install.mjs must change nothing for this step, report `gitignore.status` `refused` with a `reason` naming the cause, and still complete its other steps with exit 0.",
+        "reason": "Request, \"Required behavior\": \"It refuses, changing nothing, when the checkout is not on the primary branch or `.gitignore` has uncommitted changes. Other uncommitted or untracked files are never staged or changed.\" and \"The JSON report states which happened: ..., or refused (with the reason).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0140_REQ_003_AC_001",
+            "description": "In a repository checked out on branch `feature` whose committed `.gitignore` lacks the rule, `install.mjs --hooks` exits 0, reports `gitignore.status` `refused` with a `reason` that names `feature`, and installs the hooks; HEAD, every branch, the `.gitignore` bytes and `git status --porcelain` are unchanged."
+          },
+          {
+            "id": "WI-0140_REQ_003_AC_002",
+            "description": "In a repository on `main` whose committed `.gitignore` lacks the rule, once with `.gitignore` modified in the working tree only and once with a modification staged, install.mjs exits 0 and reports `gitignore.status` `refused` with a `reason` that names `.gitignore`; HEAD, the `.gitignore` bytes and `git status --porcelain` are unchanged in both runs."
+          },
+          {
+            "id": "WI-0140_REQ_003_AC_003",
+            "description": "In a repository on `main` whose own pre-commit hook rejects every commit, and in a repository on `master` that has no commit yet, install.mjs exits 0 and reports `gitignore.status` `refused` with a `reason`, and no commit exists that was not there before, and the `.gitignore` bytes (or its absence) and `git status --porcelain` are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0140_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: install.mjs installs the same config, hooks, skill link and agents link with the same report entries, launch.mjs and its `info/exclude` handling do not change, only the owned files change, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the scope limit \"launch.mjs keeps adding the rule to `info/exclude` as it does now.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0140_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only scripts/install.mjs, tests/install-gitignore.test.ts, files among tests/install-agents.test.ts, tests/install-skill.test.ts, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts and tests/precommit-trace-enforcement.test.ts, and paths under .docs/work-items/WI-0140/; in those existing test files the diff removes no test and changes no existing assertion, only fixture setup; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0140 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "priority": "medium",
+  "stepsPath": ".docs/work-items/WI-0140/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "install.mjs gains a step that commits the scratch ignore rule to the repository it runs in, and its JSON report gains a `gitignore` entry. No sdlc CLI command, schema or hook behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
