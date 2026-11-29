@@ -4,7 +4,7 @@ taskUid: WI-0110-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0110-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the sdlc-stability-improver agent change
 objective: Independently review the WI-0110 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -59,7 +59,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -123,4 +123,160 @@ task:
       ref: .docs/work-items/WI-0110/steps/WI-0110-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 144dcc1 (WI-0110-stability-improver-agent, one implementation commit on base e624e59). Decision: accepted, with no high finding. The new definition .claude/agents/sdlc-stability-improver.md reads the event log, the transcripts and the named work items' records and commits. It looks for slowdowns, rework, unneeded work and needs-user occurrences, puts each needs-user occurrence in one of two categories (needed a human operator's input, or caused by the process) and never proposes removing a stop that needs a human. It prefers deterministic remedies, files each one as an sdlc work-item request, and records its review with `stability-reviewed --covered`. The guard role `stability-improver` allows writes only in the temporary directory outside any repository, read-only Git, and `sdlc work-item new` (not `new edit`). classifyRepository lists the start entry only when a coverage record exists, at least `stabilityImproverEvery` (default 5, validated) completed work items are uncovered, and no claim is held. The state commands write `<git-common-dir>/sdlc-orchestrator/stability-improver.json` and refuse invalid input without writing. The reviewer's gate run on 144dcc1 passed: yarn typecheck 0, yarn build 0, yarn test 0 (34 files, 646 tests: 645 passed, 1 pre-existing conditional skip), with all twelve WI-0110 tests passing. work-item validate: valid, 0 findings. work-item trace: 75 rows, 0 gaps, 0 unresolved references. The schema gate passed. Nine mutations were run; eight are caught, and the survivor (M2) is lesser finding FIND-001. There are four lesser findings: one is filed as WI-0175, and three are not pursued (one of those is covered by WI-0141)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The reviewer read the definition in full. Its Evidence section names `<git-common-dir>/sdlc-orchestrator/events.jsonl`, the transcripts under `~/.claude/projects/` (extracted with grep and jq, under the steward's privacy rule), and the work items' records, strategy-review findings and commits (`git log --grep`). It also lists where needs-user stops show: flag and clear events, round limits, stale claims, and the dispatcher's questions. What to look for has one bullet each for slowdowns, rework, unneeded work, and every needs-user occurrence. Needs-user occurrences defines the two categories, the process-caused one naming a process inefficiency or out-of-band processing, and states `You never propose removing a needs-user stop that needs a human operator's input.` Remedies requires a category and a count per issue, a deterministic change (agent guard, Git hook, sdlc command, schema, orchestrator script, dispatch classification) preferred over refining agent definitions, an agent-definition change only when no deterministic change is possible (saying why), one `sdlc work-item new ... --repository-root <sdlc repository>` request per change with the three sections and the observed evidence, a duplicate check first, and no file change of its own. Record the review runs `STATE stability-reviewed --covered <ids>` with the ids of the prompt's `Completed since the last review` line, and only when the review is finished. The five definition tests pin each element separately, and mutation M7 (dropping `out-of-band processing`) fails TC-DEFINITION-NEEDS-USER. FIND-002 records that the duplicate check is a bare `sdlc work-item list` and that the definition does not say how to resolve the sdlc repository path. The criterion's text is met, and WI-0141's every-definition pins cover the gap."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0110-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Code. `stability-improver` is in ROLES. In checkBash, any call that isReadOnlyViolation reports is blocked unless it is `sdlc work-item new` without `edit` as the next word. checkWrite allows a write only when the path is in the temporary directory outside any repository (`!target && isTemporary(path)`), and blocks every other write by an explicit rule placed before the per-role branches. The other roles' branches are unchanged in the diff: one line was added to checkWrite and one block to checkBash. Tests. TC-GUARD-BOUNDARY covers the allowed and blocked calls of WI-0110_REQ_005_AC_003. The universal-rule and rebase tests gain the role as pinned-list entries. Probes. The reviewer ran the guard on the commands the definition prescribes (EVID-004). `sdlc work-item new ... --repository-root <sdlc>` and the full `node \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs\" stability-reviewed --covered ...` line are allowed. `git -C <sdlc> commit` is blocked. A Write under a linked worktree's `.claude/.scratch/<ID>/` is blocked at HEAD, although the implementer role is allowed there. Mutation M1 (allowing `new edit`) fails TC-GUARD-BOUNDARY. Mutation M2 (removing the explicit checkWrite line) survives, because every path the test names is still blocked by the fall-through rules. Only the worktree scratch path changes outcome, which is FIND-001."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0110-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Code. The classify block reads readStabilityCoverage(root). It counts the completed work items, which are complete on the primary branch, that are not in `covered`, and pushes `{ workItemId: 'stability-improver', stage: 'stability-improver', agent: 'sdlc-stability-improver', prompt }` when a record exists, the count is at least config.stabilityImproverEvery, and claimOf has no `stability-improver`. The prompt lines are Repository, Primary branch, Stage and `Completed since the last review`. The steward block above it is unchanged, and no role cap applies. DEFAULT_CONFIG.stabilityImproverEvery is 5 and is in validateConfig's interval loop. The reviewer showed that a configured value reaches the classification through loadConfig: a fixture whose effective config.json holds `{\"stabilityImproverEvery\": 2}` gives `STATE config --key stabilityImproverEvery` = 2, and `{}` gives 5 (EVID-005). launch.mjs builds that file from mergeConfig(loadFileConfig(), overrides) and validates it. stability-baseline writes `{ reviewedAt: null, covered: sorted completed }` only when the file is absent. Otherwise it prints created false and writes nothing. stability-reviewed validates every --covered entry and requires an existing record before it writes, then deduplicates and sorts the ids and sets reviewedAt. claim and release accept PSEUDO_WORK_ITEMS. TC-LAUNCH-WIRING was confirmed in the diff: AGENTS ends with `'sdlc-steward', 'sdlc-stability-improver'`, and `stability-baseline --repository <root>` runs right after steward-baseline and after the effective config.json is written, with a warning on failure and a note when created. The Agent(...) list of sdlc-claude-entry.md names sdlc-stability-improver. The six cadence tests pass. Mutations M3 (> instead of >=), M4 (claim ignored), M5 (baseline overwrites), M6 (partial accept of a mixed --covered), M8 (prompt lists all completed) and M9 (no record counts as due) are each caught (EVID-003)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0110-30000000_FIND-003"
+          - "#finding/WI-0110-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff master...HEAD` (three-dot, against base e624e59) is empty for .claude/agents/sdlc-steward.md, .docs/process-reviews, .claude/sdlc-orchestrator.json, src, schemas, .claude/scripts/sdlc-status.mjs and .claude/scripts/sdlc-dispatch-watch.mjs. stewardEvery, the steward start rule, STEWARD_PATHS and the steward lock are untouched, and no lock or launch option was added (VALUE_OPTIONS is unchanged). All thirteen changed paths are inside the implementation ownedPaths or are the WI-0110 task records. The strategy record changes only its status and the added test case, as the implementer process allows. SKILL.md section 7 lists the stability improver among the linked agent definitions. current-statuses.md adds the agent row, the `stability-improver` stage (with its coverage record, threshold, baseline and claim), the request-only note that the agent files requests, and the start-list inputs."
+        evidenceRefs:
+          - EVID-001
+          - EVID-006
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "Each of the twelve executable WI-0110 cases has exactly one testImplementations entry and one `SDLC-TEST-CASE` marker directly above an `it` whose title begins with the id, at the recorded path and selector (tests/agent-definitions.test.ts:380, 396, 413, 425, 442, 669; tests/claude-entry-dispatch.test.ts:2281, 2307, 2326, 2347, 2370, 2385). work-item trace reports 0 gaps. The EXPECTED_AGENTS entry and the two role-list entries are pinned-list additions without markers. The only removed test lines are those two role lists, each replaced by the same list plus `stability-improver`, so no other assertion changed. TC-REVIEWED-NO-RECORD, added during implementation, is justified: without it a review recorded without a baseline would make the whole history uncovered. It is in scope (REQ_002_AC_004 and AC_005) and in COV-002 and the minimum set. Its fail-without-change proof is the implementer's revert C, since on master the command does not exist. The cadence tests use mkdtemp repositories that carry their own effective config.json. Every classification gets an explicit configuration from DEFAULT_CONFIG, and state commands run with --repository <fixture>, GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1. The implementer's fail-without-change logs show all eleven planned tests failing on master's production files (14 failed, 77 passed), and reverts A to D are each caught. TC-LAUNCH-WIRING (inspection) and TC-QUALITY-GATES (operational) have verification entries EXEC-003 and EXEC-004, which the reviewer reproduced. The gates pass (EVID-002)."
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+          - EVID-006
+        findingRefs: []
+    findings:
+      - id: WI-0110-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. TC-GUARD-BOUNDARY does not pin the explicit write rule `if (role === 'stability-improver') return ...` in checkWrite. With that line removed (mutation M2), all twelve WI-0110 tests still pass, because every path the test writes is still blocked by the fall-through rules (the main-checkout rule, or `unknown role`). The line decides the outcome only for a file under a linked worktree's `.claude/.scratch/<ID>/`: blocked at HEAD, allowed under M2 (EVID-004). The code at HEAD meets WI-0110_REQ_005_AC_003, and every path the criterion names is blocked. The untested path is a Git-ignored scratch file that is removed with its worktree, so the risk of leaving it is low. The value of a separate work item for one extra assertion is lower than the cost of planning it. The next work item that edits the stability-improver guard tests can add it."
+        requestedChange: None in this work item. Optionally, a later work item that edits tests/agent-definitions.test.ts adds a blocked Write under <worktree>/.claude/.scratch/<ID>/ to TC-GUARD-BOUNDARY.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0110-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued, because WI-0141 covers it. The Remedies section files with `sdlc work-item new ... --repository-root <sdlc repository>` but does not say how to resolve the sdlc repository path. It runs its duplicate check as a bare `sdlc work-item list`, which, run from a consumer repository, searches that repository's list. The implementer, integrator and steward definitions on master have the same gap. WI-0141 (active, 'Agents in any repository file sdlc defects and missing features in the sdlc repository') resolves `SDLC_REPO` through the ~/.claude/agents symlink and uses the `(cd \"$SDLC_REPO\" && ...)` form. Its strategy pins TC-NO-BARE-SDLC-FILING and the `sdlc work-item list` check over every definition under .claude/agents/, so whichever of WI-0110 and WI-0141 reaches master second must convert this definition. WI-0110_REQ_005_AC_002 asks only that requests be filed in the sdlc repository after a duplicate check, which the definition directs."
+        requestedChange: None in this work item; WI-0141 or its rebase onto WI-0110 brings this definition to the SDLC_REPO form.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-stability-improver.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0110-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; filed as WI-0175. `flag` and `clear` of the state script call workItem(options) without the pseudo allowance, so `flag --work-item stability-improver` (like `flag --work-item steward` on master) exits 1 with `is not a work-item identifier`, as the reviewer reproduced. Rule 4 of the dispatcher (flag an agent that failed a precondition twice) therefore cannot stop a non-item agent, and the classification starts it again whenever it is due and unclaimed. WI-0110 extends the steward's existing pattern to the stability improver and does not introduce the gap. The risk is repeated agent runs without a question to the user, so a request was filed."
+        requestedChange: None in this work item; WI-0175 (request-only, priority low) asks for a deterministic stop for non-item agents.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0110-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. .claude/scripts/sdlc-status.mjs has the special case `claim.workItemId === 'steward'`, which gives the title `process review` and sorts the claim last. A `stability-improver` claim therefore shows an empty title and sorts among the work-item ids. This is cosmetic: the Agent and Stage columns identify the run. The non-goals of WI-0110 forbid changing sdlc-status.mjs. A separate work item is not worth its planning cost; FIND-003's work item, WI-0175, touches the same non-item handling and can align it."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-status.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0110-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 144dcc1 (13 files, 701 insertions, 27 deletions), the full new definition, the changed guard functions with isReadOnlyViolation and sdlcAction, the classify block with its claim handling and stale-claim attention, loadConfig and mergeConfig, the two new state commands with workItem and PSEUDO_WORK_ITEMS, the flag and event commands, the launch.mjs configuration and baseline sequence, sdlc-claude-entry.md, and the twelve new tests with their helpers (cadenceFixture, cadenceStart, state, pinRoundLimits). The reviewer also compared the definition with WI-0141's strategy on master and with how the steward, reviewer and implementer definitions file requests."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Reviewer gate run at 144dcc1 in the WI-0110 worktree: yarn typecheck exit 0 (.claude/.scratch/WI-0110/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=json` exit 0: 34 files, 646 tests, 645 passed, 0 failed, 1 skipped (the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), success true. All twelve WI-0110 tests passed (reviewer-suite.json, reviewer-suite.txt)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Mutation spot checks on a `git archive HEAD` copy outside the worktree (git-initialized, node_modules symlinked), running `vitest -t WI-0110` on both test files. Baseline: 12 passed. M1 (allow `new edit`): TC-GUARD-BOUNDARY fails. M2 (explicit checkWrite rule removed): 12 passed, so it survives (FIND-001). M3 (> instead of >=): four cadence tests fail. M4 (claim ignored): TC-REVIEWED-AND-CLAIMED fails. M5 (baseline overwrites): TC-BASELINE fails. M6 (valid ids of a mixed --covered kept): TC-REVIEWED-REJECTS fails. M7 (definition without `out-of-band processing`): TC-DEFINITION-NEEDS-USER fails. M8 (prompt lists all completed): two tests fail. M9 (no record counts every completed id): TC-BASELINE fails. Summary in .claude/.scratch/WI-0110/reviewer-mutations.txt. The implementer's logs implementer-fail-without-change.txt (14 failed, 77 passed; all eleven planned tests fail on master's production files) and implementer-revert-A to D (4, 1, 1 and 1 failed) were read and agree with the implementation result."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        claim: "Guard probes run with stdin JSON against the HEAD guard, and against the M2 copy where noted (.claude/.scratch/WI-0110/reviewer-guard-probes.txt). Results for role stability-improver: a Write under <linked worktree>/.claude/.scratch/WI-0001/ exits 2 at HEAD and 0 under M2; the same path for the implementer role exits 0; a worktree README.md under M2 exits 2 (`unknown role`); `sdlc work-item new --title t --request /tmp/r.md --repository-root <sdlc>` exits 0; the full STATE `stability-reviewed --covered WI-0001,WI-0002` line exits 0; `git -C <sdlc> commit -m x` exits 2; `grep ... ~/.claude/projects/...` exits 0."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .claude/scripts/sdlc-orchestrator-state.mjs
+        claim: "In a temporary repository under .claude/.scratch/WI-0110/reviewer-config-fixture, an effective config.json of `{\"stabilityImproverEvery\": 2}` gives `sdlc-orchestrator-state.mjs config --key stabilityImproverEvery` = 2, and `{}` gives 5. `flag --work-item stability-improver --by x --reason y` and `flag --work-item steward ...` each exit 1 with `is not a work-item identifier`."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: command
+        ref: .docs/work-items/WI-0110/steps/WI-0110-20000000-implementation.yaml
+        claim: "TC-QUALITY-GATES and TC-LAUNCH-WIRING reproduced. `STATE gates` prints yarn typecheck, yarn build and yarn test, and each exits 0 (EVID-002). `git diff master...HEAD --stat` for the steward definition, .docs/process-reviews, .claude/sdlc-orchestrator.json, src, schemas, sdlc-status.mjs and sdlc-dispatch-watch.mjs is empty. The only removed lines in the test diff are the two role lists. `work-item validate --work-item WI-0110 --json` exits 0, valid, 0 findings, 0 pending (reviewer-validate.json). `work-item trace --work-item WI-0110 --json` exits 0, valid, 75 rows, 0 gaps, 0 unresolved (reviewer-trace.json). The schema gate (`schema-validate --root schemas` over every *.schema.json, with HOME pointed at a missing directory and SDLC_CONFIG unset) exits 0 (reviewer-schema-validate.txt). launch.mjs lines 42 and 243 to 245 match EXEC-003. `work-item merge-check` is not registered in this build (`sdlc work-item --help`), so there is no merge-check result."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The branch is 53 commits behind master. Master changed seven files this branch also changes since base e624e59: sdlc-dispatch-preview.mjs, sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, SKILL.md, scripts/launch.mjs, and both test files. Among those changes is WI-0147, which moved consumer steward state. This review and its gate run cover 144dcc1 only. The integrator's rebase must be followed by a re-review of those files."
+      - "No live stability-improver run was observed. The definition is verified as text and the guard through probes; neither proves what a session finds, classifies or files."
+      - "scripts/launch.mjs was not run end to end (it starts Claude Code). TC-LAUNCH-WIRING is verified by inspection, and stability-baseline by the cadence tests."
+      - "The guard analyses only git and sdlc calls; shell writes such as redirections or cp are not analysed, as for every role."
+      - "The per-mutation vitest output stayed in the session scratchpad outside the worktree; the summary is .claude/.scratch/WI-0110/reviewer-mutations.txt."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish, and it does not judge what a real stability-improver run would find; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0110-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:05:00Z
+      finishedAt: 2026-11-29T18:40:00Z
