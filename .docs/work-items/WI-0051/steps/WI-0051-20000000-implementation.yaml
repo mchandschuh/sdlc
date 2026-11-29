@@ -82,7 +82,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -149,6 +149,7 @@ task:
           - WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
           - WI-0051-10000000#test-case/WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL
           - WI-0051-10000000#test-case/WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION
+          - WI-0051-10000000#test-case/WI-0051-10000000_TC-REMAINING-COMMANDS-LIST
       - id: WI-0051-20000000_OBJ-002
         statement: The edit accepts only a well-formed `--work-item` naming a request-only work item on master and at least one valid `--title` or `--request`, and rejects everything else without mutation.
         inputRefs:
@@ -225,7 +226,7 @@ task:
       - Document `work-item new edit` in the SKILL.md command table and section 3.1.
       - "Implement every WI-0051 test case in tests/work-item-new-edit.test.ts with temporary-repository fixtures modeled on tests/work-item-new.test.ts and an `// SDLC-TEST-CASE: <canonical id>` marker copying each canonical test-case identifier, then run the gates."
   result:
-    status: partial
+    status: implemented
     implementation:
       summary: "`sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]` is a nested subcommand of `work-item new` that rewrites the title line, the body, or both of a request-only work item's request. It reads the request and the qualification check from master's tree, commits a changing edit to master as one commit of the request path through Git.commitToBranch with the subject `<id>: request(edit): <resulting title>`, commits nothing for a byte-identical result, restores a non-master checkout exactly, refuses local request changes on a master checkout, and reports the result in the new cli-work-item-new-edit/v1 schema. tests/work-item-new-edit.test.ts implements every WI-0051 test case against temporary repositories."
       changes:
@@ -314,6 +315,11 @@ task:
           summary: "Requirement amendment in .docs/work-items/WI-0051/work-item.json (user decision, outside this task's ownedPaths): the objective and the request-edit-core scope name both request formats and the rule check; REQ_004 and REQ_005 cover front-matter title and body edits; REQ_004_AC_003 refuses a first line that is neither `---` nor a heading; REQ_005_AC_003 covers both formats; added REQ_004_AC_004, REQ_005_AC_004, and REQ_010 (request-document-rules) with AC_001 (refuse a master request that breaks the rule) and AC_002 (check the document to be written). request.text and request.sha256 are unchanged. The strategy mirrors these in its inputs, requirements, OBJ-003, COV-003, and a new COV-005, adds FIX-FRONT-MATTER-REPO and the four cases, and points TC-MALFORMED-REQUEST-DOCUMENT's limitation at parseRequestDocument. SKILL.md's table row and section 3.1 describe both formats and the rule enforcement, and no longer state the legacy-only limitation. The response schema's `fields` descriptions no longer say `first-line heading`."
           objectiveRefs: [WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
           paths: [.docs/work-items/WI-0051/work-item.json, .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml, SKILL.md, schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json]
+        - id: WI-0051-20000000_CHANGE-018
+          type: test-code
+          summary: "Scope extension 22fb265: in tests/collection-list-removal.test.ts, WI-0050's TC-COMMAND-REGRESSION pinned list gained `cli/commands/work-item/new-edit.command.ts` before `cli/commands/work-item/new.command.ts` (24 files). The shared test carries a WI-0051 marker stacked above WI-0050's marker, and its title is WI-0050's title followed by ` WI-0051-10000000_TC-REMAINING-COMMANDS-LIST including the new-edit module`, so WI-0050's title stays a contiguous prefix. Strategy case WI-0051-10000000_TC-REMAINING-COMMANDS-LIST was added during implementation (required, executable, COV-001, minimumRequiredTestCaseRefs). The rest of the test body is unchanged."
+          objectiveRefs: [WI-0051-20000000_OBJ-001]
+          paths: [tests/collection-list-removal.test.ts, .docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml]
       testImplementations:
         - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
           path: tests/work-item-new-edit.test.ts
@@ -427,8 +433,12 @@ task:
           path: tests/work-item-new-edit.test.ts
           selector: "WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID refuses an edit whose result would break the request document rule"
           traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID"
+        - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-REMAINING-COMMANDS-LIST
+          path: tests/collection-list-removal.test.ts
+          selector: "WI-0050-10000000_TC-COMMAND-REGRESSION keeps every remaining command discoverable and working WI-0051-10000000_TC-REMAINING-COMMANDS-LIST including the new-edit module"
+          traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-REMAINING-COMMANDS-LIST"
     verification:
-      status: partial
+      status: passed
       objectiveRefs: [WI-0051-20000000_OBJ-001, WI-0051-20000000_OBJ-002, WI-0051-20000000_OBJ-003, WI-0051-20000000_OBJ-004]
       tests:
         - id: WI-0051-20000000_EXEC-001
@@ -523,17 +533,26 @@ task:
           command: "npx vitest run tests/work-item-new-edit.test.ts --exclude '.claude/**'"
           status: passed
           result: "Fail-without-change check passed: with the pre-amendment edit core 4 of 27 tests failed, exactly the four new cases (.claude/.scratch/WI-0051/implementer-fm-without-change.txt). TC-FRONT-MATTER-TITLE-REWRITE and TC-FRONT-MATTER-REQUEST-REWRITE exited 1 because the heading check refused the front-matter requests; TC-INVALID-REQUEST-DOCUMENT-REFUSED got `Request has no \"# <title>\" heading ...` instead of the `Invalid work-item request document on master:` line (the old code also refused these documents, so only the message proves the new rule check); TC-EDITED-DOCUMENT-INVALID exited 0 because the U+2028 title was committed. With CHANGE-015 all 27 passed. `--exclude '.claude/**'` keeps a reviewer's clone under .claude/.scratch/WI-0051/reviewer-r3-clone out of the run."
+        - id: WI-0051-20000000_EXEC-010
+          type: unit
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-REMAINING-COMMANDS-LIST
+          target: The shared WI-0050/WI-0051 test in tests/collection-list-removal.test.ts, with and without the new-edit command module
+          command: "npx vitest run tests/collection-list-removal.test.ts --exclude '.claude/**' -t 'TC-REMAINING-COMMANDS-LIST'; the same with src/cli/commands/work-item/new-edit.command.ts moved out of the tree and restored afterwards; and once more with WI-0050's full test title as the selector"
+          status: passed
+          result: "Fail-without-change check passed. Before the list entry was added, the test failed with `expected [ …(24) ] to deeply equal [ …(23) ]` (implementer-fm-test-own.txt). With the entry, the run selects exactly the shared test (1 passed, 12 skipped) and it passes; with the module moved out it fails with `expected [ …(23) ] to deeply equal [ …(24) ]` (implementer-remaining-list-without-module.txt); WI-0050's full title still selects the test as a prefix (1 passed, 12 skipped)."
         - id: WI-0051-20000000_EXEC-005
           type: operational
           testCaseRefs:
             - WI-0051-10000000#test-case/WI-0051-10000000_TC-QUALITY-GATES
-          target: Repository gates in the WI-0051 worktree after the final source edit of the front-matter amendment (branch rebased onto master 31c9688)
-          command: "yarn typecheck; yarn build; yarn test; npx vitest run --exclude '.claude/**'; HOME=$PWD/.schema-validate-home env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0051 --json"
-          status: failed
-          result: "yarn typecheck exit 0; yarn build exit 0; schema-validate exit 0 with 74 PASS and 0 FAIL; work-item validate exit 0. The suite on this worktree's own tests (`npx vitest run --exclude '.claude/**'`) exits 1: 34 files, 579 passed, 2 failed, 1 skipped. (1) tests/collection-list-removal.test.ts `WI-0050-10000000_TC-COMMAND-REGRESSION` pins the exact list of command modules that master's WI-0050 left, which lacks cli/commands/work-item/new-edit.command.ts; the file is outside this task's ownedPaths, so it needs a scope extension (one added list entry and a WI-0051 marker). (2) tests/git-config-isolation.test.ts `WI-0068-10000000_TC-HOSTILE-GUARD` fails because its child vitest run also collects the reviewer clone under .claude/.scratch/WI-0051/reviewer-r3-clone (5 extra test files), not because of this change. Plain `yarn test` collects that clone as well (67 files: 5 failed, 1153 passed, 2 skipped; the extra failures are the live-work-item guard tests run from the clone). Outputs: .claude/.scratch/WI-0051/implementer-fm-*.txt. Earlier: rework round 3 at caac4f7 passed every gate (33 files, 577 passed, 1 skipped)."
+          target: Repository gates in the WI-0051 worktree after the final source edit (the scope-extension list entry), branch on master 31c9688
+          command: "yarn typecheck; yarn build; npx vitest run --exclude '.claude/**'; in a copy of the tracked files outside the reviewer clone (git ls-files piped to tar into .claude/.scratch/WI-0051/implementer-clean-copy, node_modules linked, removed afterwards): npx vitest run tests/git-config-isolation.test.ts; HOME=$PWD/.schema-validate-home env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0051 --json; also plain yarn test"
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; schema-validate exit 0 with 74 PASS and 0 FAIL; work-item validate exit 0. The suite on this worktree's own test files (`npx vitest run --exclude '.claude/**'`) has 34 files, 580 passed, 1 failed, 1 skipped (582 tests). The one failure, tests/git-config-isolation.test.ts `WI-0068-10000000_TC-HOSTILE-GUARD`, is caused by a stale reviewer clone at .claude/.scratch/WI-0051/reviewer-r3-clone: the test's child vitest run also collects 5 test files from that clone, which `--exclude` does not reach. The same file in a copy of the tracked files without the clone exits 0 (3 passed; implementer-final-hostile-guard-clean-copy.txt). Plain `yarn test` also collects the clone and exits 1: 67 files, 1153 passed, 5 failed, 2 skipped; the failures are this hostile-guard test plus four tests run from the clone's own files (its live-work-item guard and git.test.ts). Every failure is attributable to the clone, which is not this work item's and was left in place as instructed. Outputs: .claude/.scratch/WI-0051/implementer-final-*.txt. Earlier: rework round 3 at caac4f7 passed every gate (33 files, 577 passed, 1 skipped)."
     limitations:
       - "Superseded by the requirement amendment (CHANGE-015 to CHANGE-017): `work-item new edit` now edits front-matter and legacy requests. Front matter is rewritten through the yaml document model, which keeps the priority value, the key order, and comments but may reprint the formatting of the other entry."
-      - "Open: tests/collection-list-removal.test.ts (WI-0050, outside ownedPaths) pins the command-module list without new-edit.command.ts, so the full suite fails until that path is granted and the entry is added. The task is left `active` for that reason."
+      - "Resolved by scope extension 22fb265 and CHANGE-018: tests/collection-list-removal.test.ts pins the command-module list with new-edit.command.ts."
+      - "Plain `yarn test` and WI-0068's hostile-guard test fail in this worktree only because of the stale reviewer clone under .claude/.scratch/WI-0051/reviewer-r3-clone, which vitest collects; the clone was not created by this task and was not removed. Without it the suite is green (EXEC-005)."
       - "TC-QUALITY-GATES was defined with executionMode executable although it is a gate run; its executionMode was corrected to operational (see CHANGE-009) for the reviewer to confirm, and it is proven by EXEC-005 rather than by a marked test."
       - "The work item planned to move work-item new's --title check from yargs demandOption into its handler. That would change `work-item new`'s missing-title message, which tests/cli-parse-failure.test.ts (WI-0058, outside ownedPaths) pins as `Missing required argument: title`, so --title is kept demanded but declared `global: false`, which stops the nested edit from inheriting the demand."
       - "The planned parse-failure guard already exists (WI-0058 invokeHandler); no new guard was added."

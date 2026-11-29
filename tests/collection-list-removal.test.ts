@@ -799,8 +799,9 @@ describe('replacement reads', () => {
 });
 
 describe('remaining commands', () => {
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-REMAINING-COMMANDS-LIST
   // SDLC-TEST-CASE: WI-0050-10000000_TC-COMMAND-REGRESSION
-  it('WI-0050-10000000_TC-COMMAND-REGRESSION keeps every remaining command discoverable and working', async () => {
+  it('WI-0050-10000000_TC-COMMAND-REGRESSION keeps every remaining command discoverable and working WI-0051-10000000_TC-REMAINING-COMMANDS-LIST including the new-edit module', async () => {
     const files = await enumerateCommandFiles(mainModuleUrl);
     // The list on master minus the two collection-list command files.
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
@@ -821,6 +822,7 @@ describe('remaining commands', () => {
       'cli/commands/work-item/data.command.ts',
       'cli/commands/work-item/dispatch.command.ts',
       'cli/commands/work-item/list.command.ts',
+      'cli/commands/work-item/new-edit.command.ts',
       'cli/commands/work-item/new.command.ts',
       'cli/commands/work-item/next.command.ts',
       'cli/commands/work-item/start.command.ts',
