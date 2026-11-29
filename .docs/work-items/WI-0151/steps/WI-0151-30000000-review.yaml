@@ -4,7 +4,7 @@ taskUid: WI-0151-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0151-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review resolving other repositories' dependsOn entries
 objective: Independently review the WI-0151 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -108,4 +108,132 @@ task:
         ref: .docs/work-items/WI-0151/steps/WI-0151-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip beb27f3 (WI-0151-foreign-depends-on, base e419aa9; one implementation commit). The decision is accepted: no high finding. src/core/foreign-work-items.ts (ForeignWorkItemReader) takes the first registry entry, in order, whose path is an existing directory and whose repositoryIdentifier equals the percent-decoded repository ID, selects refs/heads/master, otherwise refs/heads/main, and reads .docs/work-items/<WI>/ from that branch with `git ls-tree` and `git cat-file blob` only, with repository-locating Git variables removed; every Git failure maps to a result. src/core/work-item-dependencies.ts resolves a root foreign entry to a resolved target (record), an unresolved target naming the repository ID and work-item ID (missing, request-only, unreadable) or the WI-0142 pending reference (unavailable); the traversal is keyed on (repository ID, work-item ID), classifies a record's entries with the repository that holds it, resolves entries naming the validated repository through the unchanged working-tree resolver, reports a deeper failed foreign node once, neither follows nor reports unavailable nodes, and writes cycle paths bare when local, otherwise fully qualified. validateWorkItem takes an optional fifth argument; only `work-item validate` passes context.config?.repositories (grep: work-item start and task validate pass none), so validation never reads the configuration itself. ref resolve, resolveReference, repositoryIdentifier, work-item next and dispatch, the configuration reader, schemas, fixtures and agent definitions are untouched. Gates rerun by the reviewer on beb27f3: yarn typecheck 0, yarn build 0, vitest with JSON results exit 0 (37 files, 704 tests: 703 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all eight WI-0151, eleven WI-0055, eleven WI-0142, one WI-0072 and four WI-0085 tests of tests/work-item-dependencies.test.ts passed); schema gate 0 (75 PASS, 0 FAIL); work-item validate WI-0151 valid, 0 findings; work-item trace valid, 10 rows, 0 gaps, 0 unresolved. The fail-without-change proof reproduces (base src and SKILL.md with the branch tests: 6 failed, FOREIGN-UNAVAILABLE and REF-RESOLVE-UNCHANGED pass as the guards they are), and four source mutations are each caught. Three lesser findings: the linked-worktree hook limitation (already filed as WI-0185), a lazy-fetch path in partial clones (filed as WI-0186), and an untested unreadable branch (not pursued)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code, not only in the tests. The reader reads refs/heads/master, otherwise refs/heads/main, of the first existing registered checkout whose repositoryIdentifier equals the decoded ID, through ls-tree and cat-file on that ref (never the working tree or index), and runs no fetch, pull, ls-remote or clone. Unavailable (not registered, checkout missing, no primary branch) stays pending with a reason naming repository ID and work-item ID; missing, request-only and unreadable are unresolved target references, which make the report invalid. The traversal keys nodes on identity, caches each record once (records map plus the reader's own cache), classifies a foreign record's entries with its own repository ID so a bare ID names that repository, and qualifies cycle nodes when any node is outside the validated repository. Tests: FOREIGN-RESOLVED (CLI, main branch only, checkout on a branch lacking the record, lowercase percent-encoding), FOREIGN-MISSING (no branch, request-only, working tree only, side branch only), FOREIGN-UNAVAILABLE (four configurations, exit 0), FOREIGN-BARE-ID, CROSS-REPOSITORY-CYCLE (exact paths) and FOREIGN-TRAVERSAL-ONCE all pass, and mutants M1 to M4 are each caught."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0151-30000000_FIND-001"
+          - "#finding/WI-0151-30000000_FIND-002"
+          - "#finding/WI-0151-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only SKILL.md, src/cli/commands/work-item/validate.command.ts, src/core/foreign-work-items.ts, src/core/work-item-dependencies.ts, src/core/work-item-validation.ts, tests/work-item-dependencies.test.ts and two WI-0151 step records; no forbiddenFileWrites path is touched. The exports work-item-next.ts imports (classifyDependency, declaredDependencies, invalidDependencyReason, DeclaredDependency) are unchanged and the next and dispatch tests pass. Current-repository entries still go through resolveReference on the working tree, and every WI-0055 and WI-0142 test passes with title, marker and assertions unchanged; nothing was re-pinned. REF-RESOLVE-UNCHANGED shows identical ref resolve output with and without a registry. SKILL.md section 5 states each point of WI-0151_REQ_005_AC_001, and TC-SKILL-GUIDANCE checks each."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Each of the eight executable test cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker, directly above the `it(` whose title starts with its id, at the recorded path and selector (work-item trace: 10 rows, 0 gaps). No other test in the file was added or changed outside the new describe block. TC-SCOPE-AND-GATES is operational, with verification entry WI-0151-20000000_EXEC-002, which the reviewer reproduced: diff scope, no network command in the added lines, and the five gate commands exit 0. The recorded pre-change run reproduces exactly (6 failed, 2 passed). All nine minimum required cases pass; no test case was added during implementation."
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0151-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; already filed as WI-0185, not refiled. repositoryIdentifier (src/core/global-reference.ts, a forbidden path for this work item) inherits GIT_DIR, which Git exports to a linked worktree's pre-commit hook, so inside that hook a registered checkout is identified with the validated repository's configuration. The reviewer judged it lesser rather than a regression: when the validated repository has an origin, every registered checkout gets that origin's ID, which never equals a foreign ID, so the entry stays pending, the state WI-0142 already gave and the request names as safe; the same command outside the hook resolves it, and the CLI criteria are met. Only when the validated repository has no origin can a checkout be identified as local/<its directory name>, which can match a foreign entry naming a different origin-less repository with the same directory name; that relies on the request's own caveat that local/<basename> identities are ambiguous, and WI-0185 removes it. The implementation documents the limitation in SKILL.md and its result."
+        requestedChange: None in this work item; WI-0185 fixes repositoryIdentifier.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/global-reference.ts
+          - src/core/foreign-work-items.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-006
+      - id: WI-0151-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0186 (low). The reader runs only ls-tree, cat-file and rev-parse, but in a registered checkout that is a partial clone, Git fetches a missing tree or blob from the promisor remote on demand, which the no-network non-goal intends to exclude; gitEnvironment() does not set GIT_NO_LAZY_FETCH. Found by reading the code and not reproduced. It is not high: the commands the work item adds run no network command, the acceptance criteria are met, and registered checkouts are normally full clones. The fix is one environment variable plus a partial-clone test."
+        requestedChange: None in this work item; WI-0186 disables lazy fetching in the reader.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/foreign-work-items.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0151-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: Priority lesser; not pursued. The `unreadable` result (work-item.json on the primary branch is not valid JSON, or ls-tree or cat-file fails) has no test, and FOREIGN-UNAVAILABLE does not check which unavailability reason (not-registered, checkout-missing, no-primary-branch) each configuration reached, only that each is pending with the repository and work-item IDs, which is what WI-0151_REQ_002_AC_001 requires. The unreadable branch maps to the same unresolved target as missing, which FOREIGN-MISSING proves, so a separate work item would add little.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/work-item-dependencies.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0151-20000000#result/implementation
+        claim: "The reviewer read the complete `git diff master...HEAD` (8 files) and the changed code: the reader, the traversal, the wiring, SKILL.md and the tests; the callers of validateWorkItem were checked with grep."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0151/reviewer-suite.json
+        claim: "Full suite with JSON results on beb27f3: exit 0, 37 files, 704 tests, 703 passed, 0 failed, 1 skipped (pre-existing conditional live-data guard); the eight WI-0151 tests passed. Logs: reviewer-suite.log, reviewer-typecheck.log, reviewer-build.log in the same directory."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0151/reviewer-trace.json
+        claim: work-item trace valid, 10 rows, 0 gaps, 0 unresolved; work-item validate WI-0151 valid with 0 findings (reviewer-validate.json); schema gate exit 0 with 75 PASS and 0 FAIL (reviewer-schema.log); diff scope and the added-line network check reproduced.
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0151/reviewer-prechange-run.txt
+        claim: "In a git-archive copy outside the worktree, the base e419aa9 src/ and SKILL.md with the branch test file: 6 of the 8 WI-0151 tests fail and FOREIGN-UNAVAILABLE and REF-RESOLVE-UNCHANGED pass, matching the recorded fail-without-change proof."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: test
+        ref: .claude/.scratch/WI-0151/reviewer-mutations.txt
+        claim: "Four mutations of the branch source are each caught: foreign entries classified with the validated repository (BARE-ID, CROSS-REPOSITORY-CYCLE fail), HEAD read instead of the primary branch (FOREIGN-RESOLVED fails), unavailable reported as unresolved target (FOREIGN-UNAVAILABLE fails), cycle nodes always bare (CROSS-REPOSITORY-CYCLE fails)."
+        tier: unit
+        source: agent
+      - id: EVID-006
+        kind: other
+        ref: .claude/.scratch/WI-0151/implementer-gitdir-probe
+        claim: The implementer's probe shows that with GIT_DIR set, a registered checkout's entry becomes pending (not-registered) where a plain run gives an unresolved target; the reviewer reasoned from the code that an inherited GIT_DIR yields pending except in the origin-less same-name case described in FIND-001.
+        tier: inspection
+        source: agent
+    limitations:
+      - Round 1 covers beb27f3 on base e419aa9. Master moved to 66bcee9 during the review (the WI-0186 request, the WI-0170 merge and two start commits); its commits since e419aa9 change no WI-0151 source, test, SKILL.md or record path, so nothing was rerun against master.
+      - The pre-commit hook was not run against a foreign dependsOn entry; the hook runs `work-item validate --json` and fails only on a non-zero exit. The partial-clone lazy-fetch path (FIND-002) was found by reading and not reproduced.
+      - "All evidence is local: temporary repositories, a temporary HOME and in-process main(); no real second checkout such as ~/src/github/llm was exercised."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - The reproducibility digests are placeholders; no host computed them.
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0151-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:58:00Z
+      finishedAt: 2026-11-29T19:21:53Z
