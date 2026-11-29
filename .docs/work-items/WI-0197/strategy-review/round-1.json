@@ -1,0 +1,47 @@
+{
+  "workItemId": "WI-0197",
+  "round": 1,
+  "commit": "0c76cfeaa7bda3a82ac38f5681fbd7ea6a9fd5ba",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED",
+      "problem": "The case lets the implementer remove any property from a `required` list of a schema the validation uses. Some properties are also enforced by code that ignores the schema registry. For example, src/core/work-item-validation.ts:718 emits `Version policy: work-item/v4 requires versionSuggestion` for every v3/v4 record. If such a property is chosen, the state command exits 1 even when it selects the worktree's schemas correctly, and the case cannot pass.",
+      "fix": "In the step, require the removed property to be enforced only by the schema, such as a required property of a task result. The x-sdlc-task-lifecycle requiredResultPaths also qualify, because they are read from schemaRoot (work-item-validation.ts:127/271). The property must not be versionSuggestion or any other property that a code-level policy check enforces."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "FIX-DISPOSABLE-SDLC-WORKTREE",
+      "problem": "`work-item validate` applies branch policy to v3/v4 records (validateBranchContext, work-item-validation.ts:712-716). The fixture's linked worktree is described only as 'on a branch'. If that branch is neither the record's merge target nor its context.branch.name, the run reports `Branch policy:` findings and `valid: false`, whatever schemas are used.",
+      "fix": "State in the fixture purpose that the linked worktree's branch is the record's context.branch.name (or that the record's context matches the branch)."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED",
+      "problem": "TC-TREE-SCHEMAS-REFUSED and TC-VALIDATE-USAGE target 'the linked worktree of TC-TREE-SCHEMAS-ACCEPTED'. Read literally, that wording ties them to another case's run. The fixtureRef shows the intent is a shared fixture, so this is a wording issue, not a defect.",
+      "fix": "Say 'the linked worktree of FIX-DISPOSABLE-SDLC-WORKTREE' instead of naming another test case, so each test builds the fixture or reads a shared one that no test mutates."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-1", "SR-2"],
+    "7": "pass",
+    "8": ["SR-3"]
+  },
+  "unverified": [
+    "The planner's WI-0109 reproduction (the main checkout's CLI exits 1 at 01d3caf) no longer reproduces: the WI-0109 worktree is now at 2819828, and the main CLI exits 0 there with and without the layer (.claude/.scratch/WI-0197/strategy-reviewer-wi0109-main.json, strategy-reviewer-wi0109-dir-layer.json). An SDLC_CONFIG layer given as a file path is refused ('Configuration environment root must be a real directory'; strategy-reviewer-wi0109-file-layer.json), which matches the implementation step's 'temporary directory with a config.json'. The mechanism itself was verified instead. A layer whose schemaRegistryRoot points at an empty schemas/ makes `sdlc work-item validate --work-item WI-0197 --json` fail (strategy-reviewer-empty-registry-run.json), where the run without the layer exits 0. A code trace shows that every schema-derived check reachable from validateWorkItem (document schemas, the envelope, x-sdlc-task-lifecycle policies, reference schemas) uses the passed schemaRoot.",
+    "The test-strategy schema's enum values were not read directly. Their validity rests on `sdlc work-item validate --work-item WI-0197 --json` exiting 0 with valid true, 5 pending and 0 unresolved references (.claude/.scratch/WI-0197/strategy-reviewer-validate.json).",
+    "Whether the copied dist/ of the disposable checkout resolves every runtime dependency through the existing node_modules symlink was not run; existing tests already run a built bin/cli.js."
+  ]
+}
