@@ -1101,6 +1101,85 @@ describe('sdlc-claude-entry integrations held after an accepted re-review (WI-02
   }, HOLD_TIMEOUT);
 });
 
+interface ReReviewItem extends HoldItem {
+  readonly sharedFiles?: readonly string[];
+}
+
+/** Classify with the reviewer cap raised, so W gets a reviewer slot although WI-0005 also awaits review. */
+async function dispatchWithReviewers(root: string): Promise<{ item?: ReReviewItem; start: ReadonlyArray<HoldStart & { readonly prompt: string }> }> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps: { ...DEFAULT_CONFIG.caps, reviewer: 5 } };
+  const { classifyRepository } = await preview() as unknown as {
+    classifyRepository(root: string, options: unknown): { items: readonly ReReviewItem[]; start: ReadonlyArray<HoldStart & { readonly prompt: string }> };
+  };
+  const result = classifyRepository(root, { config });
+  return { item: result.items.find((entry) => entry.workItemId === W), start: result.start };
+}
+
+describe('sdlc-claude-entry re-review only after a conflicted rebase', () => {
+  // SDLC-TEST-CASE: WI-0122-10000000_TC-CLEAN-REBASE-INTEGRATES
+  it('WI-0122-10000000_TC-CLEAN-REBASE-INTEGRATES lists a completed work item rebased onto shared changes as integrate when no re-review request is recorded', async () => {
+    const root = await rereviewFixture();
+    // A file with several lines at W's base, so W and the primary branch can change it in different hunks.
+    const lines = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`);
+    await write(root, 'src/lines.ts', `${lines.join('\n')}\n`);
+    await commitAll(root, 'master adds src/lines.ts');
+    await git(root, ['rebase', '--quiet', 'master', 'WI-0007-branch']);
+    await write(root, 'src/lines.ts', `${['W', ...lines.slice(1)].join('\n')}\n`);
+    await commitAll(root, 'WI-0007 changes src/lines.ts');
+    await git(root, ['switch', '--quiet', 'master']);
+    await commitReview(root, 'accepted');
+
+    const oldBase = await git(root, ['merge-base', 'master', 'WI-0007-branch']);
+    await write(root, 'src/lines.ts', `${[...lines.slice(0, -1), 'master'].join('\n')}\n`);
+    await commitAll(root, 'master changes src/lines.ts');
+    await git(root, ['rebase', '--quiet', 'master', 'WI-0007-branch']);
+    expect(existsSync(join(root, '.git', 'rebase-merge')) || existsSync(join(root, '.git', 'rebase-apply')), 'the rebase did not stop').toBe(false);
+    await git(root, ['switch', '--quiet', 'master']);
+    expect((await git(root, ['diff', '--name-only', oldBase, 'master'])).split('\n'), 'the primary branch changed the file').toContain('src/lines.ts');
+    expect((await git(root, ['diff', '--name-only', 'master...WI-0007-branch'])).split('\n'), 'W changes the file').toContain('src/lines.ts');
+
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, W).reReview, 'no re-review request').toBeUndefined();
+    const { item } = await dispatchWithReviewers(root);
+    expect(item?.stage, 'W integrates').toBe('integrate');
+    expect(item?.reReview, 'no re-review').toBeUndefined();
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0122-10000000_TC-CONFLICT-CLASSIFIED
+  it('WI-0122-10000000_TC-CONFLICT-CLASSIFIED sends a work item whose rebase stopped on a conflict back to review with a reason naming the conflict', async () => {
+    const root = await rereviewFixture();
+    await commitReview(root, 'accepted');
+    await requestReReview(root);
+    const { item, start } = await dispatchWithReviewers(root);
+    expect(item?.stage).toBe('review');
+    expect(item?.reReview).toBe(true);
+    expect(item?.sharedFiles).toEqual(['src/shared.ts']);
+    expect(item?.reason, 'the reason names the conflicted rebase').toMatch(/rebase onto the primary branch stopped on a conflict/u);
+    const reviewer = start.find((entry) => entry.workItemId === W);
+    expect(reviewer?.agent).toBe('sdlc-reviewer');
+    expect(reviewer?.prompt).toMatch(/^Re-review: .*src\/shared\.ts$/mu);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0122-10000000_TC-STATE-REREVIEW-USAGE
+  it('WI-0122-10000000_TC-STATE-REREVIEW-USAGE describes rereview as recording a conflicted rebase and refuses a request without files, asking for the conflicted rebase\'s files', async () => {
+    const script = await readFile(join(scripts, 'sdlc-orchestrator-state.mjs'), 'utf8');
+    const usage = /^\/\/ {3}rereview [^\n]*\n((?:\/\/ {4,}[^\n]*\n)*)/mu.exec(script)?.[0] ?? '';
+    expect(usage, 'rereview usage entry').not.toBe('');
+    expect(usage.replace(/\s*\/\/\s*/gu, ' '), 'records a rebase that stopped on a conflict').toMatch(/rebase [^.]*stopped on a conflict/u);
+    expect(usage, 'old description').not.toContain('onto a primary branch that changed these files too');
+
+    const root = await rereviewFixture();
+    const tip = await git(root, ['rev-parse', 'WI-0007-branch']);
+    const refused = await stateResult(root, ['rereview', '--work-item', W, '--tip', tip, '--by', 'sdlc-integrator']);
+    expect(refused.status, 'refused').toBe(1);
+    expect(refused.stderr).toContain('every file both the primary branch and the work item changed');
+    expect(refused.stderr).toContain('every file whose conflict was resolved');
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, W).reReview, 'nothing recorded').toBeUndefined();
+  }, HOLD_TIMEOUT);
+});
+
 interface PriorityResult {
   readonly items: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly dependsOn?: readonly string[] }>;
   readonly start: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly agent: string }>;
@@ -2057,7 +2136,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
           "README.md",
           "src/shared.ts"
         ],
-        "reason": "the primary branch changed files this work item also changed after its last review",
+        "reason": "its rebase onto the primary branch stopped on a conflict after its last review",
         "priority": "medium",
         "effectivePriority": "medium",
         "unblocks": [],

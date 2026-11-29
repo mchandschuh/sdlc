@@ -1440,8 +1440,13 @@ rebasing it onto the primary branch in its own worktree (`git rebase
   `git reset --hard <old tip>`.
 - Git hooks do not run while a rebase replays commits, so run every gate after
   a rebase.
-- When the primary branch changed files that an already reviewed work item also
-  changes, the review has to be repeated after the rebase.
+- A rebase that finished without stopping on a conflict, with every gate passing
+  on the rebased tip, is merged without a re-review, also when the primary branch
+  changed files that the work item changes; the merge commit names those files.
+  A rebase that stopped on a conflict requires a re-review of the rebased branch,
+  however the conflict was resolved: the integrator records it with
+  `STATE rereview`, naming the files both changed and every file whose conflict
+  was resolved, and does not merge.
 
 **Planning branches are never rebased.** A strategy-review round names the
 planning commit it accepted, and rewriting it would orphan that record. To bring a planning branch up to date, merge the primary branch
