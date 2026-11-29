@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateAgainstSchema, validateWorkItem, type WorkItemValidationReport } from '../src/core/work-item-validation.js';
+import { repositoryIdentifier } from '../src/core/global-reference.js';
 import { storedWorkItemFixtures } from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
@@ -393,6 +394,8 @@ describe('work-item v4 schema', { timeout: 60_000 }, () => {
     // Compared from v3 to v4 only: a property added to v4 alone later does not fail this test.
     for (const [name, definition] of Object.entries(v3.properties)) {
       if (name === 'schema' || name === 'baseline') continue;
+      // WI-0142 changes v4 `dependsOn` only: v4 also accepts global work-item references; v3 keeps bare IDs.
+      if (name === 'dependsOn') continue;
       expect(v4.properties[name], name).toEqual(definition);
     }
     for (const name of v3.required) expect(v4.required, name).toContain(name);
@@ -435,5 +438,203 @@ describe('work-item v4 schema', { timeout: 60_000 }, () => {
     expect(planning).toContain('work-item/v4 has no `baseline` field');
     expect(planning).toMatch(/v2 and v3 records keep theirs/u);
     expect(skill).not.toContain('WI-0085 removes');
+  });
+});
+
+/** A repository ID that is never the fixture repository's own. */
+const OTHER_REPOSITORY = 'example.invalid/other/repository';
+
+/** The global work-item reference form of reference/v1; `selector` defaults to the same work item. */
+function globalWorkItemReference(repositoryId: string, workItemId: string, selector = workItemId): string {
+  return `sdlc://repo/${encodeURIComponent(repositoryId)}/${workItemId}#work-item.json%23work-item/${selector}`;
+}
+
+/** Switch WI-0001 of a fixture repository to work-item v4 (without baseline) and return the repository ID validation uses. */
+async function v4Repository(): Promise<{ readonly root: string; readonly current: string }> {
+  const root = await createDependencyRepository();
+  await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, undefined);
+  return { root, current: await repositoryIdentifier(root) };
+}
+
+/** Collect every value of `key` anywhere below a schema node. */
+function collectKeyword(node: unknown, key: string): unknown[] {
+  if (Array.isArray(node)) return node.flatMap((child) => collectKeyword(child, key));
+  if (!node || typeof node !== 'object') return [];
+  return Object.entries(node).flatMap(([name, child]) => [...(name === key ? [child] : []), ...collectKeyword(child, key)]);
+}
+
+describe('work-item v4 global dependsOn entries', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-GLOBAL-FORMS-ACCEPTED
+  it('WI-0142-10000000_TC-GLOBAL-FORMS-ACCEPTED accepts a bare ID and global work-item references to the current and another repository', async () => {
+    const { root, current } = await v4Repository();
+    await setDependsOn(root, 'WI-0001', ['WI-0002', globalWorkItemReference(current, 'WI-0003'), globalWorkItemReference(OTHER_REPOSITORY, 'WI-0002')]);
+    const report = await validate(root);
+    const object = workItemObject(report);
+    const label = object.findings.join('\n');
+    expect(object.schemaFindings ?? [], label).toEqual([]);
+    expect(object.findings.filter((finding) => finding.startsWith('$.dependsOn')), label).toEqual([]);
+    expect(report.valid, label).toBe(true);
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED
+  it('WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED rejects every other global reference form at its dependsOn location', async () => {
+    const { root, current } = await v4Repository();
+    const repository = encodeURIComponent(current);
+    const forms = [
+      `sdlc://repo/${repository}/WI-0002-10000000#objective/O-001`,
+      `sdlc://repo/${repository}/WI-0002#steps/WI-0002-10000000-implementation.yaml%23result/R-001`,
+      `sdlc://repo/${repository}/WI-0002#work-item.json%23requirement/WI-0002_REQ_001`,
+      globalWorkItemReference(current, 'WI-0002', 'WI-0003'),
+    ];
+    for (const form of forms) {
+      await setDependsOn(root, 'WI-0001', ['WI-0003', form]);
+      const report = await validate(root);
+      const object = workItemObject(report);
+      const label = `${form}\n${object.findings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      const atEntry = (object.schemaFindings ?? []).some((finding) => /\/dependsOn\/1\b/u.test(finding))
+        || object.findings.some((finding) => finding.startsWith('$.dependsOn[1]'));
+      expect(atEntry, label).toBe(true);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-SCHEMA-REFERENCES-DEFINITION
+  it('WI-0142-10000000_TC-SCHEMA-REFERENCES-DEFINITION references the reference v1 definition in the v4 dependsOn item instead of copying its pattern', async () => {
+    const v4 = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v4', 'work-item.schema.json'), 'utf8')) as { properties: { dependsOn: { items: unknown } } };
+    const reference = JSON.parse(await readFile(join(packageRoot, 'schemas', 'common', 'v1', 'sdlc-reference.schema.json'), 'utf8')) as { $id: string; oneOf: Array<{ pattern: string }> };
+    expect(reference.$id).toBe('https://schemas.handschuh.dev/sdlc/reference/v1');
+    const items = v4.properties.dependsOn.items;
+    const references = collectKeyword(items, '$ref');
+    expect(references.some((target) => target === reference.$id || (typeof target === 'string' && target.endsWith('common/v1/sdlc-reference.schema.json'))), JSON.stringify(references)).toBe(true);
+    const referencePatterns = reference.oneOf.map((branch) => branch.pattern);
+    expect(referencePatterns).toHaveLength(2);
+    for (const pattern of collectKeyword(items, 'pattern')) expect(referencePatterns).not.toContain(pattern);
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY
+  it('WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY reports an invalid entry of a traversed dependency record instead of dropping it', async () => {
+    const root = await createDependencyRepository();
+    await setDependsOn(root, 'WI-0001', ['WI-0002']);
+    await setDependsOn(root, 'WI-0002', ['not-a-work-item']);
+    const report = await validate(root);
+    const label = report.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    expect(report.findings.some((finding) => finding.startsWith('Dependency policy:') && finding.includes('WI-0002') && finding.includes('not-a-work-item')), label).toBe(true);
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-IDENTITY-DUPLICATES
+  it('WI-0142-10000000_TC-IDENTITY-DUPLICATES detects duplicate dependencies by repository and work-item identity', async () => {
+    const { root, current } = await v4Repository();
+    const other = globalWorkItemReference(OTHER_REPOSITORY, 'WI-0002');
+    const duplicatePairs = [
+      ['WI-0002', globalWorkItemReference(current, 'WI-0002')],
+      [other, other.replace(/%2F/gu, '%2f')],
+    ];
+    for (const dependsOn of duplicatePairs) {
+      expect(dependsOn[0]).not.toBe(dependsOn[1]);
+      await setDependsOn(root, 'WI-0001', dependsOn);
+      const report = await validate(root);
+      const label = `${JSON.stringify(dependsOn)}\n${report.findings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      const duplicates = dependencyFindings(report).filter((finding) => finding.startsWith('Dependency policy:') && finding.includes('$.dependsOn[1]') && finding.includes('duplicates $.dependsOn[0]'));
+      expect(duplicates, label).toHaveLength(1);
+    }
+    await setDependsOn(root, 'WI-0001', ['WI-0002', other]);
+    const report = await validate(root);
+    const label = report.findings.join('\n');
+    expect(report.findings.filter((finding) => /duplicate/iu.test(finding)), label).toEqual([]);
+    expect(report.valid, label).toBe(true);
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-IDENTITY-SELF-AND-CYCLE
+  it('WI-0142-10000000_TC-IDENTITY-SELF-AND-CYCLE detects self dependencies and cycles through global references to the current repository', async () => {
+    const { root, current } = await v4Repository();
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(current, 'WI-0001')]);
+    let report = await validate(root);
+    expect(report.valid).toBe(false);
+    expect(dependencyFindings(report).filter((finding) => /^Dependency policy: .*WI-0001 declares a dependency on itself/u.test(finding)), report.findings.join('\n')).toHaveLength(1);
+    expect(cycleFindings(report)).toEqual([]);
+
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(OTHER_REPOSITORY, 'WI-0001')]);
+    report = await validate(root);
+    expect(report.findings.filter((finding) => finding.includes('on itself')), report.findings.join('\n')).toEqual([]);
+    expect(report.valid, report.findings.join('\n')).toBe(true);
+
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(current, 'WI-0002')]);
+    await setDependsOn(root, 'WI-0002', ['WI-0001']);
+    report = await validate(root);
+    expect(report.valid).toBe(false);
+    expect(cycleFindings(report)).toEqual(['Dependency policy: dependency cycle WI-0001 -> WI-0002 -> WI-0001.']);
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-CURRENT-REPOSITORY-RESOLUTION
+  it('WI-0142-10000000_TC-CURRENT-REPOSITORY-RESOLUTION resolves a global reference to the current repository as its bare ID', async () => {
+    const { root, current } = await v4Repository();
+    const expected = { 'WI-0002': true, 'WI-0004': false, 'WI-0099': false } as const;
+    for (const [target, resolvable] of Object.entries(expected)) {
+      const outcomes = [];
+      for (const entry of [target, globalWorkItemReference(current, target)]) {
+        await setDependsOn(root, 'WI-0001', [entry]);
+        const report = await validate(root);
+        const references = dependencyReferences(report);
+        expect(references, entry).toHaveLength(1);
+        expect(references[0]!.path, entry).toBe('$.dependsOn[0]');
+        expect(references[0]!.value, entry).toBe(entry);
+        outcomes.push({ category: references[0]!.category, resolved: references[0]!.resolved, valid: report.valid });
+      }
+      expect(outcomes[1], target).toEqual(outcomes[0]);
+      expect(outcomes[0], target).toEqual(resolvable
+        ? { category: 'target', resolved: true, valid: true }
+        : { category: 'target', resolved: false, valid: false });
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-FOREIGN-PENDING
+  it('WI-0142-10000000_TC-FOREIGN-PENDING reports a global reference to another repository as one pending reference that does not fail validation', async () => {
+    const { root } = await v4Repository();
+    const entry = globalWorkItemReference(OTHER_REPOSITORY, 'WI-0140');
+    await setDependsOn(root, 'WI-0001', ['WI-0002', entry]);
+    const report = await validate(root);
+    expect(report.valid, report.findings.join('\n')).toBe(true);
+    const pending = dependencyReferences(report).filter((reference) => reference.path === '$.dependsOn[1]');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toEqual(expect.objectContaining({ value: entry, category: 'pending', resolved: false }));
+    expect(pending[0]!.reason).toContain(OTHER_REPOSITORY);
+    expect(pending[0]!.reason).toContain('WI-0140');
+    expect(report.pendingReferenceCount ?? 0).toBeGreaterThanOrEqual(1);
+
+    const schemaRoot = join(packageRoot, 'schemas');
+    const schemaPath = join(schemaRoot, 'sdlc-work-item-validation', 'v2', 'sdlc-work-item-validation.schema.json');
+    const documentPath = join(root, 'foreign-pending.report.json');
+    await writeFile(documentPath, JSON.stringify(report));
+    const environment = { ...process.env, HOME: join(root, '.schema-validate-home') };
+    delete environment.SDLC_CONFIG;
+    await expect(execFileAsync(validatorExecutable(), ['--root', schemaRoot, '--schema', schemaPath, '--document', documentPath], { encoding: 'utf8', env: environment })).resolves.toBeDefined();
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-SKILL-GUIDANCE
+  it('WI-0142-10000000_TC-SKILL-GUIDANCE documents global dependsOn entries in the SKILL.md dependency section', async () => {
+    const skill = await readFile(join(packageRoot, 'SKILL.md'), 'utf8');
+    const section = flat(skill.slice(skill.indexOf('### Dependencies, references, and ordering'), skill.indexOf('## 6. Task processing')));
+    expect(section).toContain('sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>');
+    expect(section).toContain('A bare ID names a work item of the current repository');
+    expect(section).toContain('identity is the pair (repository ID, work-item ID)');
+    expect(section).toContain('a global reference to the current repository duplicates the bare ID of the same work item');
+    expect(section).toContain('resolves exactly as its bare ID');
+    expect(section).toMatch(/another repository's work item is reported as a `pending` reference/u);
+    expect(section).toMatch(/`work-item next` does not select a work item whose `dependsOn` holds an entry it cannot evaluate[^.]*`findings`/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-V3-UNCHANGED
+  it('WI-0142-10000000_TC-V3-UNCHANGED still rejects a global reference in a work-item v3 dependsOn', async () => {
+    const root = await createDependencyRepository();
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(await repositoryIdentifier(root), 'WI-0002')]);
+    const report = await validate(root);
+    const object = workItemObject(report);
+    const label = object.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    const atEntry = (object.schemaFindings ?? []).some((finding) => /\/dependsOn\/0\b/u.test(finding))
+      || object.findings.some((finding) => finding.startsWith('$.dependsOn[0]'));
+    expect(atEntry, label).toBe(true);
   });
 });
