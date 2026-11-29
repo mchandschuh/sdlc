@@ -1,0 +1,111 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0209
+taskUid: WI-0209-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0209-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the listed tests' time limits and the overlapped full-suite runs
+objective: Independently review the WI-0209 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0209/work-item.json
+    - .docs/work-items/WI-0209/steps/WI-0209-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0209/steps/WI-0209-20000000-implementation.yaml
+    - tests/claude-entry-dispatch.test.ts
+    - tests/cli-parse-failure.test.ts
+    - tests/cli.test.ts
+    - tests/data-command.test.ts
+    - tests/foreign-repository-hooks.test.ts
+    - tests/test-case-correlation.test.ts
+    - tests/work-item-new-edit.test.ts
+  informational:
+    - vitest.config.ts
+dependsOn:
+  - WI-0209-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0209/steps/WI-0209-30000000-review.yaml
+  commitSubject: "WI-0209: review(tests): inspect the listed tests' time limits"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0209
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the overlapped full-suite runs, each listed test's limit against its slowest duration and the form of the limits, the absence of retries, skips, removals, concurrency limits and assertion changes, the changed paths, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0209-20000000
+      result:
+        ref: WI-0209-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: At least eight full-suite runs after the final edit are recorded, each overlapped by at least one other full-suite run; every one of the thirteen listed tests has an effective limit of at least ten times its slowest duration in them, and every changed limit is a test or describe time limit in its test file, as WI-0104 and WI-0106 set theirs.
+        purpose: Verify the measured limits and the shared form.
+        required: true
+        evidenceRefs:
+          - WI-0209-20000000#result/implementation
+      - id: CRIT-002
+        statement: Every listed test is reported as passed in every recorded overlapped run, none failed, skipped, todo or absent.
+        purpose: Verify the listed tests pass beside other suites.
+        required: true
+        evidenceRefs:
+          - WI-0209-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff adds no retry, skip, todo, conditional run, removal, parallelism limit or failure-catching wrapper, keeps every test title and assertion line, changes only files among the seven test files (and vitest.config.ts only if approved) besides WI-0209 records, leaves src/ and scripts/ unchanged, and the gates pass.
+        purpose: Verify visible failure and scope.
+        required: true
+        evidenceRefs:
+          - WI-0209-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0209-20000000#result/implementation
+        purpose: Inspect the time-limit changes and the recorded runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0209/steps/WI-0209-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
