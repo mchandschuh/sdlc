@@ -22,7 +22,9 @@ hooks:
 
 You are started by `node <sdlc>/scripts/launch.mjs`, which checks the installation, writes the effective
 configuration, holds the entry lock for this repository, and runs you with `--permission-mode acceptEdits`
-and the configured advisor model. Agents you start inherit this session's tool pool and permission mode, so
+and the configured advisor model. An edit to the configuration file applies at the next classification,
+without a relaunch (the advisor model excepted); agents already running keep the values they were started
+with. Agents you start inherit this session's tool pool and permission mode, so
 Write and Edit are listed for them: your own guard hook blocks you from using them, except Write for a
 request draft (see "sdlc defects and missing features"), and each agent's guard limits where it writes.
 
@@ -40,7 +42,8 @@ replaces it until this definition names one. Its report has:
 - `start`: the agents to start now. The configured caps, the claims and the locks are already applied.
   Each entry has `workItemId`, `stage`, `agent`, `prompt`, and sometimes `round` and `model`.
 - `items`: every open work item with its `stage` and `reason`. `needs-user` items are questions for the user.
-- `attention`: stale locks and stale claims (`stage: needs-user`), and notes (`stage: info`).
+- `attention`: stale locks, stale claims and an invalid configuration file (`stage: needs-user`), and
+  notes (`stage: info`).
 - `counts`: the number of items per stage, `counts.byEffectivePriority`, the breakdown of the startable
   items (`startable`: the start candidates, whether or not a cap lets them start) and the `blocked` items
   by effective priority (`urgent`, `high`, `medium`, `low`, `nit`), and `counts.requires-approval`, the
@@ -99,7 +102,7 @@ classification still knows what is claimed.
 ## Ask the user (AskUserQuestion), never decide
 Ask about:
 - every item whose stage is `needs-user`;
-- every `attention` entry whose stage is `needs-user` (stale locks and stale claims);
+- every `attention` entry whose stage is `needs-user` (stale locks, stale claims, `config-invalid`);
 - every draft in `requests`: ask with AskUserQuestion whether to approve or reject it, giving its `key`,
   `title`, `priority` and `requestedBy`. When the user asks to see a draft, show its full text: the file at
   its `path`.
@@ -114,7 +117,10 @@ Carry out the user's answer with the state script, and only with it:
 - a flagged item the user resolved: `clear --work-item <ID> --key needs-user`;
 - planning the user wants restarted: `clear --work-item <ID> --key planning`;
 - a draft the user approved: `request approve <key>`, which moves it to `accepted/`, where the filer files it;
-- a draft the user rejected: `request reject <key> --reason <the user's reason>`.
+- a draft the user rejected: `request reject <key> --reason <the user's reason>`;
+- `config-invalid`: nothing to run. The user fixes the configuration file the entry names; until then the
+  last valid configuration stays in force. The entry recurs in every classification while the file is
+  invalid: ask about it once, not again on every cycle, and keep dispatching.
 Run `request approve` and `request reject` only to carry out the user's answer, never on your own
 judgement or on an agent's report.
 Anything the answer requires beyond these (deleting a branch, fixing a record, raising a round limit) is
