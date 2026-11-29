@@ -4,7 +4,7 @@ taskUid: WI-0108-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0108-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the limit on concurrent gate runs
 objective: Independently review the WI-0108 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -114,4 +114,133 @@ task:
         ref: .docs/work-items/WI-0108/steps/WI-0108-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 2e99612 (WI-0108-limit-concurrent-gate-runs, one commit on merge base ac75c28). `STATE gate-run --work-item <ID> --agent <name> --command <command line>` validates its options and the configured limit first, logs `gate-start`, takes one of `gateConcurrency` turns kept as <pid>-<runId> files under the Git common directory's sdlc-orchestrator/gate-turns/ (a k-holder bakery; a file whose pid is dead or a zombie holds nothing and is removed by the next listing), runs the command line with spawn(shell: true, stdio: inherit, cwd: process.cwd()), removes its turn, logs `gate-end` with waitMs, runMs and exitCode, and exits with the command's code or 128 plus the signal number. `gateConcurrency` (default 2, integer of at least 1) is in DEFAULT_CONFIG and validateConfig. The implementer, reviewer and integrator definitions name `STATE gate-run` at every gate and full-suite instruction and for comparison runs. The reviewer's gates pass (641 tests, 640 passed, 1 skipped), the trace has 45 rows and no gaps, and three of four reviewer mutations of the turn logic were killed. No high finding. Two lesser findings about signal handling were filed together as WI-0177; one lesser style finding was not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the diff. takeGateTurn creates its turn file empty with O_EXCL (choosing), writes a ticket one above every visible ticket into the same file, and polls every 100 ms until no other live run is choosing and fewer than `limit` live runs hold a lower (ticket, name). A newcomer creates its file after any earlier run wrote its ticket, so it always draws a higher ticket than every run already admitted; the admitted runs are therefore always among the `limit` lowest live tickets. The directory is join(stateDirectory(root), 'gate-turns'), and stateDirectory resolves the Git common directory, so the main checkout and every linked worktree share it. holdsTurn is isAlive plus a /proc/<pid>/stat zombie check, so a SIGKILLed gate-run frees its turn without running code; a file is removed only when its own pid is dead, so no live run loses its file. The default is 2 and both validateConfig and gate-run refuse a value that is not an integer of at least 1, before any event or command. Tests: TC-DEFAULT-LIMIT-ACROSS-WORKTREES (two gates from the main checkout and the linked worktree run together under `{}`, the third waits 750 ms without starting, at most two run at any recorded instant, each gate ran in its gate-run's directory), TC-CONFIGURED-LIMIT-WAITS (limit 1 across worktrees), TC-PASS-THROUGH-ONCE (a run waiting behind an exit 3 gets its turn), TC-GATE-KILLED-BY-SIGNAL (behind a SIGKILLed gate), TC-RUNNER-KILLED (gate-run and its gate SIGKILLed together, the waiting run then runs and exits 0), TC-INVALID-INPUT (each missing option and `gateConcurrency: 0` exit 1 on stderr with no command and no gate event; validateConfig for the default, 0 and 1.5). Reviewer mutations (EVID-003): no limit, limit + 1 and dead turns never freed were each killed. The implementer's stress run (40 concurrent runs, a quarter SIGKILLed, three times, maxObserved 2) is consistent with this reading. A SIGTERM sent to gate-run alone frees the turn while dash leaves the gate running (FIND-002); no acceptance criterion covers that path."
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0108-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "gate-run spawns the command with stdio 'inherit' and writes nothing to stdout; its only stderr writes are its own usage and configuration errors, thrown before any event or command, and a spawn error (exit 127), which can only happen when no command started. The command is spawned once, with no loop around it. exitStatus returns the exit code, or 128 plus os.constants.signals[signal] (1 for an unknown signal, never 0). `gate-start` (runId from randomUUID, workItemId, agent, command) is logged before takeGateTurn; `gate-end` adds waitMs (gate-run start to command start), runMs (command start to exit) and exitCode, the value gate-run returns. TC-PASS-THROUGH-ONCE compares both streams byte for byte, including UTF-8, NUL, 0xff and a missing final newline, for a failing gate (exit 3) and a gate that waited (exit 0), counts one start each, and checks the gate-end exitCodes 3 and 0. TC-CONFIGURED-LIMIT-WAITS checks every field of both events, distinct runIds, integer timings, B's waitMs against the release time, A's runMs against the gate's own duration, and waitMs + runMs against the measured process lifetime. TC-GATE-KILLED-BY-SIGNAL checks exit 137 and gate-end exitCode 137; TC-RUNNER-KILLED checks that the killed run keeps its gate-start and has no gate-end. Reviewer probes (EVID-004): exit 7 with stdout `a\\n` and stderr `b` byte for byte, `kill -9 $$` (the shell itself killed, so the signal branch runs) exits 137, `pwd` prints the starting directory, an invalid work-item id exits 1 with no event, and the gate-turns directory is empty after each run. On this host /bin/sh is dash, which reports a SIGKILLed gate as exit code 137 rather than as a signal, so TC-GATE-KILLED-BY-SIGNAL never reaches the signal branch of exitStatus and a mutation of it survives (FIND-001); the branch itself works."
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0108-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The reviewer read all three definitions in full and searched them for every mention of gates, the suite, yarn test, vitest and reruns. Implementer: the Rework paragraph reruns the gates through `STATE gate-run`; the rebase rule reruns every gate through it; 'Gates and commits' runs each `STATE gates` command through `STATE gate-run --work-item <ID> --agent sdlc-implementer --command \"<gate>\"` and has a bullet saying every gate or full-suite run goes through it, including repeated full-suite runs made for a comparison; scope-request step 1 runs the gates through it. The handoff bullet's 'when the gates pass' is covered by the rebase rule it points to, and the Implement section's fail-without-change proof is a focused test run, with comparison full-suite runs covered by the comparison sentence. Reviewer: trace-gate step 1 names it with a JSON-reporter example and the comparison sentence; step 3 reproduces quality gates through it; the gates criterion runs them through it; the re-review section sends the reviewer to the trace gate. Integrator: a paragraph under '### Gate' sends every gate and full-suite run of the stage, including comparison runs, through it; step 2's suite run, step 4's gates and the suite run on the primary branch after the merge name it. Stage plan-integrate runs no suite. TC-AGENT-DEFINITIONS checks the ten listed sites, each in its own sentence, bullet or numbered step, and the three comparison sentences; the implementer's per-site mutation run caught all thirteen removals (.claude/.scratch/WI-0108/implementer-mutations.txt). Several edited lines are longer than the surrounding wrap width (FIND-003)."
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0108-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists the two orchestrator scripts, the three agent definitions, tests/agent-definitions.test.ts, the new tests/orchestrator-gate-run.test.ts and the WI-0108 strategy and implementation records: all inside the implementation task's ownedPaths, except the strategy record, whose status change to awaiting-review is the implementer's lifecycle step. No forbiddenFileWrites path changed (tests/git-hooks.test.ts, tests/git.test.ts, tests/cli.test.ts, tests/claude-entry-dispatch.test.ts, .claude/sdlc-orchestrator.json, scripts/launch.mjs, vitest.config.ts, package.json, scripts/git_hooks.mjs, .claude/hooks/sdlc-agent-guard.mjs, src/, schemas/, SKILL.md). tests/agent-definitions.test.ts has 38 added and 0 removed lines: one marked test at the end of the describe block and a numberedStep helper. The gate list and caps are unchanged; the only change to existing code paths is that the entry block awaits the command result, which returns the same value for the synchronous commands, and the full suite passes. The new tests build their own repository under the system temporary directory with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1, always write the temporary common directory's config.json so the live .claude/sdlc-orchestrator.json is never read, read the temporary event log only, coordinate fake gates through files, and kill every process group and remove the directory in afterEach. The only fixed wait is the 750 ms watch of a waiting gate, which can hide a defect on a slow host but cannot fail a correct run; every other wait is condition-based with 30 s and 60 s limits. No network, HOME data or .docs data is used. The trace gate is clean (EVID-002), and the reviewer's full suite passed with every WI-0108 test (EVID-002)."
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+    findings:
+      - id: WI-0108-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0177 together with FIND-002. On this host /bin/sh is dash, which does not exec the last command of `sh -c`; a gate that kills itself with SIGKILL is reported to gate-run as exit code 137 by the shell, not as a signal. TC-GATE-KILLED-BY-SIGNAL therefore proves WI-0108_REQ_005_AC_003 as observed (exit 137, gate-end exitCode 137) but never runs the signal branch of exitStatus: replacing `return Number.isInteger(number) ? 128 + number : 1;` with `return 0;` leaves all six tests passing (EVID-003). The branch is correct: a command `kill -9 $$`, which kills the shell itself, makes gate-run exit 137 (EVID-004). It is reached when the shell itself ends by a signal, for example after a forwarded SIGTERM. Not high: the acceptance criterion is met by the code and by its test as worded, and the test does fail for the behavior it names on a host whose shell execs the gate."
+        requestedChange: "None in this work item; WI-0177 asks for a test that ends the started process itself by a signal."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+          - tests/orchestrator-gate-run.test.ts
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0108-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0177. While its command runs, gate-run forwards SIGINT, SIGTERM and SIGHUP with child.kill(signal), but the child is the dash shell, so the signal ends only the shell. Reproduced: `gate-run --command 'sleep 47; echo done'`, then SIGTERM to the gate-run pid; gate-run exited 143 and freed its turn while `sleep 47` kept running as an orphan (EVID-004). An interrupted gate then runs outside the limit. The implementation result's limitation says these signals are 'forwarded to the command', which is inaccurate under dash. Not high: no acceptance criterion covers a signal sent to gate-run alone; the request's 'a killed process frees its turn' holds; a SIGKILL of gate-run alone has the same effect and is a recorded limitation; and an agent's interrupted command line normally ends the whole process tree, not gate-run alone."
+        requestedChange: "None in this work item; WI-0177 asks for forwarded signals to reach every process of the command."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+          - WI-0108-20000000#result/implementation
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0108-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Several lines the diff edits in the agent definitions run past the wrap width of their paragraphs (sdlc-implementer.md lines 88 and 172, sdlc-reviewer.md line 80, sdlc-integrator.md lines 130 and 160, about 130 to 150 characters). Not pursued: it is cosmetic, no test or tool enforces a width for these files, unchanged lines of the same files already exceed it, and rewrapping would only add churn to files other work items also change."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/agents/sdlc-implementer.md
+          - .claude/agents/sdlc-reviewer.md
+          - .claude/agents/sdlc-integrator.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0108-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 2e99612: .claude/scripts/sdlc-orchestrator-state.mjs (+133/-3), .claude/scripts/sdlc-orchestrator-lib.mjs (+4/-1), sdlc-implementer.md (+13/-6), sdlc-integrator.md (+10/-3), sdlc-reviewer.md (+9/-4), tests/orchestrator-gate-run.test.ts (+420), tests/agent-definitions.test.ts (+38/-0), and the two WI-0108 step records. It also read the work item, all three task records, withCommonDirectoryMemo, stateDirectory, loadConfig, isAlive and logEvent in the library, and the three agent definitions in full."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .claude/.scratch/WI-0108/reviewer-suite-run-1.json
+        claim: "Every `STATE gates` command at 2e99612, run directly because the main checkout's STATE has no gate-run before the merge: yarn typecheck exit 0 (.claude/.scratch/WI-0108/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=json` exit 0, success true, 641 tests, 640 passed, 0 failed, 1 skipped, the seven WI-0108 tests passed (reviewer-suite-run-1.json). `work-item trace --work-item WI-0108` exit 0, 45 rows, 0 gaps, 0 unresolved references (reviewer-trace.txt); `git grep 'SDLC-TEST-CASE: WI-0108' HEAD` finds the seven markers, each directly above the `it(` whose title starts with its id. `work-item validate --work-item WI-0108 --json` exit 0, valid, no findings (reviewer-validate.json). This build registers no `work-item merge-check`."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .claude/.scratch/WI-0108/reviewer-mutations.txt
+        claim: "Mutation spot-check on a copy of the tree at 2e99612 outside the worktree, running tests/orchestrator-gate-run.test.ts per mutant: no limit (4 tests failed), limit + 1 (4 failed) and dead turns never freed (TC-RUNNER-KILLED failed) were killed; the signal branch of exitStatus returning 0 survived (FIND-001)."
+        tier: unit
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0108/reviewer-probes.txt
+        claim: "Direct runs of gate-run at 2e99612 in a temporary repository: exit codes and stream bytes pass through, the shell killed by SIGKILL gives 137, the working directory is the starting one, an invalid id is refused with no event, no turn file is left behind; a SIGTERM to gate-run alone leaves the gate running (FIND-002)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The gates ran directly, not through `STATE gate-run`: the main checkout's STATE gains gate-run only with the merge, and this reviewer's definition predates it."
+      - "Master has moved 69 commits past the merge base ac75c28 and has since changed .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-orchestrator-state.mjs and tests/agent-definitions.test.ts. This review covers the branch as it is; the integrator's rebase decides whether a re-review is needed."
+      - "Mutual exclusion was established by reading the algorithm, the tests, three reviewer mutations and the implementer's stress evidence; no formal proof, and no run on a host whose /bin/sh execs its last command."
+      - "The tests use fake gates in temporary repositories; they do not show how much the limit lowers host load in a live session, or that agents follow the definitions."
+    nonClaims:
+      - "This decision does not approve deployment, remote publication, or production readiness."
+      - "This review does not merge the branch."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0108-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:30:00Z
+      finishedAt: 2026-11-29T18:45:00Z
