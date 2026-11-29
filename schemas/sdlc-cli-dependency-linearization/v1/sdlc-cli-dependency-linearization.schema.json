@@ -7,49 +7,55 @@
   "additionalProperties": false,
   "required": ["schema", "workItemId", "valid", "algorithm", "nodes", "linearization", "findings"],
   "properties": {
-    "schema": {"const": "https://schemas.handschuh.dev/sdlc/cli-dependency-linearization/v1"},
-    "workItemId": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+$"},
-    "valid": {"type": "boolean"},
-    "algorithm": {"const": "explicit-depends-on-topological-order-v1"},
-    "nodes": {"type": "array", "items": {"$ref": "#/$defs/Node"}},
-    "linearization": {"type": "array", "items": {"$ref": "#/$defs/LinearizedNode"}},
-    "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}}
+    "schema": {"const": "https://schemas.handschuh.dev/sdlc/cli-dependency-linearization/v1", "description": "The response schema identifier.", "examples": ["https://schemas.handschuh.dev/sdlc/cli-dependency-linearization/v1"]},
+    "workItemId": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+$", "description": "The work item whose tasks were ordered.", "examples": ["WI-0038"]},
+    "valid": {"type": "boolean", "description": "True when the graph has no finding and every task appears in the linearization.", "examples": [true, false]},
+    "algorithm": {"const": "explicit-depends-on-topological-order-v1", "description": "The ordering algorithm: a topological order over explicit dependsOn edges, ties broken by orderKey and then taskUid.", "examples": ["explicit-depends-on-topological-order-v1"]},
+    "nodes": {"type": "array", "items": {"$ref": "#/$defs/Node"}, "description": "Every discovered task, sorted by orderKey and then taskUid.", "examples": [[{"taskUid": "WI-0038-10000000", "orderKey": "10000000", "taskType": "test-strategy", "path": ".docs/work-items/WI-0038/steps/WI-0038-10000000-test-strategy.yaml", "processingStatus": "processing_completed", "taskStatus": "complete", "dependsOn": []}]]},
+    "linearization": {"type": "array", "items": {"$ref": "#/$defs/LinearizedNode"}, "description": "The tasks in dependency order; empty when the graph is invalid.", "examples": [[{"rank": 1, "taskUid": "WI-0038-10000000", "dependencies": []}, {"rank": 2, "taskUid": "WI-0038-20000000", "dependencies": ["WI-0038-10000000"]}]]},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}, "description": "Blocking graph findings; empty when the graph is valid.", "examples": [[], [{"code": "SELF_DEPENDENCY", "severity": "blocking", "taskUids": ["WI-0038-20000000"], "message": "Task WI-0038-20000000 depends on itself."}]]}
   },
   "$defs": {
     "Node": {
+      "description": "One discovered task and its declared dependencies.",
       "type": "object",
       "additionalProperties": false,
       "required": ["taskUid", "orderKey", "taskType", "path", "processingStatus", "taskStatus", "dependsOn"],
       "properties": {
-        "taskUid": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"},
-        "orderKey": {"type": "string", "pattern": "^[0-9]{8}$"},
-        "taskType": {"type": "string", "minLength": 1},
-        "path": {"type": "string", "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$)).+"},
-        "processingStatus": {"type": "string", "minLength": 1},
-        "taskStatus": {"type": "string", "minLength": 1},
-        "dependsOn": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"}}
-      }
+        "taskUid": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$", "description": "The canonical task identifier.", "examples": ["WI-0038-20000000"]},
+        "orderKey": {"type": "string", "pattern": "^[0-9]{8}$", "description": "The task's eight-digit order key.", "examples": ["20000000"]},
+        "taskType": {"type": "string", "minLength": 1, "description": "The task type declared by the task envelope.", "examples": ["implementation"]},
+        "path": {"type": "string", "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$)).+", "description": "Repository-relative path of the task record.", "examples": [".docs/work-items/WI-0038/steps/WI-0038-20000000-implementation.yaml"]},
+        "processingStatus": {"type": "string", "minLength": 1, "description": "The envelope's processingStatus.", "examples": ["unprocessed"]},
+        "taskStatus": {"type": "string", "minLength": 1, "description": "The lifecycle status of the nested task.", "examples": ["planned"]},
+        "dependsOn": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"}, "description": "The task identifiers the task explicitly depends on, sorted.", "examples": [["WI-0038-10000000"]]}
+      },
+      "examples": [{"taskUid": "WI-0038-20000000", "orderKey": "20000000", "taskType": "implementation", "path": ".docs/work-items/WI-0038/steps/WI-0038-20000000-implementation.yaml", "processingStatus": "unprocessed", "taskStatus": "planned", "dependsOn": ["WI-0038-10000000"]}]
     },
     "LinearizedNode": {
+      "description": "One task at its position in the dependency order.",
       "type": "object",
       "additionalProperties": false,
       "required": ["rank", "taskUid", "dependencies"],
       "properties": {
-        "rank": {"type": "integer", "minimum": 1},
-        "taskUid": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"},
-        "dependencies": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"}}
-      }
+        "rank": {"type": "integer", "minimum": 1, "description": "One-based position of the task in the order.", "examples": [2]},
+        "taskUid": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$", "description": "The canonical task identifier.", "examples": ["WI-0038-20000000"]},
+        "dependencies": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"}, "description": "The task identifiers this task depends on; each has a lower rank.", "examples": [["WI-0038-10000000"]]}
+      },
+      "examples": [{"rank": 2, "taskUid": "WI-0038-20000000", "dependencies": ["WI-0038-10000000"]}]
     },
     "Finding": {
+      "description": "One blocking problem in the dependency graph.",
       "type": "object",
       "additionalProperties": false,
       "required": ["code", "severity", "message"],
       "properties": {
-        "code": {"type": "string", "enum": ["DUPLICATE_TASK_UID", "DUPLICATE_ORDER_KEY", "MISSING_DEPENDENCY", "SELF_DEPENDENCY", "DEPENDENCY_CYCLE"]},
-        "severity": {"const": "blocking"},
-        "taskUids": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"}},
-        "message": {"type": "string", "minLength": 1}
-      }
+        "code": {"type": "string", "enum": ["DUPLICATE_TASK_UID", "DUPLICATE_ORDER_KEY", "MISSING_DEPENDENCY", "SELF_DEPENDENCY", "DEPENDENCY_CYCLE"], "description": "The finding category.", "examples": ["MISSING_DEPENDENCY"]},
+        "severity": {"const": "blocking", "description": "Every graph finding blocks the linearization.", "examples": ["blocking"]},
+        "taskUids": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{1,10}-[0-9]+-[0-9]{8}$"}, "description": "The tasks the finding concerns, when known; for a cycle, the cycle path.", "examples": [["WI-0038-20000000", "WI-0038-90000000"]]},
+        "message": {"type": "string", "minLength": 1, "description": "A human-readable explanation of the finding.", "examples": ["Task WI-0038-20000000 depends on missing task WI-0038-90000000."]}
+      },
+      "examples": [{"code": "MISSING_DEPENDENCY", "severity": "blocking", "taskUids": ["WI-0038-20000000", "WI-0038-90000000"], "message": "Task WI-0038-20000000 depends on missing task WI-0038-90000000."}]
     }
   },
   "examples": [{
