@@ -705,3 +705,39 @@ describe('work-item and task data commands', () => {
     expect(belowReport.findings[0]).not.toContain('not found');
   });
 });
+
+describe('work-item data reads the complexity ratings', () => {
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-DATA-READS-COMPLEXITY
+  it('WI-0098-10000000_TC-DATA-READS-COMPLEXITY returns the ratings in JSON and reports a record without them', async () => {
+    const complexity = { planning: 'moderate', implementation: 'routine', testing: 'high' };
+    const rated = { ...workItemRecord(WORK_ITEM_ID, 'WI-0001-MARKER'), status: 'complete', complexity };
+    // WI-0001 is a complete record with ratings; the standard WI-0002 record has none.
+    const root = await fixtureRepository({ [WORK_ITEM_PATH]: `${JSON.stringify(rated, null, 2)}\n` }, { commit: true });
+    const before = await repositorySnapshot(root);
+
+    const reads: Array<readonly [string, unknown]> = [['/complexity', complexity], ['/complexity/testing', 'high']];
+    for (const [path, expected] of reads) {
+      const result = await workItemData(root, path, '--json');
+      expect(result.code, `${path}\n${result.stderr}`).toBe(0);
+      const report = JSON.parse(result.stdout) as DataResponse;
+      expect(report.valid, path).toBe(true);
+      expect(report.recordId, path).toBe(WORK_ITEM_ID);
+      expect(report.path, path).toBe(path);
+      expect(report.data, path).toEqual(expected);
+      expect(report.findings, path).toEqual([]);
+      await expect(validateAgainstSchema(DATA_RESPONSE_SCHEMA, report), path).resolves.toEqual([]);
+    }
+
+    const unrated = await run(['work-item', 'data', '--work-item', SIBLING_WORK_ITEM_ID, '--path', '/complexity', '--repository-root', root, '--json']);
+    expect(unrated.code).toBe(1);
+    const unratedReport = JSON.parse(unrated.stdout) as DataResponse;
+    expect(unratedReport.valid).toBe(false);
+    expect(unratedReport.recordId).toBe(SIBLING_WORK_ITEM_ID);
+    expect(unratedReport).not.toHaveProperty('data');
+    expect(unratedReport.findings).toHaveLength(1);
+    expect(unratedReport.findings[0]).toContain('/complexity');
+    await expect(validateAgainstSchema(DATA_RESPONSE_SCHEMA, unratedReport)).resolves.toEqual([]);
+
+    expect(await repositorySnapshot(root)).toEqual(before);
+  });
+});

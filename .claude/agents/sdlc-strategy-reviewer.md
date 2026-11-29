@@ -86,6 +86,12 @@ fields, so never raise a finding about a missing, stale or unused baseline.
    case. The type, executionMode, and evidenceTier values are valid for the schema.
 8. Determinism. No case depends on wall-clock time, the network, real credentials, the user's HOME or
    configuration, the order of unordered data, or another test's side effects.
+9. Complexity ratings. Check that the three `complexity` ratings of work-item.json, `planning`,
+   `implementation` and `testing`, are present and that each fits the plan on the planner's scale
+   (`routine`, `moderate`, `high`): `planning` the tier of planning the work item, `implementation` the
+   change the implementation task makes, and `testing` the tests the strategy defines. Raise a finding for
+   each missing or unsupported rating that names the rating and the value it should have; the rules below
+   decide its severity.
 
 A finding is `required` only when one of these holds:
 - an acceptance criterion that traces to the request could pass while violated;

@@ -884,3 +884,59 @@ describe('scratch directory ignore rule', () => {
     expect(existsSync(worktree), 'worktree removed with its scratch files').toBe(false);
   });
 });
+
+/** `text` with every regular-expression metacharacter escaped. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/** The raw text of `body` from the line starting with `from` up to, not including, the next line starting with `to`. */
+function bodyBetween(body: string, from: string, to: string): string {
+  const start = body.search(new RegExp(`^${escapeRegExp(from)}`, 'mu'));
+  if (start < 0) return '';
+  const rest = body.slice(start);
+  const end = rest.slice(1).search(new RegExp(`^${escapeRegExp(to)}`, 'mu'));
+  return end < 0 ? '' : rest.slice(0, end + 1);
+}
+
+describe('complexity ratings in the planning definitions', () => {
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-PLANNER-WRITES-COMPLEXITY
+  it('WI-0098-10000000_TC-PLANNER-WRITES-COMPLEXITY tells the planner to write the three ratings', async () => {
+    const step = flat(bodyBetween(await agentBody('sdlc-planner.md'), '3. work-item.json', '4. Test strategy'));
+    expect(step, 'section 3 step 3').not.toBe('');
+    for (const word of ['`complexity`', '`planning`', '`implementation`', '`testing`', '`routine`', '`moderate`', '`high`']) {
+      expect(step, word).toContain(word);
+    }
+    // Only the complexity sentence counts: the step already names `planning` in its slug rule.
+    const rule = /[^.]*`complexity`.*?\.(?= [A-Z]|\s*$)/u.exec(step)?.[0] ?? '';
+    expect(rule, 'complexity sentence').not.toBe('');
+    expect(rule, 'written into work-item.json').toMatch(/\bwork-item\.json\b/u);
+    for (const word of ['`planning`', '`implementation`', '`testing`', '`routine`', '`moderate`', '`high`']) {
+      expect(rule, word).toContain(word);
+    }
+    expect(rule, 'planning is the section 1 tier').toMatch(/`planning` is the tier [^,;:]*section 1/u);
+    expect(rule, 'implementation rates the implementation task').toMatch(/`implementation` rates the [^,;:]*implementation task/u);
+    expect(rule, 'testing rates the strategy tests').toMatch(/`testing` rates the tests [^,;:]*strategy/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-STRATEGY-REVIEW-CHALLENGES
+  it('WI-0098-10000000_TC-STRATEGY-REVIEW-CHALLENGES has the strategy reviewer check the ratings and raise findings about them', async () => {
+    const checklist = bodyBetween(await agentBody('sdlc-strategy-reviewer.md'), '## Checklist', '## Record and commit');
+    expect(checklist, 'checklist section').not.toBe('');
+    // The numbered list is the first paragraph after the heading; an item ends at the next item or the blank line after the list,
+    // so the severity rules that follow the list cannot satisfy the item.
+    const list = checklist.split(/\n\s*\n/u)[0]!.split('\n').slice(1).join('\n');
+    const items = list.split(/\n(?=\d+\. )/u).map(flat);
+    expect(items.map((item) => Number(/^(\d+)\. /u.exec(item)?.[1]))).toEqual(items.map((_, index) => index + 1));
+    const existing = ['Coverage.', 'Negative cases.', 'Scope and proportion.', 'Groundedness.', 'Isolation.', 'Executability.', 'Identity and references.', 'Determinism.'];
+    existing.forEach((title, index) => expect(items[index], title).toMatch(new RegExp(`^${index + 1}\\. ${escapeRegExp(title)}`, 'u')));
+    const rated = items.filter((item) => item.includes('`complexity`'));
+    expect(rated, 'one checklist item names complexity').toHaveLength(1);
+    const item = rated[0]!;
+    for (const word of ['`planning`', '`implementation`', '`testing`']) expect(item, word).toContain(word);
+    expect(item, 'presence check').toMatch(/\bare present\b/u);
+    expect(item, 'fit with the plan').toMatch(/\bfits the plan\b/u);
+    expect(item, 'finding for a missing or unsupported rating').toMatch(/\bfinding\b[^.]*\bmissing or unsupported rating\b/u);
+    expect(item, 'the finding names the rating and its value').toMatch(/names the rating and the value it should have/u);
+  });
+});
