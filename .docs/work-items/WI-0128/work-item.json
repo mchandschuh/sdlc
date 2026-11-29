@@ -1,0 +1,165 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0128",
+  "status": "planned",
+  "title": "Do not repeat integration gates when only another work item's record landed on the primary branch",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Change stage `integrate` of the integrator definition, .claude/agents/sdlc-integrator.md, so that commits which reach the primary branch while a work item is being integrated, and which change only files under the `.docs/work-items/<ID>/` directory of another work item (a request filing by `sdlc work-item new`, or a start commit by `sdlc work-item start`), no longer make the integrator rebase again and repeat the gates. Of the two mechanisms the request allows, this work item takes the second: the integrator's check accepts such commits explicitly. Before merging, the integrator lists the commits on the primary branch that the gated tip does not contain; when each of them changes only another work item's records, it merges the gated tip, names those commits and their paths in the merge commit, and confirms that the merge commit's tree equals the gated tip's tree except for those paths. Any other change of the primary branch still sends the integrator back to a new rebase and a full gate run. The lock alternative is not taken, so `sdlc work-item new`, `sdlc work-item start` and the orchestrator locks do not change. Today the definition only says to confirm that the merge commit's tree equals the gated branch tip; on 2026-11-29 a request filing (2824d86) that landed between the gates and the merge of WI-0064 made the integrator rebase and repeat the gates, which failed for lack of inodes and flagged the item for the user.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0128-accept-landed-records",
+      "created": false,
+      "rationale": "Isolates the integrator-definition change and its definition tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc, 2026-11-29. Sources: the final report of the integrator run on WI-0064 that started at\n01:30:49Z, the orchestrator event log, and process review 2026-11-29, second review, watch item W21.\n\nThe integrator rebased WI-0064 onto the primary branch (tip dc96603) and ran the gates. The suite needed four\nruns under load before it passed. Before the merge, the primary branch moved to 2824d86, a commit that adds\nonly `.docs/work-items/WI-0112/work-item-request.md`. The integrator checks that the merge commit's tree\nequals the gated tip, so it rebased again (b050429) and repeated the gates. By then the temporary directory\nhad run out of inodes and no test could run. The integrator restored the old tip and flagged the work item\nfor the user at 01:38:36Z. WI-0064 was merged by a later run at 01:50:33Z (723df5f).\n\nThe same happened once before without a repeated gate run: 5a9d1f8 (the WI-0100 request) landed between the\nrebase and the merge of WI-0044, and the merge tree differed from the gated tip by that one file.\n\nTwo kinds of commit reach the primary branch without the integrator lock: a request filing, which takes no\nlock, and, since a972b58 (2026-11-29T01:06:14Z), the start commit of a work item, which an implementer makes\nunder the main-checkout lock. 19 start commits landed between 01:06Z and 02:12Z.\n\nCount: 2 landings during an integration, 1 repeated gate run, 1 flag for the user.\n\n## Required behavior\n\nA commit that lands on the primary branch during an integration and changes only files under\n`.docs/work-items/<ID>/` of another work item (a request filing or a start commit) does not make the\nintegrator repeat the rebase and the gates.\n\nEither such a commit cannot land while the integrator lock is held: it waits for a bounded time, or fails\nwith one line that names the holder. Or the integrator's check accepts it explicitly: the merge commit's tree\nequals the gated tip's tree except for the paths of those commits, and the merge commit names them.\n\nAny other change of the primary branch during an integration still leads to a new rebase and a full gate run.\nThe proof that the merged code is the gated code stays.\n\n## Scope limits\n\nNot part of this request: when a re-review is required, holding integrations during a re-review (WI-0086),\nand the failure report of a request filing whose commit landed (WI-0103).",
+    "sha256": "64e28326097d88bc9b8c878219c41e5a563ef1b3ab4e1929f4eb1af0660f7369"
+  },
+  "scope": [
+    {
+      "name": "accept-landed-records",
+      "description": "In stage `integrate` of .claude/agents/sdlc-integrator.md, before the merge: list the commits on the primary branch that the gated tip does not contain, each with the files it changes. When every one of them changes only files under the `.docs/work-items/<ID>/` directory of a work item other than the one being integrated, merge the gated tip without a new rebase and without running the gates again.",
+      "reason": "Request, \"Required behavior\", first paragraph, and the second alternative of its second paragraph: \"Or the integrator's check accepts it explicitly\"."
+    },
+    {
+      "name": "merge-commit-names-landed-commits",
+      "description": "Give the merge message of stage `integrate` one paragraph that names each such commit and the paths it changed, between the subject and the trailer, when there is any. Replace the confirmation that the merge commit's tree equals the gated branch tip with the confirmation that it equals the gated tip's tree except for the paths of the commits that paragraph names.",
+      "reason": "Request, \"Required behavior\", second paragraph: \"the merge commit's tree equals the gated tip's tree except for the paths of those commits, and the merge commit names them.\""
+    },
+    {
+      "name": "other-changes-rebase",
+      "description": "When any commit that the gated tip does not contain changes a file outside another work item's `.docs/work-items/<ID>/` directory, the integrator does not merge: it returns to step 1 of the Gate, rebases onto the new primary tip, and runs every gate again.",
+      "reason": "Request, \"Required behavior\", third paragraph: \"Any other change of the primary branch during an integration still leads to a new rebase and a full gate run. The proof that the merged code is the gated code stays.\""
+    },
+    {
+      "name": "definition-tests",
+      "description": "Extend the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, after the WI-0076 integrator tests, with text pins built on its `integratorBody`, `markdownSection` and `flat` helpers.",
+      "reason": "The rule is text an agent follows; the existing definition test keeps such rules from being dropped."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-lock-alternative",
+      "description": "Do not make request filings or start commits wait for, or fail on, the integrator lock: `sdlc work-item new`, `sdlc work-item start`, the orchestrator locks and their scripts, the Git hooks and the agent guard do not change.",
+      "reason": "The request allows either mechanism; this work item takes the integrator's explicit check, which needs no change outside the integrator definition. The lock alternative would hold every request filing and start commit for the length of a gate run.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/scripts/",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "scope-limits-of-the-request",
+      "description": "Do not change when a re-review is required (step 3 of the Gate), the holding of integrations during a re-review, or what `sdlc work-item new` reports when its request commit landed.",
+      "reason": "Request, \"Scope limits\": \"Not part of this request: when a re-review is required, holding integrations during a re-review (WI-0086), and the failure report of a request filing whose commit landed (WI-0103).\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-stages-and-agents",
+      "description": "Do not change stage `plan-integrate`, which runs no gates, or any agent definition other than sdlc-integrator.md.",
+      "reason": "The request concerns the integrator's rebase and gate run before a merge, which only stage `integrate` performs.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-strategy-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary; the request's figures come from the live event log, which tests must not read.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0128_REQ_001",
+        "name": "landed-record-does-not-repeat-gates",
+        "description": "When every commit that reached the primary branch after the gated tip was based on it changes only files under the `.docs/work-items/<ID>/` directory of another work item, the integrator must merge the gated tip without a new rebase and without running the gates again.",
+        "reason": "Request, \"Required behavior\": \"A commit that lands on the primary branch during an integration and changes only files under `.docs/work-items/<ID>/` of another work item (a request filing or a start commit) does not make the integrator repeat the rebase and the gates.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0128_REQ_001_AC_001",
+            "description": "Stage `integrate` of .claude/agents/sdlc-integrator.md tells the integrator, before the merge, to list the commits on the primary branch that the gated tip does not contain, each with the files it changes, and, when every one of them changes only files under the `.docs/work-items/<ID>/` directory of a work item other than the one being integrated, to merge the gated tip without a new rebase and without running the gates again."
+          }
+        ]
+      },
+      {
+        "id": "WI-0128_REQ_002",
+        "name": "check-accepts-landed-records-explicitly",
+        "description": "The integrator's check must accept such commits explicitly: the merge commit's tree must equal the gated tip's tree except for the paths of those commits, and the merge commit must name them.",
+        "reason": "Request, \"Required behavior\": \"Or the integrator's check accepts it explicitly: the merge commit's tree equals the gated tip's tree except for the paths of those commits, and the merge commit names them.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0128_REQ_002_AC_001",
+            "description": "After the merge, the integrator definition confirms that the merge commit's tree equals the gated tip's tree except for the paths of the commits the merge commit names (`git diff --name-only <gated tip> <merge commit>` lists no other path), and that the trees are equal when it names none; the unconditional confirmation that the merge commit's tree equals the gated branch tip is gone."
+          },
+          {
+            "id": "WI-0128_REQ_002_AC_002",
+            "description": "The merge message of stage `integrate` has, when there is any such commit, a paragraph between the subject and the trailer that names each of those commits and the paths it changed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0128_REQ_003",
+        "name": "other-changes-still-rebase",
+        "description": "Any other change of the primary branch during an integration must still lead to a new rebase and a full gate run before the merge, so the proof that the merged code is the gated code stays.",
+        "reason": "Request, \"Required behavior\": \"Any other change of the primary branch during an integration still leads to a new rebase and a full gate run. The proof that the merged code is the gated code stays.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0128_REQ_003_AC_001",
+            "description": "The integrator definition says that when any commit on the primary branch that the gated tip does not contain changes a file outside another work item's `.docs/work-items/<ID>/` directory, including a file of the work item being integrated, the integrator does not merge, but returns to step 1 of the Gate, rebases onto the new primary tip, and runs every gate again before it merges."
+          }
+        ]
+      },
+      {
+        "id": "WI-0128_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: request filings, start commits and the orchestrator locks work as today, stage `plan-integrate` and the other steps of stage `integrate` stay as they are, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the request's scope limits and the choice of the explicit check over the lock.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0128_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0128/; the diff of tests/agent-definitions.test.ts removes no test and changes no existing assertion; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0128 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0128/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the integrator agent definition and its definition test change; no sdlc command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
