@@ -1,0 +1,167 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0175",
+  "status": "planned",
+  "title": "Let the dispatcher flag the steward and the stability improver after repeated failures",
+  "type": "feature",
+  "priority": "low",
+  "objective": "Let the dispatcher stop an agent that does not work on one work item (the steward and, with WI-0110, the stability improver) after it failed twice on the same precondition, as it already stops a work item. Today `flag` and `clear` of .claude/scripts/sdlc-orchestrator-state.mjs refuse the pseudo work items `steward` and `stability-improver` that `claim` and `release` accept (reproduced during planning: `flag --work-item steward` and `clear --work-item steward` exit 1 with `\"steward\" is not a work-item identifier`), and the dispatch classification starts such an agent again whenever it is due and unclaimed. Of the two mechanisms the request allows, this work item widens `flag` and `clear` to the pseudo work items `claim` and `release` accept. While a pseudo work item holds a needs-user flag, `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs lists no start entry for its agent and reports the flag as an `attention` entry with stage `needs-user`, where the dispatcher already asks the user about stale claims and locks; `clear --key needs-user` removes the flag, and the agent is started again when it is due. Rule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md flags with the start entry's `workItemId`, so it covers these agents. When either agent is due is not changed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0175-flag-non-item-agents",
+      "created": false,
+      "rationale": "Isolates the change to the orchestrator state script, the dispatch classification, the dispatcher definition and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound while reviewing WI-0110 (the sdlc-stability-improver agent, branch\nWI-0110-stability-improver-agent at 144dcc1), review finding\nWI-0110-30000000_FIND-003.\n\nThe orchestrator has two agents that do not work on one work item: the steward and, with WI-0110, the\nstability improver. They are claimed and released under the pseudo work items `steward` and\n`stability-improver`: in .claude/scripts/sdlc-orchestrator-state.mjs, only `claim` and `release` call\n`workItem(options, true)`. `flag` and `clear` call `workItem(options)`, so\n`flag --work-item steward` and `flag --work-item stability-improver` exit 1 with\n`\"steward\" is not a work-item identifier`.\n\nRule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md says: \"If an agent stops on a failed\nprecondition twice for the same work item and stage, do not start it a third time: flag the item with\n`node SCRIPTS/sdlc-orchestrator-state.mjs flag --work-item <ID> ...`. It then appears as `needs-user`.\"\nFor the steward and the stability improver that command is refused. The classification\n(`classifyRepository` in .claude/scripts/sdlc-dispatch-preview.mjs) starts each of them again whenever\nit is due and unclaimed, and neither reads a needs-user flag. A non-item agent that fails the same way\nevery time (for example a stability improver that cannot record its review with `stability-reviewed`)\nis therefore restarted on every dispatch cycle after its claim is released, and the user is never asked.\n\n## Required behavior\n\n- The dispatcher can stop a non-item agent that failed twice on the same precondition: `flag` and\n  `clear` accept the pseudo work items that `claim` and `release` accept, or an equivalent deterministic\n  mechanism exists.\n- While such a flag is held, the classification lists no `start` entry for that agent and reports the\n  stop as a question for the user (`needs-user`), as it does for a flagged work item.\n- `clear --key needs-user` removes the stop, and the agent is started again when it is due.\n\n## Scope limits\n\n- Do not change when the steward or the stability improver is due (`stewardEvery`,\n  `stabilityImproverEvery`, their coverage records).\n- Do not change the dispatcher's rule 4 beyond what the new mechanism needs.\n- Work items keep their current flag and clear behavior.",
+    "sha256": "3e39f717340a4bd643a3bd8583fe9231688f15f0b4663ffa56da5b20ce33f0f7"
+  },
+  "scope": [
+    {
+      "name": "flag-and-clear-accept-pseudo-items",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, let `flag` and `clear` accept the pseudo work items that `claim` and `release` accept (`steward`, and `stability-improver` once WI-0110 has landed), recording and removing the needs-user flag in that pseudo work item's orchestrator state; update the usage comment. Every other command keeps accepting work-item identifiers only.",
+      "reason": "Request, \"Required behavior\": \"The dispatcher can stop a non-item agent that failed twice on the same precondition: `flag` and `clear` accept the pseudo work items that `claim` and `release` accept, or an equivalent deterministic mechanism exists.\""
+    },
+    {
+      "name": "classification-honours-the-flag",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, while a pseudo work item holds a needs-user flag, add no start entry for its agent and list an `attention` entry with stage `needs-user` naming the pseudo work item and the flag; without a flag, start the agent exactly as today.",
+      "reason": "Request, \"Required behavior\": \"While such a flag is held, the classification lists no `start` entry for that agent and reports the stop as a question for the user (`needs-user`), as it does for a flagged work item.\" Request, \"Required behavior\": \"`clear --key needs-user` removes the stop, and the agent is started again when it is due.\""
+    },
+    {
+      "name": "dispatcher-definition",
+      "description": "In .claude/agents/sdlc-claude-entry.md, make rule 4 of the dispatch cycle flag with the start entry's `workItemId`, and name flagged agents among the `needs-user` attention entries the dispatcher asks about and clears.",
+      "reason": "Request, \"Required behavior\": \"The dispatcher can stop a non-item agent that failed twice on the same precondition: `flag` and `clear` accept the pseudo work items that `claim` and `release` accept, or an equivalent deterministic mechanism exists.\" Request, \"Scope limits\": \"Do not change the dispatcher's rule 4 beyond what the new mechanism needs.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, which runs the state script and `classifyRepository` against temporary repositories, with the flag cases, and tests/agent-definitions.test.ts with a text pin of the dispatcher definition.",
+      "reason": "Every acceptance criterion is proven by a test case."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-scope-limits",
+      "description": "Do not change when the steward or the stability improver is due: `stewardEvery`, `stabilityImproverEvery`, their defaults, the steward and stability coverage records and the commands that write them, and the `steward` fields of the classification report. Do not change the flag and clear behavior for work items, and do not change rule 4 beyond the `--work-item` value of its flag command.",
+      "reason": "Request, \"Scope limits\": \"Do not change when the steward or the stability improver is due (`stewardEvery`, `stabilityImproverEvery`, their coverage records).\", \"Do not change the dispatcher's rule 4 beyond what the new mechanism needs.\" and \"Work items keep their current flag and clear behavior.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-cli-schema-hook-or-guard-change",
+      "description": "Do not change the sdlc CLI (including `sdlc work-item dispatch`), any schema, the Git hooks, the agent guard, the watch and status scripts, the other agent definitions, or the status documentation. The watch and status scripts already show every `needs-user` attention entry by its `workItemId`. Do not align the title the status script gives a `stability-improver` claim (WI-0110 review finding FIND-004); the request does not ask for it.",
+      "reason": "The request asks for a stop that the dispatcher and the classification honour; nothing else needs to change for it.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        ".claude/scripts/sdlc-dispatch-watch.mjs",
+        ".claude/scripts/sdlc-status.mjs",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0175_REQ_001",
+        "name": "flag-and-clear-accept-pseudo-items",
+        "description": "`flag` and `clear` of the orchestrator state script must accept the pseudo work items that `claim` and `release` accept.",
+        "reason": "Request, \"Required behavior\": \"The dispatcher can stop a non-item agent that failed twice on the same precondition: `flag` and `clear` accept the pseudo work items that `claim` and `release` accept, or an equivalent deterministic mechanism exists.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0175_REQ_001_AC_001",
+            "description": "For each pseudo work item that `claim` and `release` accept (`steward` and `stability-improver`), `flag --work-item <name> --by <agent> --reason <text>` exits 0 and records the needs-user flag, with its `by` and `reason`, in that pseudo work item's orchestrator state, and `clear --work-item <name> --key needs-user` exits 0 and removes it."
+          },
+          {
+            "id": "WI-0175_REQ_001_AC_002",
+            "description": "`flag` and `clear` with a `--work-item` value that is neither a work-item identifier nor a pseudo work item that `claim` accepts exit 1 with `is not a work-item identifier` on stderr and write no orchestrator item state."
+          }
+        ]
+      },
+      {
+        "id": "WI-0175_REQ_002",
+        "name": "flagged-agent-not-started",
+        "description": "While a pseudo work item holds a needs-user flag, the dispatch classification must start no agent for it and must report the flag as a question for the user.",
+        "reason": "Request, \"Required behavior\": \"While such a flag is held, the classification lists no `start` entry for that agent and reports the stop as a question for the user (`needs-user`), as it does for a flagged work item.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0175_REQ_002_AC_001",
+            "description": "While `steward` or `stability-improver` holds a needs-user flag, `classifyRepository` lists no `start` entry for that agent, also when the agent is due, and lists one `attention` entry with `kind: flagged-agent`, `stage: needs-user`, `workItemId` set to the pseudo work item, and `reason` `flagged by <by>: <reason>` from the flag, whether or not the agent is due."
+          }
+        ]
+      },
+      {
+        "id": "WI-0175_REQ_003",
+        "name": "cleared-agent-started-again",
+        "description": "Clearing the needs-user flag of a pseudo work item must remove the stop, so the agent is started again when it is due.",
+        "reason": "Request, \"Required behavior\": \"`clear --key needs-user` removes the stop, and the agent is started again when it is due.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0175_REQ_003_AC_001",
+            "description": "After `clear --work-item <name> --key needs-user`, `classifyRepository` lists no `flagged-agent` attention entry for that pseudo work item and, when the agent is due and unclaimed, lists the start entry an unflagged classification gives it: its `workItemId`, its stage and agent, and a prompt naming the completed work items its review has not covered."
+          }
+        ]
+      },
+      {
+        "id": "WI-0175_REQ_004",
+        "name": "dispatcher-flags-non-item-agents",
+        "description": "The dispatcher definition must tell the dispatcher to flag a non-item agent that failed twice through the same rule 4, and to treat its flag like a flagged work item.",
+        "reason": "Request, \"Required behavior\": \"The dispatcher can stop a non-item agent that failed twice on the same precondition: `flag` and `clear` accept the pseudo work items that `claim` and `release` accept, or an equivalent deterministic mechanism exists.\" Request, \"Scope limits\": \"Do not change the dispatcher's rule 4 beyond what the new mechanism needs.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0175_REQ_004_AC_001",
+            "description": "In .claude/agents/sdlc-claude-entry.md, the flag command of rule 4 of the dispatch cycle passes `--work-item <workItemId>` (the start entry's `workItemId`) instead of `--work-item <ID>`, and the rest of rule 4 is unchanged; the description of `attention` in \"The classification\", the needs-user attention entries listed in \"Ask the user\", and the `clear ... --key needs-user` line there name flagged agents (the steward and the stability improver) besides stale locks, stale claims and flagged items."
+          }
+        ]
+      },
+      {
+        "id": "WI-0175_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: when the steward and the stability improver are due, the flag and clear behavior for work items, the existing tests, and the gates.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the request's scope limits \"Do not change when the steward or the stability improver is due (`stewardEvery`, `stabilityImproverEvery`, their coverage records).\" and \"Work items keep their current flag and clear behavior.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0175_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0175/; the `stewardEvery` and `stabilityImproverEvery` defaults and the due rules are unchanged, and a flag does not change the `steward` fields of the classification report; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0175 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [
+    "WI-0110"
+  ],
+  "stepsPath": ".docs/work-items/WI-0175/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator scripts, the dispatcher definition and their tests change: two state-script commands accept two more names and the classification gains one attention entry kind; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
