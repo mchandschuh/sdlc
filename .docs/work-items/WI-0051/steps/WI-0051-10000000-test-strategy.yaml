@@ -1014,6 +1014,25 @@ task:
           - FIX-EDIT-REPO
         limitations:
           - The concurrent master move is simulated in process by wrapping Git.commitToBranch; the race itself is not reproduced across processes.
+      - id: WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
+        title: Fail without committing when master moves after the request was read
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: rework of review finding WI-0051-30000000_FIND-009. The rework reads the request from one master commit and commits the edit on it with a compare-and-swap (commitToBranch expectedParent), so the staging-failure rollback has a known parent; a master that moves between the read and the commit must fail the edit with one line and change nothing, instead of committing an edit built from stale bytes on top of the newer master."
+        procedure:
+          executionMode: executable
+          target: main() on a FIX-EDIT-REPO master checkout with Git.commitToBranch wrapped to add another commit on master just before the real call
+          steps:
+            - Record the request bytes, `git ls-files -s`, and `git status --porcelain`.
+            - Wrap Git.commitToBranch so that it first places a commit with master's tree on top of master (commit-tree and update-ref), then makes the real call.
+            - Run `work-item new edit --work-item WI-0001 --title "New title"`.
+        expectedOutcome: "Exit 1 with one stderr line `Unable to commit the WI-0001 request edit to master: Branch master moved: ...` naming the newer commit; master stays at the newer commit, and the request bytes, the index, and the status are as recorded."
+        passCriteria: Exit code 1, exactly one stderr line without a newline that starts with that prefix and contains the newer commit SHA, master equal to the newer commit, and the request bytes, `git ls-files -s`, and `git status --porcelain` equal to the recorded values.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-EDIT-REPO
+        limitations:
+          - The concurrent master move is simulated in process by wrapping Git.commitToBranch.
     fixtures:
       - id: FIX-EDIT-REPO
         name: edit-fixture-repository
@@ -1154,6 +1173,7 @@ task:
           - WI-0051-10000000_TC-QUALITY-GATES
           - WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
           - WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
+          - WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
         rationale: These cases prove checkout preservation and refusal, actionable commit failures without residue, including a staging failure after master moved, the guidance, and the gates.
     minimumRequiredTestCaseRefs:
       - WI-0051-10000000_TC-HELP-USAGE
@@ -1181,8 +1201,9 @@ task:
       - WI-0051-10000000_TC-COMMAND-DISCOVERY
       - WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
       - WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
+      - WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
-      - A master commit made by another process between reading master's request and committing is not detected; commitToBranch re-reads the parent and updates the ref atomically, so a concurrent edit to the same request can be overwritten.
+      - "Updated during implementation (rework round 3): a master commit made by another process between reading master's request and committing is now detected, because the edit commits on the read commit with commitToBranch's expectedParent; WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT proves it. Before that change such a concurrent edit to the same request could be overwritten."
       - Local fixture checks do not establish remote publication, deployment, or production readiness.

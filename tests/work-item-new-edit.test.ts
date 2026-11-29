@@ -576,14 +576,14 @@ describe('work-item new edit', () => {
       await rm(lock, { force: true });
     }
 
-    const line = expectOneLine(result);
-    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: /u);
-    expect(line).toContain('index.lock');
-    expect(line).toContain('nothing was committed');
     expect(await masterSha(repositoryRoot)).toBe(master);
     expect(await pathBytes(requestPath)).toBe(requestBefore);
     expect(await git(repositoryRoot, ['ls-files', '-s'])).toBe(indexBefore);
     expect(await git(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    const line = expectOneLine(result);
+    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: /u);
+    expect(line).toContain('index.lock');
+    expect(line).toContain('nothing was committed');
   });
 
   // SDLC-TEST-CASE: WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
@@ -620,5 +620,33 @@ describe('work-item new edit', () => {
     expect(line).toContain(editCommit);
     expect(line).toContain('revert');
     expect(line).toContain(`git reset -- ${REQUEST_WI_0001}`);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
+  it('WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT fails without committing when master moves after the request was read', async () => {
+    const repositoryRoot = await createEditFixture();
+    const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+    const requestBefore = await pathBytes(requestPath);
+    const indexBefore = await git(repositoryRoot, ['ls-files', '-s']);
+    const statusBefore = await git(repositoryRoot, ['status', '--porcelain']);
+    const commitToBranch = Git.prototype.commitToBranch;
+    let concurrent = '';
+    vi.spyOn(Git.prototype, 'commitToBranch').mockImplementation(async function (this: Git, options) {
+      const tip = await masterSha(repositoryRoot);
+      concurrent = (await git(repositoryRoot, ['commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'concurrent'])).trim();
+      await git(repositoryRoot, ['update-ref', 'refs/heads/master', concurrent, tip]);
+      return commitToBranch.call(this, options);
+    });
+
+    const result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+
+    expect(concurrent).not.toBe('');
+    expect(await masterSha(repositoryRoot)).toBe(concurrent);
+    expect(await pathBytes(requestPath)).toBe(requestBefore);
+    expect(await git(repositoryRoot, ['ls-files', '-s'])).toBe(indexBefore);
+    expect(await git(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    const line = expectOneLine(result);
+    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: Branch master moved/u);
+    expect(line).toContain(concurrent);
   });
 });
