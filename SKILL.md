@@ -628,7 +628,9 @@ node ./bin/cli.js work-item withdraw \
 - **One commit on `master`.** The command reads the record from `master` only
   and commits only that record, as `work-item new edit` commits an edit: with
   an isolated index, a compare-and-swap on the `master` tip it read, and the
-  same rollback when staging fails in a `master` checkout. The subject is
+  same rollback when staging fails in a `master` checkout. Like that edit, it
+  fails when `master` is checked out in another worktree, and a `master`
+  checkout with uncommitted changes to the record is refused. The subject is
   `<id>: withdraw: <title>`; `--reason` becomes the commit body, and without it
   the message has no body. The JSON report (`cli-work-item-withdraw/v1`) names
   the work item, the record `path`, `changed`, the `commit`, and the full
