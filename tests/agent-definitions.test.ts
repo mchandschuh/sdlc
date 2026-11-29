@@ -640,6 +640,22 @@ describe('sdlc agent definitions', () => {
       expect(flat(body), `${name}: comparison runs`).toMatch(/Repeated full-suite runs made for a comparison\b[^.]*go through `STATE gate-run` too\./u);
     }
   });
+
+  // SDLC-TEST-CASE: WI-0124-10000000_TC-DISPATCHER-DEFINITION
+  it('WI-0124-10000000_TC-DISPATCHER-DEFINITION has the dispatcher release ended-session claims at start without asking and report them in one line', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const steps = definitionSection(body, 'Start').split(/\n(?=\d+\. )/u).slice(1).map(flat);
+    const release = steps.findIndex((step) => step.includes('`node SCRIPTS/sdlc-orchestrator-state.mjs release-ended`'));
+    const monitor = steps.findIndex((step) => step.includes('Start a Monitor on `node SCRIPTS/sdlc-dispatch-watch.mjs`'));
+    const cycle = steps.findIndex((step) => step.includes('Run one dispatch cycle now.'));
+    expect(release, 'a Start step runs release-ended').toBeGreaterThanOrEqual(0);
+    expect(monitor, 'the Monitor step comes after the release').toBeGreaterThan(release);
+    expect(cycle, 'the first dispatch cycle comes after the release').toBeGreaterThan(release);
+    expect(steps[release], 'the release step does not ask the user').toMatch(/\bDo not ask the user\b/u);
+    expect(flat(definitionSection(body, 'Report')), 'the first cycle report names the released claims in one line').toMatch(
+      /\bThe report of the first cycle also names, in one line, the claims `release-ended` released at the start, each with its work item, stage and agent\b/u,
+    );
+  });
 });
 
 /** Step 2 (Dependencies) of the planner's `3. Plan` section, on one line; '' when there is none. */
