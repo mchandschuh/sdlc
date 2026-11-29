@@ -627,7 +627,8 @@ describe('sdlc-claude-entry integrations held during a re-review', () => {
     expect(after.item(W)?.stage, 'W is re-reviewed').toBe('integrate');
     const { readItemState } = await orchestratorLib();
     expect(readItemState(root, W).reReview, 'the request record stays').toBeDefined();
-    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+    // Re-pinned by WI-0201: X stays held until the re-reviewed W is integrated.
+    expect(after.item(X)?.stage, 'X stays held after the accepted re-review').toBe('blocked');
   }, HOLD_TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-MERGE-DERIVED
@@ -724,6 +725,211 @@ describe('sdlc-claude-entry integrations held during a re-review', () => {
     const result = await dispatch(root);
     expect(result.item('WI-0001')?.stage).toBe('plan-integrate');
     expect(result.integrators.map((entry) => [entry.workItemId, entry.stage]), 'the planning item is the integrator entry').toEqual([['WI-0001', 'plan-integrate']]);
+  }, HOLD_TIMEOUT);
+});
+
+// WI-0201: a work item whose re-review was accepted is integrated before every integration that shares a
+// file with it, until it is merged, sent to rework, handed off or flagged.
+
+/** V (WI-0011) changes only src/w-only.ts, a file W changes and X does not. */
+const V = 'WI-0011';
+
+/** Records W's re-review request, commits an accepted review on W's branch and clears the request. */
+async function acceptAndClearReReview(root: string): Promise<void> {
+  await requestReReview(root);
+  await commitReview(root, 'accepted');
+  expect((await state(root, ['clear', '--work-item', W, '--key', 'rereview'])).status, 'request cleared').toBe(0);
+}
+
+/**
+ * Like `acceptAndClearReReview` for any work item of FIX-REREVIEW-REPO: the accepting review commit gets
+ * the author date `date`, so the acceptance order does not follow the commit order.
+ */
+async function acceptReReviewAt(root: string, id: string, date: string): Promise<void> {
+  const branch = `${id}-branch`;
+  const tip = await git(root, ['rev-parse', branch]);
+  expect((await state(root, ['rereview', '--work-item', id, '--tip', tip, '--by', 'sdlc-integrator', '--file', 'src/shared.ts'])).status, `${id} request recorded`).toBe(0);
+  await git(root, ['switch', '--quiet', branch]);
+  await write(root, `${ITEMS}/${id}/steps/${id}-30000000-review.yaml`, task('review', 'complete', { decision: 'accepted' }));
+  await git(root, ['add', '-A']);
+  await git(root, ['commit', '--quiet', '--no-verify', '--date', date, '-m', `${id} re-review (accepted)`]);
+  await git(root, ['switch', '--quiet', 'master']);
+  expect((await state(root, ['clear', '--work-item', id, '--key', 'rereview'])).status, `${id} request cleared`).toBe(0);
+}
+
+/** `STATE handoff` reads the brief from standard input, which `state` never closes. */
+async function handOff(root: string, id: string): Promise<void> {
+  const pending = execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), 'handoff', '--work-item', id, '--reason', 'rebase conflict', '--repository', root], { encoding: 'utf8', env: gitEnvironment });
+  pending.child.stdin?.end('Resolve the rebase conflict.\n');
+  await pending;
+}
+
+/** Adds V to FIX-REREVIEW-REPO: planned on master, complete on its branch, changing src/w-only.ts. */
+async function addV(root: string): Promise<void> {
+  await commitOnPrimary(root, {
+    [`${ITEMS}/${V}/work-item.json`]: workItem(V, 'planned'),
+    [`${ITEMS}/${V}/steps/${V}-20000000-implementation.yaml`]: task('implementation', 'planned'),
+    [`${ITEMS}/${V}/steps/${V}-30000000-review.yaml`]: task('review', 'planned'),
+  }, `${V} planned`);
+  await commitOn(root, `${V}-branch`, { [`${ITEMS}/${V}/work-item.json`]: workItem(V, 'complete'), 'src/w-only.ts': `export const owner = "${V}";\n` }, `${V} complete`, 'master');
+}
+
+function namingItems(result: { readonly items: readonly HoldItem[] }, id: string): string[] {
+  return result.items.filter((entry) => entry.reason?.includes(id)).map((entry) => entry.workItemId);
+}
+
+describe('sdlc-claude-entry integrations held after an accepted re-review (WI-0201)', () => {
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-HOLD-AFTER-ACCEPT
+  it('WI-0201-10000000_TC-HOLD-AFTER-ACCEPT keeps holding a higher-priority integration sharing a file after the re-review is accepted, before and after the request is cleared', async () => {
+    const root = await rereviewFixture();
+    await commitOnPrimary(root, {
+      [`${ITEMS}/${W}/work-item.json`]: workItem(W, 'planned', { priority: 'medium' }),
+      [`${ITEMS}/${X}/work-item.json`]: workItem(X, 'planned', { priority: 'high' }),
+    }, 'W medium, X high');
+    await requestReReview(root);
+    await commitReview(root, 'accepted');
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, W).reReview, 'the request record is present').toBeDefined();
+    const present = await dispatch(root);
+    expect(present.item(W)?.stage, 'W integrates').toBe('integrate');
+    expectHeld(present);
+
+    expect((await state(root, ['clear', '--work-item', W, '--key', 'rereview'])).status, 'request cleared').toBe(0);
+    expect(readItemState(root, W).reReview, 'no open request').toBeUndefined();
+    const cleared = await dispatch(root);
+    expect(cleared.item(W)?.stage, 'W integrates').toBe('integrate');
+    expectHeld(cleared);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW
+  it('WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW holds an integration sharing a file after a re-review that an implementer requested after a handoff is accepted', async () => {
+    const root = await rereviewFixture();
+    const steps = `${ITEMS}/${W}/steps`;
+    await handOff(root, W);
+    expect((await dispatch(root)).item(W)?.stage, 'W is handed to an implementer').toBe('rework');
+    await commitOn(root, 'WI-0007-branch', { [`${steps}/${W}-20000000-implementation.yaml`]: task('implementation', 'implemented', null, 'handoff resolved') }, `${W} handoff resolved`);
+    const tip = await git(root, ['rev-parse', 'WI-0007-branch']);
+    expect((await state(root, ['rereview', '--work-item', W, '--tip', tip, '--by', 'sdlc-implementer', '--file', 'src/shared.ts'])).status, 'request recorded').toBe(0);
+    expect((await state(root, ['clear', '--work-item', W, '--key', 'handoff'])).status, 'handoff cleared').toBe(0);
+    expect((await dispatch(root)).item(W)).toMatchObject({ stage: 'review', reReview: true });
+
+    // The reviewer completes the tasks in the commit that records the accepted re-review.
+    await commitOn(root, 'WI-0007-branch', {
+      [`${steps}/${W}-30000000-review.yaml`]: task('review', 'complete', { decision: 'accepted' }),
+      [`${steps}/${W}-20000000-implementation.yaml`]: task('implementation', 'complete'),
+    }, `${W} re-review (accepted), tasks complete`);
+    expect((await state(root, ['clear', '--work-item', W, '--key', 'rereview'])).status, 'request cleared').toBe(0);
+    const result = await dispatch(root);
+    expect(result.item(W)?.stage, 'W integrates').toBe('integrate');
+    expectHeld(result);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-MERGED
+  it('WI-0201-10000000_TC-RELEASE-MERGED releases the held integration when the re-reviewed work item is merged', async () => {
+    const root = await rereviewFixture();
+    await acceptAndClearReReview(root);
+    expectHeld(await dispatch(root));
+
+    await git(root, ['merge', '--quiet', '--no-ff', '-m', `Merge branch 'WI-0007-branch'`, 'WI-0007-branch']);
+    const after = await dispatch(root);
+    expect(after.item(W), 'W is no longer listed').toBeUndefined();
+    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-REWORK
+  it('WI-0201-10000000_TC-RELEASE-REWORK releases the held integration when the re-review requests changes, and does not hold again after the reworked work item\'s ordinary review', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    await commitReview(root, 'changes_requested');
+    expect((await state(root, ['clear', '--work-item', W, '--key', 'rereview'])).status, 'request cleared').toBe(0);
+    const sent = await dispatch(root);
+    expect(sent.item(W)?.stage, 'W is sent to rework').toBe('rework');
+    expect(sent.item(X)?.stage, 'X integrates').toBe('integrate');
+
+    await commitOn(root, 'WI-0007-branch', { [`${ITEMS}/${W}/steps/${W}-20000000-implementation.yaml`]: task('implementation', 'implemented', null, 'rework') }, `${W} rework`);
+    await commitReview(root, 'accepted');
+    const reviewed = await dispatch(root);
+    expect(reviewed.item(W)?.stage, 'W integrates').toBe('integrate');
+    expect(reviewed.item(X)?.stage, 'X is not held').toBe('integrate');
+    expect(reviewed.items.filter((entry) => [W, X].includes(entry.workItemId) && entry.stage === 'blocked'), 'neither is blocked').toEqual([]);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-HANDOFF
+  it('WI-0201-10000000_TC-RELEASE-HANDOFF releases the held integration when the re-reviewed work item is handed to an implementer', async () => {
+    const root = await rereviewFixture();
+    await acceptAndClearReReview(root);
+    expectHeld(await dispatch(root));
+
+    await handOff(root, W);
+    const after = await dispatch(root);
+    expect(after.item(W)?.stage, 'W is handed to an implementer').toBe('rework');
+    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-RELEASE-NEEDS-USER
+  it('WI-0201-10000000_TC-RELEASE-NEEDS-USER releases the held integration when the re-reviewed work item is flagged for the user', async () => {
+    const root = await rereviewFixture();
+    await acceptAndClearReReview(root);
+    expectHeld(await dispatch(root));
+
+    expect((await state(root, ['flag', '--work-item', W, '--by', 'sdlc-integrator', '--reason', 'question for the user'])).status, 'flag recorded').toBe(0);
+    const after = await dispatch(root);
+    expect(after.item(W)?.stage, 'W needs the user').toBe('needs-user');
+    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST
+  it('WI-0201-10000000_TC-FIRST-ACCEPTED-FIRST integrates the earlier-accepted of two re-reviewed work items sharing a file first, while the later one still holds its own neighbours', async () => {
+    const root = await rereviewFixture();
+    await addV(root);
+    // X (the higher id) is accepted earlier by author date, but its review is committed after W's.
+    await acceptReReviewAt(root, W, '2026-06-02T12:00:00Z');
+    await acceptReReviewAt(root, X, '2026-06-01T12:00:00Z');
+    const result = await dispatch(root);
+    expect(result.item(X)?.stage, 'X, accepted first, integrates').toBe('integrate');
+    expect(result.item(X)?.reason ?? '', 'X does not wait for W').not.toContain(W);
+    expect(result.item(W)?.stage, 'W waits').toBe('blocked');
+    expect(result.item(W)?.reason, 'W names X').toContain(X);
+    expect(result.start.find((entry) => entry.workItemId === W), 'W is not started').toBeUndefined();
+    expect(result.item(V)?.stage, 'V waits').toBe('blocked');
+    expect(result.item(V)?.reason, 'V names W').toContain(W);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID
+  it('WI-0201-10000000_TC-EQUAL-ACCEPTANCE-LOWER-ID integrates the lower id first when two accepted re-reviews sharing a file have the same acceptance date', async () => {
+    const root = await rereviewFixture();
+    // The higher id's review is committed first, so the commit order would favour it.
+    await acceptReReviewAt(root, X, '2026-06-01T12:00:00Z');
+    await acceptReReviewAt(root, W, '2026-06-01T12:00:00Z');
+    const result = await dispatch(root);
+    expect(result.item(W)?.stage, 'the lower id integrates').toBe('integrate');
+    expect(result.item(X)?.stage, 'the higher id waits').toBe('blocked');
+    expect(result.item(X)?.reason, 'X names W').toContain(W);
+    expect(result.start.find((entry) => entry.workItemId === X), 'X is not started').toBeUndefined();
+    expect(result.items.filter((entry) => [W, X].includes(entry.workItemId) && entry.stage === 'blocked').map((entry) => entry.workItemId), 'exactly one is blocked').toEqual([X]);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0201-10000000_TC-UNSHARED-AND-PLANNING
+  it('WI-0201-10000000_TC-UNSHARED-AND-PLANNING holds nothing without a re-review, and leaves an unrelated integration and a planning merge alone after an accepted re-review', async () => {
+    const root = await rereviewFixture();
+    await git(root, ['switch', '--quiet', '-c', 'WI-0001-planning']);
+    await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned'));
+    await commitAll(root, 'WI-0001: docs(planning): plan');
+    const commit = await git(root, ['rev-parse', 'HEAD']);
+    await write(root, `${ITEMS}/WI-0001/strategy-review/round-1.json`, `${JSON.stringify({ workItemId: 'WI-0001', round: 1, commit, verdict: 'accept', findings: [] })}\n`);
+    await commitAll(root, 'WI-0001: docs(planning): strategy review round 1 (accept)');
+    await git(root, ['switch', '--quiet', 'master']);
+
+    const before = await dispatch(root);
+    for (const id of [W, X, Y]) expect(before.item(id)?.stage, `${id} integrates`).toBe('integrate');
+    expect([...namingItems(before, W), ...namingItems(before, X)], 'nothing waits for W or X').toEqual([]);
+
+    await acceptAndClearReReview(root);
+    const after = await dispatch(root);
+    expect(after.item(Y)?.stage, 'Y integrates').toBe('integrate');
+    expect(after.item(Y)?.reason, 'Y keeps its reason').toBe(before.item(Y)?.reason);
+    expect(after.item('WI-0001')?.stage, 'the planning merge is not held').toBe('plan-integrate');
+    expect(namingItems(after, W), 'only X waits for W').toEqual([X]);
   }, HOLD_TIMEOUT);
 });
 
