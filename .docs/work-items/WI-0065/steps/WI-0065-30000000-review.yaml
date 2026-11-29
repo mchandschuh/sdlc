@@ -1,0 +1,115 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0065
+taskUid: WI-0065-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0065-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the work-item trace command
+objective: Independently review the WI-0065 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0065/work-item.json
+    - .docs/work-items/WI-0065/steps/WI-0065-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0065/steps/WI-0065-20000000-implementation.yaml
+    - src/core/reference-resolution.ts
+    - src/core/staged-test-case-markers.ts
+  informational:
+    - src/core/test-case-correlation.ts
+    - schemas/sdlc-task-implementation/v1/sdlc-task-implementation.schema.json
+    - .claude/agents/sdlc-reviewer.md
+dependsOn:
+  - WI-0065-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0065/steps/WI-0065-30000000-review.yaml
+  commitSubject: "WI-0065: review(work-item): inspect work-item trace"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: npm
+      arguments:
+        - run
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0065
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the strict join, the row model, the gap rules, committed-tree marker counting, the output and exit contract, the response schema, read-only behavior, registration, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0065-20000000
+      result:
+        ref: WI-0065-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Acceptance criteria are joined only through acceptanceCriterion inputs that resolveReference resolves to this work item's criterion definitions, then exact task-local id matches to requirements and coverage, and coverage test cases resolved through resolveReference; there is one row per pair plus rows for uncovered criteria and untraced test cases; no reference is matched by text heuristics.
+        purpose: Verify the join and row model.
+        required: true
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+      - id: CRIT-002
+        statement: testImplementations and verification.tests are matched by resolved references in both forms; markers are counted from the HEAD tree only with scanMarkers; gaps follow the nine codes, with no implementation or marker gap for non-executable cases and EXECUTION_NOT_PASSED for any non-passed entry; unresolved references fail the command.
+        purpose: Verify the columns and gap rules.
+        required: true
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+      - id: CRIT-003
+        statement: Text output prints every gap with remediation; --json conforms to the closed cli-work-item-trace/v1 schema, which passes schema-validate; exit 0 only without gaps or unresolved references; invocation errors print one stderr line or a usage error and no report; the command never writes or runs tests.
+        purpose: Verify the command contract.
+        required: true
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+      - id: CRIT-004
+        statement: The branch changes only the owned paths; the pinned command list gains only the new module without marker changes; PLANNED_COMMANDS loses only `sdlc work-item trace`; SKILL.md gains the row and example; every executable test case has exactly one marker; operational cases have verification entries; tests use only temporary repositories; the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0065-20000000#result/implementation
+        purpose: Inspect the new module, command, schema, tests, and pinned-list edits.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve hook wiring, deployment, remote publication, or production readiness, and does not evaluate unmarked-test detection or path and selector checks, which are later work items.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0065/steps/WI-0065-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
