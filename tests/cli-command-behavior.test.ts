@@ -13,7 +13,6 @@ import {
   PACKAGE_ROOT,
   PARSER_SNAPSHOT,
   characterizationRows,
-  collectionPairs,
   createCliRepository,
   discoverCliModules,
   hasCapturedOutput,
@@ -84,13 +83,8 @@ describe('WI-0060 command characterization', () => {
     const rows = characterizationRows();
     expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
 
-    // Every discovered module has rows, every pair of collection name and document type has a dispatch row, and
-    // every captured literal belongs to a row of the table.
+    // Every discovered module has rows, and every captured literal belongs to a row of the table.
     for (const module of moduleNames) expect(rows.some((row) => row.module === module), `module without rows: ${module}`).toBe(true);
-    for (const pair of collectionPairs()) {
-      const covered = rows.some((row) => row.kind === 'dispatch' && row.collection?.name === pair.name && row.collection.documentType === pair.documentType);
-      expect(covered, `no dispatch row for ${pair.group} ${pair.name} list / ${pair.documentType}`).toBe(true);
-    }
 
     const ids = new Set([...rows, ...helpTriggerRows(moduleNames), ...helpTokenRows(moduleNames)].map((row) => row.id));
     expect(Object.keys(CAPTURED_ROWS).filter((id) => !ids.has(id))).toEqual([]);
@@ -124,7 +118,8 @@ describe('WI-0060 command characterization', () => {
   it('WI-0060-10000000_TC-VERSION-UNCHANGED prints the package version for every version form', async () => {
     const version = await packageVersion();
     const rows = versionRows(moduleNames);
-    for (const route of [['stat'], ['task', 'list'], ['task', 'test-case', 'list'], ['work-item', 'requirement', 'list'], ['hook'], ['hook', 'precommit'], ['hook', 'precommit', 'testCase']]) {
+    // One path per registration route: the root command, a flat group, the nested work-item tree, and the nested hook tree.
+    for (const route of [['stat'], ['task', 'list'], ['work-item', 'new'], ['work-item', 'new', 'edit'], ['hook'], ['hook', 'precommit'], ['hook', 'precommit', 'testCase']]) {
       expect(rows.some((row) => row.args.join(' ') === [...route, '--version'].join(' ')), route.join(' ')).toBe(true);
     }
     const failures: string[] = [];

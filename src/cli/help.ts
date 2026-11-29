@@ -60,7 +60,7 @@ export function helpRequestPath(text: string): string | undefined {
 // ---------------------------------------------------------------------------------------------------------------
 // Option registration
 
-/** Register the documented options of a command with yargs: name, type, default, and demandOption only. */
+/** Register the documented options of a command with yargs: name, type, default, demandOption, and global only. */
 export function registerDocumentedOptions(argv: Argv<SdlcCommandArguments>, options: readonly HelpOption[]): Argv<SdlcCommandArguments> {
   let registered = argv;
   for (const option of options) {
@@ -68,6 +68,7 @@ export function registerDocumentedOptions(argv: Argv<SdlcCommandArguments>, opti
       type: option.type,
       ...(option.default !== undefined ? { default: option.default } : {}),
       ...(option.demandOption ? { demandOption: true } : {}),
+      ...(option.global === false ? { global: false } : {}),
     });
   }
   return registered;
@@ -232,7 +233,7 @@ export function renderGroupHelp(path: string, summary: string, entries: readonly
 
 /** The help of every discovered command path and group, resolved and rendered by path. */
 export interface HelpCatalog {
-  /** Command help by path: every expanded command path and the generic entry of each parameterized module. */
+  /** Command help by path: every discovered command path other than a facade group. */
   readonly commands: ReadonlyMap<string, CommandHelp>;
   /** Group summaries by path, facade groups included. */
   readonly groups: ReadonlyMap<string, string>;
@@ -240,10 +241,6 @@ export interface HelpCatalog {
   listing(path: string): ListingEntry[];
   /** The help text of a path, group, or `root`. */
   render(path: string): string;
-}
-
-function isParameterized(command: string): boolean {
-  return command.includes('<') || command.includes('[');
 }
 
 /** The help a module declares, or one built from its command string and description when it declares none. */
@@ -263,17 +260,10 @@ export function createHelpCatalog(modules: readonly SdlcCommandModule[]): HelpCa
       continue;
     }
     commands.set(module.command, moduleCommandHelp(module));
-    if (isParameterized(module.command)) {
-      for (const entry of module.expandedHelp ?? []) {
-        commands.set(entry.path, entry);
-        listed.add(entry.path);
-      }
-    } else listed.add(module.command);
+    listed.add(module.command);
   }
   for (const module of modules) {
-    const tokens = module.command.split(/\s+/u);
-    const end = tokens.findIndex((token) => token.startsWith('<') || token.startsWith('['));
-    const literal = end === -1 ? tokens.slice(0, -1) : tokens.slice(0, end);
+    const literal = module.command.split(/\s+/u).slice(0, -1);
     for (let length = 1; length <= literal.length; length += 1) {
       const group = literal.slice(0, length).join(' ');
       if (!groups.has(group) && !commands.has(group)) groups.set(group, GROUP_SUMMARIES[group] ?? `The ${group} command group of sdlc.`);
@@ -290,7 +280,7 @@ export function createHelpCatalog(modules: readonly SdlcCommandModule[]): HelpCa
   const render = (path: string): string => {
     if (path === ROOT_HELP_PATH) return renderGroupHelp(ROOT_HELP_PATH, ROOT_SUMMARY, listing(ROOT_HELP_PATH));
     const command = commands.get(path);
-    if (command) return renderCommandHelp(command, isParameterized(path) ? [] : listing(path));
+    if (command) return renderCommandHelp(command, listing(path));
     const group = groups.get(path);
     if (group !== undefined) return renderGroupHelp(path, group, listing(path));
     return renderGroupHelp(ROOT_HELP_PATH, ROOT_SUMMARY, listing(ROOT_HELP_PATH));

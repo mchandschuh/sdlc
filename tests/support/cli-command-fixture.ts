@@ -19,7 +19,6 @@ import YAML from 'yaml';
 import { main } from '../../src/cli/main.js';
 import { discoverCommands } from '../../src/cli/command-discovery.js';
 import type { SdlcCommandModule } from '../../src/cli/command-types.js';
-import { collectionDefinitions, collectionNamesForCommand, type CollectionDefinition } from '../../src/core/collection-list.js';
 import { defineReferencedTestCases } from './test-strategy-fixture.js';
 import { storedWorkItemFixtures } from './work-item-fixture-repository.js';
 
@@ -36,21 +35,16 @@ const USAGE_PREFIX = 'Usage: sdlc ';
 
 /** Facade groups at the implementation base: modules that run no operation and only report usage when run bare. */
 export const FACADE_GROUPS: readonly string[] = ['hook', 'hook precommit'];
-/** The parameterized collection modules at the implementation base. */
-export const COLLECTION_MODULES: readonly string[] = ['task <collection> list', 'work-item <collection> list'];
 /** Informational groups whose bare invocation changes from printing nothing to printing group help. */
 export const INFORMATIONAL_GROUPS: readonly string[] = ['task', 'work-item', 'ref', 'repository'];
 
 const WORK_ITEM_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
 const TASK_ENVELOPE_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-envelope/v1';
-const TEST_STRATEGY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/task-test-strategy/v1';
 
 /** The WI-0902 test-strategy record that defineReferencedTestCases() adds. */
 export const WI_0902_TEST_STRATEGY = 'WI-0902-05000000';
 /** The test case added to the WI-0902 test-strategy record for FIX-STAGED-MARKER; its id names that record. */
 export const WI_0902_TEST_CASE = 'WI-0902-05000000_TC-FIXTURE-MARKER';
-/** The first WI-0902 requirement, parent of the work-item acceptance-criterion collection. */
-export const WI_0902_REQUIREMENT = 'WI-0902_REQ_001';
 
 /** The repository.root recorded in the fixture work items: a constant, so copies of a fixture write identical bytes. */
 const FIXTURE_REPOSITORY_ROOT = '/sdlc-fixture/repo';
@@ -106,55 +100,22 @@ async function writeText(path: string, text: string): Promise<void> {
   await writeFile(path, text);
 }
 
-function setPointer(target: Record<string, unknown>, pointer: string, value: unknown): void {
-  const segments = pointer.split('/').slice(1);
-  let current: Record<string, unknown> = target;
-  for (const segment of segments.slice(0, -1)) {
-    const next = current[segment];
-    if (next && typeof next === 'object' && !Array.isArray(next)) current = next as Record<string, unknown>;
-    else current = current[segment] = {};
-  }
-  current[segments.at(-1)!] = value;
-}
-
-/** One collection item carrying the definition's display fields (a bare string when the identifier is the item). */
-function collectionItem(definition: CollectionDefinition): unknown {
-  if (definition.display.identifier === '') return `${definition.name}-fixture-item`;
-  const item: Record<string, unknown> = {};
-  setPointer(item, definition.display.identifier, `${definition.name}-001`);
-  if (definition.display.title) setPointer(item, definition.display.title, `${definition.name} title`);
-  setPointer(item, definition.display.text, `Fixture ${definition.name} item.`);
-  return item;
-}
-
-function taskTypeOf(documentType: string): string {
-  return documentType.replace(/^https:\/\/schemas\.handschuh\.dev\/sdlc\/task-/u, '').replace(/\/v1$/u, '');
-}
-
-/** The minimal inline WI-0903 record of one task type: discovery fields plus one item at every collection path. */
-function wi0903Record(taskType: string): Record<string, unknown> {
-  const taskUid = WI_0903_TASKS[taskType]!;
-  const taskSchema = `https://schemas.handschuh.dev/sdlc/task-${taskType}/v1`;
-  const record: Record<string, unknown> = {
-    schema: TASK_ENVELOPE_SCHEMA,
-    workItemId: 'WI-0903',
-    taskUid,
-    orderKey: taskUid.slice(-8),
-    parentTaskUid: null,
-    taskType,
-    processingStatus: 'unprocessed',
-    title: `Fixture ${taskType} task`,
-    dependsOn: [],
-    task: { status: 'planned', taskSchema, intent: {}, result: {} },
-  };
-  for (const definition of collectionDefinitions()) {
-    const owner = definition.documentType === taskSchema || (taskType === 'implementation' && definition.documentType === TASK_ENVELOPE_SCHEMA);
-    if (!owner) continue;
-    const paths = definition.index.variants ? Object.values(definition.index.variants) : [definition.index.collectionPath];
-    for (const path of paths) setPointer(record, path, [collectionItem(definition)]);
-  }
-  return record;
-}
+/**
+ * The inline WI-0903 task records, one per task type, with one item at every path that the former collection-list
+ * definitions of that task type indexed. They are literal, with the bytes the record generator of the earlier
+ * implementation bases wrote, because src/core/collection-list.ts that generated them is gone (WI-0050).
+ */
+const WI_0903_RECORDS: Readonly<Record<string, Record<string, unknown>>> = {
+  decomposition: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-10000000","orderKey":"10000000","parentTaskUid":null,"taskType":"decomposition","processingStatus":"unprocessed","title":"Fixture decomposition task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-decomposition/v1","intent":{"range":{"subranges":[{"name":"subrange-001","description":"Fixture subrange item."}]}},"result":{"tasks":[{"ref":"child-001","taskType":"Fixture child item."}]}}},
+  research: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-20000000","orderKey":"20000000","parentTaskUid":null,"taskType":"research","processingStatus":"unprocessed","title":"Fixture research task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-research/v1","intent":{"questions":[{"id":"question-001","question":"Fixture question item."}],"sources":[{"id":"source-001","sourceType":"source title","purpose":"Fixture source item."}]},"result":{"findings":[{"id":"finding-001","statement":"Fixture finding item."}],"unresolvedQuestions":[{"id":"unresolved-question-001","question":"Fixture unresolved-question item."}],"recommendations":[{"id":"recommendation-001","recommendation":"Fixture recommendation item."}]}}},
+  decision: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-30000000","orderKey":"30000000","parentTaskUid":null,"taskType":"decision","processingStatus":"unprocessed","title":"Fixture decision task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-decision/v1","intent":{"alternatives":[{"id":"alternative-001","description":"Fixture alternative item."}],"criteria":[{"id":"criterion-001","description":"Fixture criterion item."}],"assumptions":[{"id":"assumption-001","statement":"Fixture assumption item."}]},"result":{"consequences":{"risks":[{"id":"risk-001","description":"Fixture risk item."}]}}}},
+  design: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-40000000","orderKey":"40000000","parentTaskUid":null,"taskType":"design","processingStatus":"unprocessed","title":"Fixture design task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-design/v1","intent":{"considerations":[{"id":"consideration-001","statement":"Fixture consideration item."}],"activities":[{"id":"activity-001","summary":"Fixture activity item."}]},"result":{"elements":[{"id":"element-001","description":"Fixture element item."}],"relations":[{"id":"relation-001","description":"Fixture relation item."}],"views":[{"id":"view-001","name":"view title","description":"Fixture view item."}],"artifacts":[{"id":"artifact-001","name":"artifact title","description":"Fixture artifact item."}],"outcomes":[{"id":"outcome-001","statement":"Fixture outcome item."}],"verificationObligations":[{"id":"verification-obligation-001","description":"Fixture verification-obligation item."}]}}},
+  implementation: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-50000000","orderKey":"50000000","parentTaskUid":null,"taskType":"implementation","processingStatus":"unprocessed","title":"Fixture implementation task","dependsOn":["WI-0903-40000000"],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-implementation/v1","intent":{"inputs":[{"id":"input-001","purpose":"Fixture input item."}],"objectives":[{"id":"objective-001","statement":"Fixture objective item."}]},"result":{"implementation":{"changes":[{"id":"change-001","summary":"Fixture change item."}],"testImplementations":[{"testCaseRef":"test-implementation-001","selector":"Fixture test-implementation item."}]},"verification":{"tests":[{"id":"verification-test-001","result":"Fixture verification-test item."}]}}},"governance":{"validationProcedures":[{"id":"VP-001","name":"fixture procedure","expected":{"result":"Fixture procedure passes."}}]}},
+  validation: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-60000000","orderKey":"60000000","parentTaskUid":null,"taskType":"validation","processingStatus":"unprocessed","title":"Fixture validation task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-validation/v1","intent":{"inputs":[{"id":"input-001","purpose":"Fixture input item."}],"targets":[{"id":"target-001","purpose":"Fixture target item."}],"procedures":[{"id":"procedure-001","description":"Fixture procedure item."}]},"result":{"executions":[{"id":"execution-001","observed":{"summary":"Fixture execution item."}}],"findings":[{"code":"finding-001","message":"Fixture finding item."}]}}},
+  review: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-70000000","orderKey":"70000000","parentTaskUid":null,"taskType":"review","processingStatus":"unprocessed","title":"Fixture review task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-review/v1","intent":{"criteria":[{"id":"criterion-001","statement":"Fixture criterion item."}],"evidenceRequirements":[{"id":"evidence-requirement-001","purpose":"Fixture evidence-requirement item."}]},"result":{"criteriaEvaluations":[{"criterionRef":"criterion-evaluation-001","summary":"Fixture criterion-evaluation item."}],"evidence":[{"id":"evidence-001","claim":"Fixture evidence item."}]}}},
+  delivery: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-80000000","orderKey":"80000000","parentTaskUid":null,"taskType":"delivery","processingStatus":"unprocessed","title":"Fixture delivery task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-delivery/v1","intent":{"objectives":[{"id":"objective-001","statement":"Fixture objective item."}],"acceptanceCriteria":[{"id":"acceptance-criterion-001","description":"Fixture acceptance-criterion item."}],"inputs":[{"id":"input-001","purpose":"Fixture input item."}],"artifacts":[{"id":"artifact-001","kind":"artifact title","purpose":"Fixture artifact item."}],"procedures":[{"id":"procedure-001","description":"Fixture procedure item."}]},"result":{"evidence":[{"id":"evidence-001","claim":"Fixture evidence item."}],"artifacts":[{"id":"artifact-001","kind":"artifact title","purpose":"Fixture artifact item."}],"executions":[{"id":"execution-001","result":{"summary":"Fixture execution item."}}]}}},
+  rework: {"schema":"https://schemas.handschuh.dev/sdlc/task-envelope/v1","workItemId":"WI-0903","taskUid":"WI-0903-90000000","orderKey":"90000000","parentTaskUid":null,"taskType":"rework","processingStatus":"unprocessed","title":"Fixture rework task","dependsOn":[],"task":{"status":"planned","taskSchema":"https://schemas.handschuh.dev/sdlc/task-rework/v1","intent":{},"result":{"corrections":[{"id":"correction-001","summary":"Fixture correction item."}]}}},
+};
 
 async function writeWorkItemFromTemplate(root: string, workItemId: string, branch: string): Promise<void> {
   const template = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, any>;
@@ -200,7 +161,7 @@ async function temporaryParent(prefix: string): Promise<string> {
 /**
  * FIX-CLI-REPO: a clean main checkout on master with everything committed. WI-0901 is a startable planned work
  * item, WI-0902 carries implementation, validation, delivery, and test-strategy records, WI-0903 carries one
- * inline record per task type that defines a task collection, WI-0904 is request-only, and notes.txt is tracked.
+ * inline record per task type (WI_0903_RECORDS), WI-0904 is request-only, and notes.txt is tracked.
  */
 export async function createCliRepository(prefix = 'sdlc-wi0060-cli-'): Promise<CliFixture> {
   const parent = await temporaryParent(prefix);
@@ -217,15 +178,9 @@ export async function createCliRepository(prefix = 'sdlc-wi0060-cli-'): Promise<
   await writeWi0902(fixture.root);
   await writeWorkItemFromTemplate(fixture.root, 'WI-0903', 'WI-0903-fixture');
   for (const taskType of Object.keys(WI_0903_TASKS)) {
-    const record = wi0903Record(taskType);
+    const record = WI_0903_RECORDS[taskType]!;
     await writeText(join(fixture.root, '.docs', 'work-items', 'WI-0903', 'steps', `${record.taskUid as string}-${taskType}.yaml`), YAML.stringify(record));
   }
-  // The implementation record also carries the task-envelope collections.
-  const implementationPath = join(fixture.root, '.docs', 'work-items', 'WI-0903', 'steps', `${WI_0903_TASKS.implementation!}-implementation.yaml`);
-  const implementation = YAML.parse(await readFile(implementationPath, 'utf8')) as Record<string, unknown>;
-  implementation.dependsOn = [WI_0903_TASKS.design];
-  implementation.governance = { validationProcedures: [{ id: 'VP-001', name: 'fixture procedure', expected: { result: 'Fixture procedure passes.' } }] };
-  await writeFile(implementationPath, YAML.stringify(implementation));
   await writeText(join(fixture.root, '.docs', 'work-items', 'WI-0904', 'work-item-request.md'), '# Request-only fixture\n\nA request that has not been qualified.\n');
   await fixtureGit(fixture, ['add', '--', '.']);
   await fixtureGit(fixture, ['commit', '--quiet', '-m', 'fixture']);
@@ -456,35 +411,21 @@ export async function discoverCliModules(): Promise<readonly SdlcCommandModule[]
   return discoverCommands(MAIN_MODULE_URL, { schemaRegistryRoot: PACKAGE_ROOT });
 }
 
-/** The group of a collection module (`task` or `work-item`). */
-export function collectionGroup(module: string): 'task' | 'work-item' {
-  return module.split(' ')[0] as 'task' | 'work-item';
-}
-
-/** Every expanded command path: each module other than a facade group, with collection modules expanded per name. */
+/** Every expanded command path: each module other than a facade group (no module has a parameterized path). */
 export function expandedCommandPaths(modules: readonly string[]): string[] {
-  const paths: string[] = [];
-  for (const module of modules) {
-    if (FACADE_GROUPS.includes(module)) continue;
-    if (COLLECTION_MODULES.includes(module)) {
-      for (const name of collectionNamesForCommand(collectionGroup(module))) paths.push(`${collectionGroup(module)} ${name} list`);
-    } else paths.push(module);
-  }
-  return paths.sort();
+  return modules.filter((module) => !FACADE_GROUPS.includes(module)).sort();
 }
 
 /** The module that handles an expanded command path. */
 export function moduleOfPath(path: string, modules: readonly string[]): string | undefined {
-  if (modules.includes(path)) return path;
-  const tokens = path.split(' ');
-  if (tokens.length === 3 && tokens[2] === 'list') {
-    const module = `${tokens[0]} <collection> list`;
-    if (modules.includes(module) && collectionNamesForCommand(collectionGroup(module)).includes(tokens[1]!)) return module;
-  }
-  return undefined;
+  return modules.includes(path) ? path : undefined;
 }
 
-/** Every group: each proper command-token prefix of a module path (positional tokens end the prefix). */
+/**
+ * Every group: each proper command-token prefix of a module path (positional tokens end the prefix), and every
+ * facade group. A prefix that is itself a module with its own behavior (`work-item new`, the parent of
+ * `work-item new edit`) is a command path, not a group.
+ */
 export function commandGroups(modules: readonly string[]): string[] {
   const groups = new Set<string>();
   for (const module of modules) {
@@ -494,16 +435,7 @@ export function commandGroups(modules: readonly string[]): string[] {
     for (let length = 1; length < (end === -1 ? literal.length : literal.length + 1); length += 1) groups.add(literal.slice(0, length).join(' '));
   }
   for (const facade of FACADE_GROUPS) if (modules.includes(facade)) groups.add(facade);
-  return [...groups].sort();
-}
-
-/** Every pair of registered collection name and document type, keyed `<group> <name> list|<documentType>`. */
-export function collectionPairs(): Array<{ readonly group: 'task' | 'work-item'; readonly name: string; readonly documentType: string }> {
-  return collectionDefinitions().map((definition) => ({
-    group: definition.documentType === WORK_ITEM_SCHEMA ? 'work-item' as const : 'task' as const,
-    name: definition.name,
-    documentType: definition.documentType,
-  }));
+  return [...groups].filter((group) => FACADE_GROUPS.includes(group) || !modules.includes(group)).sort();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -513,7 +445,7 @@ export function collectionPairs(): Array<{ readonly group: 'task' | 'work-item';
 export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced';
 
 export type RowKind =
-  | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare' | 'dispatch' | 'unregistered'
+  | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
   | 'help' | 'control' | 'version';
 
 export interface CliRow {
@@ -529,9 +461,7 @@ export interface CliRow {
   readonly omits?: string;
   /** For `missing` rows: the omission is under the condition of a conditionally required option. */
   readonly conditional?: boolean;
-  /** For `dispatch` rows: the collection pair the row proves. */
-  readonly collection?: { readonly name: string; readonly documentType: string };
-  /** For `help` rows: the help the invocation prints at the implementation base (a path, a group, `root`, or a collection module). */
+  /** For `help` rows: the help the invocation prints at the implementation base (a path, a group, or `root`). */
   readonly helpTarget?: string;
   /** The row may write to its fixture (it always runs in a fresh copy). */
   readonly mutating?: boolean;
@@ -549,7 +479,7 @@ interface ModuleRowSpec {
 
 const NODE_REF = 'WI-0902#work-item.json#requirement/WI-0902_REQ_001';
 
-/** The hand-written rows of every module that is not a collection module, keyed by module command. */
+/** The hand-written rows of every module, keyed by module command. */
 const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
   hook: [
     { kind: 'bare', args: [], fixture: 'staged' },
@@ -680,6 +610,18 @@ const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
     { kind: 'invalid', args: ['--title', 'Fixture request', '--priority', 'someday'], label: 'priority' },
     { kind: 'unknown', args: ['--title', 'Fixture request', '--bogus'] },
   ],
+  'work-item new edit': [
+    { kind: 'success', args: ['--work-item', 'WI-0904', '--title', 'Edited fixture request'], fixture: 'fresh', mutating: true },
+    { kind: 'success', args: ['--work-item', 'WI-0904', '--title', 'Request-only fixture'], fixture: 'fresh', mutating: true, label: 'unchanged' },
+    { kind: 'json', args: ['--work-item', 'WI-0904', '--request', 'Edited fixture body.', '--json'], fixture: 'fresh', mutating: true },
+    { kind: 'missing', args: ['--title', 'Edited fixture request'], omits: 'work-item' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0904'], label: 'no-change-option' },
+    { kind: 'invalid', args: ['--work-item', 'wi-0904', '--title', 'Edited fixture request'], label: 'malformed' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0902', '--title', 'Edited fixture request'], label: 'no-request' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--title', '   '], label: 'empty-title' },
+    { kind: 'unknown', args: ['--work-item', 'WI-0904', '--title', 'Edited fixture request', '--priority', 'high'], label: 'priority' },
+    { kind: 'unknown', args: ['--work-item', 'WI-0904', '--title', 'Edited fixture request', '--bogus'] },
+  ],
   'work-item next': [
     { kind: 'success', args: [] },
     { kind: 'json', args: ['--json'] },
@@ -722,62 +664,6 @@ const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
   ],
 };
 
-/** The record a collection pair is listed from, and the extra arguments its definition needs. */
-function dispatchArguments(group: 'task' | 'work-item', name: string, documentType: string): string[] {
-  if (group === 'work-item') return ['--work-item', 'WI-0902', ...(name === 'acceptance-criterion' ? ['--requirement', WI_0902_REQUIREMENT] : [])];
-  const task = documentType === TEST_STRATEGY_SCHEMA
-    ? WI_0902_TEST_STRATEGY
-    : WI_0903_TASKS[documentType === TASK_ENVELOPE_SCHEMA ? 'implementation' : taskTypeOf(documentType)]!;
-  const extra = name === 'requirement' && documentType === TEST_STRATEGY_SCHEMA
-    ? ['--kind', 'requirement']
-    : name === 'artifact' && documentType.includes('task-delivery') ? ['--phase', 'intent'] : [];
-  return ['--task', task, ...extra];
-}
-
-/** The rows of one collection module: the representative set, the unregistered rows, omissions, and dispatch rows. */
-function collectionRows(module: string): CliRow[] {
-  const group = collectionGroup(module);
-  const rows: CliRow[] = [];
-  const add = (row: Omit<CliRow, 'id' | 'module'> & { readonly label?: string }): void => {
-    const { label, ...rest } = row;
-    rows.push({ id: rowId(rest.kind, rest.args, rest.fixture, label), module, ...rest });
-  };
-  const selector = group === 'task' ? '--task' : '--work-item';
-  const representative = group === 'task' ? 'test-case' : 'requirement';
-  const target = group === 'task' ? WI_0902_TEST_STRATEGY : 'WI-0902';
-  const path = `${group} ${representative} list`;
-  const base = [group, representative, 'list'];
-  add({ path, kind: 'success', args: [...base, selector, target], fixture: 'cli' });
-  add({ path, kind: 'json', args: [...base, selector, target, '--json'], fixture: 'cli' });
-  add({ path, kind: 'invalid', args: [...base, selector, group === 'task' ? 'wi-0902-05000000' : 'wi-0902'], fixture: 'cli', label: 'malformed' });
-  add({ path, kind: 'invalid', args: [...base, selector, group === 'task' ? 'WI-0902-99999999' : 'WI-0999'], fixture: 'cli', label: 'not-found' });
-  add({ path, kind: 'unknown', args: [...base, selector, target, '--bogus'], fixture: 'cli' });
-  add({ path: module, kind: 'unregistered', args: [group, 'bogus', 'list', selector, target], fixture: 'cli' });
-  add({ path: module, kind: 'unregistered', args: [group, 'bogus', 'list'], fixture: 'cli', label: 'no-selector' });
-  for (const name of collectionNamesForCommand(group)) {
-    const namePath = `${group} ${name} list`;
-    const pair = collectionPairs().find((candidate) => candidate.group === group && candidate.name === name)!;
-    const dispatch = dispatchArguments(group, name, pair.documentType).slice(2);
-    add({ path: namePath, kind: 'missing', args: [group, name, 'list', ...dispatch], fixture: 'cli', omits: selector.slice(2) });
-  }
-  if (group === 'work-item') {
-    add({ path: 'work-item acceptance-criterion list', kind: 'missing', args: ['work-item', 'acceptance-criterion', 'list', '--work-item', 'WI-0902'], fixture: 'cli', omits: 'requirement' });
-  } else {
-    add({ path: 'task requirement list', kind: 'missing', args: ['task', 'requirement', 'list', '--task', WI_0902_TEST_STRATEGY], fixture: 'cli', omits: 'kind' });
-    add({ path: 'task artifact list', kind: 'missing', args: ['task', 'artifact', 'list', '--task', WI_0903_TASKS.delivery!], fixture: 'cli', omits: 'phase', conditional: true });
-  }
-  for (const pair of collectionPairs().filter((candidate) => candidate.group === group)) {
-    add({
-      path: `${group} ${pair.name} list`,
-      kind: 'dispatch',
-      args: [group, pair.name, 'list', ...dispatchArguments(group, pair.name, pair.documentType)],
-      fixture: 'cli',
-      collection: { name: pair.name, documentType: pair.documentType },
-    });
-  }
-  return rows;
-}
-
 function rowId(kind: RowKind, args: readonly string[], fixture: RowFixture, label?: string): string {
   return [kind, fixture === 'cli' || fixture === 'fresh' ? '' : `@${fixture}`, label ? `#${label}` : '', ':', args.length === 0 ? '(none)' : args.join(' ')]
     .filter((part) => part.length > 0).join(' ');
@@ -803,20 +689,19 @@ export function characterizationRows(): CliRow[] {
       });
     }
   }
-  for (const module of COLLECTION_MODULES) rows.push(...collectionRows(module));
   return rows;
 }
 
-/** The valid options of a path: the arguments after the path in its first success or dispatch row. */
+/** The valid options of a path: the arguments after the path in its first success row. */
 function validOptions(path: string, rows: readonly CliRow[]): { readonly args: readonly string[]; readonly fixture: RowFixture } {
-  const row = rows.find((candidate) => candidate.path === path && (candidate.kind === 'success' || candidate.kind === 'dispatch') && candidate.fixture !== 'staged');
+  const row = rows.find((candidate) => candidate.path === path && candidate.kind === 'success' && candidate.fixture !== 'staged');
   if (!row) return { args: [], fixture: 'cli' };
   return { args: row.args.slice(path.split(' ').length), fixture: row.fixture };
 }
 
 /**
- * The help-trigger matrix (TC-HELP-TRIGGER-MATRIX): help rows for every expanded path, the root, every group,
- * and each collection module, plus the non-help controls.
+ * The help-trigger matrix (TC-HELP-TRIGGER-MATRIX): help rows for every expanded path, the root, and every group,
+ * plus the non-help controls.
  */
 export function helpTriggerRows(modules: readonly string[]): CliRow[] {
   const rows: CliRow[] = [];
@@ -844,9 +729,6 @@ export function helpTriggerRows(modules: readonly string[]): CliRow[] {
     }
     add({ module: group, path: group, kind: 'control', args: [...tokens, '--bogus'], fixture: 'cli' });
     add({ module: group, path: group, kind: 'control', args: [...tokens, 'bogus'], fixture: 'cli' });
-  }
-  for (const module of COLLECTION_MODULES.filter((candidate) => modules.includes(candidate))) {
-    add({ module, path: module, kind: 'help', args: [collectionGroup(module), 'bogus', 'list', '--help'], fixture: 'cli', helpTarget: module });
   }
   add({ module: 'stat', path: 'stat', kind: 'control', args: ['stat', '--', '--help'], fixture: 'cli' });
   return rows;
@@ -1039,17 +921,16 @@ export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
   "ref validate": {"command":"ref validate","keys":["help","json","ref","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","ref":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "repository info": {"command":"repository info","keys":["help","json","path","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "stat": {"command":"stat","keys":["help","json","path","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "task <collection> list": {"command":"task <collection> list","keys":["help","json","kind","phase","task","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","kind":"string","phase":"string","task":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":["collection"]},
   "task data": {"command":"task data","keys":["help","json","path","repository-root","task","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","repository-root":"string","task":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "task linearize": {"command":"task linearize","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "task list": {"command":"task list","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "task next": {"command":"task next","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "task validate": {"command":"task validate","keys":["help","json","repository-root","task","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","task":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item <collection> list": {"command":"work-item <collection> list","keys":["help","json","requirement","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","requirement":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":["collection"]},
   "work-item data": {"command":"work-item data","keys":["help","json","path","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item dispatch": {"command":"work-item dispatch","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item list": {"command":"work-item list","keys":["help","json","limit","search","sort","status","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","limit":"string","search":"string","sort":"string","status":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item new": {"command":"work-item new","keys":["help","json","priority","repository-root","request","title","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","priority":"string","repository-root":"string","request":"string","title":"string","version":"boolean"},"defaults":{"json":false},"demanded":["title"],"positionals":[]},
+  "work-item new edit": {"command":"work-item new edit","keys":["help","json","repository-root","request","title","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","request":"string","title":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":["work-item"],"positionals":[]},
   "work-item next": {"command":"work-item next","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item start": {"command":"work-item start","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item summary": {"command":"work-item summary","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
@@ -1181,119 +1062,6 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "missing : work-item validate --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
   "invalid : work-item validate --work-item WI-0904": {"code":1,"stdout":[],"stderr":["Work item WI-0904 is request-only: .docs/work-items/WI-0904/work-item-request.md exists but work-item.json does not. Qualify the work item before running work-item validate."]},
   "unknown : work-item validate --work-item WI-0902 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "success : task test-case list --task WI-0902-05000000": {"code":0,"stdout":["Task WI-0902-05000000 test-case:","  WI-0902-10000000_TC-BRANCH-OPERATIONS  [Fixture definition for WI-0902-10000000_TC-BRANCH-OPERATIONS]  Give the fixture reference a definition.","  WI-0902-10000000_TC-INSTALLED-HOOKS  [Fixture definition for WI-0902-10000000_TC-INSTALLED-HOOKS]  Give the fixture reference a definition.","  WI-0902-11000000_TC-BRANCH-OPERATIONS  [Fixture definition for WI-0902-11000000_TC-BRANCH-OPERATIONS]  Give the fixture reference a definition.","  WI-0902-11000000_TC-INSTALLED-HOOKS  [Fixture definition for WI-0902-11000000_TC-INSTALLED-HOOKS]  Give the fixture reference a definition.","  WI-0902-05000000_TC-FIXTURE-MARKER  [Fixture definition for WI-0902-05000000_TC-FIXTURE-MARKER]  Give the fixture reference a definition."],"stderr":[]},
-  "json : task test-case list --task WI-0902-05000000 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/collection-list/v1\",\n  \"valid\": true,\n  \"documentType\": \"https://schemas.handschuh.dev/sdlc/task-test-strategy/v1\",\n  \"collection\": \"test-case\",\n  \"indexExpression\": \"/task/result/testCases\",\n  \"source\": {\n    \"fullPath\": \"<root>/.docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n    \"repositoryPath\": \".docs/work-items/WI-0902/steps/WI-0902-05000000-test-strategy.yaml\",\n    \"format\": \"yaml\"\n  },\n  \"data\": [\n    {\n      \"id\": \"WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n      \"title\": \"Fixture definition for WI-0902-10000000_TC-BRANCH-OPERATIONS\",\n      \"type\": \"unit\",\n      \"requirementLevel\": \"required\",\n      \"purpose\": \"Give the fixture reference a definition.\",\n      \"procedure\": {\n        \"executionMode\": \"executable\",\n        \"target\": \"fixture\",\n        \"steps\": [\n          \"Run the fixture.\"\n        ]\n      },\n      \"expectedOutcome\": \"The fixture passes.\",\n      \"passCriteria\": \"The fixture passes.\",\n      \"evidenceTier\": \"unit\",\n      \"fixtureRefs\": [\n        \"FIX-FIXTURE\"\n      ],\n      \"limitations\": [\n        \"Synthetic fixture definition.\"\n      ]\n    },\n    {\n      \"id\": \"WI-0902-10000000_TC-INSTALLED-HOOKS\",\n      \"title\": \"Fixture definition for WI-0902-10000000_TC-INSTALLED-HOOKS\",\n      \"type\": \"unit\",\n      \"requirementLevel\": \"required\",\n      \"purpose\": \"Give the fixture reference a definition.\",\n      \"procedure\": {\n        \"executionMode\": \"executable\",\n        \"target\": \"fixture\",\n        \"steps\": [\n          \"Run the fixture.\"\n        ]\n      },\n      \"expectedOutcome\": \"The fixture passes.\",\n      \"passCriteria\": \"The fixture passes.\",\n      \"evidenceTier\": \"unit\",\n      \"fixtureRefs\": [\n        \"FIX-FIXTURE\"\n      ],\n      \"limitations\": [\n        \"Synthetic fixture definition.\"\n      ]\n    },\n    {\n      \"id\": \"WI-0902-11000000_TC-BRANCH-OPERATIONS\",\n      \"title\": \"Fixture definition for WI-0902-11000000_TC-BRANCH-OPERATIONS\",\n      \"type\": \"unit\",\n      \"requirementLevel\": \"required\",\n      \"purpose\": \"Give the fixture reference a definition.\",\n      \"procedure\": {\n        \"executionMode\": \"executable\",\n        \"target\": \"fixture\",\n        \"steps\": [\n          \"Run the fixture.\"\n        ]\n      },\n      \"expectedOutcome\": \"The fixture passes.\",\n      \"passCriteria\": \"The fixture passes.\",\n      \"evidenceTier\": \"unit\",\n      \"fixtureRefs\": [\n        \"FIX-FIXTURE\"\n      ],\n      \"limitations\": [\n        \"Synthetic fixture definition.\"\n      ]\n    },\n    {\n      \"id\": \"WI-0902-11000000_TC-INSTALLED-HOOKS\",\n      \"title\": \"Fixture definition for WI-0902-11000000_TC-INSTALLED-HOOKS\",\n      \"type\": \"unit\",\n      \"requirementLevel\": \"required\",\n      \"purpose\": \"Give the fixture reference a definition.\",\n      \"procedure\": {\n        \"executionMode\": \"executable\",\n        \"target\": \"fixture\",\n        \"steps\": [\n          \"Run the fixture.\"\n        ]\n      },\n      \"expectedOutcome\": \"The fixture passes.\",\n      \"passCriteria\": \"The fixture passes.\",\n      \"evidenceTier\": \"unit\",\n      \"fixtureRefs\": [\n        \"FIX-FIXTURE\"\n      ],\n      \"limitations\": [\n        \"Synthetic fixture definition.\"\n      ]\n    },\n    {\n      \"id\": \"WI-0902-05000000_TC-FIXTURE-MARKER\",\n      \"title\": \"Fixture definition for WI-0902-05000000_TC-FIXTURE-MARKER\",\n      \"type\": \"unit\",\n      \"requirementLevel\": \"required\",\n      \"purpose\": \"Give the fixture reference a definition.\",\n      \"procedure\": {\n        \"executionMode\": \"executable\",\n        \"target\": \"fixture\",\n        \"steps\": [\n          \"Run the fixture.\"\n        ]\n      },\n      \"expectedOutcome\": \"The fixture passes.\",\n      \"passCriteria\": \"The fixture passes.\",\n      \"evidenceTier\": \"unit\",\n      \"fixtureRefs\": [\n        \"FIX-FIXTURE\"\n      ],\n      \"limitations\": [\n        \"Synthetic fixture definition.\"\n      ]\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[]},
-  "invalid #malformed : task test-case list --task wi-0902-05000000": {"code":1,"stdout":[],"stderr":["Invalid task identifier: wi-0902-05000000"]},
-  "invalid #not-found : task test-case list --task WI-0902-99999999": {"code":1,"stdout":[],"stderr":["Task not found: WI-0902-99999999"]},
-  "unknown : task test-case list --task WI-0902-05000000 --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "unregistered : task bogus list --task WI-0902-05000000": {"code":1,"stdout":[],"stderr":["Unknown collection definition: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1 / bogus"]},
-  "unregistered #no-selector : task bogus list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task acceptance-criterion list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task activity list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task alternative list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task artifact list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task assumption list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task change list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task child list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task consideration list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task correction list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task coverage list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task criterion list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task criterion-evaluation list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task dependency list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task element list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task evidence list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task evidence-requirement list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task execution list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task finding list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task fixture list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task input list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task invariant list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task objective list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task outcome list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task procedure list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task question list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task recommendation list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task relation list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task requirement list --kind requirement": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task risk list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task source list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task subrange list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task target list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task test-case list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task test-implementation list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task unresolved-question list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task validation-procedure list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task verification-obligation list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task verification-test list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task view list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : task requirement list --task WI-0902-05000000": {"code":1,"stdout":["Task WI-0902-05000000 requirement:","  none"],"stderr":["Finding: Collection requirement requires --kind <value>."]},
-  "missing : task artifact list --task WI-0903-80000000": {"code":1,"stdout":["Task WI-0903-80000000 artifact:","  none"],"stderr":["Finding: Collection artifact requires --phase <value>."]},
-  "dispatch : task dependency list --task WI-0903-50000000": {"code":0,"stdout":["Task WI-0903-50000000 dependency:","  WI-0903-40000000  WI-0903-40000000"],"stderr":[]},
-  "dispatch : task validation-procedure list --task WI-0903-50000000": {"code":0,"stdout":["Task WI-0903-50000000 validation-procedure:","  VP-001  [fixture procedure]  Fixture procedure passes."],"stderr":[]},
-  "dispatch : task child list --task WI-0903-10000000": {"code":0,"stdout":["Task WI-0903-10000000 child:","  child-001  Fixture child item."],"stderr":[]},
-  "dispatch : task subrange list --task WI-0903-10000000": {"code":0,"stdout":["Task WI-0903-10000000 subrange:","  subrange-001  Fixture subrange item."],"stderr":[]},
-  "dispatch : task question list --task WI-0903-20000000": {"code":0,"stdout":["Task WI-0903-20000000 question:","  question-001  Fixture question item."],"stderr":[]},
-  "dispatch : task source list --task WI-0903-20000000": {"code":0,"stdout":["Task WI-0903-20000000 source:","  source-001  [source title]  Fixture source item."],"stderr":[]},
-  "dispatch : task finding list --task WI-0903-20000000": {"code":0,"stdout":["Task WI-0903-20000000 finding:","  finding-001  Fixture finding item."],"stderr":[]},
-  "dispatch : task unresolved-question list --task WI-0903-20000000": {"code":0,"stdout":["Task WI-0903-20000000 unresolved-question:","  unresolved-question-001  Fixture unresolved-question item."],"stderr":[]},
-  "dispatch : task recommendation list --task WI-0903-20000000": {"code":0,"stdout":["Task WI-0903-20000000 recommendation:","  recommendation-001  Fixture recommendation item."],"stderr":[]},
-  "dispatch : task alternative list --task WI-0903-30000000": {"code":0,"stdout":["Task WI-0903-30000000 alternative:","  alternative-001  Fixture alternative item."],"stderr":[]},
-  "dispatch : task criterion list --task WI-0903-30000000": {"code":0,"stdout":["Task WI-0903-30000000 criterion:","  criterion-001  Fixture criterion item."],"stderr":[]},
-  "dispatch : task assumption list --task WI-0903-30000000": {"code":0,"stdout":["Task WI-0903-30000000 assumption:","  assumption-001  Fixture assumption item."],"stderr":[]},
-  "dispatch : task risk list --task WI-0903-30000000": {"code":0,"stdout":["Task WI-0903-30000000 risk:","  risk-001  Fixture risk item."],"stderr":[]},
-  "dispatch : task consideration list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 consideration:","  consideration-001  Fixture consideration item."],"stderr":[]},
-  "dispatch : task activity list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 activity:","  activity-001  Fixture activity item."],"stderr":[]},
-  "dispatch : task element list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 element:","  element-001  Fixture element item."],"stderr":[]},
-  "dispatch : task relation list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 relation:","  relation-001  Fixture relation item."],"stderr":[]},
-  "dispatch : task view list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 view:","  view-001  [view title]  Fixture view item."],"stderr":[]},
-  "dispatch : task artifact list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 artifact:","  artifact-001  [artifact title]  Fixture artifact item."],"stderr":[]},
-  "dispatch : task outcome list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 outcome:","  outcome-001  Fixture outcome item."],"stderr":[]},
-  "dispatch : task verification-obligation list --task WI-0903-40000000": {"code":0,"stdout":["Task WI-0903-40000000 verification-obligation:","  verification-obligation-001  Fixture verification-obligation item."],"stderr":[]},
-  "dispatch : task input list --task WI-0903-50000000": {"code":0,"stdout":["Task WI-0903-50000000 input:","  input-001  Fixture input item."],"stderr":[]},
-  "dispatch : task objective list --task WI-0903-50000000": {"code":0,"stdout":["Task WI-0903-50000000 objective:","  objective-001  Fixture objective item."],"stderr":[]},
-  "dispatch : task change list --task WI-0903-50000000": {"code":0,"stdout":["Task WI-0903-50000000 change:","  change-001  Fixture change item."],"stderr":[]},
-  "dispatch : task test-implementation list --task WI-0903-50000000": {"code":0,"stdout":["Task WI-0903-50000000 test-implementation:","  test-implementation-001  Fixture test-implementation item."],"stderr":[]},
-  "dispatch : task verification-test list --task WI-0903-50000000": {"code":0,"stdout":["Task WI-0903-50000000 verification-test:","  verification-test-001  Fixture verification-test item."],"stderr":[]},
-  "dispatch : task requirement list --task WI-0902-05000000 --kind requirement": {"code":0,"stdout":["Task WI-0902-05000000 requirement:","  REQ-001  Fixture requirement."],"stderr":[]},
-  "dispatch : task invariant list --task WI-0902-05000000": {"code":0,"stdout":["Task WI-0902-05000000 invariant:","  WI-0902-05000000_INV-001  Fixture invariant."],"stderr":[]},
-  "dispatch : task objective list --task WI-0902-05000000": {"code":0,"stdout":["Task WI-0902-05000000 objective:","  WI-0902-05000000_OBJ-001  Fixture objective."],"stderr":[]},
-  "dispatch : task test-case list --task WI-0902-05000000": {"code":0,"stdout":["Task WI-0902-05000000 test-case:","  WI-0902-10000000_TC-BRANCH-OPERATIONS  [Fixture definition for WI-0902-10000000_TC-BRANCH-OPERATIONS]  Give the fixture reference a definition.","  WI-0902-10000000_TC-INSTALLED-HOOKS  [Fixture definition for WI-0902-10000000_TC-INSTALLED-HOOKS]  Give the fixture reference a definition.","  WI-0902-11000000_TC-BRANCH-OPERATIONS  [Fixture definition for WI-0902-11000000_TC-BRANCH-OPERATIONS]  Give the fixture reference a definition.","  WI-0902-11000000_TC-INSTALLED-HOOKS  [Fixture definition for WI-0902-11000000_TC-INSTALLED-HOOKS]  Give the fixture reference a definition.","  WI-0902-05000000_TC-FIXTURE-MARKER  [Fixture definition for WI-0902-05000000_TC-FIXTURE-MARKER]  Give the fixture reference a definition."],"stderr":[]},
-  "dispatch : task fixture list --task WI-0902-05000000": {"code":0,"stdout":["Task WI-0902-05000000 fixture:","  FIX-FIXTURE  [fixture]  Fixture."],"stderr":[]},
-  "dispatch : task coverage list --task WI-0902-05000000": {"code":0,"stdout":["Task WI-0902-05000000 coverage:","  COV-001  Fixture coverage."],"stderr":[]},
-  "dispatch : task input list --task WI-0903-60000000": {"code":0,"stdout":["Task WI-0903-60000000 input:","  input-001  Fixture input item."],"stderr":[]},
-  "dispatch : task target list --task WI-0903-60000000": {"code":0,"stdout":["Task WI-0903-60000000 target:","  target-001  Fixture target item."],"stderr":[]},
-  "dispatch : task procedure list --task WI-0903-60000000": {"code":0,"stdout":["Task WI-0903-60000000 procedure:","  procedure-001  Fixture procedure item."],"stderr":[]},
-  "dispatch : task execution list --task WI-0903-60000000": {"code":0,"stdout":["Task WI-0903-60000000 execution:","  execution-001  Fixture execution item."],"stderr":[]},
-  "dispatch : task criterion list --task WI-0903-70000000": {"code":0,"stdout":["Task WI-0903-70000000 criterion:","  criterion-001  Fixture criterion item."],"stderr":[]},
-  "dispatch : task evidence-requirement list --task WI-0903-70000000": {"code":0,"stdout":["Task WI-0903-70000000 evidence-requirement:","  evidence-requirement-001  Fixture evidence-requirement item."],"stderr":[]},
-  "dispatch : task criterion-evaluation list --task WI-0903-70000000": {"code":0,"stdout":["Task WI-0903-70000000 criterion-evaluation:","  criterion-evaluation-001  Fixture criterion-evaluation item."],"stderr":[]},
-  "dispatch : task evidence list --task WI-0903-70000000": {"code":0,"stdout":["Task WI-0903-70000000 evidence:","  evidence-001  Fixture evidence item."],"stderr":[]},
-  "dispatch : task finding list --task WI-0903-60000000": {"code":0,"stdout":["Task WI-0903-60000000 finding:","  finding-001  Fixture finding item."],"stderr":[]},
-  "dispatch : task evidence list --task WI-0903-80000000": {"code":0,"stdout":["Task WI-0903-80000000 evidence:","  evidence-001  Fixture evidence item."],"stderr":[]},
-  "dispatch : task objective list --task WI-0903-80000000": {"code":0,"stdout":["Task WI-0903-80000000 objective:","  objective-001  Fixture objective item."],"stderr":[]},
-  "dispatch : task acceptance-criterion list --task WI-0903-80000000": {"code":0,"stdout":["Task WI-0903-80000000 acceptance-criterion:","  acceptance-criterion-001  Fixture acceptance-criterion item."],"stderr":[]},
-  "dispatch : task correction list --task WI-0903-90000000": {"code":0,"stdout":["Task WI-0903-90000000 correction:","  correction-001  Fixture correction item."],"stderr":[]},
-  "dispatch : task input list --task WI-0903-80000000": {"code":0,"stdout":["Task WI-0903-80000000 input:","  input-001  Fixture input item."],"stderr":[]},
-  "dispatch : task artifact list --task WI-0903-80000000 --phase intent": {"code":0,"stdout":["Task WI-0903-80000000 artifact:","  artifact-001  [artifact title]  Fixture artifact item."],"stderr":[]},
-  "dispatch : task procedure list --task WI-0903-80000000": {"code":0,"stdout":["Task WI-0903-80000000 procedure:","  procedure-001  Fixture procedure item."],"stderr":[]},
-  "dispatch : task execution list --task WI-0903-80000000": {"code":0,"stdout":["Task WI-0903-80000000 execution:","  execution-001  Fixture execution item."],"stderr":[]},
-  "success : work-item requirement list --work-item WI-0902": {"code":0,"stdout":["Work-item WI-0902 requirement:","  WI-0902_REQ_001  [installed-all-hook-coverage]  The implementation must install and exercise every hook in scripts/git_hooks.mjs ALL_GIT_HOOKS through the actual .git/hooks wrapper files.","  WI-0902_REQ_002  [branch-and-release-operation-coverage]  The validation must exercise work-item start, task-processing branch enforcement, merge/post-merge behavior, primary pre-push release checks, and local no-remote delivery behavior.","  WI-0902_REQ_003  [revision-release]  After implementation, validation, and primary merge, perform the next computed revision release using package.json and an annotated SemVer tag without persisting a duplicate version value."],"stderr":[]},
-  "json : work-item requirement list --work-item WI-0902 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/collection-list/v1\",\n  \"valid\": true,\n  \"documentType\": \"https://schemas.handschuh.dev/sdlc/work-item/v3\",\n  \"collection\": \"requirement\",\n  \"indexExpression\": \"/requirements/items\",\n  \"source\": {\n    \"fullPath\": \"<root>/.docs/work-items/WI-0902/work-item.json\",\n    \"repositoryPath\": \".docs/work-items/WI-0902/work-item.json\",\n    \"format\": \"json\"\n  },\n  \"data\": [\n    {\n      \"id\": \"WI-0902_REQ_001\",\n      \"name\": \"installed-all-hook-coverage\",\n      \"description\": \"The implementation must install and exercise every hook in scripts/git_hooks.mjs ALL_GIT_HOOKS through the actual .git/hooks wrapper files.\",\n      \"reason\": \"The user explicitly requested testing through the newly created webhooks and ensuring they are installed.\",\n      \"acceptanceCriteria\": [\n        {\n          \"id\": \"WI-0902_REQ_001_AC_001\",\n          \"description\": \"The test installs 28 wrappers, confirms each is executable and dispatches its own hook name, and confirms repeated installation is byte-for-byte idempotent.\"\n        },\n        {\n          \"id\": \"WI-0902_REQ_001_AC_002\",\n          \"description\": \"The test preserves unmanaged hook content and verifies wrapper argument and stdin forwarding through an installed hook file.\"\n        }\n      ]\n    },\n    {\n      \"id\": \"WI-0902_REQ_002\",\n      \"name\": \"branch-and-release-operation-coverage\",\n      \"description\": \"The validation must exercise work-item start, task-processing branch enforcement, merge/post-merge behavior, primary pre-push release checks, and local no-remote delivery behavior.\",\n      \"reason\": \"Installed wrappers must work during the branch operations that precede a release, not only in isolated dispatcher calls.\",\n      \"acceptanceCriteria\": [\n        {\n          \"id\": \"WI-0902_REQ_002_AC_001\",\n          \"description\": \"Disposable repository tests prove task processing is blocked on the wrong branch and allowed on the declared context branch after work-item start.\"\n        },\n        {\n          \"id\": \"WI-0902_REQ_002_AC_002\",\n          \"description\": \"Disposable repository tests prove post-merge reminders, primary-only release-tag checks, annotated-tag alignment, and no-remote local release evidence.\"\n        }\n      ]\n    },\n    {\n      \"id\": \"WI-0902_REQ_003\",\n      \"name\": \"revision-release\",\n      \"description\": \"After implementation, validation, and primary merge, perform the next computed revision release using package.json and an annotated SemVer tag without persisting a duplicate version value.\",\n      \"reason\": \"The requested branch exercise must conclude with a new revision release.\",\n      \"acceptanceCriteria\": [\n        {\n          \"id\": \"WI-0902_REQ_003_AC_001\",\n          \"description\": \"The release task derives the next revision from the latest reachable annotated tag and WI-0902 versionSuggestion impact, updates only the existing package version source, and tags the primary tip.\"\n        },\n        {\n          \"id\": \"WI-0902_REQ_003_AC_002\",\n          \"description\": \"WI-0902 task and work-item validation pass with zero invalid objects and no unresolved references before the release tag is pushed.\"\n        }\n      ]\n    }\n  ],\n  \"findings\": []\n}"],"stderr":[]},
-  "invalid #malformed : work-item requirement list --work-item wi-0902": {"code":1,"stdout":[],"stderr":["Invalid work-item ID: wi-0902"]},
-  "invalid #not-found : work-item requirement list --work-item WI-0999": {"code":1,"stdout":["Work-item WI-0999 requirement:","  none"],"stderr":["Finding: ENOENT: no such file or directory, open '<root>/.docs/work-items/WI-0999/work-item.json'"]},
-  "unknown : work-item requirement list --work-item WI-0902 --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "unregistered : work-item bogus list --work-item WI-0902": {"code":1,"stdout":[],"stderr":["Unknown collection definition: https://schemas.handschuh.dev/sdlc/work-item/v3 / bogus"]},
-  "unregistered #no-selector : work-item bogus list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : work-item acceptance-criterion list --requirement WI-0902_REQ_001": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : work-item non-goal list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : work-item requirement list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : work-item scope list": {"code":1,"stdout":[],"stderr":["<usage>"]},
-  "missing : work-item acceptance-criterion list --work-item WI-0902": {"code":1,"stdout":["Work-item WI-0902 acceptance-criterion:","  none"],"stderr":["Finding: Collection acceptance-criterion requires --requirement <identifier>."]},
-  "dispatch : work-item requirement list --work-item WI-0902": {"code":0,"stdout":["Work-item WI-0902 requirement:","  WI-0902_REQ_001  [installed-all-hook-coverage]  The implementation must install and exercise every hook in scripts/git_hooks.mjs ALL_GIT_HOOKS through the actual .git/hooks wrapper files.","  WI-0902_REQ_002  [branch-and-release-operation-coverage]  The validation must exercise work-item start, task-processing branch enforcement, merge/post-merge behavior, primary pre-push release checks, and local no-remote delivery behavior.","  WI-0902_REQ_003  [revision-release]  After implementation, validation, and primary merge, perform the next computed revision release using package.json and an annotated SemVer tag without persisting a duplicate version value."],"stderr":[]},
-  "dispatch : work-item acceptance-criterion list --work-item WI-0902 --requirement WI-0902_REQ_001": {"code":0,"stdout":["Work-item WI-0902 acceptance-criterion:","  WI-0902_REQ_001_AC_001  The test installs 28 wrappers, confirms each is executable and dispatches its own hook name, and confirms repeated installation is byte-for-byte idempotent.","  WI-0902_REQ_001_AC_002  The test preserves unmanaged hook content and verifies wrapper argument and stdin forwarding through an installed hook file."],"stderr":[]},
-  "dispatch : work-item scope list --work-item WI-0902": {"code":0,"stdout":["Work-item WI-0902 scope:","  installed-wrapper-exercise  Install all 28 documented Git hook wrappers in disposable repositories and execute each installed wrapper through scripts/git_hooks.mjs dispatch.","  branch-operation-exercise  Exercise work-item start, task-processing branch enforcement, merge completion, post-merge reminder, primary-branch release checks, and no-remote behavior in disposable repositories.","  revision-delivery  Complete a new revision release using the existing package.json version source, computed impact, annotated primary tag, and remote push when configured."],"stderr":[]},
-  "dispatch : work-item non-goal list --work-item WI-0902": {"code":0,"stdout":["Work-item WI-0902 non-goal:","  hook-policy-change  Do not change the intended dispatcher policy or add new enforcement semantics; add coverage for existing behavior.","  duplicate-version-source  Do not add currentVersion, suggestedVersion, a release-version file, or any second tracked repository version source.","  server-enforcement  Do not claim server-side hook enforcement, package publication, or deployment from local repository tests."],"stderr":[]},
   "help : hook precommit testCase --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : hook precommit testCase -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : hook precommit testCase --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
@@ -1329,116 +1097,11 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help #valid-options : stat --path notes.txt --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : stat --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : stat --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task acceptance-criterion list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task acceptance-criterion list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task acceptance-criterion list --task WI-0903-80000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task acceptance-criterion list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task acceptance-criterion list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task activity list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task activity list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task activity list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task activity list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task activity list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task alternative list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task alternative list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task alternative list --task WI-0903-30000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task alternative list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task alternative list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task artifact list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task artifact list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task artifact list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task artifact list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task artifact list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task assumption list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task assumption list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task assumption list --task WI-0903-30000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task assumption list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task assumption list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task change list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task change list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task change list --task WI-0903-50000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task change list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task change list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task child list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task child list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task child list --task WI-0903-10000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task child list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task child list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task consideration list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task consideration list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task consideration list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task consideration list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task consideration list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task correction list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task correction list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task correction list --task WI-0903-90000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task correction list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task correction list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task coverage list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task coverage list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task coverage list --task WI-0902-05000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task coverage list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task coverage list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task criterion list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task criterion list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task criterion list --task WI-0903-30000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task criterion list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task criterion list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task criterion-evaluation list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task criterion-evaluation list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task criterion-evaluation list --task WI-0903-70000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task criterion-evaluation list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task criterion-evaluation list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
   "help : task data --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : task data -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : task data --task WI-0902-05000000 --path /result/status --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : task data --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : task data --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task dependency list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task dependency list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task dependency list --task WI-0903-50000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task dependency list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task dependency list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task element list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task element list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task element list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task element list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task element list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task evidence list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task evidence list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task evidence list --task WI-0903-70000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task evidence list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task evidence list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task evidence-requirement list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task evidence-requirement list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task evidence-requirement list --task WI-0903-70000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task evidence-requirement list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task evidence-requirement list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task execution list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task execution list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task execution list --task WI-0903-60000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task execution list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task execution list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task finding list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task finding list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task finding list --task WI-0903-20000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task finding list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task finding list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task fixture list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task fixture list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task fixture list --task WI-0902-05000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task fixture list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task fixture list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task input list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task input list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task input list --task WI-0903-50000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task input list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task input list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task invariant list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task invariant list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task invariant list --task WI-0902-05000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task invariant list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task invariant list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
   "help : task linearize --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : task linearize -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : task linearize --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
@@ -1454,106 +1117,11 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help #valid-options : task next --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : task next --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : task next --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task objective list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task objective list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task objective list --task WI-0903-50000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task objective list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task objective list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task outcome list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task outcome list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task outcome list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task outcome list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task outcome list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task procedure list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task procedure list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task procedure list --task WI-0903-60000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task procedure list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task procedure list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task question list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task question list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task question list --task WI-0903-20000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task question list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task question list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task recommendation list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task recommendation list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task recommendation list --task WI-0903-20000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task recommendation list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task recommendation list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task relation list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task relation list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task relation list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task relation list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task relation list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task requirement list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task requirement list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task requirement list --task WI-0902-05000000 --kind requirement --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task requirement list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task requirement list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task risk list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task risk list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task risk list --task WI-0903-30000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task risk list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task risk list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task source list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task source list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task source list --task WI-0903-20000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task source list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task source list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task subrange list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task subrange list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task subrange list --task WI-0903-10000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task subrange list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task subrange list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task target list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task target list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task target list --task WI-0903-60000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task target list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task target list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task test-case list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task test-case list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task test-case list --task WI-0902-05000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task test-case list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task test-case list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task test-implementation list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task test-implementation list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task test-implementation list --task WI-0903-50000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task test-implementation list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task test-implementation list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task unresolved-question list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task unresolved-question list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task unresolved-question list --task WI-0903-20000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task unresolved-question list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task unresolved-question list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
   "help : task validate --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : task validate -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : task validate --task WI-0902-05000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : task validate --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : task validate --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : task validation-procedure list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task validation-procedure list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task validation-procedure list --task WI-0903-50000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task validation-procedure list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task validation-procedure list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task verification-obligation list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task verification-obligation list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task verification-obligation list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task verification-obligation list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task verification-obligation list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task verification-test list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task verification-test list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task verification-test list --task WI-0903-50000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task verification-test list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task verification-test list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : task view list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task view list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : task view list --task WI-0903-40000000 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : task view list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : task view list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : work-item acceptance-criterion list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item acceptance-criterion list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item acceptance-criterion list --work-item WI-0902 --requirement WI-0902_REQ_001 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item acceptance-criterion list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item acceptance-criterion list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
   "help : work-item data --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : work-item data -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : work-item data --work-item WI-0902 --path /title --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
@@ -1579,21 +1147,6 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help #valid-options : work-item next --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : work-item next --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : work-item next --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
-  "help : work-item non-goal list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item non-goal list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item non-goal list --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item non-goal list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item non-goal list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : work-item requirement list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item requirement list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item requirement list --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item requirement list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item requirement list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
-  "help : work-item scope list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item scope list -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #valid-options : work-item scope list --work-item WI-0902 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item scope list --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item scope list --bogus": {"code":2,"stdout":[],"stderr":["Unknown argument: bogus"]},
   "help : work-item start --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : work-item start -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : work-item start --work-item WI-0901 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
@@ -1655,8 +1208,6 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help : --help work-item": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : work-item --bogus": {"code":2,"stdout":[],"stderr":["Unknown option: --bogus","Run \"sdlc --help\" to see available options."]},
   "control : work-item bogus": {"code":2,"stdout":[],"stderr":["Unknown option: bogus","Run \"sdlc --help\" to see available options."]},
-  "help : task bogus list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help : work-item bogus list --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : stat -- --help": {"code":1,"stdout":[],"stderr":["<usage>"]},
   "help #token : hook precommit testCase help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : ref migrate-task-local-up help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
@@ -1665,61 +1216,34 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help #token : ref validate help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : repository info help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : stat help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task acceptance-criterion list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task activity list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task alternative list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task artifact list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task assumption list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task change list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task child list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task consideration list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task correction list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task coverage list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task criterion list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task criterion-evaluation list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : task data help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task dependency list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task element list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task evidence list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task evidence-requirement list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task execution list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task finding list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task fixture list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task input list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task invariant list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : task linearize help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : task list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : task next help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task objective list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task outcome list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task procedure list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task question list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task recommendation list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task relation list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task requirement list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task risk list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task source list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task subrange list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task target list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task test-case list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task test-implementation list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task unresolved-question list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : task validate help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task validation-procedure list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task verification-obligation list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task verification-test list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : task view list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item acceptance-criterion list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item data help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item dispatch help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item new help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item next help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item non-goal list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item requirement list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "help #token : work-item scope list help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item start help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item summary help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item trace help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #token : work-item validate help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "success : work-item new edit --work-item WI-0904 --title Edited fixture request": {"code":0,"stdout":["Edited the WI-0904 request on master in .docs/work-items/WI-0904/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0904: request(edit): Edited fixture request"],"files":{".docs/work-items/WI-0904/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0904/work-item-request.md":"35e0f0039adad27d5308cf050df15f0031516d701478b2270af17258477dfe7e"}}},
+  "success #unchanged : work-item new edit --work-item WI-0904 --title Request-only fixture": {"code":0,"stdout":["The WI-0904 request on master already has this content; nothing was committed."],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
+  "json : work-item new edit --work-item WI-0904 --request Edited fixture body. --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1\",\n  \"workItemId\": \"WI-0904\",\n  \"requestPath\": \".docs/work-items/WI-0904/work-item-request.md\",\n  \"fields\": [\n    \"request\"\n  ],\n  \"changed\": true,\n  \"commit\": \"<oid>\",\n  \"message\": \"WI-0904: request(edit): Request-only fixture\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0904: request(edit): Request-only fixture"],"files":{".docs/work-items/WI-0904/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0904/work-item-request.md":"7cc8a0e9d3645c5149298f75b85f7c6de5bd522b2539e3047c11ec7e98b26b11"}}},
+  "missing : work-item new edit --title Edited fixture request": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item"]},
+  "invalid #no-change-option : work-item new edit --work-item WI-0904": {"code":1,"stdout":[],"stderr":["--title, --request, or both are required."]},
+  "invalid #malformed : work-item new edit --work-item wi-0904 --title Edited fixture request": {"code":1,"stdout":[],"stderr":["--work-item must be a work-item identifier such as WI-0001: \"wi-0904\""]},
+  "invalid #no-request : work-item new edit --work-item WI-0902 --title Edited fixture request": {"code":1,"stdout":[],"stderr":["WI-0902 has no request on master: .docs/work-items/WI-0902/work-item-request.md"]},
+  "invalid #empty-title : work-item new edit --work-item WI-0904 --title    ": {"code":1,"stdout":[],"stderr":["--title requires a non-empty title."]},
+  "unknown #priority : work-item new edit --work-item WI-0904 --title Edited fixture request --priority high": {"code":1,"stdout":[],"stderr":["Unknown option: --priority"]},
+  "unknown : work-item new edit --work-item WI-0904 --title Edited fixture request --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
+  "help : work-item new edit --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : work-item new edit -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help #valid-options : work-item new edit --work-item WI-0904 --title Edited fixture request --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : work-item new edit --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "control : work-item new edit --bogus": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item","Unknown option: --bogus"]},
+  "help #token : work-item new edit help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
 };

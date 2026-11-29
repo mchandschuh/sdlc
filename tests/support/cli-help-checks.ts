@@ -28,8 +28,8 @@ export function goldenFileName(path: string): string {
 
 export interface MetadataEntry {
   readonly path: string;
-  /** `command` for an expanded path, `generic` for the generic entry of a collection module, `group` for a facade group. */
-  readonly kind: 'command' | 'generic' | 'group';
+  /** `command` for an expanded path, `group` for a facade group. */
+  readonly kind: 'command' | 'group';
   readonly help: SdlcCommandHelp | undefined;
 }
 
@@ -209,7 +209,7 @@ export function listingFindings(path: string, listed: readonly string[], expecte
 }
 
 export interface CoverageIndex {
-  /** Help targets that need a golden file: `root`, groups, expanded paths, and parameterized modules. */
+  /** Help targets that need a golden file: `root`, groups, and expanded paths. */
   readonly helpTargets: readonly string[];
   /** The golden file names present. */
   readonly goldenFiles: readonly string[];
@@ -217,15 +217,11 @@ export interface CoverageIndex {
   readonly modules: readonly string[];
   /** The module and path of every characterization row. */
   readonly rows: ReadonlyArray<{ readonly module: string; readonly path: string }>;
-  /** Every pair of registered collection name and document type, as `<name> | <document type>`. */
-  readonly pairs: readonly string[];
-  /** The pairs that have a dispatch row. */
-  readonly dispatchPairs: readonly string[];
 }
 
 /**
  * Report a help target without a golden file, a golden file for no target, a module without characterization
- * rows, a row whose module or path is not discovered, and a collection pair without a dispatch row.
+ * rows, and a row whose module or path is not discovered.
  */
 export function coverageFindings(index: CoverageIndex): HelpFinding[] {
   const findings: HelpFinding[] = [];
@@ -238,8 +234,6 @@ export function coverageFindings(index: CoverageIndex): HelpFinding[] {
   for (const row of index.rows) {
     if (!index.modules.includes(row.module) || !knownPaths.has(row.path)) findings.push({ path: row.path, rule: 'row-for-undiscovered-path', detail: row.module });
   }
-  const dispatched = new Set(index.dispatchPairs);
-  for (const pair of index.pairs) if (!dispatched.has(pair)) findings.push({ path: pair, rule: 'pair-without-dispatch-row' });
   return findings;
 }
 
