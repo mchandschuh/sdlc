@@ -1,0 +1,118 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0105",
+  "status": "planned",
+  "title": "BUG: the git.test temporary-index cleanup test sees other processes' git-index directories",
+  "type": "bug",
+  "priority": "medium",
+  "objective": "Make the tests/git.test.ts test `cleans the temporary index when isolated client setup fails` prove that a failing `commitToBranch` call removes the temporary index directory that this call created, by learning that directory and asserting that exactly it is gone, instead of comparing `git-index-*` entries of the shared system temp directory that other processes create and remove; the assertion must still fail when the cleanup in `commitToBranch` is removed, and `commitToBranch` keeps its behavior.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0105-own-index-cleanup-test",
+      "created": false,
+      "rationale": "Isolates the test change from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound in the WI-0051 review (round 2 re-review of branch WI-0051-work-item-new-edit at f86e74a, finding\nWI-0051-30000000_FIND-010). WI-0051 does not change tests/git.test.ts.\n\nThe test `standalone Git library cleans the temporary index when isolated client setup fails` in\ntests/git.test.ts (around line 246) lists `git-index-*` entries in the shared system temp directory\n(`os.tmpdir()`) before and after a `commitToBranch` call that fails, and expects no new entry. Any other process\nthat calls `Git.commitToBranch` at the same time creates and later removes its own `git-index-*` directory\nthere: other vitest workers of the same suite (tests/work-item-new.test.ts, tests/work-item-new-edit.test.ts,\ntests/work-item-start.test.ts) and other agents' suites on the same host. The test then fails although its own\ncall cleaned up.\n\nObserved in a full `npx vitest run --reporter=json` at f86e74a with a one-minute load average near 45 from\nconcurrent agent suites:\n\n    AssertionError: expected [ 'git-index-QhtjLP', …(1) ] to deeply equal []\n        at tests/git.test.ts:255:19\n\nThe next full run passed. The failure depends on timing, not on the code under test.\n\n## Required behavior\n\nThe test proves that `commitToBranch` removes the temporary index directory it created when the isolated client\nsetup fails, without observing directories that other processes create in the shared temp directory. For\nexample, inject or capture the directory that this call creates and assert that exactly that directory is gone,\nor point the temp directory of this call at a directory that only the test owns. The assertion must still fail\nwhen the cleanup in `commitToBranch` is removed.\n\n## Scope limits\n\nOnly tests/git.test.ts, and src/git/git.ts only if a test seam is needed to learn the directory. No change to\nthe behavior of `commitToBranch`, and no retries.",
+    "sha256": "41e249f2afe75bf9147f7437924c9bce2158fa3f7cde90ddb7a7ca5e367112b8"
+  },
+  "scope": [
+    {
+      "name": "own-index-directory-assertion",
+      "description": "Rewrite the test `cleans the temporary index when isolated client setup fails` in tests/git.test.ts so it learns the temporary index directory that its own failing commitToBranch call created and asserts that exactly that directory is gone, without listing the shared system temp directory.",
+      "reason": "The request: the test proves that commitToBranch removes the temporary index directory it created when the isolated client setup fails, without observing directories that other processes create in the shared temp directory."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "commit-to-branch-behavior",
+      "description": "Do not change the behavior of commitToBranch, and do not add retries to the test or the suite. src/git/git.ts may change only to add a test seam that reveals the directory, and the plan needs none: the directory reaches the injected isolated client factory through the GIT_INDEX_FILE environment passed to `.env()`.",
+      "reason": "The request scope limits: only tests/git.test.ts, and src/git/git.ts only if a test seam is needed to learn the directory; no change to the behavior of commitToBranch, and no retries.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-tests-and-files",
+      "description": "Do not change any other test of tests/git.test.ts or any other file outside tests/git.test.ts and the WI-0105 records, including the other temp-directory users named in the request (tests/work-item-new.test.ts, tests/work-item-new-edit.test.ts, tests/work-item-start.test.ts).",
+      "reason": "The request scope limits: only tests/git.test.ts.",
+      "forbiddenFileWrites": [
+        "tests/work-item-new.test.ts",
+        "tests/work-item-start.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0105_REQ_001",
+        "name": "own-directory-cleanup-proven",
+        "description": "The test proves that commitToBranch removes the temporary index directory it created when the isolated client setup fails, without observing directories that other processes create in the shared temp directory.",
+        "reason": "The request: \"The test proves that `commitToBranch` removes the temporary index directory it created when the isolated client setup fails, without observing directories that other processes create in the shared temp directory.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0105_REQ_001_AC_001",
+            "description": "The test `cleans the temporary index when isolated client setup fails` in tests/git.test.ts makes a commitToBranch call whose isolated client setup fails, learns the temporary directory that this call created (the directory holding the index file the call passes to its isolated client), and asserts that this directory existed during the call and no longer exists after the call rejected with the setup error."
+          },
+          {
+            "id": "WI-0105_REQ_001_AC_002",
+            "description": "No test in tests/git.test.ts lists or compares the `git-index-*` entries of the shared system temp directory (`os.tmpdir()`), so a `git-index-*` directory that another process creates or removes there during the call cannot change the test result."
+          }
+        ]
+      },
+      {
+        "id": "WI-0105_REQ_002",
+        "name": "fails-without-cleanup",
+        "description": "The assertion must still fail when the cleanup in commitToBranch is removed.",
+        "reason": "The request: \"The assertion must still fail when the cleanup in `commitToBranch` is removed.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0105_REQ_002_AC_001",
+            "description": "With the removal of the temporary directory taken out of commitToBranch in a working copy of src/git/git.ts, the rewritten test fails on its assertion that the directory is gone; with src/git/git.ts restored, it passes. The modified src/git/git.ts is never staged or committed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0105_REQ_003",
+        "name": "scope-limits-and-gates",
+        "description": "Only tests/git.test.ts changes (src/git/git.ts only for a test seam), commitToBranch keeps its behavior, no retries are added, and the gates pass.",
+        "reason": "The request scope limits: \"Only tests/git.test.ts, and src/git/git.ts only if a test seam is needed to learn the directory. No change to the behavior of `commitToBranch`, and no retries.\" This is also the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0105_REQ_003_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only tests/git.test.ts and paths under .docs/work-items/WI-0105/ (src/git/git.ts may appear only with a change that adds a test seam and leaves commitToBranch's behavior unchanged); the diff adds no retry (no repeated attempt loop and no vitest `retry` option) to the test, the file, or the test configuration; every other test of tests/git.test.ts keeps its assertions; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0105 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0105/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only a test changes; no command, option, schema, or response shape changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
