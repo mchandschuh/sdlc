@@ -4,7 +4,7 @@ taskUid: WI-0073-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0073-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the priority and dependency order
 objective: Independently review the WI-0073 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -113,4 +113,154 @@ task:
       ref: .docs/work-items/WI-0073/steps/WI-0073-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review of round 1 at the rebased branch tip efbbcfc (WI-0073-priority-order, rebased by the integrator from merge base 22c7ae3 onto master b2f5dd4; master has since moved to 986132a, which adds only the WI-0140 and WI-0141 request files and changes no file of this branch). The decision stays accepted: no high finding. The shared file is SKILL.md: master changed it in WI-0051 commits 7a9e329, 011cb08, and 885a7bc (`work-item new edit`, WI-0051_REQ_009 and scope edit-guidance: document the command in the command table and in section 3.1), adding the `work-item new edit` table row and the section 3.1 description. WI-0073 changes the `work-item next` table row and the section 5 `work-item next` paragraph (WI-0073_REQ_004). The two changes touch different lines; neither text speaks to the other's subject (the new-edit text keeps the request's priority and has no `--priority` option, which agrees with WI-0072's priority that WI-0073 orders by), so there is no competing demand, and the merged SKILL.md carries both texts intact. `git range-diff 22c7ae3..4471a17 b2f5dd4..HEAD` shows the implementation commit unchanged except for that table-row context; no other file of this branch changed on master since 22c7ae3. Gates rerun fresh at efbbcfc: yarn typecheck 0, yarn build 0, `vitest run` (the `yarn test` script) 0 with 34 files, 591 tests, 590 passed, 1 skipped (the opt-in WI-0056 live-data case), all six WI-0073 tests passed; schema-validate over every schema 0 (74 PASS); work-item validate 0 (valid, 0 findings, 0 pending); task validate 0 for all three tasks; task linearize 0; `work-item trace` 0 (17 rows, 0 gaps, 0 unresolved). A mutation spot check on a scratch copy of efbbcfc (stage order before priority in the dispatch sort, and request priority ignored in `work-item next`) failed exactly TC-DISPATCH-PRIORITY-START, TC-DISPATCH-PRIORITY-BEFORE-STAGE, and TC-NEXT-REQUEST-PRIORITY. The lesser findings FIND-001 to FIND-003 are unchanged. Earlier text follows. Round 1 review of branch tip 4471a17 (WI-0073-priority-order; merge base 22c7ae3). The decision is accepted: no high finding. `sdlc work-item next` now walks the non-complete work items by priority rank (REQUEST_PRIORITIES index, `medium` for none or an unknown value) with a stable sort, so discovery order breaks ties, and applies the unchanged dependency rule; a request-only item takes its priority from parseRequestDocument (WI-0072). The dispatch start list sorts candidates by priority rank, then START_ORDER, then numeric id, with priority read from the primary branch's work-item.json or, for a request-only item, its committed request front matter. SKILL.md, the v2 root and `skipped` descriptions, and the start-order comment state the order; the v2 schema diff changes only those two description values. The reviewer ran every gate fresh: yarn typecheck 0, yarn build 0, yarn test 0 (33 files, 560 passed, 1 skipped), schema-validate over every schema 0, work-item validate 0 (valid, 0 findings, 0 pending), task validate 0 for all three tasks, task linearize 0, `work-item trace` 0 (17 rows, 0 gaps, 0 unresolved). Three earlier full-suite runs under a load average of 30 to 66 failed only on 5000 ms timeouts outside the WI-0073 tests, always including the claude-entry-dispatch scope-request refusal test that WI-0106 already tracks; that test's timing is the same on master and branch copies. Nine mutations in a scratch copy of HEAD each failed the targeted WI-0073 tests and no unrelated one. Lesser findings: FIND-001 (the `work-item next` help text still says `first`; filed as WI-0139), FIND-002 (the dispatch script's own front-matter reader is more lenient than parseRequestDocument; not pursued), FIND-003 (pre-existing load timeout, tracked by WI-0106). The strategy, implementation, and review tasks and the work item are set complete."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "src/core/work-item-next.ts: selectNextWorkItem filters out complete items, maps each to priorityRank(priorityOf(item)), stable-sorts by rank (Array.prototype.sort is stable), and walks that order with the unchanged blockedBy computation, so the first unblocked item in the walk is the highest-priority ready item, discovery order breaking ties, and every item before it is in `skipped` in walk order. priorityRank maps anything outside the five values to `medium`. readSelectionFacts reads `priority` from work-item.json (isRequestPriority-guarded) or parseRequestDocument(...).priority for a request-only item (undefined for `# Title`, hence `medium`); a read or parse failure keeps the old no-dependencies fallback. The response shape and human output are unchanged. TC-NEXT-PRIORITY-ORDER, TC-NEXT-REQUEST-PRIORITY, and TC-NEXT-BLOCKED-PRIORITY pass and assert exactly AC REQ_001_AC_001, REQ_001_AC_002, and REQ_002_AC_001, including v2 schema validation of each response and the exact `skipped` arrays; mutations M1 (no sort), M2 (request priority ignored), M3 (default `low`), and M8 (dependency gate removed) each fail them (EVID-004)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-008
+        findingRefs:
+          - "#finding/WI-0073-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "classifyRepository sets priorityRanks for every work item at the top of its loop from record?.priority (fallbackPrimary, committed objects), overriding it for a request-only item from `show` of its committed work-item-request.md through requestPriority; every pushed item therefore has a rank. The candidate sort is rank, then START_ORDER index, then numeric id; with equal ranks it reduces to the previous comparator. Stage classification, blocking, caps, claims, locks, and the steward entry are untouched (the diff changes only the constants, two helpers, the rank map, and the comparator). TC-DISPATCH-PRIORITY-START, TC-DISPATCH-PRIORITY-BEFORE-STAGE, and TC-DISPATCH-BLOCKED-NOT-STARTED pass; mutations M4 (priority dropped), M5 (request priority ignored), M6 (stage before priority), and M7 (blocking removed) each fail the targeted tests (EVID-004)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-008
+        findingRefs:
+          - "#finding/WI-0073-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "TC-GUIDANCE reproduced: the SKILL.md `work-item next` row (line 119) and section 5 paragraph (lines 548-566) state highest-priority-ready selection, discovery order breaking ties, `medium` for none including a `# Title` request, and `skipped` in walk order; grep finds `discovery order` only as the tie-break and no `first discovered` for work-item next. The v2 schema diff has no changed line other than the root and `skipped` description values, so `$id`, `required`, and properties are unchanged. The start-order comment names priority first. `git diff --name-only master...HEAD` lists the six implementation ownedPaths and two WI-0073 records; no forbiddenFileWrites path (discovery.ts, list/summary commands and schemas, next v1 schema, work-item-request.ts, work-item-new.ts, work-item schemas, git_hooks.mjs, work-item dispatch, .claude/agents/, other orchestrator scripts or configuration) is touched. The command's help text is not among the texts REQ_004 names (FIND-001)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-005
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0073-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Six executable cases, six testImplementations entries, six markers in tests/ (git grep at HEAD), each directly above an `it(` whose title starts with the case id and equals the recorded selector; no orphan or duplicate WI-0073 marker. TC-GUIDANCE (inspection) and TC-SCOPE-AND-GATES (operational) have verification.tests entries EXEC-002 and EXEC-003, which the reviewer reproduced. The next tests use createNextRepository temporary repositories and runNext's empty HOME without SDLC_CONFIG; the dispatch tests use fixture() temporary repositories, pass DEFAULT_CONFIG with explicit caps, assert only implementer and planner entries, and commit only their own paths. The test-file diffs remove only the two ItemSpec variants and one itemFiles line, replaced by supersets; no existing test or assertion changed, and tests/cli.test.ts is unchanged. Gates pass (EVID-002, EVID-003)."
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+          - EVID-005
+          - EVID-007
+        findingRefs:
+          - "#finding/WI-0073-30000000_FIND-003"
+    findings:
+      - id: WI-0073-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. The help text of `sdlc work-item next` (src/cli/commands/work-item/next.command.ts, `describe: 'Select the first non-complete work item whose dependsOn work items are all complete'`) still describes first-ready selection; on the WI-0060 branch the same summary reads `first discovered`. It is outside WI-0073_REQ_004's named texts and the ownedPaths, so no criterion is unmet; the implementer reported it as a limitation. Worth fixing because agents and users read it: filed as WI-0139 (low), to start after WI-0073 and WI-0060 merge."
+        requestedChange: "None in this work item; WI-0139 updates the help text."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/cli/commands/work-item/next.command.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0073-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser. requestPriority in .claude/scripts/sdlc-dispatch-preview.mjs reads any YAML `priority` between the `---` lines, while parseRequestDocument rejects a front matter with keys other than `title` and `priority`; for such an invalid request the start list uses its priority and `work-item next` uses `medium`. Only invalid request documents, which `work-item list` and `summary` already report, are affected; the implementer recorded it as a limitation. Not pursued: the interim script is retired by WI-0119, whose TypeScript start list can call parseRequestDocument directly, and the WI-0073 non-goal already requires WI-0119 to keep this order."
+        requestedChange: "None; not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0073-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "Priority lesser, pre-existing. Under a load average of 30 to 66 from concurrent agents, three full-suite runs failed on 5000 ms timeouts outside the WI-0073 tests (run 1: 9 tests in agent-definitions, claude-entry-dispatch scope requests, cli, git-hooks, planning-branch-commits; run 3: 1 test); each run included `sdlc-claude-entry scope requests refuses the whole request when any path fails a deterministic check, and records nothing`. The five failing files then passed 372 of 372 together, and that test took 2.0-3.1 s on scratch copies of both master and HEAD at the same load, so WI-0073 does not slow it. WI-0106 already tracks this exact test; nothing new filed."
+        requestedChange: "None; tracked by WI-0106."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0073-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 4471a17 (8 files) and the changed code and tests in full context: src/core/work-item-next.ts, classifyRepository and its helpers in .claude/scripts/sdlc-dispatch-preview.mjs, the v2 schema, SKILL.md, the helpers and new describe blocks of tests/work-item-next.test.ts and tests/claude-entry-dispatch.test.ts, and parseRequestDocument/isRequestPriority in src/core/work-item-request.ts (WI-0072, complete on master)."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: tests/work-item-next.test.ts
+        claim: "Full suite at 4471a17: `npx vitest run --reporter=json` run 1 exited 1 at load 66 (561 tests, 551 passed, 9 failed on timeouts outside WI-0073, 1 skipped; .claude/.scratch/WI-0073/reviewer-suite-run-1.json); run 2 is void because it collected the reviewer's scratch copy (reviewer-suite-run-2.json, 66 files); run 3 after removing the copy exited 1 at load 30-44 (561 tests, 559 passed, 1 timeout in the WI-0106 test, 1 skipped; reviewer-suite-run-3.json); the five run-1 failing files passed 372/372 alone (reviewer-suite-rerun-failed.json); `yarn test` then exited 0 with 33 files, 560 passed, 1 skipped (the opt-in WI-0056 live-data case) (reviewer-yarn-test-4.txt). All six WI-0073 tests passed in every run."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0073/work-item.json
+        claim: "yarn typecheck 0 (reviewer-typecheck.txt); yarn build 0 (reviewer-build.txt); schema-validate with HOME set to an absent scratch path and SDLC_CONFIG unset, over every schemas/**/*.schema.json, 0 (73 PASS, unknown-format warnings only; reviewer-schema-validate.txt) and over the v2 next schema alone, PASS; node ./bin/cli.js work-item validate --work-item WI-0073 --json 0, valid, 0 findings, 0 pending (reviewer-validate.json); task validate 0 for WI-0073-10000000, -20000000, -30000000; task linearize 0; work-item trace 0, 17 rows, 0 gaps, 0 unresolved (reviewer-trace.json). `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0073/reviewer-mutation-results.txt
+        claim: "In a git-archive copy of HEAD under .claude/.scratch/WI-0073 (removed afterwards), with only the WI-0073 tests run per mutation: baseline 6 pass; M1 next without the sort fails all three TC-NEXT; M2 request priority ignored fails TC-NEXT-REQUEST-PRIORITY; M3 default `low` fails TC-NEXT-PRIORITY-ORDER; M4 dispatch without priority fails PRIORITY-START and PRIORITY-BEFORE-STAGE; M5 request priority ignored in dispatch fails PRIORITY-START; M6 stage before priority fails PRIORITY-START and PRIORITY-BEFORE-STAGE; M7 blocking removed fails BLOCKED-NOT-STARTED; M8 next dependency gate removed fails TC-NEXT-BLOCKED-PRIORITY. Each mutation fails only the tests aimed at it. This agrees with the implementer's fail-without-change record (5 of 6 failing at the start commit; BLOCKED-NOT-STARTED, a negative case, passing either way)."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: repository-state
+        ref: SKILL.md
+        claim: "TC-GUIDANCE and the scope part of TC-SCOPE-AND-GATES reproduced: grep of SKILL.md for `discovery order|first discovered|first non-complete|work-item next`; `git diff master...HEAD -- schemas` filtered to changed lines that are not `description` values is empty; `git diff --name-only master...HEAD` lists .claude/scripts/sdlc-dispatch-preview.mjs, SKILL.md, the v2 next schema, src/core/work-item-next.ts, the two test files, and the WI-0073 strategy and implementation records; `git diff --quiet master...HEAD -- tests/cli.test.ts` is true; the removed test-file lines are the two ItemSpec variants and the one-line request branch of itemFiles."
+        tier: inspection
+        source: repository
+      - id: EVID-006
+        kind: repository-state
+        ref: SKILL.md
+        claim: "Re-review of the shared file at efbbcfc. `git log 22c7ae3..b2f5dd4 -- SKILL.md` lists only WI-0051 commits 7a9e329, 011cb08, and 885a7bc; WI-0051 (complete on master) adds the `work-item new edit` table row and the section 3.1 `work-item new edit` description for WI-0051_REQ_009 and its edit-guidance scope. `git diff master...HEAD -- SKILL.md` changes only the `work-item next` row and the section 5 `work-item next` paragraph; the WI-0051 row sits directly above the changed row and is intact. grep of SKILL.md finds `discovery order` only as the tie-break of the `work-item next` text and no `first discovered`; the WI-0051 text says nothing of selection order, and its rule that the edit keeps the request's priority is consistent with the priority WI-0073 reads. `git range-diff 22c7ae3..4471a17 b2f5dd4..HEAD` shows the implementation commit unchanged apart from that row's context. No other branch file (sdlc-dispatch-preview.mjs, work-item-next.ts, the v2 next schema, the two test files) changed on master since 22c7ae3, and master's later commits b5e4ba1 and 986132a add only request files."
+        tier: inspection
+        source: repository
+      - id: EVID-007
+        kind: command
+        ref: .docs/work-items/WI-0073/work-item.json
+        claim: "Fresh gates at efbbcfc: yarn typecheck 0 (rereviewer-typecheck.txt); yarn build 0 (rereviewer-build.txt); `npx vitest run --reporter=json` (the `yarn test` script is `vitest run`) 0, 34 files, 591 tests, 590 passed, 0 failed, 1 skipped (WI-0056 opt-in live-data case), all six WI-0073 tests passed (.claude/.scratch/WI-0073/rereviewer-suite-run-1.json); schema-validate with HOME set to an absent scratch path and SDLC_CONFIG unset over every schemas/**/*.schema.json 0, 74 PASS, 0 FAIL (rereviewer-schema-validate.txt); work-item validate --work-item WI-0073 --json 0, valid, 0 findings, 0 pending (rereviewer-validate.json); task validate 0 for WI-0073-10000000, -20000000, -30000000; task linearize 0; work-item trace 0, valid, 17 rows, 0 gaps, 0 unresolved (rereviewer-trace.json); six WI-0073 markers in tests/ at HEAD; `git diff --name-only master...HEAD` lists the six implementation ownedPaths and WI-0073 records only; tests/cli.test.ts unchanged; `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-008
+        kind: test
+        ref: .claude/.scratch/WI-0073/rereviewer-mutation-M6-M2.json
+        claim: "Mutation spot check on a git-archive copy of efbbcfc under .claude/.scratch/WI-0073 (removed afterwards), running only the WI-0073 tests with both mutations applied: stage order compared before priority in the dispatch candidate sort, and a request-only item's front-matter priority ignored in readSelectionFacts. TC-DISPATCH-PRIORITY-START, TC-DISPATCH-PRIORITY-BEFORE-STAGE, and TC-NEXT-REQUEST-PRIORITY failed; the other three WI-0073 tests, which these mutations do not target, passed."
+        tier: unit
+        source: agent
+    limitations:
+      - "Round 1 review at 4471a17. Master moved during the review (to c4f327b, including the WI-0139 request this review filed); since the merge base 22c7ae3, master changed SKILL.md in WI-0051 commits 7a9e329, 011cb08, and 885a7bc, which this branch also changes. The re-review at the rebased tip efbbcfc covers that shared file (EVID-006) and reran every gate (EVID-007)."
+      - "The re-review's mutation evidence is a two-mutation spot check (EVID-008); the full round-1 mutation set (EVID-004) ran on 4471a17, whose production code and tests are byte-identical to efbbcfc's per the range-diff."
+      - "`work-item merge-check` is not registered in this build, so no merge-check result exists. `work-item trace` is registered and was run; marker position and title were checked by git grep and reading the tests."
+      - "Full-suite runs were made under heavy concurrent load from other agents. Failures outside this diff were judged load-induced from their disjointness, clean reruns, and equal master/branch timings, not from a quiet host."
+      - "The dispatch tests classify temporary repositories in process; no dispatcher, agent, or live orchestrator session was run."
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0073-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T15:40:00Z
+      finishedAt: 2026-11-29T16:05:00Z
