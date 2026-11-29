@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { repositoryIdentifier } from './global-reference.js';
@@ -76,6 +76,57 @@ async function readGit(root: string, args: readonly string[]): Promise<string | 
   }
 }
 
+/** One `git cat-file --batch` answer: the object's type and content, or null when the name names no object. */
+type BatchObject = { readonly type: string; readonly data: Buffer } | null;
+
+const OBJECT_HEADER = /^([0-9a-f]{40}|[0-9a-f]{64}) ([a-z]+) ([0-9]+)$/u;
+
+/**
+ * Read every object `names` names in `root` with one local `git cat-file --batch` process. Each answer is the object,
+ * or null when it does not exist; undefined when Git fails or its output cannot be parsed. Names are object names of
+ * the form `<ref>:<path>`, built here from validated work-item IDs and branch names, so none holds a newline.
+ */
+function readObjects(root: string, names: readonly string[]): Promise<Map<string, BatchObject> | undefined> {
+  return new Promise((resolvePromise) => {
+    const child = spawn('git', ['-C', root, 'cat-file', '--batch'], { env: gitEnvironment(), stdio: ['pipe', 'pipe', 'ignore'] });
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.on('error', () => resolvePromise(undefined));
+    child.on('close', (code) => {
+      if (code !== 0) {
+        resolvePromise(undefined);
+        return;
+      }
+      const output = Buffer.concat(chunks);
+      const objects = new Map<string, BatchObject>();
+      let offset = 0;
+      for (const name of names) {
+        const end = output.indexOf(0x0a, offset);
+        if (end < 0) {
+          resolvePromise(undefined);
+          return;
+        }
+        const header = output.toString('utf8', offset, end);
+        offset = end + 1;
+        const object = OBJECT_HEADER.exec(header);
+        if (object) {
+          const size = Number(object[3]);
+          objects.set(name, { type: object[2]!, data: output.subarray(offset, offset + size) });
+          offset += size + 1;
+        } else if (header === `${name} missing`) {
+          objects.set(name, null);
+        } else {
+          resolvePromise(undefined);
+          return;
+        }
+      }
+      resolvePromise(objects);
+    });
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(names.map((name) => `${name}\n`).join(''));
+  });
+}
+
 async function isDirectory(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isDirectory();
@@ -111,6 +162,68 @@ export class ForeignWorkItemReader {
       this.#workItems.set(key, pending);
     }
     return pending;
+  }
+
+  /**
+   * Read several work items of the repository `repositoryId` (percent-decoded) together: after the repository is
+   * looked up, every record is read with one `git cat-file --batch` process, whatever the number of work items, and
+   * each answer is what {@link read} gives for that work item. Work items already read by this reader are not read
+   * again. When the batch fails, the work items are read one by one.
+   */
+  async readMany(repositoryId: string, workItemIds: readonly string[]): Promise<Map<string, ForeignWorkItem>> {
+    const results = new Map<string, ForeignWorkItem>();
+    const unread = [...new Set(workItemIds)].filter((workItemId) => {
+      const known = this.#workItems.get(JSON.stringify([repositoryId, workItemId]));
+      return known === undefined;
+    });
+    if (unread.length > 0) {
+      const batch = this.#readBatch(repositoryId, unread);
+      for (const workItemId of unread) {
+        this.#workItems.set(JSON.stringify([repositoryId, workItemId]), batch.then((read) => read.get(workItemId) ?? this.#read(repositoryId, workItemId)));
+      }
+    }
+    for (const workItemId of new Set(workItemIds)) results.set(workItemId, await this.read(repositoryId, workItemId));
+    return results;
+  }
+
+  async #readBatch(repositoryId: string, workItemIds: readonly string[]): Promise<Map<string, ForeignWorkItem>> {
+    const results = new Map<string, ForeignWorkItem>();
+    const lookup = await this.#checkout(repositoryId);
+    if (lookup.status === 'unavailable') {
+      for (const workItemId of workItemIds) results.set(workItemId, lookup);
+      return results;
+    }
+    const { checkout } = lookup;
+    const ref = `refs/heads/${checkout.branch}`;
+    const where = `branch ${checkout.branch} of ${checkout.root}`;
+    const names = workItemIds.flatMap((workItemId) => [
+      `${ref}:.docs/work-items/${workItemId}/work-item.json`,
+      `${ref}:.docs/work-items/${workItemId}/work-item-request.md`,
+    ]);
+    const objects = await readObjects(checkout.root, names);
+    if (objects === undefined) return results;
+    for (const workItemId of workItemIds) {
+      const directory = `.docs/work-items/${workItemId}`;
+      const record = objects.get(`${ref}:${directory}/work-item.json`);
+      const request = objects.get(`${ref}:${directory}/work-item-request.md`);
+      if (record === undefined || request === undefined) continue;
+      if (record === null) {
+        results.set(workItemId, request === null
+          ? { status: 'missing', checkout, detail: `${directory}/work-item.json does not exist on ${where}` }
+          : { status: 'request-only', checkout, detail: `${directory} holds only work-item-request.md on ${where}` });
+        continue;
+      }
+      if (record.type !== 'blob') {
+        results.set(workItemId, { status: 'unreadable', checkout, detail: `${directory}/work-item.json could not be read on ${where}` });
+        continue;
+      }
+      try {
+        results.set(workItemId, { status: 'record', checkout, record: JSON.parse(record.data.toString('utf8')) as unknown });
+      } catch {
+        results.set(workItemId, { status: 'unreadable', checkout, detail: `${directory}/work-item.json on ${where} is not valid JSON` });
+      }
+    }
+    return results;
   }
 
   async #read(repositoryId: string, workItemId: string): Promise<ForeignWorkItem> {
