@@ -1,0 +1,38 @@
+{
+  "workItemId": "WI-0198",
+  "round": 1,
+  "commit": "ef6dcbd741e1ea1fcb4500acabfbeaa94186852c",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0198-20000000 implementation step 2 and the planning commit's Decisions (closing `}` of an expansion)",
+      "problem": "Bash nests only `${`, never a bare `{`: `unset x; echo ${x:-{b}c}` prints `{bc}`, and `echo ${x:-{}; echo after; echo }` runs `echo after` as its own command, because the expansion closes at the first unquoted `}`. The Decisions example `${x:-{b}}` prints `{b}` under both readings (counting bare braces or not), so it does not show which rule bash uses. An implementer who counts bare `{` as nesting would keep `; git push origin master; echo }` inside the word of `echo ${x:-{}; git push origin master; echo }`. Today that command is blocked, because `{`, `}` and `;` split it and `git push origin master` is its own call. After such a change it would be allowed, and all three executable cases and the existing guard tests would still pass, since no case tests a brace inside an expansion (.claude/.scratch/WI-0198/strategy-reviewer-probe-bare-brace.txt shows the planner blocked today). Step 2 itself is correct ('a nested `${...}` or a quoted `}` inside it does not close it'), but it does not rule out counting bare braces.",
+      "fix": "In step 2 of WI-0198-20000000, after 'as the shell matches it', add: 'only a nested `${` raises the depth; a bare `{` inside the expansion does not, so `${x:-{}` closes at its first unquoted `}` (bash prints `{bc}` for `${x:-{b}c}`)'. Optionally, within the high tier, add one assertion to TC-COMMAND-GROUP-SEPARATES that `echo ${x:-{}; git push origin master; echo }` is still blocked for the planner with the push reason (it is blocked on master today)."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0198_REQ_003 / WI-0198-10000000 evidenceLimitations (command substitution inside a kept expansion)",
+      "problem": "Once an unquoted `${...}` stays one word, toolCalls finds a command substitution inside it only through its fallback regex `\\$\\(([^()]+)\\)`, which skips a substitution that contains parentheses. On the current guard, `echo ${x:-$(git push origin master; (true))}` is split into simple commands that include `[\"git\",\"push\",\"origin\",\"master\"]`, so the push rule blocks it. The double-quoted form `echo \"${x:-$(git push origin master; (true))}\"`, which is the word the planned splitter yields, gives no Git call at all (.claude/.scratch/WI-0198/strategy-reviewer-probe-nested-2.txt). So the guard stops blocking one form it blocks today. That is the same limitation the double-quoted form already has, and command substitutions belong to WI-0196, so this is not a required finding. But REQ_003 says 'every other guard decision must stay as it is', and neither the strategy nor the implementation step mentions this exception.",
+      "fix": "Add one sentence to the strategy's evidenceLimitations and to the implementation step: a command substitution containing parentheses inside an unquoted `${...}` is now analysed only as in the double-quoted form (it is not seen), as `\"${...}\"` is today, and splitting command substitutions is left to WI-0196. Do not add a test case for it."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": ["SR-1", "SR-2"],
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The post-fix split was not run, because the change does not exist yet. The double-quoted `\"${HOME}/x\"` form, which the plan says the fix makes the unquoted form equal to, was decided on the current guard for every role in ROLES: each of the four push forms is blocked with 'pushing is never allowed without the user's explicit approval', and the status call is allowed (.claude/.scratch/WI-0198/strategy-reviewer-probe.mjs, run against .claude/hooks/sdlc-agent-guard.mjs at the planning commit, which is unchanged from master).",
+    "work-item validate was run with the main checkout's built CLI and --repository-root set to the planning worktree, because the planning worktree has no dist/: valid, 0 findings, 6 pending references (.claude/.scratch/WI-0198/strategy-reviewer-validate.json)."
+  ]
+}

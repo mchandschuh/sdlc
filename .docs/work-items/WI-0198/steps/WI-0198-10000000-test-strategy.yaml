@@ -1,0 +1,305 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0198
+taskUid: WI-0198-10000000
+orderKey: '10000000'
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the parameter-expansion splitting test strategy for the agent guard
+objective: Define the tests that prove the agent guard's command splitter keeps an unquoted `${...}` parameter expansion inside its word, so the rule that blocks pushing sees a Git call whose `-C` value contains one, that command-group braces still separate commands, and that nothing else changes.
+references:
+  required:
+  - .docs/work-items/WI-0198/work-item.json
+  - .docs/work-items/WI-0198/steps/WI-0198-10000000-test-strategy.yaml
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - tests/agent-definitions.test.ts
+  informational: []
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0198/steps/WI-0198-10000000-test-strategy.yaml
+  commitSubject: 'WI-0198: docs(planning): keep unquoted ${...} expansions in the guard''s words'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0198
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Three marked tests in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts call the guard module's exported `simpleCommands` and `decide` (through runGuard) on Bash hook inputs, in a repository built by its fixtureRepository helper; one operational case records the unchanged existing guard tests, the branch diff, and the quality gates.
+    inputs:
+    - id: WI-0198-10000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0198#work-item.json#requirement/WI-0198_REQ_001
+      purpose: An unquoted `${...}` expansion stays part of its word, so a Git call keeps its subcommand and arguments.
+      required: true
+    - id: WI-0198-10000000_INPUT-AC-001
+      kind: acceptanceCriterion
+      ref: WI-0198#work-item.json#acceptance-criterion/WI-0198_REQ_001_AC_001
+      purpose: Trace WI-0198_REQ_001_AC_001.
+      required: true
+    - id: WI-0198-10000000_INPUT-AC-002
+      kind: acceptanceCriterion
+      ref: WI-0198#work-item.json#acceptance-criterion/WI-0198_REQ_001_AC_002
+      purpose: Trace WI-0198_REQ_001_AC_002.
+      required: true
+    - id: WI-0198-10000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0198#work-item.json#requirement/WI-0198_REQ_002
+      purpose: Command-group braces still separate commands as today.
+      required: true
+    - id: WI-0198-10000000_INPUT-AC-003
+      kind: acceptanceCriterion
+      ref: WI-0198#work-item.json#acceptance-criterion/WI-0198_REQ_002_AC_001
+      purpose: Trace WI-0198_REQ_002_AC_001.
+      required: true
+    - id: WI-0198-10000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0198#work-item.json#requirement/WI-0198_REQ_003
+      purpose: The one permitted "otherwise unchanged" requirement, with the request's scope limits.
+      required: true
+    - id: WI-0198-10000000_INPUT-AC-004
+      kind: acceptanceCriterion
+      ref: WI-0198#work-item.json#acceptance-criterion/WI-0198_REQ_003_AC_001
+      purpose: Trace WI-0198_REQ_003_AC_001.
+      required: true
+    requirements:
+    - id: REQ-001
+      kind: requirement
+      statement: An unquoted `${...}` parameter expansion that is part of a word of a simple command stays part of that word, so a Git call keeps its subcommand and arguments and every guard rule sees them.
+      inputRefs:
+      - WI-0198-10000000_INPUT-REQ-001
+      required: true
+    - id: REQ-001-AC-001
+      kind: acceptanceCriterion
+      statement: '`simpleCommands` returns `[["git","-C","${HOME}/x","push","origin","master"]]` for `git -C ${HOME}/x push origin master`, as for the quoted `-C "${HOME}/x"`, and `[["git","-C","/a/${NAME}/b","push","origin","master"]]` for `git -C /a/${NAME}/b push origin master`.'
+      inputRefs:
+      - WI-0198-10000000_INPUT-AC-001
+      required: true
+    - id: REQ-001-AC-002
+      kind: acceptanceCriterion
+      statement: For every role, the guard blocks `git -C ${HOME}/x push origin master` with the push rule's reason, the one it gives for the `"${HOME}/x"`, `"$HOME/x"` and `$HOME/x` forms, and allows `git -C ${HOME}/x status --short`.
+      inputRefs:
+      - WI-0198-10000000_INPUT-AC-002
+      required: true
+    - id: REQ-002
+      kind: requirement
+      statement: A `{` or `}` that opens or closes a command group still separates commands as today.
+      inputRefs:
+      - WI-0198-10000000_INPUT-REQ-002
+      required: true
+    - id: REQ-002-AC-001
+      kind: acceptanceCriterion
+      statement: '`simpleCommands` returns `[["git","push"]]` for `{ git push; }` and `[["git","status"],["git","push","origin","master"]]` for `{ git status; git push origin master; }`, and the planner in its planning worktree is blocked on `{ cd <main checkout> && git commit -m x; }` with the reason it gets without the braces.'
+      inputRefs:
+      - WI-0198-10000000_INPUT-AC-003
+      required: true
+    - id: REQ-003
+      kind: requirement
+      statement: Only the guard's splitter and its tests change, every other guard decision stays as it is, and the gates pass.
+      inputRefs:
+      - WI-0198-10000000_INPUT-REQ-003
+      required: true
+    - id: REQ-003-AC-001
+      kind: acceptanceCriterion
+      statement: The existing `sdlc agent guard` tests pass with their assertions unchanged, the branch diff lists only the guard, tests/agent-definitions.test.ts and WI-0198 records, and the typecheck, build, test and work-item validate commands exit 0 after the final edit.
+      inputRefs:
+      - WI-0198-10000000_INPUT-AC-004
+      required: true
+    invariants:
+    - id: WI-0198-10000000_INV-001
+      statement: Tests use only temporary fixture repositories and the guard module; they never read the repository's own .docs data, the user's HOME or configuration, or the network, and no command they decide is run.
+      inputRefs:
+      - WI-0198-10000000_INPUT-REQ-003
+      required: true
+    objectives:
+    - id: WI-0198-10000000_OBJ-001
+      statement: The splitter keeps an unquoted `${...}` in its word, and the rule that blocks pushing sees a Git call whose `-C` value contains one.
+      inputRefs:
+      - WI-0198-10000000_INPUT-REQ-001
+      - WI-0198-10000000_INPUT-AC-001
+      - WI-0198-10000000_INPUT-AC-002
+      requirementRefs:
+      - REQ-001
+      - REQ-001-AC-001
+      - REQ-001-AC-002
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+    - id: WI-0198-10000000_OBJ-002
+      statement: Command-group braces still end simple commands.
+      inputRefs:
+      - WI-0198-10000000_INPUT-REQ-002
+      - WI-0198-10000000_INPUT-AC-003
+      requirementRefs:
+      - REQ-002
+      - REQ-002-AC-001
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+    - id: WI-0198-10000000_OBJ-003
+      statement: Nothing else changes, the diff stays in scope, and the gates pass.
+      inputRefs:
+      - WI-0198-10000000_INPUT-REQ-003
+      - WI-0198-10000000_INPUT-AC-004
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+    nonGoals:
+    - Do not test nested expansions, quoted braces inside an expansion, brace expansion, or `@{...}` revisions; the request names none of them, and the existing behavior for braces that do not begin an expansion is covered by the command-group case and the existing guard tests.
+    - Do not test command substitutions (WI-0196) or heredocs (WI-0102).
+    - Do not test any rule other than the one that blocks pushing with an expansion in a word, as the request asks; the command-group case uses the planner's commit rule only because it tells a separating brace from a word.
+  result:
+    status: defined
+    testCases:
+    - id: WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
+      title: An unquoted ${...} expansion stays in its word and the simple command continues after it
+      type: unit
+      requirementLevel: required
+      purpose: 'Positive case for WI-0198_REQ_001_AC_001: the splitter keeps the expansion at the start and in the middle of a word, and the Git call keeps its subcommand and arguments.'
+      procedure:
+        executionMode: executable
+        target: The guard module's exported `simpleCommands`, imported by tests/agent-definitions.test.ts
+        steps:
+        - Split `git -C ${HOME}/x push origin master`, `git -C "${HOME}/x" push origin master` and `git -C /a/${NAME}/b push origin master`.
+      expectedOutcome: Each command line is one simple command whose words keep the expansion's source text inside the `-C` value.
+      passCriteria: The first two results each equal exactly `[["git","-C","${HOME}/x","push","origin","master"]]` and the third equals exactly `[["git","-C","/a/${NAME}/b","push","origin","master"]]`. The test fails on master, where the first result is `[["git","-C","$"],["HOME"],["/x","push","origin","master"]]`.
+      evidenceTier: unit
+      fixtureRefs: []
+      limitations: []
+    - id: WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+      title: The rule that blocks pushing sees a Git call whose -C value contains an unquoted ${...}
+      type: unit
+      requirementLevel: required
+      purpose: 'Positive case for WI-0198_REQ_001_AC_002: the push is blocked for every role, with the same reason as the quoted and `$HOME` forms. Negative case in the same test: a read-only Git call with the same `-C` value is still allowed, so a fix that blocks every command containing `${` fails.'
+      procedure:
+        executionMode: executable
+        target: The guard's `decide` through runGuard of tests/agent-definitions.test.ts, hook working directory in the main checkout of FIX-GUARD-REPO
+        steps:
+        - For every role in the guard's exported ROLES, decide `git -C ${HOME}/x push origin master`, `git -C "${HOME}/x" push origin master`, `git -C "$HOME/x" push origin master`, `git -C $HOME/x push origin master` and `git -C ${HOME}/x status --short`.
+      expectedOutcome: The four push forms are blocked with one and the same reason for each role; the status call is allowed.
+      passCriteria: For each role, the four push decisions each have status 2 and a reason equal to the one for `git -C "$HOME/x" push origin master`, which names pushing; the status decision has status 0. The test fails on master, where `git -C ${HOME}/x push origin master` is allowed for every role.
+      evidenceTier: unit
+      fixtureRefs:
+      - FIX-GUARD-REPO
+      limitations:
+      - Proves the guard's decision on hook input, not that a real agent session's push was prevented.
+    - id: WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+      title: Command-group braces still separate commands
+      type: unit
+      requirementLevel: required
+      purpose: 'Boundary case for WI-0198_REQ_002_AC_001: a `{` or `}` that does not begin or end an expansion still ends a simple command, so the change is limited to `${...}`.'
+      procedure:
+        executionMode: executable
+        target: The guard module's exported `simpleCommands`, and the guard's `decide` through runGuard with the planner role and the hook working directory in the planning worktree of FIX-GUARD-REPO
+        steps:
+        - Split `{ git push; }` and `{ git status; git push origin master; }`.
+        - Decide `{ cd <main checkout> && git commit -m x; }` and `cd <main checkout> && git commit -m x` for the planner.
+      expectedOutcome: The braces produce no words and separate the commands; the planner's commit rule follows the `cd` inside the group.
+      passCriteria: The splits equal exactly `[["git","push"]]` and `[["git","status"],["git","push","origin","master"]]`; both planner decisions have status 2 and the same reason, the planner's commit rule. The test fails if a group brace becomes a word or part of one, which adds a `{` or `}` word to a split and, by putting `{` before `cd`, stops the guard from following the `cd`, so the grouped commit is allowed. It passes on master too; it guards the unchanged behavior.
+      evidenceTier: unit
+      fixtureRefs:
+      - FIX-GUARD-REPO
+      limitations: []
+    - id: WI-0198-10000000_TC-SCOPE-AND-GATES
+      title: Existing guard tests pass unchanged, the branch diff stays in scope, and the gates pass
+      type: operational
+      requirementLevel: required
+      purpose: 'Final readiness gate for WI-0198_REQ_003_AC_001: no other guard decision changes and only the owned paths change.'
+      procedure:
+        executionMode: operational
+        target: The WI-0198 context branch, the repository quality commands, and WI-0198 self-validation
+        steps:
+        - Compare the tests the `sdlc agent guard` describe block had on master with the branch's, and run `git diff --name-only master...HEAD`.
+        - Run `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0198 --json`.
+      expectedOutcome: The pre-existing guard tests are present with their assertions unchanged and pass; the diff lists only the owned paths and WI-0198 records; all commands exit 0.
+      passCriteria: No assertion of a pre-existing test of the `sdlc agent guard` block is changed or removed; the diff lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0198/; all four commands exit 0 in one run after the final edit, recorded in the implementation result's verification.
+      evidenceTier: cli-audit
+      fixtureRefs:
+      - FIX-CONTEXT-WORKTREE
+      limitations: []
+    fixtures:
+    - id: FIX-GUARD-REPO
+      name: guard-fixture-repository
+      purpose: A temporary Git repository on master with a linked worktree on a `<ID>-planning` branch, so the guard's role rules see a main checkout and a planning worktree.
+      setup: The fixtureRepository helper of tests/agent-definitions.test.ts, with a planning worktree added as the existing planner tests add one. No repository .docs data, real HOME, or network is used; the commands are only decided, never run.
+      teardown: The describe block's afterEach removes the temporary directories.
+      sourceRefs:
+      - WI-0198#work-item.json#requirement/WI-0198_REQ_001
+      - WI-0198#work-item.json#requirement/WI-0198_REQ_002
+    - id: FIX-CONTEXT-WORKTREE
+      name: context-branch-worktree
+      purpose: The WI-0198 context-branch worktree after the final edit.
+      setup: Clean working tree on the WI-0198 context branch after the final edit.
+      teardown: Remove scratch output only.
+      sourceRefs:
+      - WI-0198#work-item.json#requirement/WI-0198_REQ_003
+    coverage:
+    - id: COV-001
+      requirementRefs:
+      - REQ-001
+      - REQ-001-AC-001
+      - REQ-001-AC-002
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+      objectiveRefs:
+      - WI-0198-10000000_OBJ-001
+      testCaseRefs:
+      - WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
+      - WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+      rationale: The exact split proves the word and the simple command continue after the expansion; the decisions prove the rule that blocks pushing now sees the call, as the request's tests sentence asks, and the allowed status call proves the fix does not block every command with an expansion.
+    - id: COV-002
+      requirementRefs:
+      - REQ-002
+      - REQ-002-AC-001
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+      objectiveRefs:
+      - WI-0198-10000000_OBJ-002
+      testCaseRefs:
+      - WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+      rationale: The exact splits catch a group brace that becomes a word, and the grouped `cd` before a commit catches it in a decision, where a stray `{` word would hide the `cd`.
+    - id: COV-003
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0198-10000000_INV-001
+      objectiveRefs:
+      - WI-0198-10000000_OBJ-003
+      testCaseRefs:
+      - WI-0198-10000000_TC-SCOPE-AND-GATES
+      rationale: The unchanged existing guard tests stand for every decision the guard already made; the diff and the gates cover the remaining scope limits.
+    minimumRequiredTestCaseRefs:
+    - WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
+    - WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+    - WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+    - WI-0198-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+    - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+    - The guard is a best-effort backstop, not a sandbox; the tests prove its decisions on hook input, not that every shell form of a push is recognised.
+    - The implementation step ends an expansion at the `}` that closes it as the shell matches it (a nested `${...}` or a quoted `}` inside it does not close it); no case proves that rule, because the request names no such form.
+    - Local checks do not establish remote publication, deployment, or production readiness.
