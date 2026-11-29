@@ -1,0 +1,168 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0197",
+  "status": "planned",
+  "title": "BUG: agent gates validate a context branch's records with the main checkout's schemas",
+  "type": "bugfix",
+  "priority": "high",
+  "objective": "Give the agent gates one command that validates a work item in a context worktree against the schemas of that worktree's tree, and name it in every gate that runs `sdlc work-item validate` in a context worktree. Today the implementer, reviewer, integrator (stage integrate) and scope-request reviewer gates run `sdlc work-item validate --work-item <ID> --json`; `sdlc` is the main checkout's CLI, which resolves schemas from its own package, so a branch whose records follow a schema it changes fails the gate (reproduced during planning in the WI-0109 worktree at 01d3caf: the main checkout's CLI exits 1 with the two `reproducibility` findings of the request; the same CLI exits 0 when its existing schemaRegistryRoot configuration, passed through an SDLC_CONFIG layer, selects the worktree as the schema registry). The new orchestrator state command `validate --work-item <ID>` runs the CLI of the sdlc checkout the state script belongs to, `work-item validate --work-item <ID> --json`, in the repository it resolves; in the sdlc repository (the repository sharing that checkout's Git common directory) it selects the worktree's schemas/ through the CLI's existing schemaRegistryRoot configuration, and in any other repository it adds nothing, so consumer repositories keep the installed CLI's schemas. It passes the CLI's output and exit status through unchanged. The pre-commit hook (WI-0187), the CLI and the records of WI-0109 and WI-0180 are not changed, and no check is removed, skipped or made optional.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0197-gate-tree-schemas",
+      "created": false,
+      "rationale": "Isolates the new state command, the agent gate text and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Observed while planning WI-0187 (\"BUG: pre-commit validates a branch's records with the main\ncheckout's schemas ...\") on 2026-11-29, planning commit 7187ab5 on WI-0187-planning.\n\n`sdlc` on PATH is the main checkout's CLI (`/home/michael/.local/bin/sdlc` resolves to\n`/home/michael/src/github/sdlc/bin/cli.js`). That CLI resolves schemas from its own package, the main checkout's\n`schemas/`. Several agent gates run `sdlc work-item validate --work-item <ID> --json` inside a context worktree:\n\n- .claude/agents/sdlc-integrator.md, stage integrate step 4: \"`sdlc work-item validate --work-item <ID> --json`\".\n- .claude/agents/sdlc-reviewer.md, review criteria: \"and so does `sdlc work-item validate --work-item <ID> --json`\".\n- .claude/agents/sdlc-implementer.md line 158, the same command.\n\nFor a work item whose records follow a schema it changes, that gate checks them against the primary branch's\nschemas. Reproduced in the WI-0109 worktree (2c022a3, review record staged):\n`node /home/michael/src/github/sdlc/bin/cli.js work-item validate --work-item WI-0109 --json` exits 1 with\n\"/result [required] must have required property 'reproducibility'\" and \"Lifecycle status complete requires\n/result/reproducibility in sdlc-task-review/v1/sdlc-task-review.schema.json\". The branch's own\n`node ./bin/cli.js work-item validate --work-item WI-0109 --json` exits 0.\n\nWI-0187 fixes the pre-commit hook only, as its request's scope limits require. After it lands, WI-0109 can commit\nits records, but the integrator's gate still refuses it, and so will the gate for WI-0180.\n\n## Required behavior\n\n- The work-item validation that an agent gate runs in a context worktree checks the records against the schemas\n  of that worktree's tree, not the main checkout's schemas. A record that conforms to them passes the gate,\n  even when the primary branch's schemas would reject it.\n- A record that does not conform to them still fails the gate with the findings printed today.\n- The agent definitions name the command that does this, and every gate that names `sdlc work-item validate`\n  in a context worktree uses it.\n\n## Scope limits\n\n- Do not change the pre-commit hook. WI-0187 owns it.\n- No check is removed, skipped or made optional.\n- Do not change the records of WI-0109 or WI-0180.\n",
+    "sha256": "846d3462fd315b613669e081618e3a34178eb3878c0db74c8b9775c692b05039"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "state-validate-command",
+      "description": "Add the command `validate --work-item <ID>` to .claude/scripts/sdlc-orchestrator-state.mjs and to its usage comment. It runs `<sdlc checkout>/bin/cli.js work-item validate --work-item <ID> --json`, with `<sdlc checkout>` the checkout the state script belongs to, in the repository root the state command resolves (the current directory's, or --repository). When that repository is the sdlc repository (isSdlcRepository), the run selects the repository root's schemas/ as the schema registry through the CLI's existing schemaRegistryRoot configuration, given as an SDLC_CONFIG layer for that run only; otherwise the run gets no such layer. The CLI's standard output, standard error and exit status are passed through unchanged.",
+      "reason": "Request, Required behavior: \"The work-item validation that an agent gate runs in a context worktree checks the records against the schemas of that worktree's tree, not the main checkout's schemas.\" and \"A record that does not conform to them still fails the gate with the findings printed today.\""
+    },
+    {
+      "name": "agent-gates",
+      "description": "Replace `sdlc work-item validate --work-item <ID> --json` with `STATE validate --work-item <ID>` in the four gates that run in a context worktree: the `Gates and commits` section of .claude/agents/sdlc-implementer.md, the `Review criteria` of .claude/agents/sdlc-reviewer.md, step 4 of the stage-integrate `Gate (in the work item's worktree)` of .claude/agents/sdlc-integrator.md, and step 2 of `Approve` of .claude/agents/sdlc-scope-request-reviewer.md.",
+      "reason": "Request, Required behavior: \"The agent definitions name the command that does this, and every gate that names `sdlc work-item validate` in a context worktree uses it.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, whose steward cases run the state script from a disposable sdlc checkout, with cases that run `validate` in a linked worktree of such a checkout and in a consumer repository; extend tests/agent-definitions.test.ts with a pin of the four gates.",
+      "reason": "Proves the required behavior on temporary repositories without the repository's own .docs data or the user's HOME."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "pre-commit-hook-unchanged",
+      "description": "Do not change the pre-commit hook or any other Git hook.",
+      "reason": "Scope limit: \"Do not change the pre-commit hook. WI-0187 owns it.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-check-removed-and-no-cli-change",
+      "description": "No check is removed, skipped or made optional: the command has no option that skips, narrows or relaxes validation, and every gate that ran `sdlc work-item validate` still runs a validation of the whole work item. The CLI, its configuration contract and the schemas are not changed; the command uses the existing schemaRegistryRoot configuration.",
+      "reason": "Scope limit: \"No check is removed, skipped or made optional.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "schemas/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-item-records",
+      "description": "Do not change the records of WI-0109 or WI-0180.",
+      "reason": "Scope limit: \"Do not change the records of WI-0109 or WI-0180.\"",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0109/",
+        ".docs/work-items/WI-0180/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "main-checkout-and-planning-gates",
+      "description": "The validations that do not run in a context worktree keep `sdlc work-item validate --work-item <ID> --json`: step 4 of the integrator's stage plan-integrate (main checkout) and step 2 of the planner's gate (planning worktree, which holds the primary branch's schemas).",
+      "reason": "Request, Required behavior: \"every gate that names `sdlc work-item validate` in a context worktree uses it.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-planner.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories and a temporary HOME; they never read or write this repository's .docs data, the user's HOME, ~/.sdlc/config.json, the caller's SDLC_CONFIG, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0197_REQ_001",
+        "name": "tree-schemas-accept-conforming-records",
+        "description": "The orchestrator state command `validate --work-item <ID>` must run the work-item validation of the sdlc checkout the state script belongs to in the resolved repository root, and, when that repository is the sdlc repository (it shares the Git common directory of that checkout), validate against the schemas/ of the root's own tree instead of the checkout's schemas: a record that conforms to them passes, even when the main checkout's schemas would reject it.",
+        "reason": "Request, Required behavior: \"The work-item validation that an agent gate runs in a context worktree checks the records against the schemas of that worktree's tree, not the main checkout's schemas. A record that conforms to them passes the gate, even when the primary branch's schemas would reject it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0197_REQ_001_AC_001",
+            "description": "In a linked worktree of a disposable sdlc checkout, on a branch whose schemas/ removes a property from a `required` list of a schema that the checkout's master still requires, with a work-item record that omits that property: the checkout's state script, run as `validate --work-item <ID>` in the worktree, exits 0 and prints the `work-item validate --json` response with `valid: true`; the checkout's CLI, run as `work-item validate --work-item <ID> --json` in the same worktree without the command, exits 1 with a finding that names the property."
+          },
+          {
+            "id": "WI-0197_REQ_001_AC_002",
+            "description": "Without --work-item, or with a value that is not a work-item identifier, `validate` exits 1 with one `sdlc-orchestrator-state:` line on standard error and prints no validation response."
+          }
+        ]
+      },
+      {
+        "id": "WI-0197_REQ_002",
+        "name": "non-conforming-records-still-fail",
+        "description": "A record that does not conform to the schemas of the worktree's tree must still fail the command, with the CLI's exit status and the validation response and findings the CLI prints today, and the command changes nothing in the worktree.",
+        "reason": "Request, Required behavior: \"A record that does not conform to them still fails the gate with the findings printed today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0197_REQ_002_AC_001",
+            "description": "In the worktree of WI-0197_REQ_001_AC_001, with a record that omits a property the branch's schemas still require, `validate --work-item <ID>` exits 1 and prints the `work-item validate --json` response with `valid: false` and a finding that names that property, which the checkout's CLI run directly in the worktree also reports; the worktree's HEAD, index and `git status --porcelain` output are the same before and after the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0197_REQ_003",
+        "name": "agent-gates-name-the-command",
+        "description": "The agent definitions must name `STATE validate --work-item <ID>` in every gate that runs `sdlc work-item validate` in a context worktree: the implementer's gates, the reviewer's review criteria, the integrator's stage-integrate gate and the scope-request reviewer's approval.",
+        "reason": "Request, Required behavior: \"The agent definitions name the command that does this, and every gate that names `sdlc work-item validate` in a context worktree uses it.\" The request names the integrator, reviewer and implementer gates; the scope-request reviewer's approval step runs the same command in the work item's worktree.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0197_REQ_003_AC_001",
+            "description": "The `Gates and commits` section of .claude/agents/sdlc-implementer.md, the `Review criteria` section of .claude/agents/sdlc-reviewer.md, the `Gate (in the work item's worktree)` section of the integrator's stage integrate in .claude/agents/sdlc-integrator.md, and the `Approve` section of .claude/agents/sdlc-scope-request-reviewer.md each name `STATE validate --work-item <ID>` and none of them names `sdlc work-item validate`; step 4 of the integrator's stage plan-integrate still names `sdlc work-item validate --work-item <ID> --json` in the main checkout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0197_REQ_004",
+        "name": "otherwise-unchanged",
+        "description": "Outside the sdlc repository the command must validate with the installed CLI's schemas, as `sdlc work-item validate` does today, and the pre-commit hook, the CLI, the schemas and the records of WI-0109 and WI-0180 stay as they are.",
+        "reason": "Scope limits: \"Do not change the pre-commit hook. WI-0187 owns it.\", \"No check is removed, skipped or made optional.\", \"Do not change the records of WI-0109 or WI-0180.\"; and the one criterion that existing behavior is otherwise unchanged (agent definitions are shared by consumer repositories).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0197_REQ_004_AC_001",
+            "description": "In a consumer repository (one that does not share the disposable sdlc checkout's Git common directory) that holds a schemas/ directory of its own without the sdlc schemas, `validate --work-item <ID>` for a record that conforms to the checkout's schemas exits 0 with `valid: true`, as the checkout's CLI run directly there does."
+          },
+          {
+            "id": "WI-0197_REQ_004_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists neither scripts/git_hooks.mjs nor .claude/agents/sdlc-planner.md, and no path under src/, bin/, schemas/, .claude/hooks/, .docs/work-items/WI-0109/ or .docs/work-items/WI-0180/; `yarn typecheck`, `yarn build`, `yarn test`, the work-item validation of WI-0197 and `sdlc hook precommit testCase` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0197/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the orchestrator state command `validate` and changes the command the agent gates run; no CLI command, schema or hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
