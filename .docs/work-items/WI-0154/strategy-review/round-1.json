@@ -1,0 +1,48 @@
+{
+  "workItemId": "WI-0154",
+  "round": 1,
+  "commit": "0924b30f0b543ac8018fc0afda27e6a6a69efafb",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0154_REQ_002_AC_002 / WI-0154-10000000_TC-FILED-ITEMS",
+      "problem": "An entry the plan marks as covered by an existing work item is exempt from filing, from the documentation reference and from the size note. That exemption is how the request's \"reference the documentation in the subsequent sdlc work-item request new calls\" and \"Include a note in each created work-item-request.md\" can be bypassed. However, the only check on a covering item is that it \"was not complete\" (TC-FILED-ITEMS step 2 and passCriteria). TC-PLAN only checks that an identifier is present. So the plan could name any open work item (WI-0100, WI-0123, WI-0143, WI-0156 and so on) as covering an entry it does not deliver, and every case would still pass while AC_002 is violated, because the entry is not actually covered and nothing was filed for it.",
+      "fix": "In TC-FILED-ITEMS step 2, read each covering item's request or work-item.json on master and compare it with the entry's deliverable. Add to passCriteria: \"fails when a covering work item's request or record does not deliver the entry's stated deliverable\". Pin \"was not complete when the plan was written\" to a recorded state: the covering item's status on master at the commit that records the plan in the documentation (`git show <commit>:.docs/work-items/<id>/work-item.json`; a request-only item counts as not complete). This changes no case count and adds no requirement."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0154-20000000 step 4 (filing)",
+      "problem": "Each filed request is on master as soon as `work-item new` commits it. src/core/work-item-dispatch.ts classifyWorkItem sends every request-only item straight to stage `plan`, and request dependencies are not yet enforced (WI-0156 and WI-0163 are open). A filed request that \"states that it depends on WI-0154\" can therefore be planned before WI-0154 merges, and .docs/work-item-request-acceptance/ is not yet on master at that point. In addition, a plan entry that depends on another filed request-only entry cannot become `dependsOn` in its work-item.json until that entry is planned (the WI-0156 limitation).",
+      "fix": "Keep the fix to the wording of the filed request. Have step 4 state in each request that its documentation lands on master when WI-0154 merges, that it is not to be planned before WI-0154 is complete, and which earlier entries must be planned first. Optionally, have the documentation's plan note the WI-0156 limitation."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0154-10000000_TC-PLAN",
+      "problem": "The limitation says medium size is judged \"against the documentation's own statement of what medium means\", and implementation step 3 asks the documentation to state it. No pass criterion fails when that statement is missing, so the size judgment can have no anchor.",
+      "fix": "Add to TC-PLAN passCriteria: \"fails when the documentation does not state what medium size means for a plan entry\"."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "`work-item new --help` was not run (the agent guard blocks it), so the `--repository-root` option of `work-item new` was confirmed only from src/cli/commands/work-item/new.command.ts, not from live help output.",
+    "`--authored-by` and `--from-repository` do not exist yet; WI-0150, which adds them, is `planned`. Implementation step 4 correctly defers to the options `work-item new` requires at filing time.",
+    "`work-item validate` ran with the main checkout's compiled CLI and `--repository-root` pointing at the planning worktree, because the planning worktree has no dist/ build. It reported valid: true, 0 findings, 4 pending references.",
+    "Item 5: the operational cases read the real master and the filed `.docs/work-items/<id>/` directories. That is inherent to a request whose deliverable is filed requests, so it is recorded as pass, not as an isolation defect."
+  ]
+}
