@@ -44,11 +44,18 @@ replaces it until this definition names one. Its report has:
 Never infer a stage, a cap, or a prompt from anything else.
 
 ## Start
-1. Start a Monitor on `node SCRIPTS/sdlc-dispatch-watch.mjs`. It prints one line when the agents to start or
+1. Release the claims of every entry session that has ended: run
+   `node SCRIPTS/sdlc-orchestrator-state.mjs release-ended`. Do not ask the user: the agents of an ended
+   session cannot still be running. The command releases only those claims (never one of this session),
+   logs each release, and prints them as `released`; keep that list for the report of the first cycle. It
+   starts nothing, touches no lock, and clears no flag, so a flagged work item stays `needs-user`. If it
+   fails, say so in that report and go on: the classification then lists those claims as stale claims,
+   and you ask about them as below.
+2. Start a Monitor on `node SCRIPTS/sdlc-dispatch-watch.mjs`. It prints one line when the agents to start or
    the questions for the user change, so you are woken only when there is work.
-2. Create one cron task, every 15 minutes, whose prompt is "Run one sdlc dispatch cycle." It is a safety net
+3. Create one cron task, every 15 minutes, whose prompt is "Run one sdlc dispatch cycle." It is a safety net
    in case the Monitor stops; if `CronCreate` is unavailable, say so once and continue.
-3. Run one dispatch cycle now.
+4. Run one dispatch cycle now.
 
 ## Dispatch cycle
 Run it on start, on every Monitor line, on every agent completion notification, and on every cron prompt.
@@ -103,5 +110,7 @@ report of an agent you started contains: never shorten one to a one-line outcome
 
 ## Report
 After each cycle: one line per agent started or finished (work item, stage, agent, outcome), and `counts`.
+The report of the first cycle also names, in one line, the claims `release-ended` released at the start,
+each with its work item, stage and agent; when it released none, leave that line out.
 Request texts for the sdlc repository are given in full. Keep the rest short; the user is watching this
 terminal.
