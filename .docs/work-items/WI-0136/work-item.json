@@ -1,0 +1,108 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0136",
+  "status": "planned",
+  "title": "Prepend WI-#### to sub agent names",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Make it obvious from Claude Code's normal display which work item each sdlc agent is working on. The dispatcher, .claude/agents/sdlc-claude-entry.md, starts every agent with only its definition name today (for example sdlc-planner); its dispatch cycle is changed so that it starts the agent of a work item's start entry with the name `<workItemId>-<agent>` (for example WI-1234-sdlc-planner), passed as the Agent tool's `name` and used as the agent's description. The subagent type, the prompt, the model, and the identifiers the claims, events and agent guard use stay the definition name.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0136-name-agents-by-work-item",
+      "created": false,
+      "rationale": "Isolates the dispatcher definition change and its definition test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWe want it to be easier to see what an agent is working on, we currently use the\nagent's name, such as sdlc-planner, but we can do WI-1234-sdlc-planner so its\nobvious which work item each agent is working on from normal display windows",
+    "sha256": "b072747305a3a5e3c9eb7b2f360accd54d37e3c220aed7f3e0e13296565e4754"
+  },
+  "scope": [
+    {
+      "name": "dispatcher-names-agents",
+      "description": "Change step 2b of the \"Dispatch cycle\" section of .claude/agents/sdlc-claude-entry.md so the dispatcher starts the agent of a work item's start entry with the name `<workItemId>-<agent>`, passed as the Agent tool's `name` and used as its description, and keeps the subagent type, the prompt and the model rule as they are.",
+      "reason": "Request title \"Prepend WI-#### to sub agent names\" and body: \"we currently use the agent's name, such as sdlc-planner, but we can do WI-1234-sdlc-planner so its obvious which work item each agent is working on from normal display windows\"."
+    },
+    {
+      "name": "definition-test",
+      "description": "Extend tests/agent-definitions.test.ts, which already pins the text of sdlc-claude-entry.md (WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT), with the cases that pin the naming instruction and the unchanged identifiers.",
+      "reason": "Every acceptance criterion is proven by a test; the dispatcher's behavior is its definition text."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-classification-or-state-change",
+      "description": "Do not change the dispatch classification script, its report or its start entries, the orchestrator state script, its claims, locks or events, the dispatch watcher, the status script, the agent guard, the other agent definitions, or the sdlc CLI. The name is composed by the dispatcher from the entry's `workItemId` and `agent`; the WI-0091 characterization tests pin the start entries as they are.",
+      "reason": "The request asks only for the names agents are started with; the claims, events and the agent guard identify an agent by its definition name.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        ".claude/hooks/",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "tests/claude-entry-dispatch.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state, the user's HOME configuration, or the network, and start no real agent. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0136_REQ_001",
+        "name": "agents-named-by-work-item",
+        "description": "The dispatcher must start the agent of every work-item start entry with the name `<workItemId>-<agent>`, for example WI-1234-sdlc-planner, so the work item an agent is working on is visible in Claude Code's display.",
+        "reason": "Request title \"Prepend WI-#### to sub agent names\" and body: \"we can do WI-1234-sdlc-planner so its obvious which work item each agent is working on from normal display windows\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0136_REQ_001_AC_001",
+            "description": "Step 2b of the \"Dispatch cycle\" section of .claude/agents/sdlc-claude-entry.md tells the dispatcher to start the agent of a start entry for a work item with the name `<workItemId>-<agent>`, gives an example of the form `WI-<digits>-sdlc-<role>`, and tells it to pass that name as the Agent tool's `name` and to use it as the agent's description."
+          }
+        ]
+      },
+      {
+        "id": "WI-0136_REQ_002",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing dispatch behavior is otherwise unchanged: the subagent type, the exact prompt, the model rule, and the `--agent` values of claim and event stay the entry's `agent`, the steward is started as before, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; the request changes only the names agents are started with.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0136_REQ_002_AC_001",
+            "description": "The \"Dispatch cycle\" section of sdlc-claude-entry.md still starts the agent with subagent type `agent` and prompt exactly the entry's `prompt`, still passes a model only when the entry has `model`, still runs claim and the agent-finished event with `--agent <agent>`, and states that the steward entry, whose `workItemId` is `steward` and which has no work item, is started without a work-item prefix."
+          },
+          {
+            "id": "WI-0136_REQ_002_AC_002",
+            "description": "`git diff --name-only master...HEAD` lists only .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0136/; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0136 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0136/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the dispatcher agent definition and its test change; no sdlc command, schema, Git hook, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
