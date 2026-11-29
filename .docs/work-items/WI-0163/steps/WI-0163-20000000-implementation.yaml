@@ -1,0 +1,127 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0163
+taskUid: WI-0163-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Have the planner review work items for undeclared dependencies and stop on an unplanned one
+objective: Add the two dependency rules to step 2 of the planner's `3. Plan` section, keep its existing sentences, and add the marked definition tests.
+references:
+  required:
+    - .docs/work-items/WI-0163/work-item.json
+    - .docs/work-items/WI-0163/steps/WI-0163-10000000-test-strategy.yaml
+    - .claude/agents/sdlc-planner.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .docs/work-items/WI-0084/steps/WI-0084-20000000-implementation.yaml
+dependsOn:
+  - WI-0163-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0163/steps/WI-0163-20000000-implementation.yaml
+    - .claude/agents/sdlc-planner.md
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0163: feat(agents): have the planner look for undeclared dependencies"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0163
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Two added rules in the planner's dependency step and three marked tests in the existing `sdlc agent definitions` describe block.
+    changeTypes:
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0163-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0163#work-item.json#requirement/WI-0163_REQ_001
+        purpose: The review of request-only and recent work items.
+        required: true
+      - id: WI-0163-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0163#work-item.json#requirement/WI-0163_REQ_002
+        purpose: The stop on a needed work item without a plan.
+        required: true
+      - id: WI-0163-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0163#work-item.json#requirement/WI-0163_REQ_003
+        purpose: Existing behavior otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0163-20000000_OBJ-001
+        statement: Step 2 of the planner's `3. Plan` section has a sentence of its own saying that the comparison includes request-only work items and the most recently added work items and looks for the work items this item needs whether or not its request names them.
+        inputRefs:
+          - WI-0163-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-REVIEWS-UNDECLARED
+      - id: WI-0163-20000000_OBJ-002
+        statement: "Step 2 says that a needed work item with no work-item.json on the primary branch is not declared in `dependsOn`, and that the planner writes and commits no plan, runs `STATE flag --work-item <ID> --by sdlc-planner --reason` with a reason naming the dependency, reports, and stops."
+        inputRefs:
+          - WI-0163-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY
+      - id: WI-0163-20000000_OBJ-003
+        statement: Step 2 keeps its existing rules, only the planner definition and the definition test change, and the gates pass.
+        inputRefs:
+          - WI-0163-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0163-10000000#test-case/WI-0163-10000000_TC-PLANNER-DEPENDENCY-RULES-KEPT
+          - WI-0163-10000000#test-case/WI-0163-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/agents/sdlc-planner.md
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not add the front-matter `dependsOn` key, `work-item new --depends-on`, dependency waiting in `work-item next` or dispatch, or the rule that copies a declared dependency into work-item.json; WI-0156 owns them.
+      - Do not add an orchestrator state, planning status, dispatch rule or command for dependencies the planner finds.
+      - Do not change the CLI, schemas, Git hooks, the agent guard, the orchestrator scripts, or any agent definition other than sdlc-planner.md.
+      - Do not reword the existing sentences of step 2; add the new rules beside them.
+      - Do not edit other work items' records or branches.
+    steps:
+      - "Ordering: other non-complete work items own the same files. .claude/agents/sdlc-planner.md: WI-0098, WI-0121, WI-0141, WI-0143, WI-0150 and WI-0153 on master, and WI-0156 on its planning branch; WI-0153 and WI-0156 also edit step 2. tests/agent-definitions.test.ts: WI-0098, WI-0099, WI-0102, WI-0108, WI-0109, WI-0110, WI-0114, WI-0119, WI-0121, WI-0122, WI-0124, WI-0126, WI-0127, WI-0128, WI-0130, WI-0131, WI-0133, WI-0135, WI-0136, WI-0141, WI-0143, WI-0144, WI-0153 and WI-0165 on master, and WI-0160 and WI-0170 on their planning branches. If any of these has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes; when WI-0156's rule that copies the request's declared dependencies has landed, place the new rules so they read with it."
+      - Add the three marked tests to the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, using loadAgents, agentBody and definitionSection, each confined to step 2 of the planner's `3. Plan` section and each matching its own rule sentence, so another work item's sentence in step 2 can neither satisfy nor break it; run them against the unchanged definition and record which fail.
+      - Edit step 2 of the `3. Plan` section of .claude/agents/sdlc-planner.md, adding the two rules as sentences of their own and keeping every existing sentence of the step as it is.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0163-10000000_TC-* id, with the id in the test title. TC-SCOPE-AND-GATES (operational) gets no marker."
+      - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
+  result: null

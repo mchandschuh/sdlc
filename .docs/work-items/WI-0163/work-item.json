@@ -1,0 +1,156 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0163",
+  "status": "planned",
+  "title": "Add dependsOn to work-item-request.md frontmatter",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Make the sdlc-planner look for the dependencies a request does not state, and give it a way out when one of them is not planned yet. Step 2 (Dependencies) of section 3 of .claude/agents/sdlc-planner.md gains two rules, added beside its existing sentences, which stay as they are: the comparison with the other non-complete work items on the primary branch includes the request-only work items and the most recently added ones, and looks for work items this item needs whether or not its request names them; and when a work item this item needs has no work-item.json on the primary branch, which `work-item validate` would reject in `dependsOn`, the planner declares nothing, writes and commits no plan, sends the item to the user with `STATE flag` naming that dependency, reports and stops. The other two sentences of the request, the front-matter `dependsOn` key written by a `--depends-on` option of `sdlc work-item new` and dispatch holding a request's planning until its declared dependencies are planned, are planned in full by WI-0156 (same key and option names; its plan was accepted in strategy round 1 and waits on its planning branch for integration), so this work item does not plan them again.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0163-planner-dependency-review",
+      "created": false,
+      "rationale": "Isolates the planner-definition change and its definition tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nSometimes we know ahead of time what the dependencies are and we can track them via a --depends-on CLI option\nto sdlc work-item new. We can take these dependencies into account when performing dispatch operations so\nwe perform planning in the correct order. We also need to ensure that our sdlc-planner reviews recent work\nitems to attempt to resolve missing dependencies that weren't notated when adding the work item",
+    "sha256": "6da7b62094af0f3191bc4c412e05eb807c17a44b141503348e8fed1b480f21d1"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "planner-reviews-undeclared-dependencies",
+      "description": "In step 2 (Dependencies) of section 3 of .claude/agents/sdlc-planner.md, add a rule, after the sentence that compares the request with every other work item that is not complete, that this comparison includes the request-only work items and the most recently added work items, and looks for the work items this item needs whether or not its request names them.",
+      "reason": "The request: \"We also need to ensure that our sdlc-planner reviews recent work items to attempt to resolve missing dependencies that weren't notated when adding the work item\". Step 2 is where the planner finds dependencies today."
+    },
+    {
+      "name": "planner-stops-on-unplanned-dependency",
+      "description": "In the same step, add a rule for a work item this item needs that has no work-item.json on the primary branch: it cannot be declared, because `work-item validate` rejects a `dependsOn` entry that names a request-only or missing work item, so the planner writes and commits no plan, runs `STATE flag --work-item <ID> --by sdlc-planner --reason \"<reason naming the dependency>\"`, reports, and stops.",
+      "reason": "The request: \"We also need to ensure that our sdlc-planner reviews recent work items to attempt to resolve missing dependencies that weren't notated when adding the work item\" (\"attempt to resolve\"). This is the case step 2 has no path for today: a planner that finds such a dependency can neither declare it nor leave it out, and WI-0073 and WI-0141 ended in needs-user only after drafting a plan. `STATE flag` is the existing way to hand an item to the user."
+    },
+    {
+      "name": "tests",
+      "description": "Extend the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts with marked tests that read step 2 through the existing loadAgents, agentBody and definitionSection helpers, as the WI-0084 planner case does.",
+      "reason": "The existing test file and helpers for agent-definition text; repository test policy."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-declaration-and-dispatch-are-wi-0156",
+      "description": "Do not add the front-matter `dependsOn` key, the `--depends-on` option of `work-item new`, dependency waiting in `work-item next` or dispatch, or the planner rule that copies a declared dependency into work-item.json; WI-0156 plans exactly these.",
+      "reason": "The request: \"Sometimes we know ahead of time what the dependencies are and we can track them via a --depends-on CLI option to sdlc work-item new.\" and \"We can take these dependencies into account when performing dispatch operations so we perform planning in the correct order.\". WI-0156 plans both with the same key and option names, and its plan was accepted; planning them here again would put two open work items on the same public contract and files.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-request.ts",
+        "src/core/work-item-new.ts",
+        "src/cli/commands/work-item/new.command.ts",
+        "src/core/work-item-next.ts",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        "schemas/work-item-request/",
+        "schemas/sdlc-cli-work-item-next/",
+        "schemas/sdlc-cli-work-item-dispatch/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-new-state-or-command",
+      "description": "Do not add an orchestrator state, planning status or dispatch rule for dependencies the planner finds, and do not add a `--depends-on` option to `work-item new edit`; the planner uses the existing `STATE flag`.",
+      "reason": "The request asks only that the planner \"attempt to resolve\" undeclared dependencies; new state or commands would go beyond it.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        "src/core/work-item-new-edit.ts",
+        "src/cli/commands/work-item/new-edit.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validation-and-other-definitions-unchanged",
+      "description": "Do not change `work-item validate`, the agent guard, the Git hooks, or any agent definition other than sdlc-planner.md.",
+      "reason": "The planner rule relies on `work-item validate` rejecting a dependency on a request-only work item; only the planner finds dependencies.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/core/work-item-dependencies.ts",
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-and-external-publication",
+      "description": "Tests do not read the repository's own .docs/work-items data, its orchestrator state, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0163_REQ_001",
+        "name": "planner-reviews-undeclared-dependencies",
+        "description": "The planner's dependency step must have the planner review the request-only and the most recently added work items that are not complete on the primary branch, among the others, for the work items this item needs, whether or not its request names them.",
+        "reason": "The request: \"We also need to ensure that our sdlc-planner reviews recent work items to attempt to resolve missing dependencies that weren't notated when adding the work item\". The reading \"every other non-complete work item, request-only and most recently added ones included\" is a superset of \"recent work items\" and invents no count or cut-off.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0163_REQ_001_AC_001",
+            "description": "Step 2 of the `## 3. Plan` section of .claude/agents/sdlc-planner.md has a sentence of its own, besides the existing comparison sentence, saying that the comparison includes request-only work items and the most recently added work items, and that it looks for the work items this item needs whether or not its request names them."
+          }
+        ]
+      },
+      {
+        "id": "WI-0163_REQ_002",
+        "name": "planner-stops-on-unplanned-dependency",
+        "description": "When a work item this item needs has no work-item.json on the primary branch, the planner definition must have the planner declare nothing, write and commit no plan, send the item to the user with `STATE flag` naming that dependency, report, and stop.",
+        "reason": "The request: \"We also need to ensure that our sdlc-planner reviews recent work items to attempt to resolve missing dependencies that weren't notated when adding the work item\" (\"attempt to resolve\"). Such a dependency cannot be declared, because `work-item validate` rejects it; the flag is the existing way to hand the item to the user.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0163_REQ_002_AC_001",
+            "description": "Step 2 of the `## 3. Plan` section of .claude/agents/sdlc-planner.md says that a work item this item needs with no work-item.json on the primary branch is not declared in `dependsOn`, that the planner then writes and commits no plan, runs `STATE flag --work-item <ID> --by sdlc-planner --reason` with a reason naming the dependency, reports it, and stops."
+          }
+        ]
+      },
+      {
+        "id": "WI-0163_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these two rules and their tests, the planner's dependency rules, the other agent definitions, the CLI, schemas, hooks and orchestrator scripts must stay as they are, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it keeps the rules WI-0153 and WI-0156 also rely on.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0163_REQ_003_AC_001",
+            "description": "Step 2 still says to compare the request with every other work item that is not complete; to declare `dependsOn` only where this item needs another item's behavior or artifacts to exist first; that files shared with another item are ordering notes, not dependencies; never to derive a dependency from identifiers, order, or prose alone; to always write `dependsOn`, as `[]` when none was found; and to record the reason for each dependency and each rejected candidate in the Decisions section. On the context branch `git diff --name-only master...HEAD` lists only .claude/agents/sdlc-planner.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0163/; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0163 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0163/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the planner agent definition and its definition test change; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
