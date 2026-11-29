@@ -4,7 +4,7 @@ taskUid: WI-0128-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0128-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review accepting other work items' records that landed during an integration
 objective: Independently review the WI-0128 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,122 @@ task:
       ref: .docs/work-items/WI-0128/steps/WI-0128-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 9dbb7c6d (merge base 509825b, the WI-0128 start commit). The Merge subsection of stage `integrate` in .claude/agents/sdlc-integrator.md now defines the gated tip, lists before the merge the commits `git rev-list <gated tip>..<primary>` with each commit's files against its first parent, merges the gated tip without a new rebase or gate run when every one changes only another work item's `.docs/work-items/<other ID>/` files, and otherwise (including the integrated work item's own records) does not merge but returns to Gate step 1, rebases, and runs every gate again. The merge message gains a `Landed records:` paragraph between subject and trailer naming each commit id and its paths, and the unconditional tree confirmation is replaced by `git diff --name-only <gated tip> <merge commit>` listing no path other than the named commits' paths, and none when none is named. Reviewer's full suite run: 129 suites, 736 tests, 735 passed, 1 skipped (the opt-in WI-0056 case), 0 failed; all four WI-0128 tests passed. `work-item trace` reports 7 rows, 0 gaps, 0 unresolved references. All four tests fail on the base definition, and three further mutations each fail the intended test. Every acceptance criterion is met by the definition text. No high finding; one lesser finding filed as WI-0204, two lesser findings not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The new opening paragraph of `### Merge (in the main checkout)` defines the gated tip as the context-branch commit the gates of steps 4 and 5 ran on, and before `Run git merge --no-ff <branch>` tells the integrator to list the commits on the primary branch that the gated tip does not contain, each with the files it changes (`git rev-list <gated tip>..<primary>`, files by `git diff --name-only <commit>^1 <commit>`, with the warning that `git log --name-only` and `git diff-tree` print no files for a merge commit, which is correct for git without -m/-c). The first bullet merges the gated tip without a new rebase and without running the gates again only when every listed commit changes only files under `.docs/work-items/<other ID>/` of a work item other than the one being integrated; `<other ID>` keeps `<ID>` meaning the integrated work item. Taking first-parent diffs is conservative: a merge commit counts every file it brought in. Gate step 3 need not be repeated in the accept case, because the work item's own diff can only touch its own records, which the accept rule excludes. TC-LANDED-RECORDS-MERGED pins the listing sentence, the command, and the condition and consequence as one bullet before the merge instruction (WI-0128_REQ_001_AC_001)."
+        evidenceRefs:
+          - WI-0128-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The merge message is the subject `Merge branch '<branch>'`, then, when there are landed records, a `Landed records:` paragraph naming each commit by its commit id and the paths it changed, then the trailer, one -m per paragraph (WI-0128_REQ_002_AC_002). The sentence 'Confirm the merge commit's tree equals the gated branch tip.' is gone; the new confirmation requires `git diff --name-only <gated tip> <merge commit>` to list no path other than the paths of the commits that paragraph names, and no path at all when it names none (WI-0128_REQ_002_AC_001). TC-TREE-EQUALS-EXCEPT-LANDED and TC-MERGE-NAMES-LANDED-COMMITS pin both, the latter by position so that another paragraph (WI-0122) may also sit between subject and trailer. The confirmation has no failure path when a commit lands between the listing and the merge; that predates this work item and is FIND-001."
+        evidenceRefs:
+          - WI-0128-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0128-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The second bullet says that when any listed commit changes a file outside another work item's `.docs/work-items/<other ID>/` directory, including a file under `.docs/work-items/<ID>/` of the work item being integrated, the integrator does not merge, returns to step 1 of the Gate, rebases onto the new primary tip, and runs every gate again before it merges (WI-0128_REQ_003_AC_001). The two bullets are exhaustive and exclusive, and no other text of stage `integrate` lets a code change be merged without a new gate run; the post-merge tree confirmation still rejects any unnamed path. TC-OTHER-CHANGE-REBASES pins the bullet, bounded before the merge instruction."
+        evidenceRefs:
+          - WI-0128-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts, and the WI-0128 test-strategy and implementation records; all are in the implementation task's ownedPaths or under .docs/work-items/WI-0128/, and no forbiddenFileWrites path (src/, schemas/, scripts/, .claude/scripts/, .claude/hooks/, .claude/sdlc-orchestrator.json, the other agent definitions, .env) is written. The integrator diff touches only the Merge subsection; its remaining sentences (no fast-forward, `sdlc work-item merge` once registered, the trailer, never amend, rebuild, the full suite on the primary branch) keep their wording and are only re-wrapped. Stage `plan-integrate`, Gate steps 1 to 5 including the re-review of step 3, and Clean up are unchanged. The test-file diff is 53 added and 0 deleted lines. Each of the four executable cases has exactly one testImplementations entry and one marker directly above a test whose title contains the id, at the recorded path and selector (markers at lines 339, 354, 365, 378); no other WI-0128 marker exists. The operational TC-SCOPE-AND-GATES has EXEC-002, reproduced by the reviewer. The tests read only the committed agent definition of the checkout."
+        evidenceRefs:
+          - WI-0128-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0128-30000000_FIND-002"
+          - "#finding/WI-0128-30000000_FIND-003"
+    findings:
+      - id: WI-0128-30000000_FIND-001
+        severity: informational
+        status: open
+        message: "Lesser, disclosed in the implementation's third limitation. The listing of landed records and `git merge --no-ff <branch>` are separate agent turns. A request filing or start commit that lands in between is merged but not named in the `Landed records:` paragraph, and the tree confirmation then lists its path; the definition does not say what the integrator does when the confirmation fails. The definition before WI-0128 had no failure path for its tree confirmation either, and the acceptance criteria require the confirmation, not a failure path; the confirmation still never accepts an unexplained path, so the proof that the merged code is the gated code stays."
+        requestedChange: "Filed as WI-0204 (low): define what the integrator does when a record lands between the listing and the merge, or close that window. Not fixed in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/agents/sdlc-integrator.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0128-30000000_FIND-002
+        severity: informational
+        status: open
+        message: "Lesser, predates this work item. The marked test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA in tests/live-work-items-guard.test.ts is skipped in every default run, because it runs only when SDLC_TEST_WITHOUT_LIVE_DATA=1 (it runs the whole suite twice in a linked worktree)."
+        requestedChange: "Not pursued: the opt-in is deliberate WI-0056 design, unrelated to WI-0128."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0128-30000000_FIND-003
+        severity: informational
+        status: open
+        message: "Lesser. The four tests are text pins of exact phrases: they prove the rule is stated, not that no other sentence contradicts it, and a rewording of the definition will break them. This is the established style of the agent-definition tests and the strategy's stated limitation."
+        requestedChange: "Not pursued: inherent to text pins of agent definitions; no cheaper stronger check exists."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0128-20000000#result/implementation
+        claim: "Reviewer read `git diff master...9dbb7c6d` in full: .claude/agents/sdlc-integrator.md (+25 -7, Merge subsection only), tests/agent-definitions.test.ts (+53 -0, four marked tests after the WI-0076 integrator tests), the test strategy status change defined to awaiting-review, and the implementation result. Also read the whole integrator definition to check the new rule against the Gate steps, the lock rules and the cleanup."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: WI-0128-20000000#result/implementation
+        claim: "Reviewer run at 9dbb7c6d: yarn typecheck exit 0 (.claude/.scratch/WI-0128/reviewer-typecheck.log), yarn build exit 0 (reviewer-build.log), `yarn test --reporter=json` exit 0 with 129 suites and 736 tests: 735 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in), 0 failed; the four WI-0128 tests passed (reviewer-suite-run-1.json)."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0128-20000000#result/implementation
+        claim: "In a copy of src, tests, schemas and .claude/agents and .claude/hooks of 9dbb7c6d outside the worktree (session scratchpad, git-initialized, node_modules linked), `npx vitest run tests/agent-definitions.test.ts -t WI-0128`: the final definition passes 4 of 4; the master version of the definition fails all 4; dropping the empty-list boundary fails only TC-TREE-EQUALS-EXCEPT-LANDED; moving the `Landed records:` paragraph after the trailer fails only TC-MERGE-NAMES-LANDED-COMMITS; dropping the integrated work item's own records from the rebase rule fails only TC-OTHER-CHANGE-REBASES. This agrees with the implementer's fail-without-change proof and nine mutants."
+        tier: unit
+        source: agent
+      - id: EVID-004
+        kind: validation
+        ref: WI-0128-20000000#result/implementation
+        claim: "Before the review edit: node ./bin/cli.js work-item trace --work-item WI-0128 --json exit 0, 7 rows, 0 gaps, 0 unresolved references (reviewer-trace.json); node ./bin/cli.js work-item validate --work-item WI-0128 --json exit 0, valid, 0 findings, 0 pending (reviewer-validate.json). `STATE gates` prints yarn typecheck, yarn build and yarn test, all passing (EVID-002). This build does not register `work-item merge-check`."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The tests and this review prove what the integrator definition says, not what an integrator run does; no integration was run."
+      - "Since the merge base, master has changed tests/agent-definitions.test.ts and the review schema (WI-0180, e3966ae7). The integrator's rebase will make Gate step 3 require a re-review of that file; this review covers the branch as it is."
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - Acceptance does not prove that an integrator run follows the definition.
+    executionReceipt:
+      executionId: WI-0128-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T19:55:00Z
+      finishedAt: 2026-11-29T20:10:00Z
