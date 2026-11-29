@@ -47,6 +47,12 @@ const DOCUMENTED_GIT_HOOKS = [
 ];
 const HOOKS = DOCUMENTED_GIT_HOOKS;
 const temporaryDirectories: string[] = [];
+// WI-0104: time limits sized from each test's slowest duration in repeated runs of this file under concurrent agent
+// load (one-minute load average of 40 and more): every limit is at least 10 times that duration. The tests start
+// many git and node processes, and a shared CPU stretches them several times over their unloaded duration.
+const HOOK_TEST_TIME_LIMIT_MS = 120_000;
+// The start-and-branch-enforcement test copies the built CLI and schemas and runs the real CLI through the hooks.
+const HOOK_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000;
 
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
@@ -139,7 +145,7 @@ async function runDispatcher(root: string, hook: string, args: readonly string[]
   return runProcess(process.execPath, [join(root, 'scripts/git_hooks.mjs'), 'dispatch', hook, ...args], { cwd: root, input });
 }
 
-describe('unified Git hook dispatcher', () => {
+describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, () => {
   it('defines one canonical handler name for every documented Git hook', () => {
     expect(ALL_GIT_HOOKS).toEqual(DOCUMENTED_GIT_HOOKS);
     expect(new Set(ALL_GIT_HOOKS).size).toBe(DOCUMENTED_GIT_HOOKS.length);
@@ -465,7 +471,7 @@ describe('unified Git hook dispatcher', () => {
     } finally {
       await rm(worktree, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, HOOK_INTEGRATION_TEST_TIME_LIMIT_MS);
 
   it('exercises the installed primary pre-push wrapper for a local no-remote revision release', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-hook-local-release-'));
@@ -797,7 +803,7 @@ async function createRealCliRepository(): Promise<{ root: string; home: string }
 
 const STACK_FRAME = /^ {4}at /mu;
 
-describe('pre-commit request-only work items', { timeout: 60_000 }, () => {
+describe('pre-commit request-only work items', { timeout: HOOK_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT
   it('WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT commits an edit to a request-only work item through the installed hooks and the real CLI', async () => {
     const { root } = await createRealCliRepository();

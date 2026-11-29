@@ -4,7 +4,7 @@ taskUid: WI-0104-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Fit the git-hooks test time limits to their measured duration under load
 objective: Time every test of tests/git-hooks.test.ts under load, and give each test whose limit is under 10 times its slowest measured duration a larger limit or fewer processes, without retries, skips, or assertion changes.
 references:
@@ -61,7 +61,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -116,4 +116,147 @@ task:
       - "For each test under 10 times, set a limit that fits the processes it starts (a per-test or per-describe time limit, as the file already does with 30_000 and { timeout: 60_000 }), or make it start fewer processes, so the limit is at least 10 times its slowest duration. Change no assertion line and no test title."
       - Repeat the measurement after the final edit and record both tables in a verification.tests entry for TC-LIMITS-FIT-LOAD; the same runs may serve TC-PASSES-UNDER-LOAD.
       - "Run the diff checks of TC-NO-HIDDEN-TIMEOUT and TC-SCOPE-AND-GATES and the gates after the final edit, and record a verification.tests entry for each. All four test cases are operational: no SDLC-TEST-CASE marker is added."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "tests/git-hooks.test.ts gets time limits sized from durations measured under concurrent load: the 'unified Git hook dispatcher' describe block gets { timeout: HOOK_TEST_TIME_LIMIT_MS } (120000 ms; its tests had the 5000 ms vitest default), the start-and-branch-enforcement test's explicit 30000 ms becomes HOOK_INTEGRATION_TEST_TIME_LIMIT_MS (300000 ms), and the 'pre-commit request-only work items' describe block's 60000 ms becomes HOOK_TEST_TIME_LIMIT_MS. At the merge base 16 of the 29 tests had a limit under 10 times their slowest duration under load, and runs at load 75 to 125 failed on 5000 ms timeouts (15 of 90 runs); after the change every limit is at least 21.8 times its slowest duration in 63 runs at load 37 to 59, and every run passed. No assertion, title, retry, skip, hook, scripts/, src/, or vitest.config.ts change."
+      changes:
+        - id: WI-0104-20000000_CHANGE-001
+          type: test-code
+          summary: "tests/git-hooks.test.ts: two constants after `temporaryDirectories` with a comment naming WI-0104 and the sizing rule, HOOK_TEST_TIME_LIMIT_MS = 120_000 and HOOK_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000; `describe('unified Git hook dispatcher', () => {` becomes `describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, () => {`; the start-and-branch-enforcement test's closing `}, 30_000);` becomes `}, HOOK_INTEGRATION_TEST_TIME_LIMIT_MS);`; `describe('pre-commit request-only work items', { timeout: 60_000 }, () => {` becomes `{ timeout: HOOK_TEST_TIME_LIMIT_MS }`. Nothing else in the file changes: no test body, assertion, title, marker, helper, or hook. The afterEach cleanup hook and the onTestFinished removals keep vitest's 10000 ms hookTimeout, because their slowest measured run under load was 243 ms and 9 ms (EXEC-001)."
+          objectiveRefs:
+            - WI-0104-20000000_OBJ-001
+            - WI-0104-20000000_OBJ-002
+          paths:
+            - tests/git-hooks.test.ts
+        - id: WI-0104-20000000_CHANGE-002
+          type: documentation
+          summary: "Records: test strategy WI-0104-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0104-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0104/steps/WI-0104-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0104-20000000_OBJ-001
+        - WI-0104-20000000_OBJ-002
+      tests:
+        - id: WI-0104-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0104-10000000#test-case/WI-0104-10000000_TC-LIMITS-FIT-LOAD
+          target: tests/git-hooks.test.ts at the merge base c57945a (the start commit, = master) and after the final edit, in the WI-0104 worktree (18 CPUs), built with yarn build
+          command: node .claude/.scratch/WI-0104/implementer-measure2.mjs <label> <workers> <target> (base2 used the earlier implementer-measure.mjs <label> 18 5); each worker loops `npx vitest run tests/git-hooks.test.ts --reporter=json --outputFile=<run>.json`; node .claude/.scratch/WI-0104/implementer-summarize.mjs <label> <limits.json>
+          status: passed
+          result: |-
+            Load: produced by concurrent runs of the file itself plus the other agents on the host. The one-minute load average (/proc/loadavg) is sampled at the start and end of every run and, in measure2 batches, every 2 s; a run qualifies when every sample in its window is at least 40 (base2: its start and end samples). Slowest durations are the maximum over ALL runs of a batch (a superset of the qualified runs), vitest per-test duration including its beforeEach/afterEach/onTestFinished hooks.
+
+            Merge base, batch base3 (2026-11-29T16:52:41.123Z to 2026-11-29T16:54:57.207Z): 12 workers, 39 runs, 27 qualified (window minimum 41.91), 147 samples 41.91 to 69.21; every run passed.
+
+            Merge base, batch base2 (2026-11-29T16:47:42.941Z to 2026-11-29T16:51:56.644Z): 18 workers, 90 runs, 72 with start and end samples at least 40 (lowest 75.8); samples 34.2 (the first, before the workers started) then 70.64 to 125.31. 15 runs FAILED on 'Test timed out in 5000ms': routes supported hooks (6), skips unrelated commits (7), executes every actual installed hook wrapper (3); those three slowest durations are censored at the limit. This reproduces the request's failure and is the fail-without-change proof.
+
+            Merge-base table (limit; slowest base3, base2; UNDER 10x where the limit is less than 10 times the larger):
+            defines one canonical handler name for every documented Git hook: limit 5000 ms; slowest 18 ms (base3), 18 ms (base2)
+            routes supported hooks and rejects unknown hook names: limit 5000 ms; slowest 2833 ms (base3), 5128 ms (base2) -> UNDER 10x
+            installs executable uniform wrappers idempotently and preserves existing content: limit 5000 ms; slowest 956 ms (base3), 3322 ms (base2) -> UNDER 10x
+            executes every actual installed hook wrapper and forwards the wrapper boundary: limit 5000 ms; slowest 1550 ms (base3), 5137 ms (base2) -> UNDER 10x
+            replaces legacy split installer blocks without removing unmanaged content: limit 5000 ms; slowest 1017 ms (base3), 4348 ms (base2) -> UNDER 10x
+            forwards the hook name, original arguments, and stdin through the wrapper: limit 5000 ms; slowest 1107 ms (base3), 4426 ms (base2) -> UNDER 10x
+            skips unrelated commits and validates each staged work item once: limit 5000 ms; slowest 1764 ms (base3), 5117 ms (base2) -> UNDER 10x
+            prints the complete validation response, blocks the commit, and leaves staged files unchanged: limit 5000 ms; slowest 941 ms (base3), 3717 ms (base2) -> UNDER 10x
+            runs preserved unmanaged hook content before a valid work-item commit: limit 5000 ms; slowest 778 ms (base3), 2952 ms (base2) -> UNDER 10x
+            installs the post-merge reminder and pre-push release behavior through dispatch: limit 5000 ms; slowest 1015 ms (base3), 1291 ms (base2) -> UNDER 10x
+            WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH: limit 5000 ms; slowest 1896 ms (base3), 2732 ms (base2) -> UNDER 10x
+            WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN: limit 5000 ms; slowest 625 ms (base3), 1285 ms (base2) -> UNDER 10x
+            WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS: limit 5000 ms; slowest 770 ms (base3), 1767 ms (base2) -> UNDER 10x
+            exercises work-item start and task-processing branch enforcement through installed hooks: limit 30000 ms; slowest 14024 ms (base3), 28691 ms (base2) -> UNDER 10x
+            exercises the installed primary pre-push wrapper for a local no-remote revision release: limit 5000 ms; slowest 1281 ms (base3), 874 ms (base2) -> UNDER 10x
+            rejects a primary push when package.json is ahead of calculated impact: limit 5000 ms; slowest 567 ms (base3), 467 ms (base2) -> UNDER 10x
+            WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT: limit 60000 ms; slowest 2635 ms (base3), 1991 ms (base2)
+            WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY: limit 60000 ms; slowest 3183 ms (base3), 2447 ms (base2)
+            WI-0049-10000000_TC-VALIDATION-SKIPPED: limit 60000 ms; slowest 1212 ms (base3), 942 ms (base2)
+            WI-0049-10000000_TC-INDEX-CLASSIFICATION: limit 60000 ms; slowest 1282 ms (base3), 961 ms (base2)
+            WI-0049-10000000_TC-HEADING-REJECTIONS: limit 60000 ms; slowest 2092 ms (base3), 1384 ms (base2)
+            WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED: limit 60000 ms; slowest 1906 ms (base3), 1306 ms (base2)
+            WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT: limit 60000 ms; slowest 5923 ms (base3), 6284 ms (base2) -> UNDER 10x
+            WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED: limit 60000 ms; slowest 1348 ms (base3), 2734 ms (base2)
+            WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT: limit 60000 ms; slowest 1139 ms (base3), 2616 ms (base2)
+            WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE: limit 60000 ms; slowest 1085 ms (base3), 2760 ms (base2)
+            WI-0049-10000000_TC-MIXED-COMMIT: limit 60000 ms; slowest 1352 ms (base3), 3005 ms (base2)
+            WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED: limit 60000 ms; slowest 3407 ms (base3), 5400 ms (base2)
+            WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED: limit 60000 ms; slowest 962 ms (base3), 2181 ms (base2)
+
+            Tests whose merge-base limit was under 10 times their slowest duration (16): routes supported hooks and rejects unknown hook names; installs executable uniform wrappers idempotently and preserves existing content; executes every actual installed hook wrapper and forwards the wrapper boundary; replaces legacy split installer blocks without removing unmanaged content; forwards the hook name, original arguments, and stdin through the wrapper; skips unrelated commits and validates each staged work item once; prints the complete validation response, blocks the commit, and leaves staged files unchanged; runs preserved unmanaged hook content before a valid work-item commit; installs the post-merge reminder and pre-push release behavior through dispatch; WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH; WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN; WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS; exercises work-item start and task-processing branch enforcement through installed hooks; exercises the installed primary pre-push wrapper for a local no-remote revision release; rejects a primary push when package.json is ahead of calculated impact; WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT.
+
+            After the final edit, batch after (2026-11-29T17:00:23.614Z to 2026-11-29T17:02:52.276Z): 12 workers, 63 runs, 12 qualified (window minimum 48.26), 202 samples 37.33 to 59.21.
+
+            After-change table (limit; slowest over all 63 runs; ratio):
+            defines one canonical handler name for every documented Git hook: limit 120000 ms; slowest 9 ms (13333.3x)
+            routes supported hooks and rejects unknown hook names: limit 120000 ms; slowest 2725 ms (44.0x)
+            installs executable uniform wrappers idempotently and preserves existing content: limit 120000 ms; slowest 642 ms (186.9x)
+            executes every actual installed hook wrapper and forwards the wrapper boundary: limit 120000 ms; slowest 816 ms (147.1x)
+            replaces legacy split installer blocks without removing unmanaged content: limit 120000 ms; slowest 318 ms (377.4x)
+            forwards the hook name, original arguments, and stdin through the wrapper: limit 120000 ms; slowest 375 ms (320.0x)
+            skips unrelated commits and validates each staged work item once: limit 120000 ms; slowest 772 ms (155.4x)
+            prints the complete validation response, blocks the commit, and leaves staged files unchanged: limit 120000 ms; slowest 521 ms (230.3x)
+            runs preserved unmanaged hook content before a valid work-item commit: limit 120000 ms; slowest 576 ms (208.3x)
+            installs the post-merge reminder and pre-push release behavior through dispatch: limit 120000 ms; slowest 446 ms (269.1x)
+            WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH: limit 120000 ms; slowest 930 ms (129.0x)
+            WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN: limit 120000 ms; slowest 299 ms (401.3x)
+            WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS: limit 120000 ms; slowest 442 ms (271.5x)
+            exercises work-item start and task-processing branch enforcement through installed hooks: limit 300000 ms; slowest 13749 ms (21.8x)
+            exercises the installed primary pre-push wrapper for a local no-remote revision release: limit 120000 ms; slowest 548 ms (219.0x)
+            rejects a primary push when package.json is ahead of calculated impact: limit 120000 ms; slowest 322 ms (372.7x)
+            WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT: limit 120000 ms; slowest 1493 ms (80.4x)
+            WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY: limit 120000 ms; slowest 2093 ms (57.3x)
+            WI-0049-10000000_TC-VALIDATION-SKIPPED: limit 120000 ms; slowest 937 ms (128.1x)
+            WI-0049-10000000_TC-INDEX-CLASSIFICATION: limit 120000 ms; slowest 711 ms (168.8x)
+            WI-0049-10000000_TC-HEADING-REJECTIONS: limit 120000 ms; slowest 1144 ms (104.9x)
+            WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED: limit 120000 ms; slowest 961 ms (124.9x)
+            WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT: limit 120000 ms; slowest 3162 ms (38.0x)
+            WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED: limit 120000 ms; slowest 808 ms (148.5x)
+            WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT: limit 120000 ms; slowest 738 ms (162.6x)
+            WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE: limit 120000 ms; slowest 716 ms (167.6x)
+            WI-0049-10000000_TC-MIXED-COMMIT: limit 120000 ms; slowest 1050 ms (114.3x)
+            WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED: limit 120000 ms; slowest 2380 ms (50.4x)
+            WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED: limit 120000 ms; slowest 1106 ms (108.5x)
+
+            Every after-change limit is at least 10 times its slowest duration; the smallest ratio is 21.8x. The 300000 ms limit is also 10.5x the start test's 28691 ms at load 75 to 125 (base2), and 120000 ms is at least 19x every other base2 duration of a test that completed; the routing, wrapper-execution, and staged-work-item tests timed out at 5000 ms in some base2 runs and have no measured duration at that load (their slowest after-change durations are 2725, 816, and 772 ms, 44x or more; the slowest test under the 120000 ms limit after the change is TC-EXTRA-FILES-NOT-EXEMPT at 3162 ms, 38x).
+
+            Cleanup hooks (SR-1): batch hooks (2026-11-29T16:55:26.594Z to 2026-11-29T16:59:50.120Z; 12 workers, 107 runs at the merge base with temporary, uncommitted timing around the module afterEach and every onTestFinished callback, reverted with git checkout before the edit; 23 runs qualified, samples 26.22 to 67.48): slowest afterEach 243 ms over 3103 calls, slowest onTestFinished 9 ms over 321 calls, against the 10000 ms hookTimeout (41x), so no hook limit changed.
+
+            Limit-applies proof: with the two constants temporarily set to 7 and 9 ms (uncommitted, reverted by copying the final file back), one run reported 28 of 29 tests failed with "Test timed out in 7ms" (27) and "Test timed out in 9ms" (the start test), 0 skipped, 0 todo; only the synchronous `defines one canonical handler name` test passed. So the constants govern every asynchronous test of the file and an exceeded limit fails visibly.
+
+            Evidence files (scratch, deleted with the worktree): .claude/.scratch/WI-0104/implementer-{base2,base3,hooks,after}-manifest.json and -summary.json, implementer-{base2,base3,hooks,after}/run-*.json, implementer-hooks-timing.jsonl, implementer-limit-applies-proof.json, implementer-limits-{base,after}.json. An earlier 10-worker batch (implementer-base-*) reached load 40 in only 1 of 40 runs and is not used; a 1-run smoke batch checked the harness.
+        - id: WI-0104-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0104-10000000#test-case/WI-0104-10000000_TC-PASSES-UNDER-LOAD
+          target: tests/git-hooks.test.ts after the final edit, in the WI-0104 worktree
+          command: node .claude/.scratch/WI-0104/implementer-measure2.mjs after 12 16, then node .claude/.scratch/WI-0104/implementer-summarize.mjs after .claude/.scratch/WI-0104/implementer-limits-after.json
+          status: passed
+          result: "The after batch of EXEC-001: all 63 runs exited 0 and reported numTotalTests 29, numPassedTests 29, numFailedTests 0, numPendingTests 0, numTodoTests 0; 12 of them (at least eight) ran with every load sample in their window at least 40 (lowest 48.26; start and end sampled for each run, plus every 2 s). Reports: .claude/.scratch/WI-0104/implementer-after/run-*.json and implementer-after-summary.json (allRunsPassed and qualifiedRunsPassed true)."
+        - id: WI-0104-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0104-10000000#test-case/WI-0104-10000000_TC-NO-HIDDEN-TIMEOUT
+          target: git diff master...HEAD of the WI-0104 context branch
+          command: bash .claude/.scratch/WI-0104/implementer-diff-checks.sh
+          status: passed
+          result: 'Run on the staged tree of the implementation commit (mode index, merge base c57945a = master) before committing, and again as master...HEAD after committing, with the same output (.claude/.scratch/WI-0104/implementer-diff-checks-index.txt, implementer-diff-checks-head.txt). Added lines of tests/git-hooks.test.ts: the comment (3 lines), `const HOOK_TEST_TIME_LIMIT_MS = 120_000;`, a comment line, `const HOOK_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000;`, the two describe lines with `{ timeout: HOOK_TEST_TIME_LIMIT_MS }`, and `}, HOOK_INTEGRATION_TEST_TIME_LIMIT_MS);`; vitest.config.ts has no change. A grep of the added lines for retry, .skip, skipIf, runIf, .todo, .only, .fails, .concurrent, catch, try {, bail, and passWithNoTests finds none. The it/describe titles (31: 29 tests and 2 describe blocks) are identical at the merge base and in the commit, and the sorted multisets of lines containing `expect` (151 lines) are identical. scripts/, src/, and vitest.config.ts are unchanged. Together with EXEC-001 (limit-applies proof: an exceeded limit fails the test visibly as "Test timed out"), nothing retries, skips, or catches a timed-out test.'
+        - id: WI-0104-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0104-10000000#test-case/WI-0104-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0104 context branch after the final edit
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0104 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "git diff --name-only master...HEAD: .docs/work-items/WI-0104/steps/WI-0104-10000000-test-strategy.yaml, .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml, tests/git-hooks.test.ts (the start commit that set work-item.json active is on master, not in this diff). After the final edit of tests/git-hooks.test.ts (run 1), and again after that edit and the two task status changes, with only this result text written afterwards (run 2), before committing (.claude/.scratch/WI-0104/implementer-gates-run-1.txt and implementer-gates-run-2.txt, same results): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 34 files passed, 601 tests passed, 1 skipped (the pre-existing it.runIf WI-0056 TC-SUITE-WITHOUT-LIVE-DATA test in tests/live-work-items-guard.test.ts), 0 failed. node ./bin/cli.js work-item validate --work-item WI-0104 --json exit 0, valid true, 4 of 4 objects valid, 0 pending references. node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings (18 informational lines for markers whose line numbers moved). node ./bin/cli.js work-item trace --work-item WI-0104 --json exit 0, 6 rows, 0 gaps."
+    limitations:
+      - "Load average is host-wide and was produced by concurrent runs of this file plus whatever other agents were running; the margins are proven at the measured loads (after the change: 37 to 59, 12 runs qualified at 48 and more), not at every load. No after-change batch was run at the base2 load of 75 to 125; there the start test took up to 28691 ms at the merge base, 10.5x under its new 300000 ms limit."
+      - The base2 durations of the three tests that timed out are censored at 5000 ms; their true slowest durations at that load are larger.
+      - vitest per-test durations include the hooks that run for the test, so they overstate the test body against its limit (the safe direction).
+      - "The full suite still contains other files with fixed limits (tests/cli.test.ts, tests/claude-entry-dispatch.test.ts: WI-0106; concurrent suite runs: WI-0108); this work item does not touch them."
