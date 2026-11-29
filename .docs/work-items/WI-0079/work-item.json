@@ -1,0 +1,131 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0079",
+  "status": "planned",
+  "title": "BUG: pre-commit work-item.json deletion remediation discards worktree edits",
+  "type": "bug",
+  "objective": "Change the remediation text of the pre-commit block on a staged deletion of a work-item.json (scripts/git_hooks.mjs, classifyRequestOnlyWorkItems) so that it suggests `git restore --staged -- <path>`, which undoes the staged deletion in the index only and keeps the worktree copy, and names a worktree restore only for the case where the file is also missing from the worktree. Today it suggests `git restore --staged --worktree -- <path>`, which after `git rm --cached` overwrites uncommitted edits in the worktree with the HEAD version. A hook test proves that following the suggested command after `git rm --cached` of a locally edited work-item.json keeps the edit and unstages the deletion. Which commits are blocked does not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0079-deletion-remediation-text",
+      "created": false,
+      "rationale": "Isolates the remediation-text change and its hook tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound in the WI-0049 review (round 1, finding WI-0049-30000000_FIND-002). WI-0049 added a pre-commit block\nfor a staged deletion of a work-item.json (scripts/git_hooks.mjs, classifyRequestOnlyWorkItems). Its message\ntells the user to run `git restore --staged --worktree -- <path>`. With `--staged`, git restores both the\nindex and the worktree from HEAD. In the `git rm --cached` case, which the same block covers, the file is\nstill in the worktree and may hold uncommitted edits; following the remediation overwrites them.\n\nReproduced in a temporary repository: commit `w.json` containing `{\"v\":1}`, edit it to `{\"v\":2,\"edit\":true}`,\nrun `git rm --cached w.json`, then `git restore --staged --worktree -- w.json`. The file reads `{\"v\":1}` and\nthe edit is gone.\n\n## Required behavior\n\nThe deletion-block message suggests a remediation that undoes the staged deletion without discarding\nworktree content, for example `git restore --staged -- <path>` (index only), and names the worktree restore\nonly for the case where the file is absent from the worktree. A hook test covers the `git rm --cached` case\nwith a locally edited work-item.json: following the suggested command leaves the edit in place and the\ndeletion unstaged.\n\n## Scope limits\n\nChange only the remediation text of the work-item.json deletion block and its test. Do not change which\ncommits are blocked.",
+    "sha256": "0cad5820c4fd4e9f9d66268c4210b738ed7d5dec14e82eb774d7a48419f22f33"
+  },
+  "scope": [
+    {
+      "name": "deletion-remediation-text",
+      "description": "Replace the remediation in the one-line message that classifyRequestOnlyWorkItems in scripts/git_hooks.mjs prints for each staged deletion of a work-item.json: suggest `git restore --staged -- <path>` to unstage the deletion while keeping the worktree copy, and name `git restore --worktree -- <path>` only in a clause for the case where the file is also missing from the worktree. The message stays one line per deleted path and still ends the commit as blocked.",
+      "reason": "The request requires a remediation that undoes the staged deletion without discarding worktree content, and names the worktree restore only for the case where the file is absent from the worktree."
+    },
+    {
+      "name": "deletion-remediation-tests",
+      "description": "Add hook tests to tests/git-hooks.test.ts next to WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED, using its existing temporary-repository helpers: the `git rm --cached` case with a locally edited work-item.json, and the `git rm` case where the file is absent from the worktree.",
+      "reason": "The request requires a hook test of the `git rm --cached` case with a locally edited work-item.json; the second case proves the worktree restore is named for the absent-file case."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "blocking-unchanged",
+      "description": "Do not change which commits are blocked: the deletion detection, the request-only classification, the heading check, the other pre-commit checks, the other hook handlers, and the hook installer stay as they are. The hook does not start reading the worktree to choose the message.",
+      "reason": "The request's scope limit: change only the remediation text of the work-item.json deletion block and its test; do not change which commits are blocked.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "src/",
+        "schemas/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guidance-and-other-records",
+      "description": "Do not change SKILL.md, whose pre-commit bullet describes the deletion block without its remediation text, or any other work item's records, including WI-0049.",
+      "reason": "The request's scope limit: only the remediation text and its test change.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        ".docs/work-items/WI-0049/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or Git configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy; the existing hook test fixture already builds temporary repositories.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0079_REQ_001",
+        "name": "index-only-remediation",
+        "description": "The deletion-block message must suggest a remediation that undoes the staged deletion without discarding worktree content: `git restore --staged -- <path>`, in place of `git restore --staged --worktree -- <path>`.",
+        "reason": "With `--staged --worktree`, git restores the index and the worktree from HEAD, so after `git rm --cached` following the remediation overwrites uncommitted edits (reproduced while planning: the edit to w.json was lost).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0079_REQ_001_AC_001",
+            "description": "In a temporary repository with the hooks installed, after a committed work-item.json is edited in the worktree and removed from the index with `git rm --cached`, the commit is blocked and its message line for the path contains `git restore --staged -- <path>` and does not contain `--staged --worktree`. Running `git restore --staged -- <path>` then leaves the edited content in the worktree file and the deletion unstaged: `git status --short` shows the path as modified in the worktree only, and HEAD has not moved."
+          }
+        ]
+      },
+      {
+        "id": "WI-0079_REQ_002",
+        "name": "worktree-restore-for-absent-file-only",
+        "description": "The deletion-block message must name the worktree restore only for the case where the file is absent from the worktree.",
+        "reason": "A file removed with `git rm` is absent from the worktree, so unstaging the deletion alone does not bring it back; the worktree restore is safe there and only there.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0079_REQ_002_AC_001",
+            "description": "After `git rm` of a committed work-item.json (the file is absent from the worktree), the blocked commit's message line for the path contains `git restore --worktree -- <path>` only after `git restore --staged -- <path>` and after a clause stating that the file is missing or absent from the worktree. Running the two commands in that order restores the file with its committed content and leaves `git status --short` empty for the path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0079_REQ_003",
+        "name": "blocking-unchanged",
+        "description": "Which commits are blocked must not change, and nothing besides the remediation text and its tests changes.",
+        "reason": "The request's scope limits: change only the remediation text of the work-item.json deletion block and its test; do not change which commits are blocked.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0079_REQ_003_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only scripts/git_hooks.mjs, tests/git-hooks.test.ts, and paths under .docs/work-items/WI-0079/; the scripts/git_hooks.mjs diff changes only the text of the deletion-block message; the tests/git-hooks.test.ts diff deletes no line, so WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED and the other existing hook tests pass as written; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0079 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0079/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix to the text of one pre-commit message; no command, option, schema, exit code, or blocking rule changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
