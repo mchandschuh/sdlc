@@ -4,7 +4,7 @@ taskUid: WI-0129-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0129-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the schema-validation registry redirect tests
 objective: Independently review the WI-0129 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,95 @@ task:
         ref: .docs/work-items/WI-0129/steps/WI-0129-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 9114d61 (WI-0129-registry-redirect-tests, merge base aa40f47; one implementation commit). The decision is accepted: no high finding. tests/work-item-request-text.test.ts gains, after the WI-0087 block and without changing any existing line (numstat 174/0), a WI-0129 describe block of four marked tests sharing expectCallerRegistryIgnored: a caller registry (FIX-COLLIDING-REGISTRY) in HOME/.schema-validate/config.json and in $SDLC_CONFIG/config.json lists a second writeSchemaRoot root (same `$id`s as the root validateAgainstSchema validates against) and a copy of sdlc-delivery-type.schema.json (same `$id` as the schema sdlc-task-delivery/v1 references); validateAgainstSchema on the fixture schema and validateWorkItem on a WI-0003 work item with a delivery task are run once with the suite's isolated HOME and no SDLC_CONFIG and once with the caller variable, and their findings must be equal (FAIL document paths masked); a schema-validate CLI control run with the caller variable reports `Duplicate local schema identifier` for each function's document; the in-process tests assert fewer than four validator processes and no wrapper run, the wrapper tests assert the wrapper logged exactly the four documents and four processes started; withRegistryEnvironment restores HOME, SDLC_CONFIG and SDLC_SCHEMA_VALIDATE in a finally block around only the validation calls, so no assertion runs with a changed environment, and each test ends by asserting the three variables equal their values before it. src/core/work-item-validation.ts is unchanged. The reviewer ran the gates on 9114d61: yarn typecheck 0, yarn build 0, yarn test --reporter=json exit 0 (763 tests: 762 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all four WI-0129 tests passed), the schema-validate gate 0, work-item validate valid, work-item trace valid with 17 rows, 0 gaps, 0 unresolved, task validate 0 for all three tasks, `git diff master...HEAD --check` clean, and `git merge-tree --write-tree master HEAD` exits 0. work-item merge-check is not registered in this build (exit 2, unknown arguments). Five mutations in a copy outside the worktree confirm the tests can fail: removing the redirect fails all four tests; keeping SDLC_CONFIG fails exactly the two SDLC_CONFIG tests; handing process.env to the in-process route fails exactly the two in-process tests; redirecting only validateAgainstSchema's document.json fails all four at the validateWorkItem comparison (line 655, duplicate delivery-type identifier); and dropping the restore in withRegistryEnvironment fails all four at the final environment assertion. Two lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "WI-0129_REQ_001_AC_001 and AC_002: each test compares the findings of validateAgainstSchema (normalizeFailLine) and of the whole validateWorkItem report (maskDocumentPaths, which replaces only the path after `FAIL `) with and without the caller registry, after asserting that without it validateAgainstSchema returns one real FAIL finding and the delivery task object has findings, neither containing the duplicate identifier. The CLI controls (callerSchemaValidateCli, the real schema-validate run with the caller HOME or SDLC_CONFIG) report `Duplicate local schema identifier` for the fixture-schema document and for the delivery payload against sdlc-task-delivery/v1, so the registry would change the findings of a validator that reads it. The tests discriminate: the reviewer's mutations no-redirect, keep-sdlc-config, in-process-caller-env and work-item-only each fail the intended tests (EVID-003), the last one at the validateWorkItem comparison with the delivery-type duplicate, so the validateWorkItem half is not carried by the validateAgainstSchema assertion; the implementer's eight one-route mutations (EXEC-002) are consistent with this. The registry is read only from temporary directories; the isolated baseline uses the suite's HOME from git-config-isolation. Lesser: FIND-001."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0129-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "WI-0129_REQ_002_AC_001: the in-process tests run with SDLC_SCHEMA_VALIDATE unset (isolated.SDLC_SCHEMA_VALIDATE is undefined for that route) and assert countValidatorProcesses below four, the number of validated documents (document.json, work-item.json, the delivery envelope and payload), and an empty wrapper log. AC_002: the wrapper tests set SDLC_SCHEMA_VALIDATE to a /bin/sh script outside the schema-validate package, which validateDocumentInProcess cannot load as the package CLI, so the process route runs; the wrapper logs its --document argument and the test asserts the four basenames in order and four counted processes, in both phases. WI-0129_REQ_001_AC_003: withRegistryEnvironment applies and restores all three variables (undefined unsets) in try/finally around only the validation calls, countValidatorProcesses restores NODE_OPTIONS, and callerSchemaValidateCli passes the caller values to the child only; each test asserts registryEnvironment() equals its value before the test; removing the restore fails all four (EVID-003)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "WI-0129_REQ_003_AC_001: `git diff --name-only master...HEAD` lists tests/work-item-request-text.test.ts and the strategy and implementation records under .docs/work-items/WI-0129/steps/; src/core/work-item-validation.ts, tests/support/git-config-isolation.ts, vitest.config.ts, package.json, yarn.lock and node_modules are not changed; the test diff has no removed line, so no existing test changed, was deleted or skipped. The strategy record's change (task.status defined to awaiting-review) lies outside the implementation ownedPaths but is the step .claude/agents/sdlc-implementer.md prescribes. Master has not changed the test file, the validator, or the HOME isolation since the merge base (only tests/support/cli-command-fixture.ts under tests/). Trace: each of the four executable cases has one testImplementations entry and one committed marker directly above a test whose title holds the id (tests/work-item-request-text.test.ts:671, 676, 681, 686); work-item trace reports 17 rows and 0 gaps; TC-SCOPE-AND-GATES is operational with verification entry EXEC-003, which the reviewer reproduced. The commit message carries all eight required sections and the deferred work-item validate and hook precommit testCase results. The tests use temporary directories and repositories only; no live .docs data, real HOME, network or provider. Gates pass (EVID-002, EVID-004). Lesser: FIND-002."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0129-30000000_FIND-002"
+    findings:
+      - id: WI-0129-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The in-process tests prove the route with `count < 4`, so a run in which some documents fell back to a validator process would still pass the route assertion. This is the wording of WI-0129_REQ_002_AC_001 (fewer processes than documents), and the in-process-caller-env mutation (only the in-process route receives the caller environment) fails both in-process tests, as do the implementer's work-item-only in-process mutations at the validateWorkItem comparison, so the redirect of the in-process route is exercised for both functions. A stricter count would add little."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/work-item-request-text.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0129-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The full suite skips one marked test, WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1 (it.runIf in tests/live-work-items-guard.test.ts). It predates WI-0129, is opt-in by WI-0056's design, and every recent review records it the same way; it is not a defect of this work item."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0129-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` of 9114d61 (three paths: the test file with 174 added and 0 removed lines, and the strategy and implementation records), the WI-0087 helpers the new block reuses, and validateDocument and validateDocumentInProcess in src/core/work-item-validation.ts."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/work-item-request-text.test.ts
+        claim: "yarn test --reporter=json on 9114d61 exited 0: 40 files, 763 tests, 762 passed, 0 failed, 1 skipped (pre-existing conditional WI-0056 case); the four WI-0129 tests passed (.claude/.scratch/WI-0129/reviewer-suite.json, reviewer-suite.txt)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: src/core/work-item-validation.ts
+        claim: "In a copy of HEAD outside the worktree (runner .claude/.scratch/WI-0129/reviewer-mutate.sh; outputs and diffs reviewer-mutation-<name>.txt/.diff), with `vitest run tests/work-item-request-text.test.ts -t WI-0129`: unmutated, all four pass; no-redirect (both redirect lines removed) fails all four; keep-sdlc-config fails TC-SDLC-CONFIG-IN-PROCESS and TC-SDLC-CONFIG-WRAPPER only; in-process-caller-env (process.env handed to validateDocumentInProcess) fails TC-HOME-IN-PROCESS and TC-SDLC-CONFIG-IN-PROCESS only; work-item-only (redirect kept only for paths ending in /document.json) fails all four at the validateWorkItem comparison, line 655, with `Duplicate local schema identifier https://schemas.handschuh.dev/sdlc/delivery-type/v1`; no-restore (the finally of withRegistryEnvironment emptied in the test copy) fails all four at the final registryEnvironment assertion. A first work-item-only attempt used an unimported basename and errored; it was discarded and rerun with endsWith."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0129/steps/WI-0129-20000000-implementation.yaml
+        claim: "Reproduced EXEC-003 on 9114d61: git diff --name-only and --numstat master...HEAD as recorded; yarn typecheck 0 (reviewer-typecheck.txt); yarn build 0 (reviewer-build.txt); yarn test 0 (EVID-002); the schema-validate gate with an isolated HOME and no SDLC_CONFIG 0 (reviewer-schema-validate.txt); work-item validate valid (reviewer-validate.json); work-item trace valid, 17 rows, 0 gaps, 0 unresolved (reviewer-trace.json); task validate 0 for all three tasks; git diff --check clean; git merge-tree --write-tree master HEAD 0; sdlc work-item merge-check exit 2, not registered (reviewer-merge-check.txt)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The review covers 9114d61 on merge base aa40f47. Master has since moved to aa9abc7e; under tests/ and src/ it changed only tests/support/cli-command-fixture.ts (WI-0165), which WI-0129 does not touch, and merge-tree reports no conflict."
+      - "The tests prove the redirect for documents whose schema resolves a reference to another schema (the fixture schema and sdlc-task-delivery/v1); a colliding registry does not change the findings of work-item/v3 or the test-strategy and implementation payload schemas, as the implementation records."
+      - "The wrapper route needs /bin/sh; the tests were run on Linux only."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0129-30000000_EXEC-REVIEW-R1
+      status: succeeded
