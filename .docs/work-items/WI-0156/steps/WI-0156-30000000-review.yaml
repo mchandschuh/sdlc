@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -113,4 +113,105 @@ task:
         ref: .docs/work-items/WI-0156/steps/WI-0156-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip e49f43af (WI-0156-request-depends-on: implementation a5f48374, scope extension 84ba3e7b, implementation e49f43af, on merge base 4a4c3e4f). parseRequestDocument accepts an optional front-matter dependsOn of distinct bare identifiers and rejects every other shape and key; the work-item-request/v1 schema documents it; work-item new writes it from a repeatable --depends-on (global: false, so new edit rejects it) and refuses invalid or repeated values before anything is written; work-item next skips a request-only item while a declared work item is not discovered with a work-item.json, and work-item dispatch and the interim script classify it blocked instead of plan while a declared work item has no work-item.json on the primary branch (a planning-branch record does not count); the planner definition copies the declaration; SKILL.md and the response-schema descriptions describe it. The reviewer ran every gate: yarn typecheck 0, yarn build 0, `vitest run --reporter=json` 0 (148 files, 807 tests, 806 passed, 0 failed, 1 opt-in skip), schema gate 0 (77 PASS), work-item validate valid, STATE validate 0, work-item trace 0 (27 rows, 0 gaps). Six reviewer mutants in a scratch copy each fail the matching WI-0156 tests; the unmutated copy passes. `work-item merge-check` is not registered in this build. No high finding; one lesser finding, filed as WI-0226; one lesser observation not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code, not only in the tests. src/core/work-item-request.ts: parseFrontMatter requires title and priority, allows only dependsOn besides them, and returns undefined when dependsOn is not an array of distinct strings matching REQUEST_DEPENDENCY_ID (^[A-Z]{1,10}-[0-9]+$); a document without the key parses exactly as before (no dependsOn property), so list, summary, next and update-priority keep their results, and list, summary and next report a malformed declaration as `Invalid work-item request document: <path>` through the existing path (REQ_001, REQ_006). formatRequestDocument writes dependsOn after priority only when identifiers are given. The schema adds the optional property with pattern and uniqueItems; required and additionalProperties are unchanged (AC_001_002). new.command.ts declares depends-on as a repeatable string with global: false (reviewer run: `work-item new edit ... --depends-on WI-0001` exits 1 with `Unknown arguments: depends-on, dependsOn`); dependsOnValues refuses a non-identifier or a repeat with one line naming --depends-on before resolveCommandContext, and createWorkItemNew passes the list to formatRequestDocument in the given order (REQ_002). work-item-next.ts: readSelectionFacts reads the request's dependsOn; requestBlockers blocks only on declared work items absent from the set of discovered work-item.json records, status `written` or null, so a planned dependency never blocks and release does not wait for complete; records keep the complete rule; the priority walk is untouched (REQ_003). work-item-dispatch.ts: classifyWorkItem reads the committed request at the primary branch and blocks while a declared work-item.json is missing there, in declaration order, with a reason naming them; the script's requestDependencies applies the same rule (same WORK_ITEM_ID pattern, the same `---` line delimiters, uniqueKeys YAML, the same key, title and priority checks) and replaces only a `plan` result of classifyPlanning, reading the dependency record from the primary branch only; the start order, caps and other stages are unchanged (REQ_004). sdlc-planner.md step 2 includes every front-matter dependsOn entry in work-item.json and keeps the no-prose rule (REQ_005). The guidance texts named in AC_001_003 are present and agree with the code (reproduction of TC-GUIDANCE, EVID-001). new edit keeps a declaration when retitling (EVID-006), and update-priority edits only the priority node. One stale sentence remains in the SKILL.md new edit paragraph (FIND-001)."
+        evidenceRefs:
+          - WI-0156-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0156-30000000_FIND-001"
+          - "#finding/WI-0156-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Scope: `git diff --name-only master...HEAD` lists 22 paths, every one in the implementation task's ownedPaths (including the three added by the approved scope extension 84ba3e7b) or under .docs/work-items/WI-0156/; none matches a forbiddenFileWrites entry (src/core/work-item-validation.ts, work-item-dependencies.ts, validate.command.ts, schemas/work-item/, scripts/git_hooks.mjs, new-edit, list, summary and start code, the list/summary/new/new-edit response schemas, other agent definitions) (reviewer-changed-paths.txt). The three response schemas differ from master only in description keys (reviewer-description-only.txt). Decision on the v2 and v3 next descriptions, left open by the scope approval: both edits stand. AC_001_003 names v2 literally, the command emits v3 since WI-0152, and both edits are description-only, so both the criterion and the emitted contract are served without a shape change. Decision on REQ_007_AC_001: the golden help file and the work-item new PARSER_SNAPSHOT row also change, beyond the one re-pinned usage line; this is not high, because both are pinned golden/list entries that the --depends-on option required by REQ_002_AC_001 forces, the scope-request reviewer approved exactly these paths, and the tests that pin them (WI-0060 TC-GOLDEN-HELP, TC-HELP-TRIGGER-GOLDEN, TC-PARSER-CONFIG-UNCHANGED) keep their titles and markers and pass. No existing assertion changes otherwise; the itemFiles helper of tests/work-item-next.test.ts writes existing fixtures byte for byte as before. No dependency is read from prose: the prose-only requests in the next and dispatch tests are selected or plan. Trace: nine executable cases, each with exactly one testImplementations entry whose selector equals the passing test title exactly at the recorded path (reviewer-selector-match.txt) and one marker directly above it; no orphaned, duplicated or undefined WI-0156 marker; TC-GUIDANCE and TC-SCOPE-AND-GATES have verification entries EXEC-002 and EXEC-003, which the reviewer reproduced (EVID-001, EVID-002). Tests use temporary repositories with HOME isolated (runNext, withEmptyHome, the dispatch fixtures, and the git-config-isolation setup file). Gates pass (EVID-002)."
+        evidenceRefs:
+          - WI-0156-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs: []
+    findings:
+      - id: WI-0156-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0226 (commit 92723a3c on master). The work-item new edit paragraph of SKILL.md section 3.1 (line 373 on the branch) still gives `a key other than title and priority` as an example of a request that breaks the rule and is refused; after this change a dependsOn key follows the rule, and new edit edits such a request and keeps its declaration (EVID-006). Documentation only; the rule itself is stated correctly earlier in the same section, and the code is right."
+        requestedChange: "None in WI-0156; WI-0226 corrects the sentence."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0156-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Neither next nor the dispatch classifiers check a request's declaration for its own identifier or for a cycle between requests (A declares B, B declares A); such requests stay skipped or blocked, each naming the other, with no finding. work-item new cannot produce a self-declaration from its own allocation without the caller guessing the next identifier, and a cycle is visible in the blocked reason, so a human sees it at once; the work item does not ask for cycle detection, and work-item validate still checks cycles once a plan exists. The reviewer's decision is that a work item for it adds too little."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-next.ts
+          - src/core/work-item-dispatch.ts
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0156-20000000#result/implementation
+        claim: "The reviewer read the work item, the request, all three task records, the scope-extension commit 84ba3e7b, and `git diff master...HEAD` at e49f43af: the seven production files, the four schemas, the planner definition, SKILL.md, the golden help file, the parser fixture row, and the six test files; and the unchanged callers of parseRequestDocument (work-item-new-edit.ts, work-item-update-priority.ts, discovery.ts, work-item-summary.ts, work-item-list-filter.ts). TC-GUIDANCE reproduced: SKILL.md section 3.1 (usage line, --file exclusion, the key rule, what new writes and refuses, the waiting rule, planning copies the declaration), the work-item next table row, the section 5 next and dispatch paragraphs, the v2 and v3 next and v1 dispatch schema descriptions, and sdlc-planner.md step 2 state what AC_001_003 and AC_005_001 list and agree with the code."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .claude/.scratch/WI-0156/reviewer-suite.json
+        claim: "At e49f43af: yarn build exit 0 (reviewer-build.txt), yarn typecheck exit 0 (reviewer-typecheck.txt), `npx vitest run --reporter=json` (the yarn test gate) exit 0: 148 files, 807 tests, 806 passed, 0 failed, 1 pending, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA gated by SDLC_TEST_WITHOUT_LIVE_DATA and outside this work item; all nine WI-0156 tests, WI-0055-10000000_TC-UNRESOLVED-TARGETS, WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE and the WI-0060 golden-help and parser cases passed. Schema gate (HOME at a nonexistent directory, SDLC_CONFIG removed) exit 0 with 77 PASS (reviewer-schema-gate.txt). `node ./bin/cli.js work-item validate --work-item WI-0156 --json` exit 0, valid (reviewer-validate.json); `STATE validate --work-item WI-0156` exit 0, no findings (reviewer-state-validate.txt). `STATE gates` prints yarn typecheck, yarn build and yarn test, all passing. This reproduces EXEC-001 and EXEC-003."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0156/reviewer-trace.json
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0156 --json` exit 0: valid, 27 rows, 0 gaps, 0 unresolved references; every acceptance criterion maps to passing cases; each executable case has one marker (`git grep 'SDLC-TEST-CASE: WI-0156'` finds exactly nine, each directly above its `it(`). Each recorded selector equals the title of a passed test in the suite results at the recorded path (reviewer-selector-match.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0156/reviewer-mutation-results.txt
+        claim: "Six reviewer mutants, one at a time, in a scratch copy of src/, tests/, schemas/ and .claude/scripts/ (reviewer-mutate.sh; the copy was deleted afterwards and the worktree sources were never modified): M1 next blocks a request on every declared work item that is not complete: 2 WI-0156 next tests fail; M2 dispatch command never blocks a request: TC-DISPATCH-COMMAND-REQUEST-BLOCKED fails; M3 script never blocks: TC-DISPATCH-SCRIPT-REQUEST-BLOCKED fails; M3b script also counts a work-item.json on the dependency's planning branch: it fails with dependsOn [WI-0099] instead of [WI-0001, WI-0099]; M4 the parser accepts a repeated entry: TC-DECLARATION-MALFORMED fails on the repeated-entry case; M5 formatRequestDocument drops dependsOn: TC-NEW-DEPENDS-ON fails. The unmutated copy passes all nine (reviewer-mutation-baseline.txt). This agrees with the recorded fail-without-change proof (implementer-fail-without-change.txt: 8 of 9 fail with the production files as on master; TC-DECLARATION-MALFORMED passes there because master refuses every third key), and M4 shows that case does guard the new rule."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0156/reviewer-changed-paths.txt
+        claim: "The 22 changed paths are inside the implementation task's ownedPaths or .docs/work-items/WI-0156/, and none matches a forbiddenFileWrites entry of the work item's non-goals (checked by script against work-item.json and the task record). The three response schemas equal master with every description key removed (reviewer-description-only.txt)."
+        tier: inspection
+        source: host
+      - id: EVID-006
+        kind: command
+        ref: .claude/.scratch/WI-0156/reviewer-new-edit-keeps-dependson.txt
+        claim: "With the built dist, a front matter holding title, priority and a two-entry dependsOn, retitled through YAML parseDocument, set('title', ...) and toString({ lineWidth: 0 }) as frontMatterWithTitle of work-item-new-edit.ts does, parses back with parseRequestDocument to the new title, the same priority and the same dependsOn; no mutating command was run."
+        tier: unit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build (the work-item command list has no merge-check), so no merge-check result exists."
+      - "The gates ran on the branch as cut (merge base 4a4c3e4f). master has moved since, and among its changes are files this branch also changes (.claude/agents/sdlc-planner.md, .claude/scripts/sdlc-dispatch-preview.mjs, SKILL.md, tests/claude-entry-dispatch.test.ts); the rebase is the integrator's, and the review must be repeated after it for those files."
+      - "work-item next reads the working tree of the checkout it runs in, as for every status; the dispatch classifiers read the committed primary branch. A live dispatcher session was not exercised; the classifiers were run on fixtures with explicit caps."
+      - "Mutation spot checks cover the six mutants listed in EVID-004 only."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0156-30000000_EXEC-REVIEW-R1
+      status: succeeded
