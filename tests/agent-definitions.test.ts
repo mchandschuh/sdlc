@@ -562,7 +562,57 @@ describe('sdlc agent definitions', () => {
     const planIntegrate = markdownSection(integrator, '## Stage `plan-integrate`');
     expect(planIntegrate, 'plan-integrate step 4 in the main checkout').toContain('4. `sdlc work-item validate --work-item <ID> --json` in the main checkout');
   });
+
+  // SDLC-TEST-CASE: WI-0153-10000000_TC-PLANNER-FOREIGN-DEPENDENCY
+  it('WI-0153-10000000_TC-PLANNER-FOREIGN-DEPENDENCY has the planner declare other repositories\' work items in the global form', async () => {
+    // Only step 2 counts, so the rule cannot come from another step or section of the definition.
+    const step = plannerDependencyStep(await agentBody('sdlc-planner.md'));
+    expect(step, 'planner step 2').not.toBe('');
+    expect(step, 'another registered repository').toMatch(/\bA dependency may name a work item in another registered repository\b/u);
+    expect(step, 'global form').toContain('declare it in the global form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`');
+    expect(step, 'never a bare ID').toMatch(/\bnever write a bare ID for another repository's work item\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0153-10000000_TC-PLANNER-LOCAL-RULES-KEPT
+  it('WI-0153-10000000_TC-PLANNER-LOCAL-RULES-KEPT keeps the planner\'s rules for dependencies within one repository', async () => {
+    const step = plannerDependencyStep(await agentBody('sdlc-planner.md'));
+    expect(step, 'planner step 2').not.toBe('');
+    // The comparison sentence may name the repository; every other kept rule is pinned verbatim.
+    expect(step, 'compares with every non-complete work item').toMatch(
+      /\bCompare the request with every other work item that is not complete, on the primary branch(?: of (?:its own|this|the current) repository)?\./u,
+    );
+    expect(step, 'declares only needed dependencies').toContain("Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist first.");
+    expect(step, 'shared files are ordering notes').toContain('Files shared with another item are ordering notes, not dependencies.');
+    expect(step, 'never derived').toContain('Never derive a dependency from identifiers, order, or prose alone.');
+    expect(step, 'always written').toContain('Always write `dependsOn` in work-item.json, as `[]` when you checked and found none');
+    expect(step, 'reasons recorded').toContain("Record the reason for each dependency, and each candidate you considered and rejected, in the commit's Decisions section.");
+  });
+
+  // SDLC-TEST-CASE: WI-0153-10000000_TC-IMPLEMENTER-OWN-REPOSITORY
+  it('WI-0153-10000000_TC-IMPLEMENTER-OWN-REPOSITORY has the implementer require dependencies complete on the primary branch of their own repository', async () => {
+    const preconditions = definitionSection(await agentBody('sdlc-implementer.md'), 'Preconditions (stop and report if one fails)');
+    expect(preconditions, 'Preconditions section').not.toBe('');
+    const rule = sectionBullets(preconditions).find((bullet) => bullet.includes('`dependsOn`')) ?? '';
+    expect(rule, 'dependency precondition').toMatch(/\bevery work item in its `dependsOn` is `complete` on the primary branch of its own repository\./u);
+  });
+
+  // SDLC-TEST-CASE: WI-0153-10000000_TC-INTEGRATOR-OWN-REPOSITORY
+  it('WI-0153-10000000_TC-INTEGRATOR-OWN-REPOSITORY has the integrator require dependencies complete on the primary branch of their own repository', async () => {
+    // Only the preconditions of stage `integrate` count, not the common preconditions or another stage's.
+    const body = await agentBody('sdlc-integrator.md');
+    const start = body.indexOf('\n## Stage `integrate`');
+    expect(start, 'stage `integrate` section').toBeGreaterThanOrEqual(0);
+    const preconditions = markdownSection(body.slice(start + 1), '### Preconditions');
+    expect(preconditions, 'stage `integrate` preconditions').not.toBe('');
+    const rule = preconditions.split(/ - /u).map((bullet) => bullet.trim()).find((bullet) => bullet.includes('`dependsOn`')) ?? '';
+    expect(rule, 'dependency precondition').toBe('Every work item in its `dependsOn` is `complete` on the primary branch of its own repository.');
+  });
 });
+
+/** Step 2 (Dependencies) of the planner's `3. Plan` section, on one line; '' when there is none. */
+function plannerDependencyStep(body: string): string {
+  return definitionSection(body, '3. Plan').split(/\n(?=\d+\. )/u).find((step) => step.startsWith('2. Dependencies.'))?.trim() ?? '';
+}
 
 /** The guard roles whose definitions may run `sdlc work-item new`, and those the guard keeps read-only. */
 const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward']);
