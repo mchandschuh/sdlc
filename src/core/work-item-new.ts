@@ -7,6 +7,7 @@ import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
 import {
   DEFAULT_REQUEST_PRIORITY,
+  REQUEST_DEPENDENCY_ID,
   REQUEST_PRIORITIES,
   formatRequestDocument,
   isRequestPriority,
@@ -45,6 +46,20 @@ export function priorityValue(value: string | undefined): RequestPriority {
   if (value === undefined) return DEFAULT_REQUEST_PRIORITY;
   if (!isRequestPriority(value)) throw new DiscoveryError(`--priority must be one of ${REQUEST_PRIORITIES.join(', ')}.`);
   return value;
+}
+
+/**
+ * The `--depends-on` values, in the given order: each must be a bare work-item identifier, given once. Every value is
+ * checked before anything is written; the first that breaks the rule is refused with one line.
+ */
+export function dependsOnValues(values: readonly string[]): string[] {
+  const identifiers: string[] = [];
+  for (const value of values) {
+    if (!REQUEST_DEPENDENCY_ID.test(value)) throw new DiscoveryError(`--depends-on must be a work-item identifier such as WI-0001: ${JSON.stringify(value)}`);
+    if (identifiers.includes(value)) throw new DiscoveryError(`--depends-on names ${value} more than once.`);
+    identifiers.push(value);
+  }
+  return identifiers;
 }
 
 /**
@@ -90,7 +105,7 @@ export async function requestFile(path: string): Promise<RequestFile> {
   const document = parseRequestDocument(bytes.toString('utf8'));
   if (document?.priority === undefined) {
     throw new DiscoveryError(
-      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold exactly a non-empty single-line title and a priority (one of ${REQUEST_PRIORITIES.join(', ')}), and close with a --- line.`,
+      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), and optionally a dependsOn sequence of distinct work-item identifiers, and nothing else, and close with a --- line.`,
     );
   }
   return { title: document.title, bytes };
@@ -215,11 +230,13 @@ export async function createWorkItemNew(
   title: string,
   request?: string,
   priority?: string,
+  dependsOn: readonly string[] = [],
 ): Promise<WorkItemNewReport> {
   const normalizedTitle = titleValue(title);
   const requestPriority = priorityValue(priority);
+  const dependencies = dependsOnValues(dependsOn);
   const content = await requestContent(request);
-  const markdown = formatRequestDocument(normalizedTitle, requestPriority, content);
+  const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, dependencies);
   return commitNewRequest(repositoryRoot, normalizedTitle, markdown);
 }
 

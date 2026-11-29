@@ -97,7 +97,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -201,4 +201,133 @@ task:
       - Add the copy rule to step 2 of section 3 of .claude/agents/sdlc-planner.md, and the SKILL.md texts named in WI-0156_REQ_001_AC_003; keep the SKILL.md sentences that tests/work-item-dependencies.test.ts (WI-0055-10000000_TC-SKILL-GUIDANCE) and tests/collection-list-removal.test.ts (WI-0050-10000000_TC-SKILL-TABLE) match.
       - "Add the nine executable tests to the existing describe blocks or new ones beside them, using the fixtures named in the strategy; mark each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0156-10000000_TC-* id, with the id in the test title. The re-pinned usage line gets no new marker."
       - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES and the inspected lines for TC-GUIDANCE.
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "A work-item-request.md may declare the work items it depends on in an optional front-matter `dependsOn`, a sequence of distinct bare work-item identifiers; `work-item new` writes it from a repeatable `--depends-on`; `work-item next` skips, and `work-item dispatch` and the interim dispatch script classify `blocked` instead of `plan`, a request-only work item while a declared work item has no work-item.json; the planner definition copies the declaration; the request and dispatch schemas and SKILL.md describe it. Waiting on a scope request for the golden help file, the CLI parser characterization and the cli-work-item-next/v3 descriptions (see limitations)."
+      changes:
+        - id: WI-0156-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-request.ts: the front matter holds `title` and `priority` and optionally `dependsOn`, and no other key; `dependsOn` must be a sequence of distinct strings matching `^[A-Z]{1,10}-[0-9]+$` (exported as REQUEST_DEPENDENCY_ID), otherwise parseRequestDocument returns undefined, so list, summary and next report `Invalid work-item request document: <path>` as for every other violation. RequestDocument gains an optional `dependsOn`, set only when the front matter has the key, so a document without it parses exactly as before. formatRequestDocument takes an optional list and writes `dependsOn` as a block sequence after `priority` only when it is not empty. The header comment describes the key."
+          objectiveRefs:
+            - WI-0156-20000000_OBJ-001
+          paths:
+            - src/core/work-item-request.ts
+        - id: WI-0156-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-new.ts and src/cli/commands/work-item/new.command.ts: `--depends-on <work-item-id>` (string, repeatable, `global: false` so `work-item new edit` keeps rejecting it as unknown); `dependsOnValues` refuses a value that is not a bare identifier (`--depends-on must be a work-item identifier such as WI-0001: \"<value>\"`) or one given twice (`--depends-on names <id> more than once.`) before the repository is resolved or anything is written; createWorkItemNew passes the identifiers to formatRequestDocument in the given order. `--file` cannot be combined with `--depends-on`. The help description, examples and exit-status text name the option; the `--file` refusal message names the optional dependsOn. The commit subject, JSON report and plain output are unchanged."
+          objectiveRefs:
+            - WI-0156-20000000_OBJ-002
+          paths:
+            - src/core/work-item-new.ts
+            - src/cli/commands/work-item/new.command.ts
+        - id: WI-0156-20000000_CHANGE-003
+          type: production-code
+          summary: "src/core/work-item-next.ts: readSelectionFacts reads a request-only item's front-matter `dependsOn` (requestDependencies); nextWorkItem evaluates it with requestBlockers: a declared work item that is not discovered with a work-item.json blocks (status `written` for a request-only work item, null and reason `missing` when not discovered), and one with a work-item.json never blocks, whatever its status. Work items with a work-item.json keep the `complete` rule; the priority walk, the v3 response shape and the human output are unchanged."
+          objectiveRefs:
+            - WI-0156-20000000_OBJ-003
+          paths:
+            - src/core/work-item-next.ts
+        - id: WI-0156-20000000_CHANGE-004
+          type: production-code
+          summary: "src/core/work-item-dispatch.ts: classifyWorkItem reads a request-only item's committed request on the primary branch with parseRequestDocument and classifies it `blocked`, with `dependsOn` listing the declared work items that have no committed work-item.json on the primary branch in declaration order and the reason `request waits on dependencies without a work-item.json: <ids>`; otherwise `plan` as before. The classifyWorkItems doc comment says so. .claude/scripts/sdlc-dispatch-preview.mjs: requestDependencies reads the declaration with the CLI rule (keys, title pattern, priorities, distinct bare identifiers; a document that breaks the rule declares nothing), and classify replaces a `plan` result of classifyPlanning by the same blocked item; a work-item.json committed only on a planning branch does not count. The other planning stages, the start order, the caps and the prefetching are unchanged."
+          objectiveRefs:
+            - WI-0156-20000000_OBJ-004
+          paths:
+            - src/core/work-item-dispatch.ts
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0156-20000000_CHANGE-005
+          type: schema
+          summary: "schemas/work-item-request/v1/work-item-request.schema.json: optional property `dependsOn` (array of strings with pattern `^[A-Z]{1,10}-[0-9]+$`, uniqueItems), its description and examples, a third schema example, and the top description names `--depends-on`; `required` and `additionalProperties` are unchanged. schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json: description text only (`plan`, `blocked`, `dependsOn`, `reason`)."
+          objectiveRefs:
+            - WI-0156-20000000_OBJ-001
+            - WI-0156-20000000_OBJ-005
+          paths:
+            - schemas/work-item-request/v1/work-item-request.schema.json
+            - schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json
+        - id: WI-0156-20000000_CHANGE-006
+          type: documentation
+          summary: "Step 2 of section 3 of .claude/agents/sdlc-planner.md: include every work item the request's front-matter `dependsOn` declares in `dependsOn` of work-item.json; the no-prose rule stays. SKILL.md section 3.1: the `--depends-on` usage line, `--file` excludes it, the front-matter key rule, what `work-item new` writes and refuses, the waiting rule, and that planning copies the declaration; the `work-item next` table row and the section 5 next and dispatch paragraphs state that a request-only work item waits while a declared work item has no work-item.json."
+          objectiveRefs:
+            - WI-0156-20000000_OBJ-005
+          paths:
+            - .claude/agents/sdlc-planner.md
+            - SKILL.md
+        - id: WI-0156-20000000_CHANGE-007
+          type: test-code
+          summary: "Nine marked tests in new describe blocks: three in tests/work-item-new.test.ts, two in tests/work-item-summary.test.ts (helper withEmptyHome: an empty temporary HOME and no SDLC_CONFIG), two in tests/work-item-next.test.ts (the request ItemSpec gains optional dependsOn and body; existing fixtures are written byte for byte as before), one in tests/work-item-dispatch.test.ts and one in tests/claude-entry-dispatch.test.ts. tests/cli-parse-failure.test.ts: the expected `work-item new` usage line of WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE is re-pinned with `[--depends-on <work-item-id>]...`, title and marker kept."
+          objectiveRefs:
+            - WI-0156-20000000_OBJ-001
+            - WI-0156-20000000_OBJ-002
+            - WI-0156-20000000_OBJ-003
+            - WI-0156-20000000_OBJ-004
+          paths:
+            - tests/work-item-new.test.ts
+            - tests/work-item-summary.test.ts
+            - tests/work-item-next.test.ts
+            - tests/work-item-dispatch.test.ts
+            - tests/claude-entry-dispatch.test.ts
+            - tests/cli-parse-failure.test.ts
+      testImplementations:
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-NEW-DEPENDS-ON
+          path: tests/work-item-new.test.ts
+          selector: WI-0156-10000000_TC-NEW-DEPENDS-ON writes the --depends-on identifiers as the front-matter dependsOn
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-NEW-DEPENDS-ON"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON
+          path: tests/work-item-new.test.ts
+          selector: WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON rejects an invalid or repeated --depends-on without mutation
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON
+          path: tests/work-item-new.test.ts
+          selector: WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON documents the optional dependsOn in the work-item-request/v1 schema
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-DECLARATION-READERS
+          path: tests/work-item-summary.test.ts
+          selector: WI-0156-10000000_TC-DECLARATION-READERS reads a request that declares dependencies in list and summary
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-DECLARATION-READERS"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-DECLARATION-MALFORMED
+          path: tests/work-item-summary.test.ts
+          selector: WI-0156-10000000_TC-DECLARATION-MALFORMED reports a malformed dependsOn as an invalid request document in list, summary and next
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-DECLARATION-MALFORMED"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY
+          path: tests/work-item-next.test.ts
+          selector: WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY skips a request while a declared dependency has no work-item.json, and only for the declaration
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY
+          path: tests/work-item-next.test.ts
+          selector: WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY selects a request once its declared dependencies are planned but not complete
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-DISPATCH-COMMAND-REQUEST-BLOCKED
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0156-10000000_TC-DISPATCH-COMMAND-REQUEST-BLOCKED classifies a request blocked while a declared dependency has no work-item.json on the primary branch
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-DISPATCH-COMMAND-REQUEST-BLOCKED"
+        - testCaseRef: WI-0156-10000000#test-case/WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED holds a waiting request blocked and gives its planner slot to the dependency
+          traceMarker: "SDLC-TEST-CASE: WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED"
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0156-20000000_OBJ-001
+        - WI-0156-20000000_OBJ-002
+        - WI-0156-20000000_OBJ-003
+        - WI-0156-20000000_OBJ-004
+      tests:
+        - id: WI-0156-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-NEW-DEPENDS-ON
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-DECLARATION-READERS
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-DECLARATION-MALFORMED
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-DISPATCH-COMMAND-REQUEST-BLOCKED
+            - WI-0156-10000000#test-case/WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED
+          target: tests/work-item-new.test.ts, tests/work-item-summary.test.ts, tests/work-item-next.test.ts, tests/work-item-dispatch.test.ts, tests/claude-entry-dispatch.test.ts
+          command: npx vitest run tests/work-item-new.test.ts tests/work-item-summary.test.ts tests/work-item-next.test.ts tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts
+          status: passed
+          result: "With the change the five files pass. Fail-without-change: with the nine tests added and the seven production files (src/core/work-item-request.ts, src/core/work-item-new.ts, src/cli/commands/work-item/new.command.ts, src/core/work-item-next.ts, src/core/work-item-dispatch.ts, .claude/scripts/sdlc-dispatch-preview.mjs, schemas/work-item-request/v1/work-item-request.schema.json) as on master, `npx vitest run <the five files> -t WI-0156` ran 9 tests: 8 failed and 1 passed (.claude/.scratch/WI-0156/implementer-fail-without-change.txt). TC-NEW-DEPENDS-ON and TC-NEW-INVALID-DEPENDS-ON failed on the unknown option, TC-REQUEST-SCHEMA-DEPENDS-ON on the missing property, TC-DECLARATION-READERS on the third front-matter key, TC-NEXT-UNPLANNED-DEPENDENCY and TC-NEXT-PLANNED-DEPENDENCY because the declaring request was selected, and both dispatch cases because the declaring request was `plan`. TC-DECLARATION-MALFORMED passes either way: on master every `dependsOn` key is an extra key and breaks the rule; it guards against an implementation that accepts a malformed declaration."
+    limitations:
+      - "Not finished: the gates fail outside ownedPaths, and a scope request is open for tests/fixtures/cli-help/work-item-new.txt (WI-0060-10000000_TC-GOLDEN-HELP and TC-HELP-TRIGGER-GOLDEN: the golden help of work-item new gains the option), tests/support/cli-command-fixture.ts (WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED: the parser keys and types of work-item new gain depends-on) and schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json (WI-0156_REQ_001_AC_003: the plan names the v2 descriptions, but WI-0152 made `work-item next` emit v3 and SKILL.md states that v2 is unchanged). TC-GUIDANCE and TC-SCOPE-AND-GATES are not recorded yet."
