@@ -4,7 +4,7 @@ taskUid: WI-0148-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0148-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review installer help, option checks, and launch preflight checks
 objective: Independently review the WI-0148 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -108,4 +108,138 @@ task:
         ref: .docs/work-items/WI-0148/steps/WI-0148-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 07c2101 (WI-0148-installer-preflight, base 04ea2d7; one implementation commit). The decision is accepted: no high finding. scripts/install.mjs parses every argument before it changes anything (parseArguments), prints USAGE for -h/--help, throws one line naming an unknown option or a stray argument, and for --hooks runs checkHookPrerequisites (<sdlc>/dist exists; `node <sdlc>/bin/cli.js --version` exits 0 with stdio ignored) before repositoryRoot, installConfig, installHooks, installSkill and installAgents; installHooks, managedBlock and the block content have no hunk. scripts/launch.mjs preflight adds checkManagedHooks (one error per DISPATCHING_GIT_HOOKS hook without the managed block, naming `node <sdlc>/scripts/install.mjs --hooks`; a warning for a block whose dispatcher differs after realpath) and checkGates (lockfile-mismatch and PATH warnings via stat and X_OK only; nothing spawned). The reviewer ran the gates on 07c2101: yarn typecheck 0, yarn build 0; yarn test run 1 failed one test that predates this work item and is not affected by it (git-hooks `routes supported hooks and rejects unknown hook names`, 5 s timeout, load average 90; WI-0104), and run 2 exited 0 (627 tests: 626 passed, 1 pre-existing conditional skip; all twelve WI-0148 tests passed). work-item validate valid with 0 findings; work-item trace 14 rows, 0 gaps, 0 unresolved; task validate 0 for all three tasks. The fail-without-change proof reproduces (base scripts: 9 of 12 fail, the 3 regression guards pass), and nine mutations are each caught, including one for each guard. Master changed tests/git-hooks.test.ts since the base (WI-0146), with tests that call the dispatcher directly and never run install.mjs, so the new prerequisite check does not affect them. Four lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Help: `-h` and `--help` set options.help and print USAGE, which names -h/--help, --hooks, --skill <dir> (and --skill=<dir>), --no-agents with what each does, and what a run changes: the repository's Git hooks, ~/.sdlc/config.json, the SKILL.md link and the ~/.claude/agents link; the help branch writes nothing (TC-INSTALL-HELP; the reviewer's smoke run with a scratch HOME left it empty). Unknown option and stray argument: parseArguments throws `Unknown option \"<arg>\"...` or `Unexpected argument \"<arg>\"...`, and the catch prints the one message line and sets exit 1 before any write (TC-INSTALL-UNKNOWN-OPTION, TC-INSTALL-STRAY-ARGUMENT; M7 removing both branches fails both). Prerequisites: checkHookPrerequisites runs before repositoryRoot and every write; a missing dist names the absolute <sdlc>/dist and `yarn build`; a failing probe names <sdlc>/bin/cli.js, the cause, `yarn install` and `yarn build`, with the probe's own stderr ignored (TC-INSTALL-DIST-MISSING, TC-INSTALL-CLI-NOT-RUNNABLE; M4 dropping the probe and M6 moving the check after installConfig are caught). Valid installation: with dist and a runnable CLI the report lists every ALL_GIT_HOOKS path and the dispatching blocks call <sdlc>/scripts/git_hooks.mjs dispatch, as before (TC-INSTALL-PREREQUISITES-PRESENT; M9 making the probe always fail is caught). `--skill --hooks` keeps `--skill requires a directory argument.` and tests/install-skill.test.ts passes unchanged. Lesser: FIND-002, FIND-004."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0148-30000000_FIND-002"
+          - "#finding/WI-0148-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "checkManagedHooks resolves the hooks directory with `git rev-parse --git-path hooks` as install.mjs does, and checks each of DISPATCHING_GIT_HOOKS (imported, not copied): no file or no start/end markers is an error `the <hook> hook (<path>) has no sdlc managed block; run in the repository: node <sdlc>/scripts/install.mjs --hooks`; a `node \"<path>\" dispatch` line whose realpath differs from this checkout's scripts/git_hooks.mjs, or no such line, is a warning naming that path (TC-LAUNCH-HOOKS-MISSING runs each of the three hooks; M1 checking only two hooks fails it. TC-LAUNCH-DISPATCHER-ELSEWHERE puts the foreign dispatcher in post-merge; M2 checking pre-commit only fails it. TC-LAUNCH-HOOKS-PRESENT; M8 always warning fails it). checkGates takes the first whitespace-separated word; npm/yarn/pnpm without their own lockfile while another is present warn naming the gate and the lockfiles found (TC-LAUNCH-LOCKFILE-MISMATCH; TC-LAUNCH-LOCKFILE-MATCH covers yarn.lock and no lockfile, M5 warning whenever the own lockfile is absent fails it); a word that is no executable regular file in any PATH directory warns (TC-LAUNCH-GATE-EXECUTABLE). Gates are never run: the only spawns in preflight are the pre-existing `claude --version` and git; M3 adding a `--version` probe of the gate executable is caught by the recording stubs in two tests. The new code adds no column-0 `//` line, so `launch.mjs --help` output is unchanged. A dry run against the real main checkout from this worktree printed the three dispatcher warnings as expected (reviewer-launch-smoke.txt)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Each of the twelve executable cases has one testImplementations entry and one committed marker directly above a test whose title holds the id (tests/foreign-repository-hooks.test.ts:460, 473, 483, 493, 505, 519; tests/launch-preflight.test.ts:131, 147, 159, 171, 181, 193); work-item trace reports 14 rows, 0 gaps. TC-SCOPE-AND-GATES has EXEC-002, which the reviewer reproduced (EVID-004). The recorded pre-change run reproduces: the base scripts fail 9 of the 12 tests at their intended assertions and pass the three guards (EVID-003). `git diff --numstat master...HEAD` lists only scripts/install.mjs 75/23, scripts/launch.mjs 84/2, tests/launch-preflight.test.ts 204/0, tests/foreign-repository-hooks.test.ts 122/0, tests/git-hooks.test.ts 6/0, tests/install-agents.test.ts 4/0, tests/planning-branch-commits.test.ts 2/0, tests/precommit-trace-enforcement.test.ts 2/0 and the WI-0148 task records, all inside ownedPaths; no forbiddenFileWrites path (src/, bin/, schemas/, .claude/agents/, .claude/hooks/, .claude/sdlc-orchestrator.json, .env) changes. The five existing test files only gain lines, so no test, title, marker or assertion changed; the added lines are fixture setup (an empty dist/, and a stub bin/cli.js where none existed), one hunk inside the body of an unmarked test (FIND-001). The new tests use mkdtemp directories, a temporary HOME, GIT_* removed with no global or system Git configuration, and stub executables first on PATH; the launch tests read this checkout's scripts and its .claude/sdlc-orchestrator.json, not .docs data. The gates pass (EVID-002, EVID-004)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0148-30000000_FIND-001"
+    findings:
+      - id: WI-0148-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The unmarked test `exercises the installed primary pre-push wrapper for a local no-remote revision release` in tests/git-hooks.test.ts gains four fixture lines inside its body (an empty dist/ and a stub bin/cli.js, neither committed), so by the letter of the trace rule it is a modified test without a marker. It is not high: WI-0148_REQ_006_AC_001 explicitly allows existing tests to change in fixture setup that supplies the prerequisites, the strategy step names this release fixture, and TC-SCOPE-AND-GATES (EXEC-002) traces the fixture-only change, which the reviewer reproduced. The lines change nothing the test exercises: prePush in scripts/git_hooks.mjs never runs bin/cli.js and nothing in the dispatcher branches on dist/; they only let install.mjs --hooks pass its new check. No title, marker or assertion changed."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+      - id: WI-0148-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Two substring assertions are weaker than they read: TC-INSTALL-HELP checks that the usage contains `-h`, which `--hooks` and `--help` already contain, and TC-INSTALL-UNKNOWN-OPTION checks that the error line contains `--hook`, which a line naming `--hooks` would also satisfy. The behavior is proven otherwise: `-h` alone must exit 0 and print the usage, USAGE does list `-h, --help`, and the unknown-option run must exit non-zero with one line and nothing changed (M7 is caught). A separate work item would add little."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/foreign-repository-hooks.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0148-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. SKILL.md section 7 still documents `node ./scripts/install.mjs --hooks` without the new -h/--help or the --hooks prerequisites (dist/ built, CLI runnable). It does not conflict with the code: the command is still correct, and a missing prerequisite now fails with one line that names the fix. SKILL.md is outside this work item's ownedPaths and the request does not ask for documentation; the installer's own --help now documents both."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0148-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. parseArguments refuses a `--skill` value that starts with a single `-` (`--skill -dir`), which the former optionValue accepted (it refused only values starting with `--`). The `--skill=-dir` form still works, the message is the existing `--skill requires a directory argument.`, and a skill directory whose name starts with `-` is unlikely; the change is a side effect of treating every `-` argument as an option, which REQ_002 asks for."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - scripts/install.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0148-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 07c2101 (10 files), the whole of scripts/install.mjs, the preflight and main flow of scripts/launch.mjs, git() and loadFileConfig in .claude/scripts/sdlc-orchestrator-lib.mjs, the CLI calls in scripts/git_hooks.mjs, the twelve new tests and their helpers, the five existing test files' hunks, and vitest.config.ts. Since the base 04ea2d7, master changed only tests/git-hooks.test.ts of these files (977cfc4, WI-0146), adding tests that call the dispatcher directly and never run install.mjs or launch.mjs."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/launch-preflight.test.ts
+        claim: "Full suite by the reviewer at 07c2101. Run 1 (`yarn test --reporter=json`): exit 1, 627 tests, 625 passed, 1 failed, 1 skipped; the failure was `unified Git hook dispatcher routes supported hooks and rejects unknown hook names`, `Test timed out in 5000ms`, a test that uses mkdtemp and runDispatcher and neither createRepository nor the installer, under one-minute load average about 90 (.claude/.scratch/WI-0148/reviewer-test.json); this is the known WI-0104 timeout. tests/git-hooks.test.ts alone right after: 29 of 29 passed (reviewer-git-hooks-rerun.json). Run 2: exit 0, 627 tests, 626 passed, 0 failed, 1 skipped (the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), all twelve WI-0148 tests passed by full name, load average 64 to 96 (reviewer-test-2.json, reviewer-test-2-load.txt). yarn typecheck and yarn build exit 0 (reviewer-typecheck.txt, reviewer-build.txt)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/foreign-repository-hooks.test.ts
+        claim: "Runs of `vitest run <file> -t WI-0148` in a `git archive HEAD` copy under .claude/.scratch/WI-0148 (deleted after the runs; outputs kept). Base scripts (04ea2d7 install.mjs and launch.mjs): 9 failed, 3 passed, the passing three being INSTALL-PREREQUISITES-PRESENT, LAUNCH-HOOKS-PRESENT and LAUNCH-LOCKFILE-MATCH, as recorded (reviewer-prechange-run.txt). Mutations (reviewer-mutation-M*.txt, driver reviewer-mutate.sh): M1 only two dispatching hooks checked fails LAUNCH-HOOKS-MISSING; M2 dispatcher warning for pre-commit only fails LAUNCH-DISPATCHER-ELSEWHERE; M3 a `--version` probe of the gate executable fails LAUNCH-LOCKFILE-MISMATCH and LAUNCH-GATE-EXECUTABLE; M4 no CLI probe fails INSTALL-CLI-NOT-RUNNABLE; M5 lockfile warning whenever the own lockfile is absent fails LAUNCH-LOCKFILE-MATCH; M6 prerequisite check after installConfig fails INSTALL-DIST-MISSING and INSTALL-CLI-NOT-RUNNABLE; M7 unknown options and stray arguments ignored fails INSTALL-UNKNOWN-OPTION and INSTALL-STRAY-ARGUMENT; M8 dispatcher warning always fails LAUNCH-HOOKS-PRESENT; M9 probe always failing fails INSTALL-PREREQUISITES-PRESENT."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0148/steps/WI-0148-20000000-implementation.yaml
+        claim: "TC-SCOPE-AND-GATES reproduced. `STATE gates` prints yarn typecheck, yarn build and yarn test, all exit 0 (EVID-002). `work-item validate --work-item WI-0148 --json` exit 0, valid, 0 findings, 0 pending (.claude/.scratch/WI-0148/reviewer-validate.json). `work-item trace --work-item WI-0148 --json` exit 0, 14 rows, 0 gaps, 0 unresolved references (reviewer-trace.json). `task validate` exit 0 for WI-0148-10000000, -20000000 and -30000000 (reviewer-task-validate-*.json). `git diff --numstat master...HEAD` as listed under CRIT-003. `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: scripts/install.mjs
+        claim: "CLI smoke from .claude/.scratch/WI-0148 with HOME set to an empty scratch directory: `install.mjs --help` printed the usage and exit 0; `--hook` and `-x` each printed one `Unknown option` line and exit 1; `--skill` printed `--skill requires a directory argument.` and exit 1; the HOME stayed empty. `launch.mjs --dry-run --repository <main checkout>` from this worktree printed dispatcher warnings for pre-commit, post-merge and pre-push, which call the main checkout's git_hooks.mjs, and no hook error (reviewer-launch-smoke.txt)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "Stub executables stand in for claude, the sdlc CLI and the gate tools; no real consumer repository such as ~/src/github/llm was exercised."
+      - "The first full-suite run failed one pre-existing, unaffected git-hooks test on a timeout under heavy host load (WI-0104); the decision rests on the second, passing run."
+      - "The PATH and lockfile checks are heuristics on the first word of a gate, as the implementation's limitations state; shell builtins, `VAR=value` prefixes, aliases and path-qualified executables are not interpreted."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0148-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:00:00Z
+      finishedAt: 2026-11-29T18:45:00Z
