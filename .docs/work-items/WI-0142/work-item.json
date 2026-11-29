@@ -1,0 +1,238 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0142",
+  "status": "planned",
+  "title": "Allow dependsOn to name work items in other repositories with global references",
+  "type": "feature",
+  "objective": "First slice of the request (its sections A and B without reading other repositories): in work-item/v4, a `dependsOn` entry may be a bare work-item ID (the current repository, unchanged) or a global reference in the `sdlc/reference/v1` work-item form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`, which the schema references instead of copying its pattern; every other global form is rejected at `$.dependsOn[<index>]`. Entries are no longer dropped silently: `declaredDependencies` keeps every entry, `work-item validate` reports an invalid entry it reaches in a dependency record, and `work-item next` does not select an item with an entry it cannot evaluate and reports it in `findings`. A dependency's identity is the pair (repository ID, work-item ID) with percent-encoding canonicalized, used for duplicate, self-dependency and cycle checks; a global reference to the current repository resolves exactly as the bare ID does, in validation and in `next`. A global reference to another repository is reported as a `pending` reference, because this slice does not read other repositories: the WI-0138 registry that names their checkouts is only a request. SKILL.md documents the behavior. The rest of the request is split into the filed work items WI-0151 (foreign resolution through the WI-0138 registry), WI-0152 (`work-item next` and dispatch blocking with their contracts) and WI-0153 (the agent definitions).",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0142-global-depends-on",
+      "created": false,
+      "rationale": "Isolates the work-item/v4 dependsOn schema change, the dependency identity and resolution code, the interim work-item next handling, their tests and the SKILL.md update from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nDepends on WI-0138 (the repository registry that install.mjs writes to ~/.sdlc/config.json and the\n`sdlc --repository <name>` option): it is the only way to find another repository's local checkout.\n\n## Planning instruction: split if too large\n\nThis request touches the work-item schema, validation, two dispatch classifiers, `work-item next`, three\nresponse contracts, four agent definitions, and SKILL.md. If the plan exceeds the `moderate` budget\n(6 requirements, 15 test cases), plan only the first slice in this work item and file every remaining\nslice with `sdlc work-item new` before committing the plan. Each filed request must stand alone (its own\n\"Observed need\", \"Required behavior\" and \"Scope limits\", citing this work item), and each slice's own\nplanner declares `dependsOn` between the slices. Record the split, and the reason for it, in the planning\ncommit's Decisions section. A suggested split, not binding:\n\n1. Schema, validation, and the identity of a dependency (sections A and B below).\n2. `work-item next` and both dispatch classifiers, with their response contracts (sections C and D).\n3. Agent definitions and SKILL.md wording that is not already updated with slices 1 and 2 (section E).\n\nEvery slice that changes behavior updates SKILL.md for that behavior in the same slice.\n\n## Observed need\n\nWork in ~/src/github/llm, which uses the sdlc orchestrator, has to wait for sdlc work items (WI-0138,\nWI-0140, WI-0141). That cannot be declared today:\n\n- `dependsOn` in `schemas/work-item/v3/work-item.schema.json` accepts only `^[A-Z]{1,10}-[0-9]+$`, always\n  meaning the current repository. WI-0085 (active) copies the same definition into\n  `schemas/work-item/v4/work-item.schema.json`.\n- Both repositories number their items `WI-####`, so a bare ID can never name the other repository's\n  item, and a dependency written that way would silently resolve to the wrong one.\n- The global reference format already exists: `schemas/common/v1/sdlc-reference.schema.json`\n  (`https://schemas.handschuh.dev/sdlc/reference/v1`), work-item form\n  `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`, for example\n  `sdlc://repo/github.com%2Fmchandschuh%2Fsdlc/WI-0140#work-item.json%23work-item/WI-0140`. The repository\n  ID comes from `repositoryIdentifier` in `src/core/global-reference.ts`: the normalized origin URL,\n  otherwise `local/<basename of the repository root>`.\n- `resolveLocal` in `src/core/reference-resolution.ts` rejects every global reference whose repository\n  is not the current one (\"Global reference belongs to repository X, not Y\").\n\n## Where dependsOn is used today (each needs an explicit decision in the plan)\n\n| Area | File | Current behavior | Risk with a global entry |\n| --- | --- | --- | --- |\n| Schema | `schemas/work-item/v3/work-item.schema.json`, v4 on the WI-0085 branch | bare-ID pattern, `uniqueItems` | rejected; `uniqueItems` compares raw strings |\n| Declared entries | `src/core/work-item-dependencies.ts` `declaredDependencies` | keeps only entries matching the bare pattern, silently drops the rest | **fails open**: `work-item next` would treat an item with only global dependencies as unblocked |\n| Validation | same file, `validateWorkItemDependencies` (called from `src/core/work-item-validation.ts`) | resolves each entry with `resolveReference`, requires `.docs/work-items/<id>/work-item.json`; depth-first cycle detection keyed by bare ID | skips non-matching entries (`continue`); graph nodes are bare IDs, so `WI-0140` in llm and `WI-0140` in sdlc would be the same node |\n| Selection | `src/core/work-item-next.ts` `selectNextWorkItem` / `nextWorkItem` | statuses from the current repository's discovery, which reads the **working tree** | foreign statuses are not discovered at all |\n| Dispatch (CLI) | `src/core/work-item-dispatch.ts` `classifyWorkItem` | reads `${WORK_ITEMS}/${dependency}/work-item.json` on the **primary branch** via git; blocks `implement` and `rework` | builds a path from the raw string: **fails closed** forever with a misleading reason |\n| Dispatch (interim script) | `.claude/scripts/sdlc-dispatch-preview.mjs` (lines ~474-507) | duplicate of the CLI logic; it is what sdlc-claude-entry runs today. WI-0119 retires it | same as above; both must change unless WI-0119 lands first |\n| Pre-commit hook | `scripts/git_hooks.mjs` runs `work-item validate` for every staged work item | | a commit in llm would read the sdlc checkout; on a machine without it, an unresolvable foreign dependency would block the commit |\n| `work-item next` contract | `schemas/sdlc-cli-work-item-next/v2` | `blockedBy[].workItemId` has the bare pattern | a global entry cannot be reported; closed contract needs a new version or a new field |\n| Dispatch contract | `schemas/sdlc-cli-work-item-dispatch/v1` | blocked item `dependsOn: string[]` (no pattern), item `workItemId` bare pattern | strings fit, but the description says \"on the primary branch\" |\n| Validation report | `references` entries at `$.dependsOn[<i>]`, category `target`; `pending` exists and does not fail validation | | needs a category for \"foreign repository not available\" |\n| Agents | `sdlc-planner.md` step 2 (\"compare with every other work item that is not complete, on the primary branch\"), `sdlc-implementer.md` precondition, `sdlc-integrator.md` integrate precondition (\"complete on the primary branch\"), `sdlc-steward.md` (\"never prescribe dependsOn\") | all assume one repository | wording must say \"its own repository's primary branch\"; the planner must know how to declare a foreign dependency |\n| SKILL.md | command table (`work-item next`), section 5 \"work item declares ... dependsOn\" | single-repository wording | must document both forms and the resolution rule |\n| Tests | `tests/work-item-dependencies.test.ts`, `tests/work-item-next.test.ts`, `tests/work-item-dispatch.test.ts`, `tests/claude-entry-dispatch.test.ts`, `tests/support/work-item-fixture-repository.ts`, `tests/fixtures/work-items/WI-0055/work-item.json`; `tests/live-work-items-guard.test.ts` pins the dependency test-case names (`dependencyCase(...)`) | | renamed or added cases must keep the guard consistent |\n\nOut of scope: task-envelope `dependsOn` (`src/core/dependency-graph.ts`, `task linearize`, `task next`),\nwhich lists task identifiers inside one work item.\n\n## Required behavior\n\n### A. Schema and declared entries\n- A `dependsOn` entry is either a bare work-item ID (unchanged: the current repository) or a global\n  reference in the `sdlc/reference/v1` work-item form whose file is `work-item.json` and whose selector is\n  `work-item/<the same WI>`. The work-item schema references the global reference definition (with the\n  narrower work-item-definition constraint) instead of copying its pattern. Every other global form is\n  rejected at `$.dependsOn[<index>]`.\n- The change is made in the latest work-item schema version on the primary branch when planning starts.\n  If WI-0085's v4 has landed, that is v4; v3 records keep their current contract. Decide and record\n  whether this work item depends on WI-0085.\n- `declaredDependencies` and every caller stop dropping entries silently: an entry that is not a valid\n  form is a finding, never \"no dependency\".\n\n### B. Identity, resolution, and validation\n- A dependency's identity is the pair (repository ID, work-item ID). A bare ID inside a record means the\n  repository that holds that record, so a bare ID in a foreign record names that foreign repository.\n  Cycle detection, duplicate detection, and self-dependency checks use this identity. A global reference\n  to the current repository and the bare ID of the same item are duplicates. Percent-encoding is\n  canonicalized before comparison.\n- A global reference to the current repository resolves exactly as the bare ID does.\n- A global reference to another repository is resolved through the WI-0138 registry: find the registered\n  checkout whose `repositoryIdentifier` equals the reference's repository ID, and read\n  `.docs/work-items/<WI>/work-item.json` from that repository's primary branch (`main` or `master`), not\n  its working tree.\n- Decide and document what validation reports for an unavailable foreign repository (not registered,\n  checkout missing, primary branch unreadable) versus a foreign repository that is available but has no\n  such work item or only a request. Recommended: the unavailable case uses the existing `pending`\n  category, so validation and the pre-commit hook do not fail on a machine without the other checkout;\n  a missing or request-only foreign item fails like a missing local one.\n- Cycle detection follows foreign dependencies as far as they resolve, reads each record once, and\n  reports cycle paths with repository-qualified nodes when they cross repositories.\n- Decide whether `ref resolve` / `resolveReference` gains foreign-repository resolution for the\n  work-item form (and so becomes the single resolver dependsOn uses) or whether dependency resolution\n  gets its own function. Either way, other reference fields keep their current behavior.\n\n### C. `work-item next`\n- A foreign dependency is satisfied only when its `work-item.json` on the foreign primary branch has\n  `status: complete`; an unavailable foreign repository or missing item blocks, with a reason.\n- Blockers report the dependency as declared (bare ID or global reference) and its status. Because\n  `sdlc-cli-work-item-next/v2` is a closed contract whose `blockedBy[].workItemId` has the bare pattern,\n  add a new contract version (or an added field in a new version) and keep v2 unchanged.\n- Note the existing inconsistency: `next` reads local statuses from the working tree while dispatch reads\n  the primary branch. Decide whether to align local reads; foreign reads always use the primary branch.\n\n### D. Dispatch classification\n- `src/core/work-item-dispatch.ts` and `.claude/scripts/sdlc-dispatch-preview.mjs` (unless WI-0119 has\n  removed it) classify an item `blocked` while any dependency, local or foreign, is not complete, with the\n  declared entry in `dependsOn` and a reason naming why (incomplete, missing, unavailable repository).\n  They never build a file path from an unparsed entry.\n- Update the `sdlc-cli-work-item-dispatch/v1` descriptions (or version) so \"complete\" means \"on the\n  primary branch of the dependency's own repository\".\n- The dispatcher runs often; read each foreign repository's records with as few git processes as the\n  local reads use (see WI-0091), and do not fetch.\n\n### E. Agents and documentation\n- `sdlc-planner.md` step 2: dependencies may name work items in other registered repositories; declare\n  them in the global form; never write a bare ID for another repository's item.\n- `sdlc-implementer.md` and `sdlc-integrator.md` preconditions: \"complete on the primary branch of its own\n  repository\".\n- SKILL.md: both forms, identity, resolution through the registry, the unavailable-repository rule, and\n  the new `next` contract.\n\n## Scope limits\n- No network access and no `git fetch`: only local checkouts named by the registry are read.\n- No change to task-envelope `dependsOn` or to how other reference fields resolve.\n- No automatic start, ordering, or cross-repository merge coordination beyond `next`/dispatch blocking;\n  `work-item start` and merges keep not enforcing dependencies.\n- `repositoryIdentifier` keeps its rules; note in the plan that the `local/<basename>` fallback differs in\n  linked worktrees for repositories without an origin, and that WI-0090 (active) is changing that file.\n- Existing records with bare IDs keep validating unchanged.\n",
+    "sha256": "c2c9fba1afdfa44b0d7ae3a635a4cc2a2ade0d89ebceacfecfa145fda2e1d7ad"
+  },
+  "scope": [
+    {
+      "name": "v4-depends-on-schema",
+      "description": "In schemas/work-item/v4/work-item.schema.json, let each `dependsOn` item be the bare work-item ID pattern or a string that matches `https://schemas.handschuh.dev/sdlc/reference/v1` by `$ref` and is further constrained to the work-item form whose file is `work-item.json` and whose selector is `work-item/<WI>`; keep `uniqueItems`, and update the property description and examples. The rule that the selector names the same work item as the reference path may be enforced by the schema or by validation code, reported at `$.dependsOn[<index>]` either way.",
+      "reason": "Request section A: \"A `dependsOn` entry is either a bare work-item ID ... or a global reference in the `sdlc/reference/v1` work-item form ...\" and \"The change is made in the latest work-item schema version on the primary branch\"; work-item/v4 is that version (WI-0085 merged at cffff0b, before this plan was written)."
+    },
+    {
+      "name": "dependency-identity-and-resolution",
+      "description": "In src/core/work-item-dependencies.ts, classify every `dependsOn` entry (bare ID, global reference to the current repository, global reference to another repository, or invalid) with the identity (repository ID, work-item ID), canonicalizing percent-encoding and comparing the repository ID with `repositoryIdentifier` of the repository being validated; use the identity for duplicate, self-dependency and cycle checks; resolve a current-repository global reference exactly as its bare ID; report another repository's entry as a `pending` reference; and report an invalid entry found in a dependency record. In src/core/work-item-validation.ts, leave `$.dependsOn[<index>]` values to the dependency validation, so each entry is reported once.",
+      "reason": "Request sections A (\"`declaredDependencies` and every caller stop dropping entries silently\") and B (identity, current-repository resolution, the unavailable-repository rule). The generic reference discovery in work-item-validation.ts resolves every `sdlc://` string with `resolveReference`, which rejects another repository's reference as a target finding, so without the exclusion a foreign entry would fail validation."
+    },
+    {
+      "name": "next-interim-handling",
+      "description": "In src/core/work-item-next.ts, evaluate an entry that names the current repository, bare or global, by that work item's discovered status, and do not select an item whose `dependsOn` has an entry that is invalid or names another repository's work item, reporting it in the response `findings`. The `sdlc-cli-work-item-next/v2` contract is unchanged.",
+      "reason": "Request section A: \"`declaredDependencies` and every caller stop dropping entries silently\" (`work-item next` is a caller and today treats such an item as unblocked), and section C: \"an unavailable foreign repository or missing item blocks, with a reason\". The v2 `blockedBy[].workItemId` has the bare pattern, so the reason goes in `findings`; the new contract is WI-0152."
+    },
+    {
+      "name": "skill-guidance",
+      "description": "Update the work-item dependsOn passages of SKILL.md section 5 for both entry forms, the identity, current-repository resolution, the `pending` rule for another repository, and the interim `work-item next` handling.",
+      "reason": "Request: \"Every slice that changes behavior updates SKILL.md for that behavior in the same slice.\""
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests to tests/work-item-dependencies.test.ts (its createDependencyRepository and validate helpers) and tests/work-item-next.test.ts (its createNextRepository and nextJson helpers), exclude `dependsOn` from the v3-to-v4 equality loop of the WI-0085 TC-V4-CONTRACT test, because this request makes the two versions differ there, and re-pin the malformed-entry rows of the WI-0064 TC-DECLARED-EDGES test, keeping its title and marker, because this request makes `work-item next` stop dropping those entries.",
+      "reason": "The WI-0055, WI-0064 and WI-0085 tests already exercise these modules in temporary repositories; TC-V4-CONTRACT pins v4 `dependsOn` to the v3 definition, which this request changes in v4 only; TC-DECLARED-EDGES pins that `next` selects an item whose entries are all malformed, which request section A (\"an entry that is not a valid form is a finding, never 'no dependency'\") reverses."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "foreign-repository-resolution",
+      "description": "Do not read other repositories, the WI-0138 registry, or ~/.sdlc/config.json; do not change `ref resolve`, `resolveReference`, `repositoryIdentifier`, or how any other reference field resolves. Resolution through the registry, missing or request-only foreign items, bare IDs inside foreign records, and cross-repository cycles belong to WI-0151.",
+      "reason": "WI-0138 is only a request, so no registry exists to plan against, and a dependsOn on a request-only work item fails validation. The request's scope limit: \"No change ... to how other reference fields resolve.\" WI-0090 (active) is changing src/core/global-reference.ts.",
+      "forbiddenFileWrites": [
+        "src/core/reference-resolution.ts",
+        "src/core/global-reference.ts",
+        "src/core/configuration.ts",
+        "scripts/",
+        "schemas/sdlc-config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "next-contract-and-dispatch",
+      "description": "Do not add a `work-item next` contract version or change `sdlc-cli-work-item-next/v2`, and do not change dispatch classification in src/core/work-item-dispatch.ts or .claude/scripts/sdlc-dispatch-preview.mjs or the `sdlc-cli-work-item-dispatch/v1` contract. Until WI-0152 lands, dispatch keeps classifying an item with a global entry as blocked.",
+      "reason": "Request sections C and D are WI-0152; WI-0119, WI-0091, WI-0097, WI-0099, WI-0110, WI-0111 and WI-0122 also own the dispatch script or command.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-next/",
+        "schemas/sdlc-cli-work-item-dispatch/",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Do not change the agent definitions or hooks under .claude/.",
+      "reason": "Request section E is WI-0153.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-contracts",
+      "description": "Do not change task-envelope `dependsOn`, `task linearize` or `task next`; schemas/work-item/v2 or v3; the `sdlc/reference/v1` schema; existing work-item records; or the stored test fixtures.",
+      "reason": "Request scope limits: \"No change to task-envelope `dependsOn`\", \"v3 records keep their current contract\", and \"Existing records with bare IDs keep validating unchanged.\"",
+      "forbiddenFileWrites": [
+        "src/core/dependency-graph.ts",
+        "schemas/work-item/v2/",
+        "schemas/work-item/v3/",
+        "schemas/common/",
+        "tests/fixtures/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-network-or-start-enforcement",
+      "description": "No network access, no `git fetch`, and no dependency enforcement in `work-item start` or merges.",
+      "reason": "Request scope limits: \"No network access and no `git fetch`\" and \"`work-item start` and merges keep not enforcing dependencies.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0142_REQ_001",
+        "name": "global-work-item-form",
+        "description": "In work-item/v4, a `dependsOn` entry must be either a bare work-item ID or a global reference in the `sdlc/reference/v1` work-item form whose file is `work-item.json` and whose selector is `work-item/<the same work-item ID>`; the schema must reference the reference/v1 definition instead of copying its pattern, and every other global form must be rejected at `$.dependsOn[<index>]`.",
+        "reason": "Request section A, first and second bullets.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0142_REQ_001_AC_001",
+            "description": "`work-item validate` reports no schema finding and no finding at a `$.dependsOn` location for a work-item/v4 record whose `dependsOn` holds a bare work-item ID, a global work-item reference to a work item of the current repository, and a global work-item reference to a work item of another repository."
+          },
+          {
+            "id": "WI-0142_REQ_001_AC_002",
+            "description": "A work-item/v4 record whose `dependsOn` entry is a global task reference, a global reference to a work-item file other than `work-item.json`, a global `work-item.json` reference with a selector kind other than `work-item`, or a global `work-item.json%23work-item/<WI>` reference whose selector names a different work item than its path, is reported invalid with a finding at that entry's `$.dependsOn[<index>]`."
+          },
+          {
+            "id": "WI-0142_REQ_001_AC_003",
+            "description": "The `dependsOn` item definition in schemas/work-item/v4/work-item.schema.json contains a `$ref` that resolves to `https://schemas.handschuh.dev/sdlc/reference/v1` and does not contain either `oneOf` pattern of schemas/common/v1/sdlc-reference.schema.json."
+          }
+        ]
+      },
+      {
+        "id": "WI-0142_REQ_002",
+        "name": "no-silent-drops",
+        "description": "`declaredDependencies` and every caller must stop dropping `dependsOn` entries silently: an entry that is not a valid form is a finding, never \"no dependency\".",
+        "reason": "Request section A, third bullet; the callers are the dependency traversal of `work-item validate` and `work-item next`. For `next`, request section C: \"an unavailable foreign repository or missing item blocks, with a reason\"; in this slice every other repository is unavailable.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0142_REQ_002_AC_001",
+            "description": "When `work-item validate` traverses to a dependency record whose `dependsOn` holds an entry that is not a valid form, the report is invalid with a `Dependency policy:` finding that names that dependency record and the entry."
+          },
+          {
+            "id": "WI-0142_REQ_002_AC_002",
+            "description": "`work-item next --json` does not select a non-complete work item whose `dependsOn` holds an entry that is not a valid form, or a global reference to another repository's work item, even when it is the only candidate; the response `findings` name that work item and the entry, and the command exits 1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0142_REQ_003",
+        "name": "dependency-identity",
+        "description": "A dependency's identity must be the pair (repository ID, work-item ID), with percent-encoding canonicalized before comparison, and `work-item validate` must use it for duplicate detection, self-dependency checks and cycle detection; a global reference to the current repository and the bare ID of the same work item are duplicates.",
+        "reason": "Request section B, first bullet. Reading foreign records (where a bare ID names the foreign repository) and cross-repository cycles are WI-0151.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0142_REQ_003_AC_001",
+            "description": "`work-item validate` reports a `Dependency policy:` duplicate finding at the second entry's `$.dependsOn[<index>]`, and an invalid report, for a bare ID followed by a global reference to the same work item of the current repository, and for two global references to the same work item of another repository whose repository segments differ only in percent-encoding; a bare ID and a global reference to the same work-item ID in another repository are not reported as duplicates."
+          },
+          {
+            "id": "WI-0142_REQ_003_AC_002",
+            "description": "`work-item validate` reports a self-dependency finding for a work item whose `dependsOn` holds a global reference to itself in the current repository, and none for a global reference to the same work-item ID in another repository; and when WI-0001 declares a global reference to WI-0002 of the current repository and WI-0002 declares the bare ID WI-0001, it reports one `Dependency policy:` cycle finding with the path WI-0001 -> WI-0002 -> WI-0001."
+          }
+        ]
+      },
+      {
+        "id": "WI-0142_REQ_004",
+        "name": "resolution-by-repository",
+        "description": "A global reference to the current repository must resolve exactly as the bare ID does, in `work-item validate` and in `work-item next`; a global reference to another repository, which this work item does not read, must be reported in `work-item validate` with the `pending` category, so that validation, and the pre-commit hook that runs it, do not fail on it.",
+        "reason": "Request section B, second bullet (\"A global reference to the current repository resolves exactly as the bare ID does\") and fourth bullet (\"the unavailable case uses the existing `pending` category, so validation and the pre-commit hook do not fail\"); without the WI-0138 registry, every other repository is unavailable.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0142_REQ_004_AC_001",
+            "description": "For a global reference to the current repository, `work-item validate` lists exactly one `references` entry at its `$.dependsOn[<index>]` with the category, `resolved` value and validity the bare ID of the same work item gets: resolved for a qualified work item, and an unresolved `target` reference with an invalid report for a request-only or missing work item."
+          },
+          {
+            "id": "WI-0142_REQ_004_AC_002",
+            "description": "For a global reference to another repository's work item, `work-item validate` lists exactly one `references` entry at its `$.dependsOn[<index>]`, with category `pending`, `resolved: false` and a reason that names the repository ID and the work-item ID; `pendingReferenceCount` counts it; the report is valid when nothing else is wrong; and the report conforms to `sdlc-work-item-validation/v2`."
+          },
+          {
+            "id": "WI-0142_REQ_004_AC_003",
+            "description": "`work-item next --json` treats a global reference to a work item of the current repository as the bare ID: the dependent is selected once that work item is `complete`, and before that it is skipped with a `blockedBy` entry holding the bare work-item ID and its status."
+          }
+        ]
+      },
+      {
+        "id": "WI-0142_REQ_005",
+        "name": "skill-guidance",
+        "description": "SKILL.md must document, for work-item dependsOn, both entry forms, the dependency identity, current-repository resolution, the `pending` rule for another repository's work item, and how `work-item next` handles an entry it cannot evaluate.",
+        "reason": "Request: \"Every slice that changes behavior updates SKILL.md for that behavior in the same slice.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0142_REQ_005_AC_001",
+            "description": "The SKILL.md section `### Dependencies, references, and ordering` shows the global work-item form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`, says that a bare ID names the current repository, that the identity is the repository ID and work-item ID so a global reference to the current repository duplicates its bare ID, that such a reference resolves as the bare ID, that another repository's entry is reported as `pending`, and that `work-item next` does not select an item with such an entry and reports it in `findings`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0142_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Work-item v3 must keep its `dependsOn` contract, records whose `dependsOn` holds only bare IDs must validate and be selected as before, only the owned files may change, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; request: \"v3 records keep their current contract\" and \"Existing records with bare IDs keep validating unchanged.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0142_REQ_006_AC_001",
+            "description": "A work-item/v3 record whose `dependsOn` holds a global work-item reference to the current repository is still reported invalid with a finding at `$.dependsOn[0]`."
+          },
+          {
+            "id": "WI-0142_REQ_006_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only schemas/work-item/v4/work-item.schema.json, src/core/work-item-dependencies.ts, src/core/work-item-validation.ts, src/core/work-item-next.ts, SKILL.md, tests/work-item-dependencies.test.ts, tests/work-item-next.test.ts, and paths under .docs/work-items/WI-0142/; `yarn typecheck`, `yarn build`, `yarn test` (which runs the WI-0055 dependency tests and the WI-0064 next tests, with WI-0064-10000000_TC-DECLARED-EDGES re-pinned for malformed entries) and `sdlc work-item validate --work-item WI-0142 --json` exit 0 after the final edit; and the schema-tree gate documented in SKILL.md section 8 reports no finding for schemas/work-item/v4/work-item.schema.json."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [
+    "WI-0085"
+  ],
+  "priority": "high",
+  "stepsPath": ".docs/work-items/WI-0142/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "work-item/v4 accepts a new `dependsOn` entry form and validation reports new findings for duplicate identities and invalid entries in dependency records; `work-item next` stops selecting an item whose dependency it cannot evaluate and reports a finding. Bare-ID records, v2 and v3, and every response contract are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
