@@ -1,0 +1,206 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0146",
+  "status": "planned",
+  "title": "BUG: pre-push refuses consumer repositories with lightweight tags or no package.json",
+  "type": "bugfix",
+  "priority": "urgent",
+  "objective": "Make the primary-branch pre-push release check in scripts/git_hooks.mjs work in consumer repositories. Today prePush reads package.json before its early return, so a repository without one ends every primary push in an uncaught ENOENT stack trace, and highestAnnotatedSemverTag ignores lightweight tags, so a repository whose release tags are lightweight, or that has no SemVer tag, gets a 0.0.0 baseline that contradicts its package.json (reproduced: a no-tag repository with package.json 0.3.1 and one completed minor work item is told \"completed work items require 0.1.0\"). After the change, a repository without package.json skips the release version check with one line and still may not delete a SemVer tag; when no annotated SemVer tag is reachable from the base of the pushed range, the baseline is the version of package.json at that base; a refusal caused by an unreadable package.json is one line, never a stack trace; and a clone can opt out of the primary-branch release checks with `git config --local sdlc.releasePolicy false`. SKILL.md documents all three. Annotated tags still take precedence, a release still needs its annotated tag at the tip, the hook still never rewrites versions or tags, non-primary branches and the detection of completed work items and their impact do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0146-consumer-pre-push",
+      "created": false,
+      "rationale": "Isolates the pre-push change, its hook tests, and the SKILL.md text from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound while installing sdlc into ~/src/github/llm (`node <sdlc>/scripts/install.mjs --hooks`) and running\nthe installed hooks. `prePush` in `scripts/git_hooks.mjs` fails consumer repositories in two ways, both\nreproduced with `node <sdlc>/scripts/git_hooks.mjs dispatch pre-push origin <url>` and a ref-update line\non stdin:\n\n1. **Lightweight tags give a 0.0.0 baseline.** `highestAnnotatedSemverTag` keeps only tags whose\n   `git cat-file -t` is `tag`. llm's release tags (0.3.0, 0.3.1, 0.4.0) are lightweight, so the baseline\n   is `0.0.0`. In a clone of llm with one completed work item whose `versionSuggestion.impact` is\n   `minor`, pushing master fails: \"Primary release version mismatch: completed work items require\n   0.1.0, but package.json contains 0.3.1.\" llm's pushes pass today only because its existing records\n   are work-item/v2 without `versionSuggestion`; the first v3 item the agents complete will block every\n   push from master.\n2. **No package.json crashes the hook.** `prePush` reads `package.json` before its early return, so in\n   any repository without one (any non-Node consumer), every push from main/master ends in an uncaught\n   `ENOENT` stack trace (`git_hooks.mjs:214`) and the push is refused.\n\n## Required behavior\n\n- A repository without `package.json` is never refused because of the missing file; decide and\n  document what the version check means there (skipped, with one line saying so, is the minimum).\n- A repository whose semver tags are lightweight, or that has no semver tag at all, does not get a\n  0.0.0 baseline that contradicts its `package.json`. Decide between: accepting lightweight tags as\n  the baseline, using the `package.json` version at the pushed range's base as the baseline when no\n  annotated tag exists, or refusing with one actionable line that names the lightweight tags and how to\n  make them annotated. A refusal must never be a stack trace.\n- The hook never rewrites versions or tags (unchanged).\n- Decide whether a consumer repository can opt out of the sdlc release policy (for example, a\n  repository with its own versioning process); if so, document where that setting lives.\n- Tests cover a repository without `package.json`, one with only lightweight tags, and one with no\n  tags, on the primary branch.\n\n## Scope limits\n\n- Non-primary branches keep their current behavior.\n- No change to how completed work items or their impact are detected.",
+    "sha256": "7b4298652f3c0341a2e551e483cc429a4d45fa09e5d42838e1b2b6a134d5cf6a"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "pre-push-consumer-release-check",
+      "description": "In prePush of scripts/git_hooks.mjs, on main/master only: read package.json only after the early return for pushes that complete no work item and do not change package.json, and skip the release version check with one line when it does not exist; take the baseline from the version of package.json at the base of the pushed range when no annotated SemVer tag is reachable from that base; report an unreadable package.json in one line; and, right after the non-primary branch handling, skip every primary-branch release check with one line when the repository's local Git configuration sets sdlc.releasePolicy to false.",
+      "reason": "The request's Required behavior bullets on a missing package.json, on lightweight or missing tags, on refusals that are never a stack trace, and on an opt-out for repositories with their own versioning process."
+    },
+    {
+      "name": "pre-push-tests",
+      "description": "Extend tests/git-hooks.test.ts with marked tests that run the dispatcher's pre-push handler in temporary repositories on main: without package.json, with only lightweight tags, with no tags, with an unreadable package.json, with the opt-out set, and with an annotated tag that takes precedence over package.json at the base.",
+      "reason": "The request's Required behavior: \"Tests cover a repository without package.json, one with only lightweight tags, and one with no tags, on the primary branch.\""
+    },
+    {
+      "name": "skill-pre-push-documentation",
+      "description": "Extend the pre-push bullet of SKILL.md section 7 with what the release check means without package.json, the baseline rule, and where the opt-out setting lives.",
+      "reason": "The request asks to document what the version check means without package.json and, if an opt-out exists, where that setting lives."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "non-primary-branches",
+      "description": "Do not change what pre-push does on a branch other than main or master, including the refusal of SemVer release tags there, whatever sdlc.releasePolicy says.",
+      "reason": "Scope limit: \"Non-primary branches keep their current behavior.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "completed-work-item-detection",
+      "description": "Do not change how changedCompletedWorkItems finds newly completed work items or reads their versionSuggestion.impact, or how the impacts are combined.",
+      "reason": "Scope limit: \"No change to how completed work items or their impact are detected.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-version-or-tag-rewrites",
+      "description": "The hook never writes package.json, creates, moves, or deletes a tag, or otherwise changes refs; the requirement that a release push includes the annotated tag of the required version at the primary branch tip stays.",
+      "reason": "Request: \"The hook never rewrites versions or tags (unchanged).\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-hooks-installer-cli-schemas",
+      "description": "Do not change pre-commit, post-merge, the installer, the wrapper forms, DISPATCHING_GIT_HOOKS, the CLI, schemas, the sdlc configuration file, or the agent definitions, guard, and scripts.",
+      "reason": "The request concerns only the pre-push release check; the opt-out lives in Git configuration, so no configuration schema changes.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "src/",
+        "schemas/",
+        "bin/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "repository-work-item-data",
+      "description": "Tests do not read, copy, or write the repository's own .docs data, the user's HOME or Git configuration, or the network.",
+      "reason": "Tests use temporary repositories only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0146_REQ_001",
+        "name": "missing-package-json-skips-version-check",
+        "description": "On main or master, pre-push must never refuse a push, or fail with a read error, because package.json does not exist: when the release version check would run (the pushed range completes a work item or changes package.json) and package.json does not exist, the hook skips the release version check and the release-tag requirement, prints one line saying so, and still refuses a push that deletes a SemVer tag.",
+        "reason": "Request, Required behavior: \"A repository without `package.json` is never refused because of the missing file; decide and document what the version check means there (skipped, with one line saying so, is the minimum).\"; Observed need 2: \"every push from main/master ends in an uncaught `ENOENT` stack trace\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0146_REQ_001_AC_001",
+            "description": "In a repository on main that has never had a package.json, a pre-push run for a push whose range completes a work item with versionSuggestion.impact minor exits 0 and prints exactly one line, which names package.json and says that the release version check is skipped; the output contains no stack trace."
+          },
+          {
+            "id": "WI-0146_REQ_001_AC_002",
+            "description": "In the same repository, a pre-push run for the same range whose input also deletes a SemVer tag (a refs/tags/<X.Y.Z> update with an all-zero local object) exits 1, and its output contains the existing line \"Deleting a primary-branch SemVer release tag is not allowed.\" and no stack trace."
+          }
+        ]
+      },
+      {
+        "id": "WI-0146_REQ_002",
+        "name": "baseline-without-annotated-tag",
+        "description": "When no annotated SemVer tag is reachable from the base commit of the pushed range, the release baseline must be the X.Y.Z version of package.json in that base commit, so a repository whose SemVer tags are lightweight, or that has no SemVer tag, does not get a 0.0.0 baseline that contradicts its package.json. Lightweight tags are not used as the baseline. When package.json in the base commit has no X.Y.Z version, the baseline stays 0.0.0.",
+        "reason": "Request, Required behavior: \"A repository whose semver tags are lightweight, or that has no semver tag at all, does not get a 0.0.0 baseline that contradicts its `package.json`. Decide between: ... using the `package.json` version at the pushed range's base as the baseline when no annotated tag exists ...\"; Observed need 1.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0146_REQ_002_AC_001",
+            "description": "In a repository on main whose only SemVer tags are the lightweight tags 0.3.0 and 0.3.1 and whose package.json is 0.3.1 in the base commit, for a push whose range completes a work item with impact minor: with package.json 0.3.1 at the tip the run exits 1 with one line stating that completed work items require 0.4.0 (not 0.1.0); with package.json 0.4.0 at the tip and the annotated tag 0.4.0 at the tip included in the push it exits 0."
+          },
+          {
+            "id": "WI-0146_REQ_002_AC_002",
+            "description": "In a repository on main with no tags and package.json 0.3.1 in the base commit, the same two pushes give the same results: exit 1 with one line stating that completed work items require 0.4.0, and exit 0 with package.json 0.4.0 and the annotated tag 0.4.0 at the tip."
+          }
+        ]
+      },
+      {
+        "id": "WI-0146_REQ_003",
+        "name": "refusals-are-one-line",
+        "description": "A primary-branch pre-push run must never end in a stack trace because package.json in the base commit or at the tip cannot be parsed: an unparsable package.json in the base commit counts as having no version (baseline 0.0.0), and an unparsable package.json at the tip refuses the push with one line naming package.json.",
+        "reason": "Request, Required behavior: \"A refusal must never be a stack trace.\"; reading package.json in the base commit (REQ_002) adds a parse that today's code does not have.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0146_REQ_003_AC_001",
+            "description": "In a repository on main with no tags whose package.json in the base commit is not valid JSON, for a push whose range completes a work item with impact minor: with package.json 0.2.0 at the tip the run exits 1 with one line stating that completed work items require 0.1.0; with a package.json at the tip that is not valid JSON it exits 1 with one line naming package.json. Neither output contains a stack trace."
+          }
+        ]
+      },
+      {
+        "id": "WI-0146_REQ_004",
+        "name": "release-policy-opt-out",
+        "description": "A repository clone must be able to opt out of the primary-branch release checks of pre-push by setting sdlc.releasePolicy to false in its local Git configuration (`git config --local sdlc.releasePolicy false`); every push from main or master then skips every primary-branch release check (the release version check, the release-tag requirement, and the refusal to delete a SemVer tag) and prints one line naming the setting. The setting does not change what pre-push does on other branches.",
+        "reason": "Request, Required behavior: \"Decide whether a consumer repository can opt out of the sdlc release policy (for example, a repository with its own versioning process); if so, document where that setting lives.\"; Scope limit: \"Non-primary branches keep their current behavior.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0146_REQ_004_AC_001",
+            "description": "In a repository on main whose package.json does not match the version its newly completed work item requires, a pre-push run exits 1 with the existing version mismatch line without the setting; after `git config --local sdlc.releasePolicy false`, the same push, and the same push whose input also deletes a SemVer tag, each exit 0 and print exactly one line, which names sdlc.releasePolicy."
+          },
+          {
+            "id": "WI-0146_REQ_004_AC_002",
+            "description": "With sdlc.releasePolicy set to false, a pre-push run on a branch other than main or master whose input pushes a SemVer tag still exits 1 with the existing line \"Release tags are only allowed on the primary branch; current branch is <branch>.\""
+          }
+        ]
+      },
+      {
+        "id": "WI-0146_REQ_005",
+        "name": "pre-push-documentation",
+        "description": "The pre-push bullet of SKILL.md section 7 must document what the release check means in a repository without package.json, the baseline used when no annotated SemVer tag is reachable, and where the opt-out setting lives and what it covers.",
+        "reason": "Request, Required behavior: \"decide and document what the version check means there\"; \"if so, document where that setting lives.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0146_REQ_005_AC_001",
+            "description": "The pre-push bullet of SKILL.md section 7 states that without package.json the release version check is skipped with one line and deleting a SemVer tag is still refused; that the baseline is the highest annotated SemVer tag reachable from the pushed range's base, otherwise the version of package.json in that base commit, and that lightweight tags are not used; that a release still needs its annotated tag at the tip; and that `git config --local sdlc.releasePolicy false` in a clone skips every primary-branch release check, including the refusal to delete a SemVer tag, with one line on every push from main or master, is per clone and not committed, and does not change other branches."
+          }
+        ]
+      },
+      {
+        "id": "WI-0146_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, pre-push must behave as it does today: an annotated SemVer tag reachable from the base still sets the baseline ahead of package.json, a release still needs its annotated tag at the tip, the hook never rewrites package.json or tags, non-primary branches and the detection of completed work items and their impact do not change, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, from the request: \"The hook never rewrites versions or tags (unchanged).\" and the scope limits \"Non-primary branches keep their current behavior.\" and \"No change to how completed work items or their impact are detected.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0146_REQ_006_AC_001",
+            "description": "In a repository on main with the annotated tag 0.7.0 reachable from the base and package.json 0.9.0 in the base commit, a push whose range completes a work item with impact minor and leaves package.json at 0.9.0 exits 1 with one line stating that completed work items require 0.8.0."
+          },
+          {
+            "id": "WI-0146_REQ_006_AC_002",
+            "description": "After every pre-push run of REQ_002_AC_001 and REQ_002_AC_002, the bytes of package.json, the list of tags with the objects they name, and HEAD are the same as before the run."
+          },
+          {
+            "id": "WI-0146_REQ_006_AC_003",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only scripts/git_hooks.mjs, tests/git-hooks.test.ts, SKILL.md, and paths under .docs/work-items/WI-0146/; the diff does not change changedCompletedWorkItems or the non-primary branch of prePush; no existing assertion of tests/git-hooks.test.ts or tests/foreign-repository-hooks.test.ts is changed; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0146 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0146/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Fixes two pre-push failures and adds a consumer-visible setting (sdlc.releasePolicy in the local Git configuration) that changes what the installed hook enforces; no command, schema, or output format of the CLI changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
