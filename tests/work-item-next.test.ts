@@ -979,7 +979,7 @@ describe('work-item next passes over abandoned work items (WI-0135)', { timeout:
     expect(response.selection).toBe('selected');
     expect(response.workItem).toEqual(summary('WI-0003', 'planned'));
     expect(response.skipped.some((entry) => entry.workItemId === 'WI-0001')).toBe(false);
-    expect(response.skipped).toEqual([{ ...summary('WI-0002', 'planned'), blockedBy: [{ workItemId: 'WI-0001', status: 'abandoned' }] }]);
+    expect(response.skipped).toEqual([{ ...summary('WI-0002', 'planned'), blockedBy: [blocker('WI-0001', 'abandoned')] }]);
     expect(response.findings).toEqual([]);
   });
 });
