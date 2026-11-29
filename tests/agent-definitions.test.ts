@@ -224,6 +224,17 @@ describe('sdlc agent definitions', () => {
     const body = (implementer?.body ?? '').replace(/\s+/gu, ' ');
     expect(body).toMatch(/You never set a task or the work item to `complete`; the reviewer does\./u);
   });
+
+  // SDLC-TEST-CASE: WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
+  it('WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE leaves a complete work item complete when the implementer marks it active', async () => {
+    const implementer = (await loadAgents()).find((agent) => agent.file === 'sdlc-implementer.md');
+    const body = (implementer?.body ?? '').replace(/\s+/gu, ' ');
+    // Only the rule clause counts: the never-complete sentence elsewhere in the body also names `complete`.
+    const rule = /The first commit you make on the context branch[^;]*;/u.exec(body)?.[0] ?? '';
+    expect(rule, 'first commit on the context branch').not.toBe('');
+    expect(rule, 'exempts a complete work item').toMatch(/unless it is already `active` or `complete`/u);
+    expect(rule, 'changes only a planned work item').toMatch(/only a `planned` work item changes/u);
+  });
 });
 
 describe('sdlc agent guard', () => {

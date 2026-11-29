@@ -135,10 +135,12 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 - Record the result as each task progresses, not only at the end, so an interrupted run can be resumed.
 - Lifecycle: work item planned, then active. The first commit you make on the context branch, in every
   stage (`implement`, `resume`, or `rework`), sets work-item.json `status` to `active` unless it is
-  already `active`; in stage `implement` that is the first commit after the one `work-item start` made.
-  Stage work-item.json in that commit; this status edit needs no scope request. Implementation task
-  planned, then active, then implemented. Test strategy defined, then awaiting-review. You never set a
-  task or the work item to `complete`; the reviewer does. Do not use `blocked` or `deferred`.
+  already `active` or `complete`: only a `planned` work item changes, and a `complete` one, such as a
+  branch the integrator handed back, stays `complete`; in stage `implement` that is the first commit
+  after the one `work-item start` made. Stage work-item.json in that commit; this status edit needs no
+  scope request. Implementation task planned, then active, then implemented. Test strategy defined,
+  then awaiting-review. You never set a task or the work item to `complete`; the reviewer does. Do not
+  use `blocked` or `deferred`.
 - Read trace data with whichever commands this sdlc build registers (check `sdlc task --help` and
   `sdlc work-item --help`): `sdlc work-item trace` if present; otherwise `sdlc task data` and
   `sdlc work-item data`; otherwise the collection commands (`sdlc task test-case list`,
