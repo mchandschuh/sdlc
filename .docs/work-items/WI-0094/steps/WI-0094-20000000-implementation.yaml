@@ -4,7 +4,7 @@ taskUid: WI-0094-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_in_progress
 title: Prove the live work-item guard without nested vitest runs per case
 objective: Change WI-0056-10000000_TC-GUARD-FAILS-SUITE in tests/live-work-items-guard.test.ts so it starts fewer child vitest processes than its four scratch test files while it still asserts each file's guard verdict and output; record the runs that prove the count, the verdict flips, the scope, and the gates; measure the suite against the request's baseline and write the performance report.
 references:
@@ -64,7 +64,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -126,4 +126,32 @@ task:
       - Record TC-CHILD-VITEST-COUNT with the X-TRACE process trace rebuilt from the Diagnostic experiments section of .docs/work-items/WI-0062/test-performance-report.md, and TC-VERDICT-FLIPS with four temporary, uncommitted changes to one scratch test source each, reverted after each run. Record TC-ASSERTIONS-KEPT as an inspection that maps each old assertion to its new counterpart. Keep the preload, reporters, and raw output in .claude/.scratch/WI-0094/.
       - Measure after the final edit with the request's procedure and write .docs/work-items/WI-0094/performance-report.md with the member's median beside its baseline and the child vitest count before (4) and after.
       - Run the gates and record verification.tests entries for TC-CHILD-VITEST-COUNT, TC-VERDICT-FLIPS, TC-SCOPE-AND-GATES, and TC-MEASUREMENT (operational), and TC-ASSERTIONS-KEPT (inspection).
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "WI-0056-10000000_TC-GUARD-FAILS-SUITE now starts two child vitest runs instead of four: one run holds the three scratch files that read the live work items and writes a vitest JSON report from which each file's own outcome and attributed output are read; the own-fixture file keeps a run of its own and its exit status 0 is asserted as before. Verification and the performance report are in progress."
+      changes:
+        - id: WI-0094-20000000_CHANGE-001
+          type: test-code
+          summary: "tests/live-work-items-guard.test.ts, body of WI-0056-10000000_TC-GUARD-FAILS-SUITE only: run() takes a list of scratch files and extra options; the awaited, swallowed, and module-load files run together in one child vitest run with `--reporter=default --reporter=json --outputFile.json=<scratch>/live-reads.json`, and own-fixture.test.ts runs alone, both concurrently. outcome(name) selects that file's entry in the JSON report by exact path and builds the output attributed to it from the file path, the file-level error message, and the full name and failure messages of each failed test. Each old assertion keeps a one-for-one counterpart: status `failed` per live-reading file (message names the file), its attributed output contains the live path and `reads live data`, `swallows the refusal`, or `module-load.test.ts`; the shared run exits non-zero; the own-fixture run exits 0. A missing or unreadable report, or a missing file entry, fails the test with the child output. Title, marker, scratch sources, and the 60 s timeout are unchanged."
+          objectiveRefs:
+            - WI-0094-20000000_OBJ-001
+            - WI-0094-20000000_OBJ-002
+          paths:
+            - tests/live-work-items-guard.test.ts
+      testImplementations: []
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0094-20000000_OBJ-001
+      tests:
+        - id: WI-0094-20000000_EXEC-001
+          type: operational
+          testCaseRefs:
+            - WI-0094-10000000#test-case/WI-0094-10000000_TC-CHILD-VITEST-COUNT
+          target: WI-0056-10000000_TC-GUARD-FAILS-SUITE run alone, before (unchanged test, calibration) and after the change
+          command: "SDLC_TRACE_LOG=<scratch>/implementer-trace-<before|after>.log NODE_OPTIONS=\"--require <scratch>/implementer-trace-preload.cjs\" node node_modules/vitest/vitest.mjs run tests/live-work-items-guard.test.ts -t 'WI-0056-10000000_TC-GUARD-FAILS-SUITE' --reporter=json --outputFile=<scratch>/implementer-trace-<before|after>-report.json; node <scratch>/implementer-trace-count.mjs <log>  (scratch = .claude/.scratch/WI-0094)"
+          status: passed
+          result: "Recorded in progress; final wording follows."
+    limitations:
+      - Work in progress.
