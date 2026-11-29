@@ -698,10 +698,12 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
     const workItemRepositoryPath = `.docs/work-items/${workItemId}/work-item.json`;
     const workItemIdentity = await statIdentity(repositoryRoot, workItemRepositoryPath, workItemId, 'work-item', `${workItemId}#work-item.json#work-item/${workItemId}`, `schemas/${workItemSchemaPath}`);
     const branchReport = await validateBranchContext(repositoryRoot, workItemObject as any);
-    const branchPolicyApplies = workItemSchemaUri.endsWith('/work-item/v3') || workItemObject.workItemId === 'WI-0024';
+    // work-item/v4 is the v3 contract without `baseline`, so v4 records get every check keyed on v3.
+    const policyVersion = /\/work-item\/(v3|v4)$/u.exec(workItemSchemaUri)?.[1];
+    const branchPolicyApplies = policyVersion !== undefined || workItemObject.workItemId === 'WI-0024';
     const branchFindings = branchReport.findings.map((finding) => `Branch policy: ${finding}`);
-    const versionFindings = workItemSchemaUri.endsWith('/work-item/v3') && !workItemObject.versionSuggestion
-      ? ['Version policy: work-item/v3 requires versionSuggestion in every lifecycle state.']
+    const versionFindings = policyVersion !== undefined && !workItemObject.versionSuggestion
+      ? [`Version policy: work-item/${policyVersion} requires versionSuggestion in every lifecycle state.`]
       : [];
     const deliveryFindings = branchFindings.filter((finding) => finding.includes('merge target') || finding.includes('primary') || finding.includes('remote'));
     const objects: WorkItemObjectValidation[] = [];
