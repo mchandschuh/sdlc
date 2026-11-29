@@ -1,0 +1,238 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0064",
+  "status": "planned",
+  "title": "Make work-item next honor work-item dependsOn",
+  "type": "feature",
+  "objective": "Make `sdlc work-item next` skip every non-complete work item while any work item named in its root `dependsOn` is not `complete`, select the first non-complete work item whose declared dependencies are all `complete`, and report which dependencies blocked each skipped item, in a new versioned cli-work-item-next/v2 response. The dependency edges are read with `declaredDependencies` from src/core/work-item-dependencies.ts, the edge definition that `work-item validate` traverses, so selection and validation agree on what a dependency is. Request-only (`written`) work items and work items without `dependsOn` are selected exactly as today. The command stays read-only and adds no readiness, branch, worktree, or merge-target checks.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0064-work-item-next-dependencies",
+      "created": false,
+      "rationale": "Isolates the dependency-aware selector, its v2 response schema, tests, and SKILL.md update from master until the suite passes."
+    }
+  },
+  "baseline": "9dde8c696338c62c0f5e929029a4df5d5d486771",
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nWI-0055 added work-item `dependsOn` and validates it, but `sdlc work-item next` still selects the first\nnon-complete work item without consulting it (SKILL.md states dependencies are not consulted for\nordering). WI-0050 declares `dependsOn: [\"WI-0045\"]`, yet nothing in the CLI stops it from being selected\nbefore WI-0045 is complete; agents currently order work items by hand.\n\n## Required behavior\n\n`sdlc work-item next` skips a work item while any work item in its `dependsOn` is not `complete`, using\nthe existing traversal in src/core/work-item-dependencies.ts, and reports which dependency blocked each\nskipped item. Request-only (`written`) items and items without `dependsOn` behave as today.\n\n## Scope limits\n\nNo readiness report, no branch, worktree, or merge-target checks, no change to `work-item start`, and no\ntask-level dependency changes. If the response shape changes, version the cli-work-item-next schema.",
+    "sha256": "7a39f30b498c861ba0467314ef26ccd502c68c1e1ff29222fcae4d85a3719344"
+  },
+  "scope": [
+    {
+      "name": "dependency-gated-selection",
+      "description": "Add a pure selection function in a new core module, src/core/work-item-next.ts, that takes the discovered work items (src/core/discovery.ts `discoverWorkItems`, unchanged) and each candidate record's declared dependencies, read with the existing exported `declaredDependencies` of src/core/work-item-dependencies.ts. Walking the discovered items in their existing order, a non-complete item is skipped while any declared dependency is not discovered with status exactly `complete`; the first non-complete item with no unsatisfied dependency is selected. Only the item's own `dependsOn` entries are checked (direct dependencies, the rule the interim dispatcher .claude/scripts/sdlc-dispatch-preview.mjs already applies). A dependency that is missing, request-only, unreadable, the item itself, or part of a cycle is simply not complete, so it blocks without separate detection and selection always terminates.",
+      "reason": "The request requires `work-item next` to skip an item while any work item in its `dependsOn` is not complete, using the dependency module rather than new edge parsing."
+    },
+    {
+      "name": "blocker-reporting",
+      "description": "Report every skipped item with the dependencies that blocked it: a new `skipped` array in the JSON response (each entry the item summary plus `blockedBy`, one entry per unsatisfied dependency with its discovered status, or null when no record was discovered), and one human-output line per skipped item before the selection line. Blockers are not findings: they do not change the exit code. When nothing is selected because every remaining item is blocked, the human output says so instead of claiming that no incomplete work item exists.",
+      "reason": "The request requires next to report which dependency blocked each skipped item."
+    },
+    {
+      "name": "response-schema-v2",
+      "description": "Version the response: the command emits `https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2`, persisted as a closed, fully described schema with examples at schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json (new). The v1 schema file is not changed by this work item, and the command's describe text names the dependency rule; its usage line is unchanged.",
+      "reason": "The request says to version the cli-work-item-next schema if the response shape changes; adding `skipped` changes it."
+    },
+    {
+      "name": "guidance-and-tests",
+      "description": "Update the SKILL.md `work-item next` table row and the work-item dependency paragraph, which today says `work-item next` does not consult work-item `dependsOn`. Add tests/work-item-next.test.ts with temporary repositories, and update the v1 schema-id assertion of the existing `selects dependency-aware tasks and initial non-complete work items read-only` test in tests/cli.test.ts to v2.",
+      "reason": "Agents follow SKILL.md, and the behavior must be proven without the repository's own .docs/work-items data."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "readiness-and-branch-checks",
+      "description": "Do not add a readiness report or command, and do not check branches, worktrees, merge targets, lifecycle preconditions, or task state when selecting.",
+      "reason": "The request excludes a readiness report and branch, worktree, and merge-target checks.",
+      "forbiddenFileWrites": [
+        "src/core/branch-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-start",
+      "description": "Do not change `work-item start` or make it consult dependencies.",
+      "reason": "The request excludes any change to `work-item start`; WI-0061 owns start.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-start.ts",
+        "src/cli/commands/work-item/start.command.ts",
+        "schemas/sdlc-work-item-start/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "task-level-dependencies",
+      "description": "Do not change task `dependsOn`, `task next`, `task linearize`, or the task dependency-satisfaction rule.",
+      "reason": "The request excludes task-level dependency changes; WI-0063 owns the task satisfaction rule.",
+      "forbiddenFileWrites": [
+        "src/core/dependency-graph.ts",
+        "src/cli/commands/task/",
+        "schemas/sdlc-cli-task-next/",
+        "schemas/sdlc-cli-dependency-linearization/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "discovery-list-and-validation-contracts",
+      "description": "Do not change `discoverWorkItems`, the `WorkItemSummary` shape, `work-item list` output, the work-item schemas, the cli-work-item-next v1 schema, or what `work-item validate` reports for `dependsOn`; src/core/work-item-dependencies.ts is used as it is.",
+      "reason": "Adding dependsOn to the shared summary would leak into the closed cli-work-item-list/v1 response, and the request asks to reuse the existing dependency module, not to change validation.",
+      "forbiddenFileWrites": [
+        "src/core/discovery.ts",
+        "src/core/work-item-validation.ts",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-next/v1/",
+        "schemas/work-item/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cross-item-ordering",
+      "description": "Do not add a `work-item linearize` command, priority ordering, transitive dependency evaluation, or any reordering beyond skipping blocked items in the existing discovery order.",
+      "reason": "The request asks only to skip items with incomplete dependencies; priority ordering is WI-0072 and WI-0073.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hooks-and-agents",
+      "description": "Do not change Git hooks, agent definitions, or orchestrator scripts, including the interim dispatcher.",
+      "reason": "The request is limited to the CLI selector; dispatch classification is WI-0070.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        ".claude/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not publish to remotes, tag, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0064_REQ_001",
+        "name": "dependency-gated-selection",
+        "description": "`sdlc work-item next` must skip a non-complete work item while any work item in its `dependsOn` is not `complete`, and select the first non-complete work item, in discovery order, whose declared dependencies are all `complete`.",
+        "reason": "The request requires dependency-aware selection so agents no longer order work items by hand.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0064_REQ_001_AC_001",
+            "description": "With WI-0001 planned and declaring `dependsOn: [\"WI-0002\"]`, WI-0002 planned without `dependsOn`, the command selects WI-0002; after WI-0002 is set to `complete`, it selects WI-0001."
+          },
+          {
+            "id": "WI-0064_REQ_001_AC_002",
+            "description": "A dependency counts as not complete when its discovered status is anything other than exactly `complete` (for example `implemented`, `active`, `blocked`, `deferred`, or `written` for a request-only item), when no directory exists for it, and when its record cannot be read or is rejected by discovery (for example a work-item.json whose `workItemId` does not match its directory, reported with status null); each of these blocks the dependent item, and an item declaring several dependencies is selectable only when every one is `complete`."
+          },
+          {
+            "id": "WI-0064_REQ_001_AC_003",
+            "description": "Only the item's own `dependsOn` entries are checked: an item whose dependency is `complete` is selectable even when that dependency declares a dependency that is not complete. A self dependency and a dependency cycle among non-complete items block every item in them, and the command still terminates with a selection or with none."
+          },
+          {
+            "id": "WI-0064_REQ_001_AC_004",
+            "description": "Dependency edges are exactly the entries `declaredDependencies` (src/core/work-item-dependencies.ts) returns: duplicated well-formed entries are evaluated once, and entries that are not well-formed work-item identifiers are ignored by selection (they remain `work-item validate` findings), while well-formed entries in the same array still block."
+          }
+        ]
+      },
+      {
+        "id": "WI-0064_REQ_002",
+        "name": "blocker-reporting",
+        "description": "The command must report every skipped work item together with the dependencies that blocked it, without turning blockers into findings.",
+        "reason": "The request requires next to report which dependency blocked each skipped item.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0064_REQ_002_AC_001",
+            "description": "The JSON response has a `skipped` array listing, in discovery order, every non-complete item passed over before the selected item (every blocked item when nothing is selected, and no item after the selected one); each entry has the item's workItemId, status, title, and path and a non-empty `blockedBy` array with one entry per unsatisfied dependency, in declaration order, each giving the dependency's workItemId and its discovered status, or null when no record was discovered for it."
+          },
+          {
+            "id": "WI-0064_REQ_002_AC_002",
+            "description": "The human output prints one line per skipped item naming the item and each blocking dependency with its status (or that it is missing), followed by the existing `Next work item:` line; when nothing is selected and at least one item was skipped, it prints a message stating that every remaining work item is waiting on dependencies instead of `No incomplete work item found.`, which is kept for the case where no non-complete item exists."
+          },
+          {
+            "id": "WI-0064_REQ_002_AC_003",
+            "description": "Blockers never appear in `findings`: when discovery reports no findings the command exits 0, even if items were skipped or nothing was selected; when discovery reports findings (an unreadable record), they are still listed and the command exits 1, as today."
+          }
+        ]
+      },
+      {
+        "id": "WI-0064_REQ_003",
+        "name": "unchanged-behavior",
+        "description": "Request-only work items, work items without `dependsOn`, and work items with an empty `dependsOn` must be selected exactly as today, and the command must stay read-only.",
+        "reason": "The request states that request-only items and items without `dependsOn` behave as today.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0064_REQ_003_AC_001",
+            "description": "In a repository where no non-complete item declares a non-empty `dependsOn` (request-only items, absent `dependsOn`, `dependsOn: []`, and complete items), the command selects the first non-complete discovered item, as the v1 command does, with the same `workItem` fields, `selection` value, `findings`, and exit code, and `skipped` is empty; complete items are never selected or listed in `skipped`."
+          },
+          {
+            "id": "WI-0064_REQ_003_AC_002",
+            "description": "Running the command, with and without `--json`, leaves the bytes of every file under the fixture repository, `git status --porcelain`, and every ref unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0064_REQ_004",
+        "name": "response-schema-v2",
+        "description": "The changed response must carry and conform to a new versioned cli-work-item-next/v2 schema, leaving v1 unchanged.",
+        "reason": "The request requires versioning the cli-work-item-next schema when the response shape changes.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0064_REQ_004_AC_001",
+            "description": "Every JSON response has `schema` equal to `https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2` and validates against schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json, a closed schema that requires `skipped` and rejects a response without it, an unknown property, a skipped entry with an empty `blockedBy`, and a `blockedBy` status that is neither a non-empty string nor null."
+          },
+          {
+            "id": "WI-0064_REQ_004_AC_002",
+            "description": "The v2 schema passes `schema-validate --root schemas` on its own file with HOME set to an empty directory, and this work item's commits do not change schemas/sdlc-cli-work-item-next/v1/sdlc-cli-work-item-next.schema.json (no diff against the merge base with master)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0064_REQ_005",
+        "name": "guidance",
+        "description": "SKILL.md must describe dependency-aware `work-item next`.",
+        "reason": "Agents follow SKILL.md, which currently says `work-item next` does not consult work-item `dependsOn`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0064_REQ_005_AC_001",
+            "description": "The SKILL.md `work-item next` table row and the work-item dependency paragraph state that `work-item next` skips an item while any work item in its `dependsOn` is not `complete` and reports the blocking dependencies, and no sentence says that `work-item next` does not consult work-item `dependsOn`; the statements that validation, `work-item start`, merges, and hooks do not enforce dependency completion and that there is no `work-item linearize` command remain."
+          }
+        ]
+      },
+      {
+        "id": "WI-0064_REQ_006",
+        "name": "gates",
+        "description": "The repository quality gates must pass, and the schema gate must gain no failure.",
+        "reason": "The selector is used to choose work; the full schema gate already fails at baseline (WI-0071), so the requirement is no new failure.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0064_REQ_006_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `npm run test`, and `node ./bin/cli.js work-item validate --work-item WI-0064 --json` exit 0, and `schema-validate --root schemas` over every schemas/**/*.schema.json, run with HOME set to an empty directory, reports no FAIL line that is absent from the same run at the merge base with master."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0064/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes the selection behavior and the response contract of `work-item next` (new v2 response schema with a `skipped` array) without removing a command.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
