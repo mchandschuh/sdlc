@@ -4,7 +4,7 @@ taskUid: WI-0092-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Check agent-guard cases without one guard process per case
 objective: Change how tests/agent-definitions.test.ts runs its (role, hook input) guard cases so that each case is decided by the guard's exported decide function in the test process instead of one guard Node process per case, keeping every case and assertion and the process-level guard tests; measure the suite against the request's baseline and write the performance report.
 references:
@@ -64,7 +64,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -124,4 +124,73 @@ task:
       - Keep every guard test's name, cases, expected statuses, and messages. Leave the symlinked hook-command test (it runs each definition's exact hook command through `sh -c`), the `--agent` rule test, and the malformed-input check running the guard as a process.
       - "Measure after the final edit with the request's procedure and write .docs/work-items/WI-0092/performance-report.md. Count guard processes and git processes per test with the WI-0062 X-TRACE method, rebuilt from the Diagnostic experiments section of .docs/work-items/WI-0062/test-performance-report.md; keep the preload, the shim, the reporters, and raw output in .claude/.scratch/WI-0092/. Note in the report that since commit 135c759 (after the request's measurement) the guard logs blocks only for real hook input, so on master a case blocked by a universal rule already starts no git process; the git children that remain come from the guard's repository lookups, now made in the test process."
       - No new test is needed, so no SDLC-TEST-CASE marker is added; record verification.tests entries for TC-NO-GUARD-PROCESS-PER-CASE, TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational) and the inspection evidence for TC-CASES-AND-ASSERTIONS-KEPT.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "runGuard in tests/agent-definitions.test.ts decides each (role, hook input) case in the test process with the decide function exported by .claude/hooks/sdlc-agent-guard.mjs (status 2 for a returned reason, 0 for undefined) instead of starting one guard process per case. No test, case, or assertion changed; the three tests of the guard's command-line contract still start it as a process. The guard is unchanged. Under the X-TRACE method the file starts 25 guard processes instead of 168 at the start commit (138 in the request), and the three converted members start none. The measurement is in .docs/work-items/WI-0092/performance-report.md."
+      changes:
+        - id: WI-0092-20000000_CHANGE-001
+          type: test-code
+          summary: "runGuard keeps its signature and GuardResult. It loads the guard module once through a dynamic import of guardPath (the same pattern the definitions test uses for ROLES, cached in a module-level promise), calls decide(role, JSON.parse(JSON.stringify(input))) with no agent argument, as the process received no --agent, and returns { status: reason === undefined ? 0 : 2, stderr: reason ?? '' }. No guard logic is copied, mocked, or stubbed, and no line inside the 'sdlc agent guard' describe block changed; the symlinked hook-command test (sh -c with each definition's hook command), the --agent rule test, and the malformed-input check keep their execFile calls."
+          objectiveRefs:
+            - WI-0092-20000000_OBJ-001
+            - WI-0092-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0092-20000000_CHANGE-002
+          type: documentation
+          summary: "Wrote .docs/work-items/WI-0092/performance-report.md with the request's measurement procedure (three used runs of six, the process checks of each, the 4 member tests and the member file beside their baseline medians with ratios to tests/data-path.test.ts) and the X-TRACE guard-process and git counts before (request and start commit) and after, with the note on commit 135c759."
+          objectiveRefs:
+            - WI-0092-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0092/performance-report.md
+        - id: WI-0092-20000000_CHANGE-003
+          type: documentation
+          summary: Set the test strategy to awaiting-review and recorded this result; no test case was added to the strategy.
+          objectiveRefs:
+            - WI-0092-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0092/steps/WI-0092-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0092/steps/WI-0092-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0092-20000000_OBJ-001
+        - WI-0092-20000000_OBJ-002
+        - WI-0092-20000000_OBJ-003
+      tests:
+        - id: WI-0092-20000000_EXEC-001
+          type: operational
+          testCaseRefs:
+            - WI-0092-10000000#test-case/WI-0092-10000000_TC-NO-GUARD-PROCESS-PER-CASE
+          command: "X-TRACE: PATH=<scratch>/implementer-trace-bin:$PATH WI0092_TRACE_DIR=<out>/raw WI0092_TEST_WINDOWS=<out>/windows.json NODE_OPTIONS=--require <scratch>/implementer-trace-preload.cjs node node_modules/vitest/vitest.mjs run tests/agent-definitions.test.ts [-t <member name>] --reporter=default --reporter=<scratch>/implementer-test-window-reporter.mjs, counted with node <scratch>/implementer-trace-count.mjs <out>; once for the whole file and once per member alone, on the changed file and on the master version of the file (both at master 530cf72). <scratch> is .claude/.scratch/WI-0092/ of the worktree (implementer-trace.sh, implementer-trace-members.sh)."
+          status: passed
+          result: "Changed file, run alone with -t: blocks pushing... 0 guard processes; lets agents rebase... 0; limits the scope-request reviewer... 0; runs through a symlinked ~/.claude/agents directory... 18, all started by sh -c, two per each of the 9 agent definitions. Whole file: 25 guard processes (18 through sh, 7 started by the vitest worker: the 6 --agent cases and the malformed-input check), 0 git children of guards, 284 guard repository lookups made in the test process, 28 of 28 tests passed. Master version of the file (fail-without-change): 35, 27, 17, and 18 for the same members alone and 168 for the file (150 direct, 18 through sh) with 284 git children of guards; 168 is 138 plus the 30 cases of the scratch-directory guard test added after the baseline. Raw traces: implementer-trace-before*, implementer-trace-after* in the scratch directory."
+        - id: WI-0092-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0092-10000000#test-case/WI-0092-10000000_TC-CASES-AND-ASSERTIONS-KEPT
+          command: "git diff master -- tests/agent-definitions.test.ts (saved as <scratch>/implementer-test-diff.txt); counts of expect(, it(, .skip/.only/.todo, vi.mock/spyOn/fn, runGuard(, and execFile( in the master and changed file; test names and states of the whole-file trace runs on the master version and the changed file (<scratch>/implementer-names-compare.txt); test states in the JSON report of the final yarn test."
+          status: passed
+          result: "The diff touches only the runGuard helper (new GuardModule interface, cached module promise, doc comment, and body); no line of any test changed. Master and changed file: 140 expect( each, 28 it( each, 0 skip/only/todo, 0 vi.mock/spyOn/fn, 19 runGuard( each; execFile( 4 to 3, the removed one being runGuard's own, the remaining three the symlinked hook-command, --agent, and malformed-input processes. Both runs list the same 28 test names in the same order (12 in the guard block), every one passed on the branch, none skipped. runGuard takes each status from the decide function imported from .claude/hooks/sdlc-agent-guard.mjs, given JSON.parse(JSON.stringify(input))."
+        - id: WI-0092-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0092-10000000#test-case/WI-0092-10000000_TC-MEASUREMENT
+          command: "npm run test -- --reporter=default --reporter=json --outputFile.json=<scratch>/implementer-run-<n>/vitest.json --reporter=<scratch>/implementer-file-duration-reporter.mjs, one run at a time (implementer-measure-loop.sh 3 15), with ps -eo pid,ppid,args= before, every second during, and after each run (implementer-overlap.mjs); medians with node <scratch>/implementer-medians.mjs <scratch> 4 5 6."
+          status: passed
+          result: "Six runs; runs 1 to 3 discarded for overlapping other vitest processes, runs 4, 5, 6 used (no other vitest before, during in 26 to 27 samples, or after; each 529 passed, 0 failed, 1 skipped of 530). Medians against baselines: blocks pushing... 1740.5 to 121.0; lets agents rebase... 924.6 to 157.1; runs through a symlinked... 729.1 to 745.8 (unchanged by design: it still runs every hook command as a process; ratio to data-path 23.50 to 21.98); limits the scope-request reviewer... 727.7 to 204.6; tests/agent-definitions.test.ts 6720.8 to 3846.9. Counts before (138 guard processes with 551 git children in the request, 168 with 284 at the start commit) and after (25 with 0, the guards' 284 lookups now in the test process). Full tables: .docs/work-items/WI-0092/performance-report.md."
+        - id: WI-0092-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0092-10000000#test-case/WI-0092-10000000_TC-SCOPE-AND-GATES
+          command: "git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0092 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final edit of tests/agent-definitions.test.ts: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 32 files passed and 530 tests: 529 passed, 1 skipped (opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). The name-only diff lists only tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0092/; .claude/hooks/sdlc-agent-guard.mjs is unchanged (sha256 4588ab3e...). work-item validate exit 0 (valid) and hook precommit testCase without findings on the staged commit."
+    limitations:
+      - "The cases checked through runGuard prove the guard's decision function, not its command-line entry; the entry (argument parsing, JSON parsing, exit status) stays covered by the three tests that still start the guard as a process. A guard exception, which the process would turn into exit status 1, now fails the test with the exception instead."
+      - "The guard's repository lookups still start git processes (284 in the file), now from the test process; the guard is out of scope."
+      - "Per-member git counts are taken from runs of each member alone; in whole-file runs the window attribution of git processes moved by a few processes between identical runs while the file totals did not."
+      - "The branch was brought up to master 530cf72 (WI-0076 had added four tests to the file's definitions block) before the final traces and the measurement; the earlier traces at aa89427 gave the same guard counts."
+      - Timings are local measurements on one machine shared with other agents and do not prove the same speed-up elsewhere; the request sets no threshold.
