@@ -588,6 +588,7 @@ describe('CLI interface', () => {
       'schemas/work-item-requirements/v1/sdlc-work-item-requirements.schema.json',
       'schemas/work-item/v2/work-item.schema.json',
       'schemas/work-item/v3/work-item.schema.json',
+      'schemas/work-item/v4/work-item.schema.json',
     ]);
   });
 
