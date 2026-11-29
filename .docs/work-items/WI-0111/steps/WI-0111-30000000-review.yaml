@@ -4,7 +4,7 @@ taskUid: WI-0111-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0111-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the dispatch of started work items that have no branch commits
 objective: Independently review the WI-0111 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,121 @@ task:
       ref: .docs/work-items/WI-0111/steps/WI-0111-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 91bf317 (WI-0111-resume-started-work-items, one commit on merge base 74eee07, the WI-0111 start commit). Master has moved 10 commits since the merge base but changed none of the branch's files, and `git merge-tree` of the tip and master is clean. In classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs, the rule that listed every non-planned work item without branch commits as `in-progress` (only `active` reaches it) now has three branches: a context branch that is not declared or does not exist gives `needs-user` with a reason naming the branch; an existing branch with a recorded claim keeps `in-progress` (push adds `claimedBy`); otherwise the item is `resume` with its branch, which START_ORDER and ROLE_OF_STAGE already give to `sdlc-implementer`. The planned path, the branch-with-commits path and every earlier rule (needs-user flag, stale claim, open scope request) are unchanged. Four executable tests in a new describe block of tests/claude-entry-dispatch.test.ts, each marked once, pass in the reviewer's full suite run; three of them fail against master's script, and five reviewer mutations were each caught. No high finding; three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff. With the branch ref present and no claim, the new code pushes `{ title, branch, stage: 'resume', reason }`, the same shape as the existing resume push for branches with commits, so the start list builds an `sdlc-implementer` entry whose prompt carries `Stage: resume`. With a claim (any agent), it pushes `in-progress` without a branch, and push sets `claimedBy`; claimed items are never started. A stale claim or a needs-user flag still overrides the stage inside push, as before. TC-RESUME-UNCLAIMED (REQ_001_AC_001) asserts stage `resume`, the branch, no `claimedBy`, and a start entry with agent `sdlc-implementer`, stage `resume` and `Stage: resume` in the prompt. TC-IN-PROGRESS-CLAIMED (REQ_002_AC_001) records a claim through the state script into the temporary repository's Git common directory, asserts `in-progress` with `claimedBy` `sdlc-implementer` and no start entry, releases the claim and asserts `resume` with a start entry. Reviewer mutation M1 (claim ignored) failed TC-IN-PROGRESS-CLAIMED; M2 (no branch on the resume item) failed TC-RESUME-UNCLAIMED and TC-IN-PROGRESS-CLAIMED (EVID-003). The resume section of .claude/agents/sdlc-implementer.md (use the existing worktree or add it, read the task records and `git log <primary>..HEAD`, continue) works on a branch with no commits, so the start entry is usable without an agent change."
+      evidenceRefs:
+      - WI-0111-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0111-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "When `branchRef` is undefined or `refExists` fails, the new code pushes `needs-user` with reason `status is active but its context branch <branch> does not exist` (`(none declared)` when no branch is declared), and no branch property, so it is not in `start`. TC-MISSING-BRANCH (REQ_003_AC_001) asserts stage `needs-user`, a reason containing `WI-0011-branch`, and no start entry. M3 (reason without the branch name) and M5 (stage `in-progress` instead of `needs-user`) each failed TC-MISSING-BRANCH (EVID-003). The missing-branch rule is checked before the claim; WI-0111_REQ_003 states it without a claim condition, and the consequence is recorded as FIND-002."
+      evidenceRefs:
+      - WI-0111-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0111-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "The planned path after the new block is byte-identical to master. TC-PLANNED-UNCHANGED (REQ_004_AC_001) asserts WI-0002 `implement`, WI-0003 `blocked`, and WI-0012 (planned, branch at master, no claim) `implement` with an `implement` start entry; M4 (a planned item whose branch exists becomes `resume`) failed it (EVID-003). Scope: `git diff --name-only master...HEAD` lists only .claude/scripts/sdlc-dispatch-preview.mjs, tests/claude-entry-dispatch.test.ts and two WI-0111 step records; no forbiddenFileWrites path (.claude/agents/, the orchestrator lib and state script, .claude/sdlc-orchestrator.json, src/, schemas/, tests/work-item-dispatch.test.ts) changed. The test file numstat is 82 insertions and 0 deletions, so no existing test or assertion changed. Trace: `work-item trace --work-item WI-0111` exit 0, 7 rows, 0 gaps, 0 unresolved references; each of the four executable cases has one testImplementations entry whose selector equals the test title and one marker directly above its `it(`, at tests/claude-entry-dispatch.test.ts lines 376, 387, 402 and 412, and no other WI-0111 marker exists. The operational TC-GATES has verification entry EXEC-002, which the reviewer reproduced (EVID-002). No test case was added during implementation. Tests use temporary repositories, explicit configuration (implementer cap 10, pinned round limits) and orchestrator state in each temporary Git common directory; no .docs data, HOME configuration or network."
+      evidenceRefs:
+      - WI-0111-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0111-30000000_FIND-001"
+      - "#finding/WI-0111-30000000_FIND-003"
+    findings:
+    - id: WI-0111-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. .docs/work-item-statuses/current-statuses.md line 51 says an `active` work item with no branch commits is `in-progress` `whether or not an agent holds the item`, which is no longer true after this change. The file is outside this work item's ownedPaths. Not pursued: the document states that it reviews the statuses as they were on the WI-0081 branch at commit cb645de, so it is a dated review, not a live description; .docs/work-item-statuses/recommended-statuses.md line 183 already describes the behavior this work item implements, and the authoritative description is the script itself."
+      requestedChange: "None in this work item."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - .docs/work-item-statuses/current-statuses.md
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0111-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. Because the missing-branch rule is checked before the claim, an `active` work item whose context branch does not exist is `needs-user` even while an agent holds its claim. That includes the moment inside `work-item start` between its commit of `active` to the primary branch and its creation of the branch, where the item was `in-progress` before this change. No test covers the claimed variant or the `(none declared)` reason; the strategy defines no case for them. Not pursued: WI-0111_REQ_003 states the rule without a claim condition; the classification is recomputed on every pass and persists nothing, so a dispatch pass that lands in that window shows `needs-user` once and the next pass shows `in-progress` or `resume`; a claimed item is not started either way; and work-item validation requires a declared branch, so `(none declared)` needs an invalid record. The implementation result records both as limitations."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0111-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates the work item; not pursued. The full suite run reports one skipped marked test, WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which is opt-in by design and unrelated to this diff. Every other test, including all four WI-0111 tests, passed."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/live-work-items-guard.test.ts
+      evidenceRefs:
+      - EVID-002
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0111-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 91bf317, the classify function of .claude/scripts/sdlc-dispatch-preview.mjs around the change (push, the scope-request rule, the branch-with-commits path), the test file's fixture, state, orchestratorLib and commitOnPrimary helpers, the work item, all three task records, the orchestrator lib's claim and staleness rules, and the resume section of .claude/agents/sdlc-implementer.md."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0111/reviewer-suite-run-1.json
+      claim: "Every `STATE gates` command at 91bf317: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), and `yarn test --reporter=json` exit 0, success true, 670 tests, 669 passed, 0 failed, 1 skipped (the opt-in WI-0056 case), the four WI-0111 tests passed. Schema gate of SKILL.md section 8 exit 0 (reviewer-schema-gate.txt). This reproduces EXEC-002 of the implementation result. All paths are under .claude/.scratch/WI-0111/ in the WI-0111 worktree."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0111/reviewer-mutations.txt
+      claim: "Mutation spot-check on a scratch copy of the test file and scripts, deleted afterwards, with the worktree unchanged, running the four WI-0111 tests per mutant. M0 (master's script): TC-RESUME-UNCLAIMED, TC-IN-PROGRESS-CLAIMED and TC-MISSING-BRANCH failed, TC-PLANNED-UNCHANGED passed, matching the implementer's fail-before record. M1 (claim ignored) failed TC-IN-PROGRESS-CLAIMED. M2 (no branch on the resume item) failed TC-RESUME-UNCLAIMED and TC-IN-PROGRESS-CLAIMED. M3 (missing-branch reason without the branch) failed TC-MISSING-BRANCH. M4 (planned item with a branch becomes resume) failed TC-PLANNED-UNCHANGED. M5 (missing branch stays in-progress) failed TC-MISSING-BRANCH."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0111/reviewer-trace.json
+      claim: "`work-item trace --work-item WI-0111 --json` exit 0, valid, 7 rows, 0 gaps, 0 unresolved references. `work-item validate --work-item WI-0111 --json` exit 0, valid (reviewer-validate.json). `task validate` valid for all three tasks; `task linearize` valid. `git diff --numstat master...HEAD` shows 82 insertions and 0 deletions in the test file. `git diff --name-only 74eee07 master` touches neither changed file."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The branch is behind master (merge base 74eee07, 10 commits), but master changed none of its files; no re-review is expected unless that changes before integration."
+    - "The tests classify temporary repositories in process and run the state script against them; the review did not run the dispatcher, an implementer in stage `resume`, or a live orchestrator session."
+    - "`sdlc work-item dispatch` still lists such an item as `in-progress`; WI-0119 owns carrying these rules into it (non-goal work-item-dispatch-command)."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0111-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:38:00Z
+      finishedAt: 2026-11-29T18:50:00Z
