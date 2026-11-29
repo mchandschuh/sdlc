@@ -39,7 +39,6 @@ const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 const PLANNED_COMMANDS = new Set([
   'sdlc work-item merge-check',
   'sdlc work-item merge',
-  'sdlc work-item dispatch',
 ]);
 
 interface AgentDefinition {
@@ -187,6 +186,15 @@ describe('sdlc agent definitions', () => {
       expect(body, file).toContain('`.claude/.scratch/<ID>/`');
       expect(body, `${file} system temporary directory`).not.toMatch(/written in the\s+temporary directory|in the system temporary directory\. You/u);
     }
+  });
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT
+  it('WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT keeps the dispatcher on the interim classification script', async () => {
+    const body = (await loadAgents()).find((agent) => agent.file === 'sdlc-claude-entry.md')?.body ?? '';
+    const section = /^## The classification[^\n]*\n([\s\S]*?)(?=^## )/mu.exec(body)?.[1] ?? '';
+    expect(section).toMatch(/^Run `node SCRIPTS\/sdlc-dispatch-preview\.mjs`/mu);
+    expect(section).not.toMatch(/registers it/u);
+    expect(body).not.toContain('sdlc work-item dispatch');
   });
 
   it('keeps planning proportional: no baseline tracking, no planning test-suite run, declines and overlaps handled', async () => {
