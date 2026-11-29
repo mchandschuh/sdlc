@@ -1,0 +1,47 @@
+{
+  "workItemId": "WI-0152",
+  "round": 1,
+  "commit": "48869d3f8b81992024213ce87aa05f3ff2fd6124",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0152_REQ_005_AC_001 (WI-0152-10000000_TC-DISPATCH-GIT-PROCESSES, WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES)",
+      "problem": "Both git-process cases leave the number of dependents and entries per run open: 'Run 1: planned work items the case adds to A depend ... on B's WI-0002 only. Run 2: they depend on B's WI-0002, WI-0003 and WI-0004.' Read naturally, the same set of dependents is used in both runs. With three dependents, an implementation that starts one git process per dependsOn entry, or one batch per dependent work item, starts 3 processes in B in run 1 (three reads of WI-0002) and 3 in run 2, so the counts are equal and the case passes. A single dependent with all three entries in run 2 lets a one-batch-per-dependent implementation pass in the same way. In both setups the pass criterion 'It fails when each foreign record costs its own git process' does not hold, and REQ_005 ('does not grow with the number of its records they read') can pass while violated. Today the CLI's classifyWorkItem reads one `git show` per entry (src/core/work-item-dispatch.ts, the incomplete loop), so this is the likely regression.",
+      "fix": "In the steps of TC-DISPATCH-GIT-PROCESSES (and therefore in the runs TC-PREVIEW-GIT-PROCESSES reuses), give each run a fixed shape: Run 1 has exactly one planned dependent in A whose dependsOn holds exactly one entry, the global reference to B's WI-0002. Run 2 has three planned dependents in A, each with exactly one entry, naming B's WI-0002, WI-0003 and WI-0004 respectively. Keep the expected outcome (equal, non-zero counts in B; no network subcommand; every dependent `implement`). A per-entry or per-dependent reader then starts 1 process in run 1 and 3 in run 2 and fails."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0152_REQ_001 / next-foreign-dependencies and dispatch-foreign-dependencies scope",
+      "problem": "WI-0151's planned reader (src/core/foreign-work-items.ts, scope foreign-record-reader) answers one of four outcomes: unavailable, missing, request-only, or the parsed record. The plan maps only three: `incomplete` (a record that is not complete), `missing` and `unavailable`. It does not say what `next` (status and reason) or dispatch (cause) reports for a foreign work item that has only its request on B's primary branch. A local request-only dependency is discovered with status `written`, and an implementer could reasonably choose either `incomplete`/`written` or `missing`/null, so `next` and the two dispatch classifiers could disagree.",
+      "fix": "Add one sentence to the next-foreign-dependencies and dispatch-foreign-dependencies scope descriptions saying how a foreign request-only work item is reported. For example: status `written` with reason `incomplete` in `next` and cause `incomplete` in dispatch, as a local request-only dependency blocks. No new test case is needed."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0152_REQ_002_AC_002 (WI-0152-10000000_TC-NEXT-DECLARED-OUTPUT)",
+      "problem": "The criterion requires the human output to print a blocker without a status as `(missing)` or `(repository unavailable)`. Run 1 exercises only `(repository unavailable)` and the status form. The `(missing)` form for a global entry is not observed, so an implementation that printed a foreign missing work item some other way would still pass. The risk is low because `(missing)` is the existing fallback of skippedLine.",
+      "fix": "Optionally add to run 1 of TC-NEXT-DECLARED-OUTPUT a fourth entry, a global reference to a work item that the registered B lacks on its primary branch, and expect `<that reference> (missing)` on the Skipped line. Otherwise state in the case's limitations that the missing form is the existing fallback."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "src/core/foreign-work-items.ts does not exist yet (WI-0151 is planned on master); its API and outcomes were checked against WI-0151's work-item.json on master, not against code.",
+    "The planning branch (base 7ab3d25) predates the WI-0142 merge (a63889d); WI-0142 claims (classifyDependency, the interim next finding, the WI-0142 next and SKILL tests) were verified against master, not against the planning worktree.",
+    "Whether a PATH-wrapper or other recorder for FIX-GIT-PROCESS-LOG captures every git process the CLI and script start was not tried; both resolve `git` through PATH (execFile/execFileSync), so it appears feasible."
+  ]
+}
