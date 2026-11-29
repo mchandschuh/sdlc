@@ -520,6 +520,216 @@ describe('unified Git hook dispatcher', () => {
   });
 });
 
+// WI-0146: the primary-branch pre-push release check in consumer repositories. Each test builds a temporary
+// repository on main with a copy of the dispatcher, as 'rejects a primary push when package.json is ahead of
+// calculated impact' does, and runs the pre-push handler with ref-update lines on stdin. The handler reads
+// package.json at the tip from the checkout, so every run happens with the pushed tip checked out.
+const PRE_PUSH_ZERO_SHA = '0'.repeat(40);
+const COMPLETED_MINOR_WORK_ITEM = JSON.stringify({ status: 'complete', versionSuggestion: { impact: 'minor' } });
+
+function consumerPackageJson(version: string): string {
+  return `${JSON.stringify({ name: 'consumer', version })}\n`;
+}
+
+/** A temporary repository on main whose base commit holds the dispatcher and, unless null, package.json. */
+async function createPrePushRepository(packageJson: string | null): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-consumer-pre-push-'));
+  temporaryDirectories.push(root);
+  await mkdir(join(root, 'scripts'), { recursive: true });
+  await writeFile(join(root, 'scripts/git_hooks.mjs'), await readFile(dispatcherSource));
+  await git(root, ['init', '--quiet']);
+  await git(root, ['checkout', '--quiet', '-b', 'main']);
+  await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
+  await git(root, ['config', 'user.name', 'sdlc tests']);
+  const paths = ['scripts/git_hooks.mjs'];
+  if (packageJson !== null) {
+    await writeFile(join(root, 'package.json'), packageJson);
+    paths.push('package.json');
+  }
+  await git(root, ['add', '--', ...paths]);
+  await git(root, ['commit', '--quiet', '-m', 'base']);
+  return root;
+}
+
+/** Write and commit the given files; returns the new commit. */
+async function commitFiles(root: string, files: Readonly<Record<string, string>>, message: string): Promise<string> {
+  for (const [relativePath, content] of Object.entries(files)) {
+    await mkdir(join(root, relativePath, '..'), { recursive: true });
+    await writeFile(join(root, relativePath), content);
+  }
+  await git(root, ['add', '--', ...Object.keys(files)]);
+  await git(root, ['commit', '--quiet', '-m', message]);
+  return git(root, ['rev-parse', 'HEAD']);
+}
+
+async function runPrePush(root: string, lines: readonly string[]): Promise<{ code: number | null; output: string }> {
+  return runDispatcher(root, 'pre-push', ['origin'], `${lines.join('\n')}\n`);
+}
+
+function mainUpdate(head: string, base: string): string {
+  return `refs/heads/main ${head} refs/heads/main ${base}`;
+}
+
+function outputLines(output: string): string[] {
+  return output.split('\n').filter((line) => line.trim().length > 0);
+}
+
+function expectNoStackTrace(output: string): void {
+  expect(output).not.toMatch(STACK_FRAME);
+  expect(output).not.toContain('ENOENT');
+  expect(output).not.toContain('SyntaxError');
+}
+
+/** package.json bytes, every tag with the object it names, and HEAD. */
+async function releaseState(root: string): Promise<{ packageJson: string | null; tags: string; head: string }> {
+  return {
+    packageJson: await readFile(join(root, 'package.json'), 'utf8').catch(() => null),
+    tags: await git(root, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/tags']),
+    head: await git(root, ['rev-parse', 'HEAD']),
+  };
+}
+
+/**
+ * The two pushes of TC-LIGHTWEIGHT-TAGS and TC-NO-TAGS from a base commit whose package.json is 0.3.1 and that no
+ * annotated SemVer tag reaches: a minor completion that leaves package.json at 0.3.1 must require 0.4.0, and the
+ * release 0.4.0 with its annotated tag at the tip must pass. Neither run may change package.json, a tag, or HEAD.
+ */
+async function expectPackageJsonBaseline(root: string, base: string): Promise<void> {
+  const completed = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+  const beforeMismatch = await releaseState(root);
+  const mismatch = await runPrePush(root, [mainUpdate(completed, base)]);
+  expect(await releaseState(root)).toEqual(beforeMismatch);
+  expect(mismatch.code, mismatch.output).toBe(1);
+  expect(outputLines(mismatch.output)).toHaveLength(1);
+  expect(mismatch.output).toContain('require 0.4.0');
+  expect(mismatch.output).not.toContain('0.1.0');
+  expectNoStackTrace(mismatch.output);
+
+  const release = await commitFiles(root, { 'package.json': consumerPackageJson('0.4.0') }, 'release 0.4.0');
+  await git(root, ['tag', '--annotate', '0.4.0', '-m', 'Release 0.4.0']);
+  const tagObject = await git(root, ['rev-parse', 'refs/tags/0.4.0']);
+  const beforeRelease = await releaseState(root);
+  const accepted = await runPrePush(root, [mainUpdate(release, base), `refs/tags/0.4.0 ${tagObject} refs/tags/0.4.0 ${PRE_PUSH_ZERO_SHA}`]);
+  expect(await releaseState(root)).toEqual(beforeRelease);
+  expect(accepted.code, accepted.output).toBe(0);
+  expectNoStackTrace(accepted.output);
+}
+
+describe('pre-push release check in consumer repositories', { timeout: 30_000 }, () => {
+  // SDLC-TEST-CASE: WI-0146-10000000_TC-NO-PACKAGE-JSON
+  it('WI-0146-10000000_TC-NO-PACKAGE-JSON skips the release version check in one line without package.json', async () => {
+    const root = await createPrePushRepository(null);
+    const base = await git(root, ['rev-parse', 'HEAD']);
+    const head = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+
+    const skipped = await runPrePush(root, [mainUpdate(head, base)]);
+    expect(skipped.code, skipped.output).toBe(0);
+    const lines = outputLines(skipped.output);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('package.json');
+    expect(lines[0]).toContain('skipped');
+    expectNoStackTrace(skipped.output);
+
+    const deletion = await runPrePush(root, [mainUpdate(head, base), `(delete) ${PRE_PUSH_ZERO_SHA} refs/tags/0.1.0 ${head}`]);
+    expect(deletion.code, deletion.output).toBe(1);
+    expect(deletion.output).toContain('Deleting a primary-branch SemVer release tag is not allowed.');
+    expectNoStackTrace(deletion.output);
+  });
+
+  // SDLC-TEST-CASE: WI-0146-10000000_TC-LIGHTWEIGHT-TAGS
+  it('WI-0146-10000000_TC-LIGHTWEIGHT-TAGS takes the baseline from package.json in the base commit when the SemVer tags are lightweight', async () => {
+    const root = await createPrePushRepository(consumerPackageJson('0.3.0'));
+    await git(root, ['update-ref', 'refs/tags/0.3.0', 'HEAD']);
+    const base = await commitFiles(root, { 'package.json': consumerPackageJson('0.3.1') }, 'release 0.3.1');
+    await git(root, ['update-ref', 'refs/tags/0.3.1', 'HEAD']);
+    expect(await git(root, ['cat-file', '-t', 'refs/tags/0.3.0'])).toBe('commit');
+    expect(await git(root, ['cat-file', '-t', 'refs/tags/0.3.1'])).toBe('commit');
+
+    await expectPackageJsonBaseline(root, base);
+  });
+
+  // SDLC-TEST-CASE: WI-0146-10000000_TC-NO-TAGS
+  it('WI-0146-10000000_TC-NO-TAGS takes the baseline from package.json in the base commit when there is no tag', async () => {
+    const root = await createPrePushRepository(consumerPackageJson('0.3.1'));
+    const base = await git(root, ['rev-parse', 'HEAD']);
+    expect(await git(root, ['tag', '--list'])).toBe('');
+
+    await expectPackageJsonBaseline(root, base);
+  });
+
+  // SDLC-TEST-CASE: WI-0146-10000000_TC-UNPARSABLE-PACKAGE-JSON
+  it('WI-0146-10000000_TC-UNPARSABLE-PACKAGE-JSON refuses an unparsable package.json in one line, never a stack trace', async () => {
+    const root = await createPrePushRepository('{ "name": "consumer", "version": \n');
+    const base = await git(root, ['rev-parse', 'HEAD']);
+    const released = await commitFiles(root, {
+      '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM,
+      'package.json': consumerPackageJson('0.2.0'),
+    }, 'complete work item with package.json 0.2.0');
+
+    const fallback = await runPrePush(root, [mainUpdate(released, base)]);
+    expect(fallback.code, fallback.output).toBe(1);
+    expect(outputLines(fallback.output)).toHaveLength(1);
+    expect(fallback.output).toContain('require 0.1.0');
+    expectNoStackTrace(fallback.output);
+
+    const broken = await commitFiles(root, { 'package.json': 'version: 0.2.0\n' }, 'break package.json');
+    const unparsable = await runPrePush(root, [mainUpdate(broken, base)]);
+    expect(unparsable.code, unparsable.output).toBe(1);
+    const lines = outputLines(unparsable.output);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('package.json');
+    expectNoStackTrace(unparsable.output);
+  });
+
+  // SDLC-TEST-CASE: WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT
+  it('WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT skips the primary-branch release checks with sdlc.releasePolicy false and leaves other branches alone', async () => {
+    const root = await createPrePushRepository(consumerPackageJson('0.9.0'));
+    await git(root, ['tag', '--annotate', '0.7.0', '-m', 'Release 0.7.0']);
+    const base = await git(root, ['rev-parse', 'HEAD']);
+    const head = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+    const deleteTag = `(delete) ${PRE_PUSH_ZERO_SHA} refs/tags/0.7.0 ${await git(root, ['rev-parse', 'refs/tags/0.7.0'])}`;
+
+    const enforced = await runPrePush(root, [mainUpdate(head, base)]);
+    expect(enforced.code, enforced.output).toBe(1);
+    expect(enforced.output).toContain('Primary release version mismatch: completed work items require 0.8.0, but package.json contains 0.9.0.');
+
+    await git(root, ['config', '--local', 'sdlc.releasePolicy', 'false']);
+    for (const lines of [[mainUpdate(head, base)], [mainUpdate(head, base), deleteTag]]) {
+      const optedOut = await runPrePush(root, lines);
+      expect(optedOut.code, optedOut.output).toBe(0);
+      const printed = outputLines(optedOut.output);
+      expect(printed).toHaveLength(1);
+      expect(printed[0]).toContain('sdlc.releasePolicy');
+    }
+
+    await git(root, ['checkout', '--quiet', '-b', 'feature']);
+    await git(root, ['tag', '--annotate', '0.8.0', '-m', 'Release 0.8.0']);
+    const tagObject = await git(root, ['rev-parse', 'refs/tags/0.8.0']);
+    const nonPrimary = await runPrePush(root, [
+      `refs/heads/feature ${head} refs/heads/feature ${PRE_PUSH_ZERO_SHA}`,
+      `refs/tags/0.8.0 ${tagObject} refs/tags/0.8.0 ${PRE_PUSH_ZERO_SHA}`,
+    ]);
+    expect(nonPrimary.code, nonPrimary.output).toBe(1);
+    expect(nonPrimary.output).toContain('Release tags are only allowed on the primary branch; current branch is feature.');
+  });
+
+  // SDLC-TEST-CASE: WI-0146-10000000_TC-ANNOTATED-TAG-PRECEDENCE
+  it('WI-0146-10000000_TC-ANNOTATED-TAG-PRECEDENCE keeps an annotated tag reachable from the base ahead of package.json', async () => {
+    const root = await createPrePushRepository(consumerPackageJson('0.9.0'));
+    await git(root, ['tag', '--annotate', '0.7.0', '-m', 'Release 0.7.0']);
+    const base = await git(root, ['rev-parse', 'HEAD']);
+    const head = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+
+    const result = await runPrePush(root, [mainUpdate(head, base)]);
+    expect(result.code, result.output).toBe(1);
+    const lines = outputLines(result.output);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('require 0.8.0');
+    expect(lines[0]).toContain('package.json contains 0.9.0');
+    expectNoStackTrace(result.output);
+  });
+});
+
 /** Run `git commit` through the installed hooks and capture its exit code and combined output. */
 async function tryCommit(root: string, env: NodeJS.ProcessEnv = {}, message = 'test commit'): Promise<{ code: number | null; output: string }> {
   return runProcess('git', ['-C', root, 'commit', '-m', message], { cwd: root, env });
