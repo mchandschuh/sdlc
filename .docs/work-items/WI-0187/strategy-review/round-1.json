@@ -1,0 +1,54 @@
+{
+  "workItemId": "WI-0187",
+  "round": 1,
+  "commit": "7187ab5b1aec77e5208f1997d0f4ae113d54067b",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0187-10000000_TC-BRANCH-SCHEMA-ACCEPTED",
+      "problem": "The master half of the case requires the output to contain the removed property in a validation finding and \"Work-item validation failed for\". If the implementer picks a property of a task schema and the record is an existing task record of the started work item, preCommit in scripts/git_hooks.mjs (lines 111-133) refuses the master commit with \"Task processing for <ID> is staged on <branch>, but must be committed on <context branch>\" before any `work-item validate` run, so the pass criteria cannot be met. The WI-0061 test (tests/git-hooks.test.ts line 458) shows this refusal. The case's limitation leaves the record to the implementer, and implementation step 6 only says this about branch commits.",
+      "fix": "Add to the case's limitations: the record whose property is removed is the work item's work-item.json (with the property taken from the work-item schema version that record declares; the WI-0032 fixture uses work-item/v3), or a task record that the commit adds, because preCommit refuses a modified task record off the context branch before validation runs."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-REAL-CLI-WORKTREE",
+      "problem": "The fixture combines createRealCliRepository (tests/git-hooks.test.ts line 787, `git init --initial-branch=master`) with the WI-0061 work-item start pattern, which uses tests/fixtures/work-items/WI-0032 whose context.mergeTarget.branch is `main` (the WI-0061 test runs on a `main` branch). WI-0187_REQ_001_AC_001 and the case say \"on master\". `work-item start` must run on the merge target, so the case as worded needs the copied fixture's mergeTarget changed; the plan does not say so.",
+      "fix": "In FIX-REAL-CLI-WORKTREE's setup, state that the copied work item's context.mergeTarget.branch is set to master in the temporary copy, as the WI-0061 test already rewrites status and context.branch.created there (or that the primary branch is main and \"master\" in the criteria means the merge target)."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0187-10000000_TC-CONSUMER-OWN-SCHEMAS",
+      "problem": "The commit helpers spread process.env into the child environment: tryCommit and runProcess in tests/git-hooks.test.ts (lines 69-71, 740-742) and commit/runProcess in tests/foreign-repository-hooks.test.ts. A caller's SDLC_CONFIG or HOME would reach the hook and the CLI it spawns, so the consumer case's \"SDLC_CONFIG unset\" assertion and the master half of TC-BRANCH-SCHEMA-ACCEPTED would depend on the test runner's environment. INV-001 forbids that but no step says how.",
+      "fix": "In implementation step 6, state that the commits of the three new tests run with HOME set to the fixture's temporary home and with SDLC_CONFIG removed from the child environment (a copy of process.env with the key deleted)."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0187_REQ_003",
+      "problem": "Every executable case stages one work item, so an implementation that prints the notice inside the per-work-item validation loop passes all tests while printing several lines for a commit with two staged work items. WI-0187_REQ_003_AC_001 itself is still proven as written.",
+      "fix": "Add to review criterion CRIT-003 that the notice is printed once, before and outside the per-work-item `work-item validate` loop; no new test case is needed."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": "pass",
+    "6": ["SR-1"],
+    "7": "pass",
+    "8": ["SR-3"]
+  },
+  "unverified": [
+    "The SDLC_CONFIG directory-layer mechanism and its effect on WI-0109 were not re-run; the planning commit's Evidence section was accepted, and src/core/configuration.ts (commandContext selects config.schemaRegistryRoot, which holds schemas/) is consistent with it.",
+    "Whether the work-item/v3 schema has a required property that no CLI code checks apart from the schema was not established; SR-1 assumes the implementer can find one."
+  ]
+}
