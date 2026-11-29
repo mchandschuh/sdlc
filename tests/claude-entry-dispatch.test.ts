@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { cp, symlink } from 'node:fs/promises';
 
 const execFileAsync = promisify(execFile);
 const scripts = resolve(import.meta.dirname, '..', '.claude', 'scripts');
@@ -2224,4 +2225,256 @@ describe('sdlc-orchestrator-state usage', () => {
       expect(Object.keys(record.inputTokens).sort()).toEqual(['cacheCreation', 'cacheRead', 'uncached']);
     }
   }, USAGE_TIMEOUT);
+});
+
+// WI-0147: the steward state of a consumer repository lives in its Git common directory; the sdlc
+// repository's own state stays in its committed .docs/process-reviews/state.json. Every script case runs a
+// copy of the scripts under test from a disposable sdlc checkout, so a failing run can never write the
+// real .docs/process-reviews/state.json of this checkout.
+
+const WI0147_TIMEOUT = 60_000;
+const STEWARD_STATE = '.docs/process-reviews/state.json';
+
+interface StewardReport {
+  readonly steward: { readonly every: number; readonly baseline: boolean; readonly completed: number; readonly completedSinceReview: readonly string[]; readonly due: boolean };
+  readonly attention: ReadonlyArray<Record<string, unknown>>;
+}
+
+interface StewardPreview {
+  classifyRepository(root: string): StewardReport;
+}
+
+/**
+ * A disposable sdlc checkout, `<base>/sdlc`: a Git repository with a committed copy of this checkout's
+ * .claude/scripts, plus `files` committed with it. `<base>/node_modules` links this checkout's
+ * node_modules, outside the disposable checkout, so the copied scripts resolve their packages.
+ */
+async function disposableSdlc(files: Record<string, string> = {}): Promise<string> {
+  const base = await mkdtemp(join(tmpdir(), 'sdlc-steward-sdlc-'));
+  temporaryDirectories.push(base);
+  const sdlc = join(base, 'sdlc');
+  await mkdir(sdlc);
+  await git(sdlc, ['init', '--quiet', '--initial-branch=master']);
+  await cp(scripts, join(sdlc, '.claude', 'scripts'), { recursive: true });
+  await symlink(resolve(import.meta.dirname, '..', 'node_modules'), join(base, 'node_modules'), 'dir');
+  for (const [path, content] of Object.entries(files)) await write(sdlc, path, content);
+  await commitAll(sdlc, 'disposable sdlc checkout');
+  return sdlc;
+}
+
+/** A consumer repository on master: WI-0001 to WI-0003 complete, WI-0004 planned. */
+async function consumerRepository(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-steward-consumer-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  for (const id of ['WI-0001', 'WI-0002', 'WI-0003']) await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'complete'));
+  await write(root, `${ITEMS}/WI-0004/work-item.json`, workItem('WI-0004', 'planned'));
+  await commitAll(root, 'consumer work items');
+  return root;
+}
+
+/** The status (with untracked and ignored files) and the index of a checkout. */
+async function checkoutSnapshot(root: string): Promise<{ readonly status: string; readonly index: string }> {
+  return {
+    status: await git(root, ['status', '--porcelain', '--untracked-files=all', '--ignored']),
+    index: await git(root, ['ls-files', '--stage']),
+  };
+}
+
+/** Runs the state script of the disposable sdlc checkout `sdlc` for `repository`. */
+async function sdlcState(sdlc: string, repository: string, args: readonly string[]): Promise<StateResult> {
+  try {
+    const { stdout, stderr } = await execFileAsync('node', [join(sdlc, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), ...args, '--repository', repository], { encoding: 'utf8', env: gitEnvironment });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string; stderr?: string };
+    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+}
+
+async function sdlcPreview(sdlc: string): Promise<StewardPreview> {
+  return import(pathToFileURL(join(sdlc, '.claude', 'scripts', 'sdlc-dispatch-preview.mjs')).href) as Promise<StewardPreview>;
+}
+
+async function consumerStewardFile(root: string): Promise<string> {
+  return join(await realpath(root), '.git', 'sdlc-orchestrator', 'steward.json');
+}
+
+/** Every key and string value of a JSON value. */
+function jsonStrings(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(jsonStrings);
+  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([key, entry]) => [key, ...jsonStrings(entry)]);
+  return [];
+}
+
+/** Asserts that a steward state file holds no path: no key or string value starting with `/`, and no fixture root. */
+async function expectNoPath(text: string, roots: readonly string[]): Promise<void> {
+  const strings = jsonStrings(JSON.parse(text));
+  expect(strings.filter((entry) => entry.startsWith('/')), 'absolute paths').toEqual([]);
+  for (const root of roots) {
+    expect(text, 'fixture root').not.toContain(root);
+    expect(text, 'fixture root (real path)').not.toContain(await realpath(root));
+  }
+}
+
+describe('WI-0147 steward state per repository', () => {
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-CONSUMER-BASELINE
+  it('WI-0147-10000000_TC-CONSUMER-BASELINE records a consumer\'s steward baseline in its Git common directory and leaves the sdlc checkout unchanged', async () => {
+    const sdlc = await disposableSdlc();
+    const consumer = await consumerRepository();
+    const sdlcBefore = await checkoutSnapshot(sdlc);
+    const consumerBefore = await git(consumer, ['status', '--porcelain', '--untracked-files=all']);
+
+    const result = await sdlcState(sdlc, consumer, ['steward-baseline']);
+    expect(result.status, result.stderr).toBe(0);
+    const file = await consumerStewardFile(consumer);
+    expect(JSON.parse(result.stdout)).toMatchObject({ created: true, file });
+    const text = await readFile(file, 'utf8');
+    expect((JSON.parse(text) as { covered: unknown }).covered).toEqual(['WI-0001', 'WI-0002', 'WI-0003']);
+    await expectNoPath(text, [consumer, sdlc]);
+
+    expect(await git(consumer, ['status', '--porcelain', '--untracked-files=all']), 'consumer status').toBe(consumerBefore);
+    expect(await checkoutSnapshot(sdlc), 'sdlc checkout status and index').toEqual(sdlcBefore);
+  }, WI0147_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-CONSUMER-BASELINE-KEPT
+  it('WI-0147-10000000_TC-CONSUMER-BASELINE-KEPT keeps an existing consumer steward baseline when steward-baseline runs again', async () => {
+    const sdlc = await disposableSdlc();
+    const consumer = await consumerRepository();
+    expect((await sdlcState(sdlc, consumer, ['steward-baseline'])).status).toBe(0);
+    const file = await consumerStewardFile(consumer);
+    const first = await readFile(file, 'utf8');
+
+    await write(consumer, `${ITEMS}/WI-0004/work-item.json`, workItem('WI-0004', 'complete'));
+    await commitAll(consumer, 'WI-0004 complete');
+    const sdlcBefore = await checkoutSnapshot(sdlc);
+    const result = await sdlcState(sdlc, consumer, ['steward-baseline']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ created: false });
+    expect(await readFile(file, 'utf8'), 'steward state byte-identical').toBe(first);
+    expect(await checkoutSnapshot(sdlc), 'sdlc checkout status and index').toEqual(sdlcBefore);
+  }, WI0147_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-CONSUMER-DISPATCH
+  it('WI-0147-10000000_TC-CONSUMER-DISPATCH decides from the consumer\'s steward state whether the steward is due', async () => {
+    const sdlc = await disposableSdlc();
+    const consumer = await consumerRepository();
+    // A known stewardEvery n = 2 for the consumer; completed work items are WI-0001 to WI-0003.
+    await write(consumer, '.git/sdlc-orchestrator/config.json', `${JSON.stringify({ stewardEvery: 2 }, null, 2)}\n`);
+    const { classifyRepository } = await sdlcPreview(sdlc);
+
+    const missing = classifyRepository(consumer);
+    expect(missing.steward).toMatchObject({ every: 2, baseline: false, due: false });
+    expect(missing.attention.map((entry) => entry.kind)).toContain('steward-baseline-missing');
+
+    await write(consumer, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ covered: ['WI-0001', 'WI-0002'] }, null, 2)}\n`);
+    const below = classifyRepository(consumer);
+    expect(below.steward).toMatchObject({ every: 2, baseline: true, completed: 3, completedSinceReview: ['WI-0003'], due: false });
+    expect(below.attention.map((entry) => entry.kind)).not.toContain('steward-baseline-missing');
+
+    await write(consumer, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ covered: ['WI-0001'] }, null, 2)}\n`);
+    const due = classifyRepository(consumer);
+    expect(due.steward).toMatchObject({ every: 2, baseline: true, completed: 3, completedSinceReview: ['WI-0002', 'WI-0003'], due: true });
+  }, WI0147_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER
+  it('WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER records the work items a review covered in the consumer\'s steward state', async () => {
+    const sdlc = await disposableSdlc();
+    const consumer = await consumerRepository();
+    const file = await consumerStewardFile(consumer);
+    await write(consumer, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ covered: ['WI-0001', 'WI-0002'] }, null, 2)}\n`);
+    const sdlcBefore = await checkoutSnapshot(sdlc);
+
+    const result = await sdlcState(sdlc, consumer, ['steward-reviewed', '--work-item', 'WI-0003', '--work-item', 'WI-0001']);
+    expect(result.status, result.stderr).toBe(0);
+    const text = await readFile(file, 'utf8');
+    const covered = (JSON.parse(text) as { covered: string[] }).covered;
+    expect([...covered].sort()).toEqual(['WI-0001', 'WI-0002', 'WI-0003']);
+    expect(new Set(covered).size, 'each work item once').toBe(covered.length);
+    await expectNoPath(text, [consumer, sdlc]);
+    expect(await checkoutSnapshot(sdlc), 'sdlc checkout status and index').toEqual(sdlcBefore);
+  }, WI0147_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED
+  it('WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED refuses steward-reviewed without a work item or with a malformed identifier, and changes nothing', async () => {
+    const sdlc = await disposableSdlc();
+    const consumer = await consumerRepository();
+    const file = await consumerStewardFile(consumer);
+    await write(consumer, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ covered: ['WI-0001'] }, null, 2)}\n`);
+    const before = await readFile(file, 'utf8');
+    const sdlcBefore = await checkoutSnapshot(sdlc);
+
+    const missing = await sdlcState(sdlc, consumer, ['steward-reviewed']);
+    expect(missing.status, 'without --work-item').toBe(1);
+    expect(missing.stderr).toContain('sdlc-orchestrator-state:');
+    const malformed = await sdlcState(sdlc, consumer, ['steward-reviewed', '--work-item', 'WI-0002', '--work-item', 'not-a-work-item']);
+    expect(malformed.status, 'with a malformed identifier').toBe(1);
+    expect(malformed.stderr).toContain('not-a-work-item');
+    expect(await readFile(file, 'utf8'), 'steward state byte-identical').toBe(before);
+    expect(await checkoutSnapshot(sdlc), 'sdlc checkout status and index').toEqual(sdlcBefore);
+
+    const accepted = await sdlcState(sdlc, consumer, ['steward-reviewed', '--work-item', 'WI-0002']);
+    expect(accepted.status, accepted.stderr).toBe(0);
+  }, WI0147_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE
+  it('WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE refuses steward-reviewed without steward state, and both steward commands on a state file without a covered list, and changes nothing', async () => {
+    const sdlc = await disposableSdlc();
+    const consumer = await consumerRepository();
+    const file = await consumerStewardFile(consumer);
+    const sdlcBefore = await checkoutSnapshot(sdlc);
+
+    const withoutState = await sdlcState(sdlc, consumer, ['steward-reviewed', '--work-item', 'WI-0001']);
+    expect(withoutState.status, 'steward-reviewed without steward state').toBe(1);
+    expect(withoutState.stderr).toContain('steward-baseline');
+    expect(await exists(file), 'no steward state created').toBe(false);
+
+    // The former shape, keyed by repository root, holds no covered list.
+    await write(consumer, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ reviewedAt: null, covered: {} }, null, 2)}\n`);
+    const unusable = await readFile(file, 'utf8');
+    const baseline = await sdlcState(sdlc, consumer, ['steward-baseline']);
+    expect(baseline.status, 'steward-baseline on a state without a covered list').toBe(1);
+    expect(baseline.stderr).toContain('sdlc-orchestrator-state:');
+    const reviewed = await sdlcState(sdlc, consumer, ['steward-reviewed', '--work-item', 'WI-0001']);
+    expect(reviewed.status, 'steward-reviewed on a state without a covered list').toBe(1);
+    expect(reviewed.stderr).toContain('sdlc-orchestrator-state:');
+    expect(await readFile(file, 'utf8'), 'unusable state byte-identical').toBe(unusable);
+    expect(await checkoutSnapshot(sdlc), 'sdlc checkout status and index').toEqual(sdlcBefore);
+  }, WI0147_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-SDLC-OWN-STATE
+  it('WI-0147-10000000_TC-SDLC-OWN-STATE keeps the sdlc repository\'s own steward state in its committed state.json, without a path', async () => {
+    const files: Record<string, string> = { [STEWARD_STATE]: `${JSON.stringify({ reviewedAt: '2026-01-01T00:00:00.000Z', covered: ['WI-0001'] }, null, 2)}\n` };
+    for (const id of ['WI-0001', 'WI-0002', 'WI-0003']) files[`${ITEMS}/${id}/work-item.json`] = workItem(id, 'complete');
+    const sdlc = await disposableSdlc(files);
+    const stateFile = join(sdlc, STEWARD_STATE);
+    const committed = await readFile(stateFile, 'utf8');
+
+    const kept = await sdlcState(sdlc, sdlc, ['steward-baseline']);
+    expect(kept.status, kept.stderr).toBe(0);
+    expect(JSON.parse(kept.stdout)).toMatchObject({ created: false });
+    expect(await readFile(stateFile, 'utf8'), 'state.json byte-identical').toBe(committed);
+
+    const { classifyRepository } = await sdlcPreview(sdlc);
+    expect(classifyRepository(sdlc).steward).toMatchObject({ baseline: true, completed: 3, completedSinceReview: ['WI-0002', 'WI-0003'] });
+
+    const reviewed = await sdlcState(sdlc, sdlc, ['steward-reviewed', '--work-item', 'WI-0002']);
+    expect(reviewed.status, reviewed.stderr).toBe(0);
+    const afterReview = await readFile(stateFile, 'utf8');
+    const state = JSON.parse(afterReview) as { reviewedAt: unknown; covered: string[] };
+    expect(state.reviewedAt).toBe('2026-01-01T00:00:00.000Z');
+    expect([...state.covered].sort()).toEqual(['WI-0001', 'WI-0002']);
+    await expectNoPath(afterReview, [sdlc]);
+
+    await rm(stateFile);
+    const created = await sdlcState(sdlc, sdlc, ['steward-baseline']);
+    expect(created.status, created.stderr).toBe(0);
+    expect(JSON.parse(created.stdout)).toMatchObject({ created: true, file: join(await realpath(sdlc), STEWARD_STATE) });
+    const createdText = await readFile(stateFile, 'utf8');
+    expect(JSON.parse(createdText)).toEqual({ reviewedAt: null, covered: ['WI-0001', 'WI-0002', 'WI-0003'] });
+    await expectNoPath(createdText, [sdlc]);
+
+    expect(await exists(join(sdlc, '.git', 'sdlc-orchestrator', 'steward.json')), 'no steward.json for the sdlc repository').toBe(false);
+  }, WI0147_TIMEOUT);
 });
