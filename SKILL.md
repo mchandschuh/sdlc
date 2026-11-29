@@ -878,6 +878,26 @@ The important active handlers are:
   primary branch it checks completed work-item impact, package version, annotated
   tag type, tag target, and tag ref updates. It does not rewrite `package.json` or
   create a tag for the agent.
+  - The release version check runs when the pushed range completes a work item
+    or changes `package.json`. The required version is the baseline raised by
+    the highest completed impact. The baseline is the highest annotated SemVer
+    tag reachable from the base of the pushed range; when there is none, it is
+    the `X.Y.Z` version of `package.json` in that base commit, and `0.0.0` when
+    that file is missing, unparsable, or has no such version. Lightweight tags
+    are never the baseline. A release still needs the annotated tag of the
+    required version at the primary branch tip, included in the push.
+  - In a repository without `package.json`, the release version check and the
+    release-tag requirement are skipped with one line saying so; a push that
+    deletes a SemVer tag is still refused. A `package.json` at the tip that
+    cannot be read or parsed refuses the push with one line naming it, never a
+    stack trace.
+  - A clone opts out with `git config --local sdlc.releasePolicy false`. The
+    setting lives in that clone's local Git configuration (`.git/config`), is
+    not committed, and must be set in each clone; only the local value is read,
+    and only `false` opts out. Every push from `main` or `master` then skips
+    every primary-branch release check, including the refusal to delete a
+    SemVer tag, and prints one line naming the setting. Other branches are
+    unchanged: SemVer release tags are still refused there.
 
 Local hooks are client-side controls, not server-side security. A hook result is
 repository-local evidence and does not prove that a hosted remote accepted,

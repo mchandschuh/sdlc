@@ -205,23 +205,63 @@ export function prePush(args = [], stdin = '') {
     }
     return 0;
   }
+  if (releasePolicyDisabled(root)) {
+    console.error('sdlc.releasePolicy is false in the local Git configuration of this clone; the primary-branch release checks are skipped.');
+    return 0;
+  }
 
   const branchUpdate = updates.find((update) => update.localRef === `refs/heads/${branch}`);
   const localSha = branchUpdate?.localSha || git(root, ['rev-parse', 'HEAD']);
   const previousSha = branchUpdate?.remoteSha || ZERO_SHA;
   const baseSha = previousSha === ZERO_SHA ? localSha : previousSha;
   const completed = changedCompletedWorkItems(root, baseSha, localSha);
-  const packageJson = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
   const packageChanged = git(root, ['diff', '--name-only', `${baseSha}..${localSha}`]).split('\n').includes('package.json');
   if (completed.length === 0 && !packageChanged) return validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
+  const packagePath = resolve(root, 'package.json');
+  if (!existsSync(packagePath)) {
+    console.error('package.json does not exist in this repository; the primary-branch release version check is skipped.');
+    return validatePrimaryTagUpdates(root, updates, remoteName, localSha, null);
+  }
+  let packageVersion;
+  try {
+    packageVersion = JSON.parse(readFileSync(packagePath, 'utf8'))?.version;
+  } catch {
+    console.error('package.json cannot be read or parsed as JSON; the primary-branch release version check cannot run. Fix package.json and push again.');
+    return 1;
+  }
   const impact = completed.reduce((highest, item) => Math.max(highest, { revision: 1, minor: 2, major: 3 }[item.impact] || 0), 0);
-  const baseline = highestAnnotatedSemverTag(root, baseSha);
-  const expected = completed.length > 0 ? nextVersion(baseline || '0.0.0', impact) : packageJson.version;
-  if (packageJson.version !== expected) {
-    console.error(`Primary release version mismatch: completed work items require ${expected}, but package.json contains ${packageJson.version}. Human intervention is required; the hook will not rewrite the version.`);
+  const expected = completed.length > 0 ? nextVersion(releaseBaseline(root, baseSha), impact) : packageVersion;
+  if (packageVersion !== expected) {
+    console.error(`Primary release version mismatch: completed work items require ${expected}, but package.json contains ${packageVersion}. Human intervention is required; the hook will not rewrite the version.`);
     return 1;
   }
   return validatePrimaryTagUpdates(root, updates, remoteName, localSha, expected);
+}
+
+/** WI-0146: `git config --local sdlc.releasePolicy false` opts a clone out of the primary-branch release checks. */
+function releasePolicyDisabled(root) {
+  const setting = spawnSync('git', ['-C', root, 'config', '--local', '--type=bool', '--get', 'sdlc.releasePolicy'], { encoding: 'utf8' });
+  return setting.status === 0 && setting.stdout.trim() === 'false';
+}
+
+/**
+ * WI-0146: the highest annotated SemVer tag reachable from the base commit; without one, the X.Y.Z version of
+ * package.json in the base commit; otherwise 0.0.0. Lightweight tags are never the baseline.
+ */
+function releaseBaseline(root, baseSha) {
+  return highestAnnotatedSemverTag(root, baseSha) || packageVersionAt(root, baseSha) || '0.0.0';
+}
+
+/** The X.Y.Z version of package.json in a commit, or null when the file is missing, unparsable, or has none. */
+function packageVersionAt(root, sha) {
+  const shown = spawnSync('git', ['-C', root, 'show', `${sha}:package.json`], { encoding: 'utf8' });
+  if (shown.status !== 0) return null;
+  try {
+    const version = JSON.parse(shown.stdout)?.version;
+    return typeof version === 'string' && SEMVER_TAG.test(version) ? version : null;
+  } catch {
+    return null;
+  }
 }
 
 export function prepareCommitMsg() { return 0; }
