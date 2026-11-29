@@ -1,0 +1,211 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0144",
+  "status": "planned",
+  "title": "Rerun the primary-branch gates on an unchanged tip when the user asks",
+  "type": "feature",
+  "objective": "Add two subcommands to the orchestrator state script .claude/scripts/sdlc-orchestrator-state.mjs, building on the `primary-gates` command and the integration hold that WI-0097 adds. `primary-gates-rerun [--primary <branch>]` runs the configured gates on the primary tip even when a result is already recorded for that tip, and records, prints and exits exactly as `primary-gates` does when it runs the gates, replacing the recorded result; `primary-gates` itself keeps reusing a result recorded for the current tip. `primary-gates-admit --work-item <ID> [--primary <branch>]` records, in the work item's orchestrator state, the user's decision that this one work item may be integrated while the failing result recorded for the current tip of that branch holds integrations; it is refused when no failing result is recorded for the current tip. The decision this work item makes for the request's open question: yes, a work item that fixes the failing gate may be integrated while the hold applies, when the user names it, and the evidence is the integrator's own gate run, unchanged: the integrator rebases the branch onto the failing primary tip, runs every configured gate there, merges only when all pass, and confirms that the merge commit's tree equals the gated branch tip, so a merge it makes leaves the primary branch passing those gates. The classification of .claude/scripts/sdlc-dispatch-preview.mjs therefore lists an admitted work item `integrate` with its ordinary integrator start entry instead of `blocked`, only while its admission names the current failing tip of its primary branch; every other held item stays `blocked` and the `primary-gates-failed` attention entry stays. The dispatcher definition .claude/agents/sdlc-claude-entry.md names both commands among the state-script commands that carry out the user's answers. No Git hook, agent guard, integrator definition or gate list changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0144-primary-gates-rerun",
+      "created": false,
+      "rationale": "Isolates the two state-script commands, the classification change, the dispatcher wording and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nFound in the round 1 review of WI-0097 (finding WI-0097-30000000_FIND-001), which adds\n`sdlc-orchestrator-state.mjs primary-gates` and holds every `integrate` work item while the result recorded\nfor the current primary tip is a failure.\n\nA recorded result is reused until the primary tip changes, as WI-0097_REQ_002 requires. A failing result\ntherefore holds every integration until a new commit reaches the primary branch, and nothing but deleting\n`<git-common-dir>/sdlc-orchestrator/primary-gates/<branch>.json` by hand runs the gates again on the same tip:\n\n- A false failure is likely. The WI-0097 implementation record (WI-0097-20000000, EXEC-005 and its\n  limitations) shows `primary-gates` with the real gate list exiting 3 in four of five runs under the\n  normal orchestrator load (load average 39 to 63), each time because `yarn test` hit 5000 ms timeouts in\n  existing tests, the timeouts WI-0104 and WI-0106 describe. Such a record holds every integration although\n  the primary branch is sound.\n- A work item whose branch fixes the failing gate is itself at stage `integrate`, so it is held too, and\n  cannot land the commit that would release the hold.\n- The dispatcher carries out the user's answers \"with the state script, and only with it\"\n  (.claude/agents/sdlc-claude-entry.md), and the state script has no command that re-runs the gates for the\n  same tip or withdraws the recorded result, so the user's answer to the `primary-gates-failed` question\n  cannot be carried out through it.\n\n## Required behavior\n\nThe user can have the gates run again on an unchanged primary tip, replacing the recorded result, through\nthe orchestrator state script, so a false failure can be cleared and the dispatcher can carry out that\nanswer. The rerun records its result exactly as `primary-gates` does today.\n\nDecide in planning whether a work item that fixes the failing gate may be integrated while the hold\napplies, and if so on what evidence; the hold must still never authorize merging a work item whose own\ngates fail.\n\n## Scope limits\n\nThe reuse rule of WI-0097 stays the default. No Git hook runs the command. Tests use temporary\nrepositories, never the repository's own `.docs` data or its live orchestrator state.\n",
+    "sha256": "82bb85f3fddaf7b00a555636dad3c0d248b67bdf89cd0f154e43caa884a15d49"
+  },
+  "dependsOn": [
+    "WI-0097"
+  ],
+  "priority": "medium",
+  "scope": [
+    {
+      "name": "rerun-command",
+      "description": "Add `primary-gates-rerun [--primary <branch>]` to .claude/scripts/sdlc-orchestrator-state.mjs. It does what `primary-gates` does when no result is recorded for the current tip: it runs every configured gate in a clean checkout of the primary tip, records the result in the same file and shape, logs the same event, prints the result, and exits 0 or 3, or exits 1 and records nothing when the gates cannot be run. Unlike `primary-gates`, it runs the gates even when the recorded result names the current tip, and its record replaces that result. `primary-gates` keeps its reuse rule. A separate subcommand, because the script's option parser gives every option a value and has no bare flags.",
+      "reason": "Request, \"Required behavior\": \"The user can have the gates run again on an unchanged primary tip, replacing the recorded result, through the orchestrator state script\" and \"The rerun records its result exactly as `primary-gates` does today.\" Scope limits: \"The reuse rule of WI-0097 stays the default.\""
+    },
+    {
+      "name": "admit-command",
+      "description": "Add `primary-gates-admit --work-item <ID> [--primary <branch>]`. When the result recorded for the branch (default: the classification's primary branch) names its current tip and failed, it records in the work item's orchestrator state the branch and that commit as the user's admission and prints it; otherwise it exits 1 and writes nothing. It changes no file, ref, record or other work item.",
+      "reason": "Request, \"Required behavior\": \"Decide in planning whether a work item that fixes the failing gate may be integrated while the hold applies, and if so on what evidence\". Decision: yes, when the user names it; the evidence is the integrator's unchanged gate run on the rebased branch."
+    },
+    {
+      "name": "classification-admission",
+      "description": "In the WI-0097 hold of `classifyRepository` (.claude/scripts/sdlc-dispatch-preview.mjs), an item that would be `integrate` and whose admission names its primary branch and that branch's current, failing recorded tip keeps stage `integrate`, so it is counted and started as any `integrate` item with the same start entry; every other `integrate` item of that branch is still `blocked`, and the one `primary-gates-failed` attention entry is still reported. An admission for another commit or branch, or on an item that would not be `integrate`, changes nothing.",
+      "reason": "Request: \"the hold must still never authorize merging a work item whose own gates fail.\" The admission only lets the ordinary integrator, whose gates decide the merge, attempt one named item."
+    },
+    {
+      "name": "dispatcher-answers",
+      "description": "Add to the list under \"Carry out the user's answer with the state script, and only with it\" in .claude/agents/sdlc-claude-entry.md the answers to a `primary-gates-failed` question: `primary-gates-rerun --primary <branch>` to run the gates again on the same tip, and `primary-gates-admit --work-item <ID> --primary <branch>` to let the work item the user names, which fixes the failing gate, be integrated.",
+      "reason": "Request, \"Observed need\": the dispatcher carries out answers \"with the state script, and only with it\"; \"Required behavior\": \"so a false failure can be cleared and the dispatcher can carry out that answer.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts with a describe block that reuses the gate fixture WI-0097 adds there (its `gatesFixture()` and the fixture's own gate list), and tests/agent-definitions.test.ts with one marked test of the dispatcher's answer list, using its loadAgents and definitionSection helpers.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-hook-guard-or-gate-list-change",
+      "description": "No Git hook runs either command, the agent guard does not restrict who runs them, and the gate list and the rest of the orchestrator configuration stay as configured.",
+      "reason": "Request, \"Scope limits\": \"No Git hook runs the command.\" A guard restriction like WI-0131's is not requested.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "integrator-gates-unchanged",
+      "description": "The integrator definition, its gates and its merge rule stay as they are: an admitted work item is merged only when every gate the integrator runs passes on its rebased branch. Neither a rerun nor an admission authorizes a merge, skips a gate, or changes any stage other than `integrate` and `blocked` of the held items.",
+      "reason": "Request: \"the hold must still never authorize merging a work item whose own gates fail.\" The integrator's gate run is the evidence this decision relies on, so it must not change.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-integrator.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "presentation-and-dispatch-command",
+      "description": "Do not change sdlc-status.mjs, the dispatch watcher, or how the `primary-gates-failed` entry is presented or described in the dispatcher's question list (WI-0145), and do not change `sdlc work-item dispatch`, src/ or schemas/, which carry no primary-branch hold.",
+      "reason": "Not requested; WI-0145 owns the presentation of the attention entry, and WI-0097 left `sdlc work-item dispatch` without the hold.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs",
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0144_REQ_001",
+        "name": "rerun-replaces-result",
+        "description": "A state-script command must run the configured gates again on an unchanged primary tip and replace the recorded result, recording, printing and exiting exactly as `primary-gates` does when it runs the gates.",
+        "reason": "Request: \"The user can have the gates run again on an unchanged primary tip, replacing the recorded result, through the orchestrator state script, so a false failure can be cleared\" and \"The rerun records its result exactly as `primary-gates` does today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0144_REQ_001_AC_001",
+            "description": "With a failing result recorded for the current primary tip and the gates now passing, `primary-gates-rerun` runs every configured gate once, exits 0, and replaces the record with one for the same commit with `passed` true, in the file, shape and event `primary-gates` writes; afterwards `primary-gates-show` reports it as current and the classification holds no item and reports no `primary-gates-failed` entry."
+          },
+          {
+            "id": "WI-0144_REQ_001_AC_002",
+            "description": "With a failing result recorded for the current primary tip and a gate still failing, `primary-gates-rerun` runs every configured gate again, exits 3, and replaces the record with the new failing result for the same commit."
+          },
+          {
+            "id": "WI-0144_REQ_001_AC_003",
+            "description": "When the gates cannot be run, `primary-gates-rerun` exits 1, runs no gate, and leaves the recorded result byte for byte as it was, so the hold it causes stays."
+          }
+        ]
+      },
+      {
+        "id": "WI-0144_REQ_002",
+        "name": "reuse-stays-default",
+        "description": "Without the rerun command, a result recorded for the current primary tip must still be reused.",
+        "reason": "Request, \"Scope limits\": \"The reuse rule of WI-0097 stays the default.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0144_REQ_002_AC_001",
+            "description": "With a failing result recorded for the current primary tip, `primary-gates` runs no gate, prints the recorded result, and exits 3, as WI-0097 specifies."
+          }
+        ]
+      },
+      {
+        "id": "WI-0144_REQ_003",
+        "name": "dispatcher-can-carry-out",
+        "description": "The dispatcher definition must name the state-script commands that carry out the user's answers to a `primary-gates-failed` question.",
+        "reason": "Request: \"so a false failure can be cleared and the dispatcher can carry out that answer.\" Observed need: the dispatcher carries out answers \"with the state script, and only with it\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0144_REQ_003_AC_001",
+            "description": "The list under \"Carry out the user's answer with the state script, and only with it\" in .claude/agents/sdlc-claude-entry.md names `primary-gates-rerun` for running the gates again on the same primary tip and `primary-gates-admit --work-item <ID>` for letting a named work item that fixes the failing gate be integrated, each tied to a `primary-gates-failed` question, and the sentence that anything beyond the list is the user's to do remains."
+          }
+        ]
+      },
+      {
+        "id": "WI-0144_REQ_004",
+        "name": "admit-fixing-work-item",
+        "description": "While the hold applies, a work item the user names must be able to reach the integrator, only for the failing tip the user named it for, and only when a failing result is recorded for the current tip.",
+        "reason": "Request: \"Decide in planning whether a work item that fixes the failing gate may be integrated while the hold applies, and if so on what evidence\". Decision: yes, by the user's admission, with the integrator's gate run as the evidence (see the objective).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0144_REQ_004_AC_001",
+            "description": "With a failing result recorded for the current primary tip and two work items that would be `integrate`, after `primary-gates-admit` for one of them, the classification lists that one `integrate` with an `integrate` entry in `start` when the integrator is free, lists the other `blocked` with the hold reason, and still reports exactly one `primary-gates-failed` attention entry."
+          },
+          {
+            "id": "WI-0144_REQ_004_AC_002",
+            "description": "After a new primary commit whose recorded result also fails, the earlier admission no longer applies: the admitted work item is listed `blocked` again."
+          },
+          {
+            "id": "WI-0144_REQ_004_AC_003",
+            "description": "When no failing result is recorded for the current primary tip (no result, or a passing one), `primary-gates-admit` exits 1 and writes no orchestrator state."
+          }
+        ]
+      },
+      {
+        "id": "WI-0144_REQ_005",
+        "name": "admission-never-skips-gates",
+        "description": "An admission must not authorize merging a work item whose own gates fail: it only lets an item that would otherwise be `integrate` reach the ordinary integrator, whose gates are unchanged.",
+        "reason": "Request: \"the hold must still never authorize merging a work item whose own gates fail.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0144_REQ_005_AC_001",
+            "description": "The admitted work item's `start` entry is the one the classification gives it when no result is recorded: the same agent and prompt, with nothing added that tells the integrator to skip or relax a gate."
+          },
+          {
+            "id": "WI-0144_REQ_005_AC_002",
+            "description": "An admission for a work item that would not be `integrate` leaves its stage and reason as they are without the admission."
+          },
+          {
+            "id": "WI-0144_REQ_005_AC_003",
+            "description": "`git diff --name-only master...HEAD` on the context branch does not list .claude/agents/sdlc-integrator.md, so the integrator still runs every configured gate on the rebased branch and merges only when they pass."
+          }
+        ]
+      },
+      {
+        "id": "WI-0144_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: no Git hook runs either command, the existing tests pass with their assertions unchanged, and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it carries the scope limit \"No Git hook runs the command.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0144_REQ_006_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists none of scripts/git_hooks.mjs, .claude/hooks/, .claude/sdlc-orchestrator.json, src/ or schemas/; `yarn typecheck`, `yarn build`, `yarn test` (every existing test of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts with its assertions unchanged), and `node ./bin/cli.js work-item validate --work-item WI-0144 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0144/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator's interim scripts, the dispatcher definition and their tests change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
