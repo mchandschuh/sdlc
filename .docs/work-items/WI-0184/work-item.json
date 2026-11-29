@@ -1,0 +1,125 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0184",
+  "status": "planned",
+  "title": "Reconcile the pre-push skip lines with silent successful Git hooks",
+  "type": "documentation",
+  "priority": "low",
+  "objective": "Make the .cline/README.md hook summary agree with what pre-push prints. WI-0118 adds the sentence \"A hook that succeeds prints nothing, and a blocked pre-commit prints only its findings and the line saying the commit is blocked.\" to the \"Git hook installation\" section, but on the primary branch prePush in scripts/git_hooks.mjs exits 0 after printing one line in two cases WI-0146 requires: when sdlc.releasePolicy is false in the clone's local Git configuration, and when package.json does not exist and the release version check is skipped. Decision: the two lines stay, because each reports that a release check the hook would otherwise enforce did not run, which is a required finding, and WI-0146's request asked for that line. The README sentence therefore says that pre-push prints one line when it skips a release check, instead of saying that every successful hook prints nothing. scripts/git_hooks.mjs, the WI-0146 tests, and SKILL.md section 7 (whose pre-push bullet already states both lines) do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0184-pre-push-skip-lines",
+      "created": false,
+      "rationale": "Isolates the .cline/README.md hook-output sentence from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound in the WI-0118 review, round 1 (finding WI-0118-30000000_FIND-002), on branch WI-0118-quiet-git-hooks at\n7ef6549. WI-0118 makes the Git hook handlers in scripts/git_hooks.mjs silent on success, and its new\n.cline/README.md sentence says: \"A hook that succeeds prints nothing, and a blocked pre-commit prints only its\nfindings and the line saying the commit is blocked.\" That is not true for pre-push. On the primary branch,\nprePush still exits 0 after printing one line in two cases that WI-0146 added on purpose:\n\n- `sdlc.releasePolicy is false in the local Git configuration of this clone; the primary-branch release checks are skipped.`\n- `package.json does not exist in this repository; the primary-branch release version check is skipped.`\n\nWI-0146_REQ_001_AC_001 and WI-0146_REQ_004_AC_001 require exactly one such line, and WI-0146's marked tests pin\nit. WI-0118_REQ_003_AC_001 did not allow WI-0118 to change those tests, and the WI-0118 implementation result\nrecords this as a limitation. WI-0118 was planned before WI-0146 landed, so the two work items' demands were\nnever reconciled: WI-0118_REQ_001 says \"A Git hook that succeeds writes nothing\", while WI-0146 requires a\nline on these successful pushes.\n\n## Required behavior\n\nDecide whether the two pre-push lines are required findings (a release check was skipped) or noise, and make\nthe code and the guide agree:\n\n- If they stay, the .cline/README.md hook summary says that pre-push prints one line when it skips a release\n  check, instead of saying that every successful hook prints nothing.\n- If they go, prePush prints nothing on those paths, and the WI-0146 tests and the SKILL.md section 7\n  pre-push bullet change with it.\n\n## Scope limits\n\n- Only the two successful pre-push lines and the hook output statements in .cline/README.md and SKILL.md\n  section 7.\n- No change to which pushes are blocked, to exit codes, or to the block messages.\n- No change to pre-commit or post-merge output.",
+    "sha256": "ba04814d93fd30f4eab8fb2d629f6ce0851772f7a0b7330988766d8de63b675f"
+  },
+  "dependsOn": [
+    "WI-0118"
+  ],
+  "scope": [
+    {
+      "name": "readme-hook-output-statement",
+      "description": "In the \"Git hook installation\" section of .cline/README.md, change the hook-output statement WI-0118 adds so that it says a primary-branch pre-push that skips a release check (package.json does not exist, or sdlc.releasePolicy is false) succeeds and prints one line saying so, and that otherwise a hook that succeeds prints nothing; the statement about a blocked pre-commit stays.",
+      "reason": "Request, Required behavior: \"If they stay, the .cline/README.md hook summary says that pre-push prints one line when it skips a release check, instead of saying that every successful hook prints nothing.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hook-behavior-unchanged",
+      "description": "Do not change scripts/git_hooks.mjs or its tests: the two pre-push skip lines, which pushes are blocked, the exit codes, the block messages, and the pre-commit and post-merge output stay as they are.",
+      "reason": "The decision keeps the two lines, and the request's scope limits: \"No change to which pushes are blocked, to exit codes, or to the block messages.\" and \"No change to pre-commit or post-merge output.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/install.mjs",
+        "tests/git-hooks.test.ts",
+        "tests/foreign-repository-hooks.test.ts",
+        "tests/precommit-trace-enforcement.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "skill-section-7-unchanged",
+      "description": "Do not edit SKILL.md: its section 7 pre-push bullet already states that pre-push prints one line when package.json does not exist and one line when sdlc.releasePolicy is false, and WI-0118's section 7 text says only that a passing pre-commit prints nothing.",
+      "reason": "Scope limit: \"Only the two successful pre-push lines and the hook output statements in .cline/README.md and SKILL.md section 7.\" The request's \"If they stay\" branch changes only .cline/README.md.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-schemas-agents",
+      "description": "Do not change the CLI, schemas, the installer, or the agent definitions, guard, and scripts under .claude/.",
+      "reason": "The request concerns one statement of the guide.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "bin/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0184_REQ_001",
+        "name": "readme-states-pre-push-skip-line",
+        "description": "The .cline/README.md hook summary must say that pre-push prints one line when it skips a release check, instead of saying that every successful hook prints nothing.",
+        "reason": "Request, Required behavior: \"If they stay, the .cline/README.md hook summary says that pre-push prints one line when it skips a release check, instead of saying that every successful hook prints nothing.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0184_REQ_001_AC_001",
+            "description": "The \"Git hook installation\" section of .cline/README.md states that a pre-push on the primary branch that skips a release check, because package.json does not exist or because sdlc.releasePolicy is false, succeeds and prints one line saying so. No sentence of .cline/README.md states that every hook that succeeds prints nothing without naming that exception."
+          }
+        ]
+      },
+      {
+        "id": "WI-0184_REQ_002",
+        "name": "skip-lines-kept-and-guide-agrees",
+        "description": "The two pre-push lines stay as required findings: the code, its tests, and SKILL.md section 7 do not change, the guide agrees with prePush, and the gates pass.",
+        "reason": "Request, Required behavior: \"Decide whether the two pre-push lines are required findings (a release check was skipped) or noise, and make the code and the guide agree\"; Scope limits: \"No change to which pushes are blocked, to exit codes, or to the block messages.\" and \"No change to pre-commit or post-merge output.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0184_REQ_002_AC_001",
+            "description": "After the change, the statement of REQ_001_AC_001 and the pre-push bullet of SKILL.md section 7 each describe the two lines that prePush in scripts/git_hooks.mjs prints before it returns 0 on the primary branch: one when sdlc.releasePolicy is false and one when package.json does not exist; neither file says that a successful pre-push prints nothing."
+          },
+          {
+            "id": "WI-0184_REQ_002_AC_002",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only .cline/README.md and paths under .docs/work-items/WI-0184/, and the .cline/README.md diff lies within its \"Git hook installation\" section; `yarn typecheck`, `yarn build`, `yarn test` (which runs the WI-0146 tests that pin exactly one line for each skip), and `node ./bin/cli.js work-item validate --work-item WI-0184 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0184/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Corrects one sentence of the repository guide; no hook behavior, command, schema, or output changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
