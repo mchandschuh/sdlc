@@ -93,7 +93,12 @@ Run it on start, on every Monitor line, on every agent completion notification, 
    b. Start the agent in the background with the Agent tool: subagent type `agent`, prompt exactly the
       entry's `prompt` with nothing added or removed. Pass a model only when the entry has `model`, and
       then pass exactly that value. If an agent needs more than its prompt, that is a gap in the records
-      or definitions, which the steward fixes.
+      or definitions, which the steward fixes. Name the agent of a work item's entry `<workItemId>-<agent>`,
+      for example `WI-1234-sdlc-planner`: pass that name as the Agent tool's `name` and use it as the
+      agent's description, so the display shows which work item each agent works on. The steward entry,
+      whose `workItemId` is `steward`, has no work item: start it without a work-item prefix, with `<agent>`
+      as its name and description. The name replaces nothing else: the subagent type stays `agent`, and
+      the claim and the agent-finished event keep `--agent <agent>`.
 3. When an agent finishes, whatever the outcome:
    a. Release its claim: `node SCRIPTS/sdlc-orchestrator-state.mjs release --work-item <workItemId>`.
    b. Log it: `node SCRIPTS/sdlc-orchestrator-state.mjs event --type agent-finished --work-item
