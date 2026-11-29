@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
@@ -1808,3 +1809,419 @@ const WI0091_EXPECTED: Record<string, unknown> = {
   },
   "state-records/outside-git": "sdlc-orchestrator-state: not inside a Git repository: <outside>\n"
 };
+
+/** One model turn of a fixture transcript: its message id and usage, written as one entry per content block. */
+interface FixtureTurn {
+  readonly id: string;
+  readonly input: number;
+  readonly creation: number;
+  readonly read: number;
+  readonly output: number;
+  readonly blocks?: ReadonlyArray<Record<string, unknown>>;
+}
+
+/** A fixture subagent transcript and its meta file, in Claude Code's project-directory layout. */
+interface FixtureRun {
+  readonly id: string;
+  readonly agentType: string;
+  readonly finished: boolean;
+  /** The prompt: the sdlc header lines and anything after them. */
+  readonly prompt: readonly string[];
+  readonly turns: readonly FixtureTurn[];
+  readonly start: string;
+  readonly session?: string;
+  readonly model?: string;
+  readonly description?: string;
+  /** Entries written after the generated ones. */
+  readonly extra?: ReadonlyArray<Record<string, unknown>>;
+}
+
+interface UsageTotals {
+  readonly runs?: number;
+  readonly durationMs: number;
+  readonly turns: number;
+  readonly outputTokens: number;
+  readonly inputTokens: { readonly uncached: number; readonly cacheCreation: number; readonly cacheRead: number };
+}
+
+interface UsageRecord extends UsageTotals {
+  readonly agentId: string;
+  readonly workItemId: string | null;
+  readonly task: string | null;
+  readonly stage: string | null;
+  readonly round: number | null;
+  readonly agent: string;
+  readonly model: string | null;
+  readonly startedAt: string;
+  readonly endedAt: string;
+  readonly finished: boolean;
+}
+
+interface UsageReport {
+  readonly repository: string;
+  readonly runs: readonly UsageRecord[];
+  readonly byAgent: Record<string, UsageTotals>;
+  readonly byStage: Record<string, UsageTotals>;
+  readonly byWorkItem: Record<string, UsageTotals & { readonly tier: string | null }>;
+}
+
+interface UsageRun {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly report?: UsageReport;
+}
+
+const RECORD_FIELDS = [
+  'agentId', 'workItemId', 'task', 'stage', 'round', 'agent', 'model', 'startedAt', 'endedAt', 'durationMs', 'finished', 'turns',
+  'outputTokens', 'inputTokens',
+];
+const USAGE_TIMEOUT = 60_000;
+const TURN_SPACING_MS = 10_000;
+
+function at(start: string, offsetMs: number): string {
+  return new Date(Date.parse(start) + offsetMs).toISOString();
+}
+
+/** The `usage` command of the state script, with its stderr and an optional environment (HOME). */
+async function usage(root: string, args: readonly string[], env: Record<string, string> = {}): Promise<UsageRun> {
+  try {
+    const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), 'usage', ...args, '--repository', root], {
+      encoding: 'utf8', env: { ...gitEnvironment, ...env },
+    });
+    return { status: 0, stdout, stderr, report: JSON.parse(stdout) as UsageReport };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string; stderr?: string };
+    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+}
+
+/** FIX-USAGE-REPO: a temporary Git repository with one commit; its path as Git reports it. */
+async function usageRepository(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'sdlc-usage-repo-'));
+  temporaryDirectories.push(directory);
+  await git(directory, ['init', '--quiet', '--initial-branch=master']);
+  await git(directory, ['commit', '--quiet', '--allow-empty', '--no-verify', '-m', 'fixture']);
+  return git(directory, ['rev-parse', '--show-toplevel']);
+}
+
+async function temporaryDirectory(prefix: string): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
+  temporaryDirectories.push(directory);
+  return directory;
+}
+
+/** The sdlc prompt header the dispatcher builds. */
+function header(root: string, lines: readonly string[]): string[] {
+  return [`Repository: ${root}`, 'Primary branch: master', ...lines];
+}
+
+/**
+ * The transcript entries of a run: the prompt at `start`, then for turn i (from 1) its entries at
+ * start + i * 10 s and a tool result 5 s later; then `extra`. The last generated entry is the last tool result.
+ */
+function entries(run: FixtureRun): Array<Record<string, unknown>> {
+  const list: Array<Record<string, unknown>> = [
+    { type: 'user', timestamp: run.start, message: { role: 'user', content: run.prompt.join('\n') } },
+  ];
+  run.turns.forEach((turn, index) => {
+    const timestamp = at(run.start, (index + 1) * TURN_SPACING_MS);
+    const usageNumbers = { input_tokens: turn.input, cache_creation_input_tokens: turn.creation, cache_read_input_tokens: turn.read, output_tokens: turn.output };
+    for (const block of turn.blocks ?? [{ type: 'text', text: 'working' }]) {
+      list.push({ type: 'assistant', timestamp, message: { id: turn.id, role: 'assistant', model: run.model ?? 'claude-sonnet-5-5', content: [block], usage: usageNumbers } });
+    }
+    list.push({
+      type: 'user', timestamp: at(timestamp, 5_000),
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tool-${turn.id}`, content: 'done' }] },
+    });
+  });
+  return [...list, ...(run.extra ?? [])];
+}
+
+/** FIX-TRANSCRIPTS: write `<directory>/<session>/subagents/agent-<id>.jsonl` and its meta file. */
+async function writeRun(directory: string, run: FixtureRun): Promise<void> {
+  const subagents = join(directory, run.session ?? 'session-1', 'subagents');
+  await mkdir(subagents, { recursive: true });
+  await writeFile(join(subagents, `agent-${run.id}.jsonl`), entries(run).map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+  const meta = { agentType: run.agentType, description: run.description ?? `${run.agentType} run`, ...(run.finished ? { finished: true } : {}) };
+  await writeFile(join(subagents, `agent-${run.id}.meta.json`), `${JSON.stringify(meta)}\n`);
+}
+
+/** What a generated run sums to, computed from its fixture, not from the command. */
+function expectedTotals(runs: readonly FixtureRun[]): UsageTotals {
+  const sum = (pick: (turn: FixtureTurn) => number): number => runs.reduce((total, run) => total + run.turns.reduce((part, turn) => part + pick(turn), 0), 0);
+  return {
+    runs: runs.length,
+    durationMs: runs.reduce((total, run) => total + run.turns.length * TURN_SPACING_MS + 5_000, 0),
+    turns: runs.reduce((total, run) => total + run.turns.length, 0),
+    outputTokens: sum((turn) => turn.output),
+    inputTokens: { uncached: sum((turn) => turn.input), cacheCreation: sum((turn) => turn.creation), cacheRead: sum((turn) => turn.read) },
+  };
+}
+
+/** Every file under `directory`, relative path to content (base64), for before-and-after comparison. */
+async function snapshot(directory: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  if (!existsSync(directory)) return files;
+  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    files[relative(directory, path)] = (await readFile(path)).toString('base64');
+  }
+  return files;
+}
+
+function turn(id: string, input: number, creation: number, read: number, output: number): FixtureTurn {
+  return { id, input, creation, read, output };
+}
+
+describe('sdlc-orchestrator-state usage', () => {
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-RUN-RECORD
+  it('WI-0096-10000000_TC-RUN-RECORD reports one record per finished dispatched run with every requested field', async () => {
+    const root = await usageRepository();
+    const transcripts = await temporaryDirectory('sdlc-usage-transcripts-');
+    const start = '2026-11-28T10:00:00.000Z';
+    // One turn written as two entries sharing a message id and usage; a <synthetic> entry before the
+    // first turn; a later entry an hour after the last model turn; an entry without a timestamp.
+    await writeRun(transcripts, {
+      id: 'aplanner01', agentType: 'sdlc-planner', finished: true, model: 'claude-opus-5-5', start,
+      prompt: header(root, ['Work item: WI-0001', 'Stage: plan-revise', 'Round: 2', 'Planning branch: WI-0001-planning']),
+      turns: [
+        { ...turn('msg_planner_1', 3, 1_000, 20_000, 300), blocks: [{ type: 'thinking', thinking: 'plan' }, { type: 'tool_use', id: 't1', name: 'Read', input: {} }] },
+        turn('msg_planner_2', 5, 200, 21_000, 450),
+      ],
+      extra: [
+        { type: 'assistant', timestamp: at(start, 25_000), message: { id: 'synthetic-1', role: 'assistant', model: '<synthetic>', content: [], usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 } } },
+        { type: 'attachment', timestamp: at(start, 20_000 + 3_600_000) },
+        { type: 'api-request-blob' },
+      ],
+    });
+    await writeRun(transcripts, {
+      id: 'ascope01', agentType: 'sdlc-scope-request-reviewer', finished: true, session: 'session-2', start: '2026-11-28T12:00:00.000Z',
+      prompt: header(root, ['Work item: WI-0002', 'Stage: scope-request-review', 'Branch: WI-0002-branch', 'Task: WI-0002-20000000', 'Requested by: sdlc-implementer']),
+      turns: [turn('msg_scope_1', 7, 30, 400, 60)],
+    });
+
+    const result = await usage(root, ['--transcripts', transcripts]);
+    expect(result.status, result.stderr).toBe(0);
+    const runs = result.report!.runs;
+    expect(runs).toHaveLength(2);
+    for (const record of runs) expect(Object.keys(record).sort()).toEqual([...RECORD_FIELDS].sort());
+    expect(runs.find((record) => record.agentId === 'aplanner01')).toStrictEqual({
+      agentId: 'aplanner01', workItemId: 'WI-0001', task: null, stage: 'plan-revise', round: 2, agent: 'sdlc-planner', model: 'claude-opus-5-5',
+      startedAt: start, endedAt: '2026-11-28T11:00:20.000Z', durationMs: 3_620_000, finished: true, turns: 2, outputTokens: 750,
+      inputTokens: { uncached: 8, cacheCreation: 1_200, cacheRead: 41_000 },
+    });
+    expect(runs.find((record) => record.agentId === 'ascope01')).toStrictEqual({
+      agentId: 'ascope01', workItemId: 'WI-0002', task: 'WI-0002-20000000', stage: 'scope-request-review', round: null,
+      agent: 'sdlc-scope-request-reviewer', model: 'claude-sonnet-5-5', startedAt: '2026-11-28T12:00:00.000Z', endedAt: '2026-11-28T12:00:15.000Z',
+      durationMs: 15_000, finished: true, turns: 1, outputTokens: 60, inputTokens: { uncached: 7, cacheCreation: 30, cacheRead: 400 },
+    });
+  }, USAGE_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-NOT-DISPATCHED
+  it('WI-0096-10000000_TC-NOT-DISPATCHED reports no record for other agents and for other repositories', async () => {
+    const root = await usageRepository();
+    const transcripts = await temporaryDirectory('sdlc-usage-transcripts-');
+    const start = '2026-11-28T10:00:00.000Z';
+    await writeRun(transcripts, {
+      id: 'aimpl01', agentType: 'sdlc-implementer', finished: true, start,
+      prompt: header(root, ['Work item: WI-0001', 'Stage: implement']), turns: [turn('msg_impl_1', 1, 2, 3, 4)],
+    });
+    await writeRun(transcripts, {
+      id: 'ageneral01', agentType: 'general-purpose', finished: true, start,
+      prompt: header(root, ['Work item: WI-0001', 'Stage: implement']), turns: [turn('msg_general_1', 10, 20, 30, 40)],
+    });
+    await writeRun(transcripts, {
+      id: 'aother01', agentType: 'sdlc-reviewer', finished: true, start, session: 'session-2',
+      prompt: [`Repository: ${root}-other`, 'Primary branch: master', 'Work item: WI-0001', 'Stage: review', 'Round: 1'],
+      turns: [turn('msg_other_1', 100, 200, 300, 400)],
+    });
+
+    const result = await usage(root, ['--transcripts', transcripts]);
+    expect(result.status, result.stderr).toBe(0);
+    const report = result.report!;
+    expect(report.runs.map((record) => record.agentId)).toEqual(['aimpl01']);
+    expect(Object.keys(report.byAgent)).toEqual(['sdlc-implementer']);
+    expect(report.byWorkItem['WI-0001']).toMatchObject({ runs: 1, turns: 1, outputTokens: 4 });
+    expect(result.stdout).not.toContain('ageneral01');
+    expect(result.stdout).not.toContain('aother01');
+  }, USAGE_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-CUT-OFF
+  it('WI-0096-10000000_TC-CUT-OFF reports a transcript not marked finished as unfinished with the usage of its turns', async () => {
+    const root = await usageRepository();
+    const transcripts = await temporaryDirectory('sdlc-usage-transcripts-');
+    const run: FixtureRun = {
+      id: 'acut01', agentType: 'sdlc-implementer', finished: false, start: '2026-11-29T00:00:00.000Z',
+      prompt: header(root, ['Work item: WI-0003', 'Stage: implement']),
+      turns: [turn('msg_cut_1', 1, 100, 1_000, 10), turn('msg_cut_2', 2, 200, 2_000, 20), turn('msg_cut_3', 4, 400, 4_000, 40)],
+    };
+    await writeRun(transcripts, run);
+
+    const result = await usage(root, ['--transcripts', transcripts]);
+    expect(result.status, result.stderr).toBe(0);
+    const report = result.report!;
+    expect(report.runs).toHaveLength(1);
+    // The last entry is the tool result of the third turn: 3 * 10 s + 5 s after the prompt.
+    expect(report.runs[0]).toMatchObject({
+      agentId: 'acut01', finished: false, turns: 3, outputTokens: 70, inputTokens: { uncached: 7, cacheCreation: 700, cacheRead: 7_000 },
+      startedAt: '2026-11-29T00:00:00.000Z', endedAt: '2026-11-29T00:00:35.000Z', durationMs: 35_000,
+    });
+    const { runs: _runs, ...totals } = expectedTotals([run]);
+    expect(report.byAgent['sdlc-implementer']).toEqual({ runs: 1, ...totals });
+    expect(report.byWorkItem['WI-0003']).toEqual({ runs: 1, ...totals, tier: null });
+  }, USAGE_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-SUMS-AND-TIER
+  it('WI-0096-10000000_TC-SUMS-AND-TIER sums runs per agent, stage and work item, with the tier from the event log', async () => {
+    const root = await usageRepository();
+    const transcripts = await temporaryDirectory('sdlc-usage-transcripts-');
+    const planner1: FixtureRun = {
+      id: 'aplan1', agentType: 'sdlc-planner', finished: true, start: '2026-11-28T10:00:00.000Z',
+      prompt: header(root, ['Work item: WI-0001', 'Stage: plan']), turns: [turn('m_p1_1', 1, 10, 100, 1_000), turn('m_p1_2', 2, 20, 200, 2_000)],
+    };
+    const planner2: FixtureRun = {
+      id: 'aplan2', agentType: 'sdlc-planner', finished: true, start: '2026-11-28T11:00:00.000Z',
+      prompt: header(root, ['Work item: WI-0001', 'Stage: plan-revise', 'Round: 2']), turns: [turn('m_p2_1', 4, 40, 400, 4_000)],
+    };
+    const strategy: FixtureRun = {
+      id: 'astrat1', agentType: 'sdlc-strategy-reviewer', finished: true, start: '2026-11-28T10:30:00.000Z',
+      prompt: header(root, ['Work item: WI-0001', 'Stage: strategy-review', 'Round: 1']),
+      turns: [turn('m_s_1', 8, 80, 800, 8_000), turn('m_s_2', 16, 160, 1_600, 16_000), turn('m_s_3', 32, 320, 3_200, 32_000)],
+    };
+    const implementer: FixtureRun = {
+      id: 'aimpl1', agentType: 'sdlc-implementer', finished: true, start: '2026-11-28T12:00:00.000Z', session: 'session-2',
+      prompt: header(root, ['Work item: WI-0002', 'Stage: implement']), turns: [turn('m_i_1', 64, 640, 6_400, 64_000)],
+    };
+    const steward: FixtureRun = {
+      id: 'astew1', agentType: 'sdlc-steward', finished: true, start: '2026-11-28T13:00:00.000Z', session: 'session-2',
+      prompt: header(root, ['Stage: steward', 'Completed since the last review: WI-0001']), turns: [turn('m_w_1', 128, 1_280, 12_800, 128_000), turn('m_w_2', 256, 2_560, 25_600, 256_000)],
+    };
+    for (const run of [planner1, planner2, strategy, implementer, steward]) await writeRun(transcripts, run);
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'drafting', '--tier', 'high'])).status).toBe(0);
+    expect((await state(root, ['clear', '--work-item', 'WI-0001', '--key', 'planning'])).status).toBe(0);
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, 'WI-0001').planning, 'item state has no planning entry').toBeUndefined();
+
+    const result = await usage(root, ['--transcripts', transcripts]);
+    expect(result.status, result.stderr).toBe(0);
+    const report = result.report!;
+    expect(report.repository).toBe(root);
+    expect(report.runs.map((record) => record.agentId).sort()).toEqual(['aimpl1', 'aplan1', 'aplan2', 'astew1', 'astrat1']);
+    expect(report.byAgent).toEqual({
+      'sdlc-planner': expectedTotals([planner1, planner2]),
+      'sdlc-strategy-reviewer': expectedTotals([strategy]),
+      'sdlc-implementer': expectedTotals([implementer]),
+      'sdlc-steward': expectedTotals([steward]),
+    });
+    expect(report.byStage).toEqual({
+      plan: expectedTotals([planner1]),
+      'plan-revise': expectedTotals([planner2]),
+      'strategy-review': expectedTotals([strategy]),
+      implement: expectedTotals([implementer]),
+      steward: expectedTotals([steward]),
+    });
+    expect(report.byWorkItem).toEqual({
+      'WI-0001': { ...expectedTotals([planner1, planner2, strategy]), tier: 'high' },
+      'WI-0002': { ...expectedTotals([implementer]), tier: null },
+    });
+    expect(report.runs.find((record) => record.agentId === 'astew1')).toMatchObject({ workItemId: null, stage: 'steward', agent: 'sdlc-steward' });
+  }, USAGE_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-READ-ONLY
+  it('WI-0096-10000000_TC-READ-ONLY changes no file in the orchestrator state directory or the transcripts directory', async () => {
+    const root = await usageRepository();
+    const transcripts = await temporaryDirectory('sdlc-usage-transcripts-');
+    await writeRun(transcripts, {
+      id: 'adone01', agentType: 'sdlc-reviewer', finished: true, start: '2026-11-28T10:00:00.000Z',
+      prompt: header(root, ['Work item: WI-0001', 'Stage: review', 'Round: 1']), turns: [turn('m_r_1', 1, 2, 3, 4)],
+    });
+    await writeRun(transcripts, {
+      id: 'aopen01', agentType: 'sdlc-implementer', finished: false, start: '2026-11-28T11:00:00.000Z',
+      prompt: header(root, ['Work item: WI-0001', 'Stage: rework', 'Round: 2']), turns: [turn('m_o_1', 5, 6, 7, 8)],
+    });
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'drafting', '--tier', 'routine'])).status).toBe(0);
+    expect((await state(root, ['claim', '--work-item', 'WI-0001', '--stage', 'rework', '--agent', 'sdlc-implementer'])).status).toBe(0);
+    const stateDirectory = join(root, '.git', 'sdlc-orchestrator');
+    const stateBefore = await snapshot(stateDirectory);
+    const transcriptsBefore = await snapshot(transcripts);
+    expect(Object.keys(stateBefore).sort()).toEqual(['claims/WI-0001.json', 'events.jsonl', 'items/WI-0001.json']);
+
+    const result = await usage(root, ['--transcripts', transcripts]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.report!.runs).toHaveLength(2);
+    expect(await snapshot(stateDirectory)).toEqual(stateBefore);
+    expect(await snapshot(transcripts)).toEqual(transcriptsBefore);
+  }, USAGE_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-DEFAULT-LOCATION
+  it('WI-0096-10000000_TC-DEFAULT-LOCATION reads the main working tree\'s Claude Code project directory from the main and a linked worktree', async () => {
+    const root = await usageRepository();
+    const home = await temporaryDirectory('sdlc-usage-home-');
+    const transcripts = join(home, '.claude', 'projects', root.replace(/[^A-Za-z0-9]/gu, '-'));
+    await writeRun(transcripts, {
+      id: 'aplanhome', agentType: 'sdlc-planner', finished: true, start: '2026-11-28T10:00:00.000Z',
+      prompt: header(root, ['Work item: WI-0001', 'Stage: plan']), turns: [turn('m_h_1', 1, 2, 3, 4)],
+    });
+    const linkedParent = await temporaryDirectory('sdlc-usage-linked-');
+    const linked = join(linkedParent, 'linked');
+    await git(root, ['worktree', 'add', '--quiet', '-b', 'linked', linked]);
+
+    const fromMain = await usage(root, [], { HOME: home });
+    const fromLinked = await usage(linked, [], { HOME: home });
+    expect(fromMain.status, fromMain.stderr).toBe(0);
+    expect(fromLinked.status, fromLinked.stderr).toBe(0);
+    expect(fromMain.report!.repository).toBe(root);
+    expect(fromLinked.report!.repository).toBe(root);
+    expect(fromMain.report!.runs.map((record) => record.agentId)).toEqual(['aplanhome']);
+    expect(fromLinked.report!.runs).toStrictEqual(fromMain.report!.runs);
+  }, USAGE_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-MISSING-DIR
+  it('WI-0096-10000000_TC-MISSING-DIR fails with an error naming a missing transcripts directory and writes nothing', async () => {
+    const root = await usageRepository();
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'drafting', '--tier', 'moderate'])).status).toBe(0);
+    const missing = join(await temporaryDirectory('sdlc-usage-missing-'), 'does-not-exist');
+    const stateDirectory = join(root, '.git', 'sdlc-orchestrator');
+    const before = await snapshot(stateDirectory);
+    expect(Object.keys(before)).not.toEqual([]);
+
+    const result = await usage(root, ['--transcripts', missing]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(missing);
+    expect(result.stdout).toBe('');
+    expect(await snapshot(stateDirectory)).toEqual(before);
+    expect(existsSync(missing)).toBe(false);
+  }, USAGE_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0096-10000000_TC-NO-CONTENT
+  it('WI-0096-10000000_TC-NO-CONTENT prints no transcript content beyond the record values', async () => {
+    const root = await usageRepository();
+    const transcripts = await temporaryDirectory('sdlc-usage-transcripts-');
+    const marker = 'UNIQUE-MARKER-5c0ffee-WI0096';
+    const blocks = [
+      { type: 'text', text: `assistant text ${marker}` },
+      { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: `echo ${marker}` } },
+    ];
+    for (const [id, finished] of [['amarkdone', true], ['amarkopen', false]] as const) {
+      await writeRun(transcripts, {
+        id, agentType: 'sdlc-implementer', finished, start: '2026-11-28T10:00:00.000Z', session: id, description: `description ${marker}`,
+        prompt: header(root, ['Work item: WI-0001', 'Stage: implement', `Follow the guide; the secret is ${marker}.`]),
+        turns: [{ ...turn(`m_${id}`, 1, 2, 3, 4), blocks }],
+        extra: [{ type: 'user', timestamp: '2026-11-28T10:00:20.000Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: `output ${marker}` }] } }],
+      });
+    }
+
+    const result = await usage(root, ['--transcripts', transcripts]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain(marker);
+    expect(result.stderr).not.toContain(marker);
+    const runs = result.report!.runs;
+    expect(runs.map((record) => record.agentId).sort()).toEqual(['amarkdone', 'amarkopen']);
+    for (const record of runs) {
+      expect(Object.keys(record).sort()).toEqual([...RECORD_FIELDS].sort());
+      expect(Object.keys(record.inputTokens).sort()).toEqual(['cacheCreation', 'cacheRead', 'uncached']);
+    }
+  }, USAGE_TIMEOUT);
+});
