@@ -61,6 +61,15 @@
 //            recorded result for that branch (null when none), and whether it is for that tip. Runs no gate
 //            and writes nothing, not even an event.
 //
+//   validate --work-item <ID>
+//            Run `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json`, with <sdlc> the checkout these
+//            scripts run from, in the repository root, and exit with its status; its standard output and
+//            standard error are passed through unchanged. In the sdlc repository (the repository sharing that
+//            checkout's Git common directory, such as a context worktree) the run validates against the
+//            schemas/ of the repository root's own tree, not the checkout's: it gets an SDLC_CONFIG layer, a
+//            temporary directory removed afterwards, whose config.json is the caller's SDLC_CONFIG layer (when
+//            one is set) with schemaRegistryRoot set to the repository root. In any other repository the CLI
+//            runs with the caller's environment and the installed CLI's schemas. Nothing is skipped or relaxed.
 //   event --type <name> [--work-item <ID>] [--agent <name>] [--detail <text>]   Append to the event log.
 //   usage [--transcripts <dir>]           Print one usage record per agent run the dispatcher started in this
 //            repository (work item, task, stage, round, agent, model, start and end, duration, finished,
@@ -94,7 +103,7 @@ import {
   closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
@@ -289,6 +298,46 @@ function removeCheckout(root, temporary, checkout, added, created) {
   const removed = git(root, ['worktree', 'remove', '--force', checkout]) !== undefined;
   rmSync(temporary, { recursive: true, force: true });
   if (!removed) git(root, ['worktree', 'prune']);
+}
+
+// The schema of an sdlc CLI configuration layer (src/core/configuration.ts).
+const SDLC_CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
+
+/**
+ * The configuration of the caller's SDLC_CONFIG layer, to carry into the layer `validate` gives the CLI, which
+ * reads one SDLC_CONFIG layer only: {} when SDLC_CONFIG is not set or its directory holds no config.json.
+ * undefined when the CLI itself refuses the caller's layer (SDLC_CONFIG is not an absolute path to a real
+ * directory, or its config.json is not a regular file holding a JSON object): the run then keeps the
+ * caller's environment, so the CLI reports that layer as it does without this command.
+ */
+function callerConfigLayer() {
+  const directory = process.env.SDLC_CONFIG;
+  if (directory === undefined) return {};
+  if (!isAbsolute(directory)) return undefined;
+  try {
+    if (!lstatSync(directory).isDirectory()) return undefined;
+  } catch {
+    return undefined;
+  }
+  const file = join(directory, 'config.json');
+  try {
+    if (!lstatSync(file).isFile()) return undefined;
+  } catch (error) {
+    return error?.code === 'ENOENT' ? {} : undefined;
+  }
+  const value = readJsonFile(file);
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
+}
+
+/** Run node with `args` in `cwd`, passing its standard output and standard error through; returns its exit status. */
+function runPassingThrough(args, cwd, environment) {
+  const run = spawnSync(process.execPath, args, { cwd, env: environment, stdio: ['ignore', 'inherit', 'inherit'] });
+  if (run.error) throw new Error(`cannot run ${args[0]}: ${run.error.message}`);
+  if (run.status === null) {
+    console.error(`sdlc-orchestrator-state: ${args[0]} was terminated by ${run.signal}`);
+    return 1;
+  }
+  return run.status;
 }
 
 const commands = {
@@ -546,6 +595,21 @@ const commands = {
     if (!tip) throw new Error(`the primary branch ${branch} does not exist`);
     const result = readPrimaryGates(root, branch) ?? null;
     print({ branch, tip, current: result?.commit === tip, result });
+  },
+
+  // Writes nothing: no logEvent, and the configuration layer is a temporary directory outside the repository.
+  validate(root, options) {
+    const id = workItem(options);
+    const args = [join(SDLC_ROOT, 'bin', 'cli.js'), 'work-item', 'validate', '--work-item', id, '--json'];
+    const carried = isSdlcRepository(root) ? callerConfigLayer() : undefined;
+    if (carried === undefined) return runPassingThrough(args, root, process.env);
+    const layer = mkdtempSync(join(tmpdir(), 'sdlc-validate-config-'));
+    try {
+      writeJsonFile(join(layer, 'config.json'), { schema: SDLC_CONFIG_SCHEMA, ...carried, schemaRegistryRoot: root });
+      return runPassingThrough(args, root, { ...process.env, SDLC_CONFIG: layer });
+    } finally {
+      rmSync(layer, { recursive: true, force: true });
+    }
   },
 
   event(root, options) {

@@ -155,8 +155,8 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 
 ## Gates and commits
 - After the final edit, run every command that `STATE gates` prints, in order, then
-  `sdlc work-item validate --work-item <ID> --json` (it validates work-item.json and every task), and
-  `sdlc hook precommit testCase` with no findings.
+  `STATE validate --work-item <ID>` (it validates work-item.json and every task, against the schemas of
+  the worktree's own tree), and `sdlc hook precommit testCase` with no findings.
 - One commit per task, using the task's governance commitSubject and its required body sections. Stage
   exact paths only.
 

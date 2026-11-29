@@ -79,7 +79,8 @@ another agent's files, and cite a file by its path when it is evidence in your r
 1. In the worktree, add exactly the requested paths, in the order given, to every `ownedPaths` list in the
    named task record (an implementation record has two: `governance.ownedPaths` and
    `task.intent.ownedPaths`). Change nothing else in the file.
-2. `sdlc work-item validate --work-item <ID> --json` must report the work item and its tasks valid.
+2. `STATE validate --work-item <ID>`, run in the worktree, must report the work item and its tasks valid
+   against the schemas of the worktree's own tree.
 3. Stage only that task record and commit it on the context branch. Subject: `<ID>: scope: extend
    ownedPaths of <taskUid>`. Body: `Why` (the reason, quoted), `What` (each path added), `Decisions`
    (how each check above was met, including any overlap you accepted). Leave the implementer's
