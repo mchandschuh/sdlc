@@ -1,0 +1,267 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0117
+taskUid: WI-0117-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for TMPDIR in work-item validation
+objective: Define the tests that prove work-item validation creates its temporary directory under TMPDIR and removes it afterwards, on success and on failure, plus the scope and gate run that proves nothing else changed.
+references:
+  required:
+    - .docs/work-items/WI-0117/work-item.json
+    - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
+    - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+    - src/core/work-item-validation.ts
+    - tests/work-item-validate-request-only.test.ts
+    - .docs/work-items/WI-0117/steps/WI-0117-10000000-test-strategy.yaml
+  informational:
+    - scripts/git_hooks.mjs
+    - .docs/work-items/WI-0080/work-item.json
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0117/steps/WI-0117-10000000-test-strategy.yaml
+  commitSubject: "WI-0117: docs(planning): honor TMPDIR in work-item validation"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0117
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Two marked tests in tests/work-item-validate-request-only.test.ts run work-item validation in process with TMPDIR set to a temporary directory and assert where the validation temporary directory is created and that it is removed; the diff scope, the hook's environment inheritance, and the quality gates are a recorded command run.
+    inputs:
+      - id: WI-0117-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0117#work-item.json#requirement/WI-0117_REQ_001
+        purpose: The request requires validation to create its temporary files under os.tmpdir() and remove them afterwards.
+        required: true
+      - id: WI-0117-10000000_INPUT-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0117#work-item.json#acceptance-criterion/WI-0117_REQ_001_AC_001
+        purpose: Trace WI-0117_REQ_001_AC_001.
+        required: true
+      - id: WI-0117-10000000_INPUT-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0117#work-item.json#acceptance-criterion/WI-0117_REQ_001_AC_002
+        purpose: Trace WI-0117_REQ_001_AC_002.
+        required: true
+      - id: WI-0117-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0117#work-item.json#requirement/WI-0117_REQ_002
+        purpose: The request's scope limits keep validation results, the hook, and the WI-0080 cleanup unchanged.
+        required: true
+      - id: WI-0117-10000000_INPUT-AC-003
+        kind: acceptanceCriterion
+        ref: WI-0117#work-item.json#acceptance-criterion/WI-0117_REQ_002_AC_001
+        purpose: Trace WI-0117_REQ_002_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: Work-item validation must create its temporary directory under `os.tmpdir()`, so TMPDIR is honored by the CLI and the pre-commit hook, and must remove it afterwards as it does today.
+        inputRefs:
+          - WI-0117-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: With TMPDIR set to an empty temporary directory D, `work-item validate --json` on a qualified work item exits 0 with `valid true`, its `sdlc-work-item-validation-` directory has parent D, not /tmp, and D holds no such entry afterwards.
+        inputRefs:
+          - WI-0117-10000000_INPUT-AC-001
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: With TMPDIR set to an empty temporary directory D, a `work-item validate` run that fails after creating its temporary directory exits non-zero, the directory had parent D, and D holds no such entry afterwards.
+        inputRefs:
+          - WI-0117-10000000_INPUT-AC-002
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: Only the temporary-directory choice in work-item validation and its test may change.
+        inputRefs:
+          - WI-0117-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: The branch diff lists only src/core/work-item-validation.ts, tests/work-item-validate-request-only.test.ts, and WI-0117 records; the source diff changes only the mkdtemp parent directory (and, if needed, its import); the hook still starts `work-item validate` without overriding the child's environment; the existing tests keep their assertions; and the gates exit 0 after the final edit.
+        inputRefs:
+          - WI-0117-10000000_INPUT-AC-003
+        required: true
+    invariants:
+      - id: WI-0117-10000000_INV-001
+        statement: Validation reports, findings, and exit codes are the same whichever directory holds the temporary files, and the pre-commit hook passes its own environment to the `work-item validate` child process.
+        inputRefs:
+          - WI-0117-10000000_INPUT-REQ-002
+        required: true
+    objectives:
+      - id: WI-0117-10000000_OBJ-001
+        statement: A successful validation run with TMPDIR set creates its temporary directory under TMPDIR and removes it.
+        inputRefs:
+          - WI-0117-10000000_INPUT-REQ-001
+          - WI-0117-10000000_INPUT-AC-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0117-10000000_INV-001
+      - id: WI-0117-10000000_OBJ-002
+        statement: A failing validation run with TMPDIR set also creates its temporary directory under TMPDIR and removes it.
+        inputRefs:
+          - WI-0117-10000000_INPUT-REQ-001
+          - WI-0117-10000000_INPUT-AC-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0117-10000000_INV-001
+      - id: WI-0117-10000000_OBJ-003
+        statement: Only the directory choice and its tests change, the hook inherits TMPDIR unchanged, existing tests pass as written, and the gates pass.
+        inputRefs:
+          - WI-0117-10000000_INPUT-REQ-002
+          - WI-0117-10000000_INPUT-AC-003
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0117-10000000_INV-001
+    nonGoals:
+      - Do not test the pre-commit hook end to end; the hook runs the same `work-item validate` command with its environment inherited, which the scope case checks by inspection.
+      - Do not test against or modify the repository's own .docs/work-items records, HOME, or the system /tmp contents.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR
+        title: Create the validation temporary directory under TMPDIR and remove it after a passing run
+        type: integration
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0117_REQ_001_AC_001, the request's test that a validation run with TMPDIR set creates its temporary directory under that directory. Negative check: on the unchanged code the directory's parent is /tmp, so the parent assertion fails."
+        procedure:
+          executionMode: executable
+          target: "`work-item validate --work-item WI-0003 --repository-root <root> --json` run in process on FIX-CLI-VALIDATE-REPO"
+          steps:
+            - Set TMPDIR to an empty temporary directory D, run the command, and restore TMPDIR.
+            - Inspect the `sdlc-work-item-validation-` directory the run created and the entries of D after the run.
+        expectedOutcome: The run passes as before, its temporary directory was under D, and D is empty of validation directories afterwards.
+        passCriteria: "The run exits 0 and its report has `valid: true`; exactly one `sdlc-work-item-validation-` directory was created during the run and its parent directory is D; after the run D holds no entry whose name starts with `sdlc-work-item-validation-`; TMPDIR has its previous value (or is unset) after the test. On the unchanged code the created directory's parent is /tmp, so the test fails."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-CLI-VALIDATE-REPO
+        limitations:
+          - How the test observes the directory while it exists is the implementer's choice; the assertion is on the directory the validation itself creates, not on a listing of the shared system temporary directory.
+      - id: WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR
+        title: Remove the validation temporary directory under TMPDIR after a failing run
+        type: integration
+        requirementLevel: required
+        purpose: "Negative case: covers WI-0117_REQ_001_AC_002; a validation that fails after creating its temporary directory still uses TMPDIR and leaves nothing behind there."
+        procedure:
+          executionMode: executable
+          target: "`work-item validate` run in process, with `--repository-root`, on a work item of FIX-CLI-VALIDATE-REPO whose validation fails after the temporary directory is created"
+          steps:
+            - Set TMPDIR to an empty temporary directory D, run the command on the failing work item, and restore TMPDIR.
+            - Inspect the `sdlc-work-item-validation-` directory the run created and the entries of D after the run.
+        expectedOutcome: The run fails as it does today, its temporary directory was under D, and D is empty of validation directories afterwards.
+        passCriteria: "The run exits non-zero; a `sdlc-work-item-validation-` directory was created during the run with parent D; after the run D holds no entry whose name starts with `sdlc-work-item-validation-`. On the unchanged code the created directory's parent is /tmp, so the test fails."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-CLI-VALIDATE-REPO
+        limitations:
+          - The implementer chooses the failing work item, for example one whose work-item.json the schema rejects or whose stepsPath is not valid; it is added to the fixture without changing the work items the existing tests use.
+      - id: WI-0117-10000000_TC-SCOPE-AND-GATES
+        title: Change only the temporary-directory choice and its tests, and pass the gates
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0117_REQ_002_AC_001; the unchanged existing validation tests, including WI-0049-10000000_TC-VALIDATE-QUALIFIED-UNCHANGED, prove validation results are the same."
+        procedure:
+          executionMode: operational
+          target: the WI-0117 context branch
+          steps:
+            - Run `git diff --name-only master...HEAD` and `git diff master...HEAD -- src/core/work-item-validation.ts tests/work-item-validate-request-only.test.ts`, and confirm `git diff master...HEAD -- scripts/git_hooks.mjs` is empty.
+            - Read the `work-item validate` spawn in the pre-commit handler of scripts/git_hooks.mjs and record that it passes no `env` override.
+            - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0117 --json` after the final edit.
+        expectedOutcome: The diff is limited to the mkdtemp parent directory, the added tests, and WI-0117 records; the hook inherits TMPDIR unchanged; existing tests keep their assertions; every command exits 0.
+        passCriteria: The name-only diff lists only src/core/work-item-validation.ts, tests/work-item-validate-request-only.test.ts, and paths under .docs/work-items/WI-0117/; every changed line of src/core/work-item-validation.ts is the `sdlc-work-item-validation-` mkdtemp call or its import; no existing assertion of tests/work-item-validate-request-only.test.ts is removed or changed; the hook diff is empty and its spawn passes no `env` option; all four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations:
+          - The hook path is proven by inspection of its unchanged environment inheritance plus the CLI tests, not by an end-to-end hook run.
+    fixtures:
+      - id: FIX-CLI-VALIDATE-REPO
+        name: cli-validate-repository
+        purpose: The existing fixture of tests/work-item-validate-request-only.test.ts (createValidateRepository), a temporary Git repository with qualified WI-0003 built inline, extended as needed with a work item whose validation fails. No live .docs/work-items data, HOME, or network is used.
+        setup: The existing createValidateRepository and run helpers and the file's temporaryDirectories cleanup; D is a further temporary directory registered for the same cleanup.
+        teardown: The existing afterEach removal of registered temporary directories; TMPDIR is restored.
+        sourceRefs:
+          - WI-0117#work-item.json#requirement/WI-0117_REQ_001
+      - id: FIX-QUALITY-GATES
+        name: quality-gate-worktree
+        purpose: The clean WI-0117 context-branch worktree.
+        setup: Clean working tree on the WI-0117 context branch.
+        teardown: Remove temporary output only.
+        sourceRefs:
+          - WI-0117#work-item.json#requirement/WI-0117_REQ_002
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0117-10000000_INV-001
+        objectiveRefs:
+          - WI-0117-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR
+        rationale: The request's own test, with the directory's location and its removal asserted.
+      - id: COV-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0117-10000000_INV-001
+        objectiveRefs:
+          - WI-0117-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR
+        rationale: Removal "as it does today" includes a run that fails after the directory exists.
+      - id: COV-003
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0117-10000000_INV-001
+        objectiveRefs:
+          - WI-0117-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0117-10000000_TC-SCOPE-AND-GATES
+        rationale: Diff scope, hook inheritance, unchanged existing tests, and the gates are a recorded run.
+    minimumRequiredTestCaseRefs:
+      - WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR
+      - WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR
+      - WI-0117-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - Tests in temporary directories do not prove behavior on a file system that is out of inodes; they prove where the directory is created.
