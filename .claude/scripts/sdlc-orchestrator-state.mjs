@@ -30,6 +30,8 @@
 //            The integrator rebased a reviewed branch onto a primary branch that changed these files too.
 //            Sends the item back to review until a review commit exists on top of <sha>.
 //   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|all>
+//            --key rereview keeps the tip of the request it removes as clearedReReview, never an open request:
+//            the dispatch classification reads it to hold integrations until the re-reviewed item lands.
 //
 //   scope-request --work-item <ID> --task <taskUid> --path <p> [--path <p> ...] --reason <text> --by <agent>
 //                 [--primary <branch>]
@@ -474,6 +476,10 @@ const commands = {
     const state = updateItemState(root, id, (current) => {
       if (keys[key] === null) return {};
       const next = { ...current };
+      // An accepted re-review keeps holding integrations after the reviewer clears its request (WI-0201).
+      if (key === 'rereview' && typeof current.reReview?.tip === 'string') {
+        next.clearedReReview = { tip: current.reReview.tip, by: current.reReview.by, clearedAt: new Date().toISOString() };
+      }
       for (const name of keys[key]) delete next[name];
       return next;
     });
