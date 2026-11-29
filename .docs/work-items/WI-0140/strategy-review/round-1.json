@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0140",
+  "round": 1,
+  "commit": "6229fbf6e5270da5698d1db0656eda7760512bf6",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0140-10000000_TC-COMMIT-EXISTING",
+      "problem": "The request says \"Other uncommitted or untracked files are never staged or changed\", and REQ_001 says the step must \"never stage or change any other file\". The fixture of WI-0140_REQ_001_AC_001 has a staged file and an untracked file but no tracked file with an unstaged modification. An implementation that stages tracked modifications (for example `git add -u` before a pathspec commit of `.gitignore`) violates that sentence and still passes, because the only tracked change is already staged and the untracked file is not touched by `add -u`.",
+      "fix": "In TC-COMMIT-EXISTING (and WI-0140_REQ_001_AC_001), add a second tracked file modified in the working tree only, and assert that after the run it is still modified, still unstaged and has the same content. Same test, no new case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0140-10000000_TC-COMMIT-EXISTING",
+      "problem": "The request's observed need is `node <sdlc>/scripts/install.mjs --hooks` in a consumer repository, but none of the cases that expect `committed` runs with `--hooks`. The implementation step says only that the step runs \"after the repository root is resolved\", so it may run after installHooks, and then its commit goes through the sdlc pre-commit dispatcher just installed. The existing --hooks fixtures that would exercise that path (foreign-repository-hooks, precommit-trace-enforcement) are expected to be neutralised by committing the rule in their baseline, so the motivating command could fail to commit (and report `refused`) without any test noticing.",
+      "fix": "Run TC-COMMIT-EXISTING (or TC-COMMIT-CREATE) with `--hooks`, as the request does, and state in the implementation step whether the `.gitignore` step runs before or after hook installation. No new case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0140_REQ_003_AC_003",
+      "problem": "The plan refuses on a `main` or `master` branch that has no commit yet. The request asks to add the rule, \"creating `.gitignore` if it does not exist\", and commit it to the primary branch, and lists only two refusal causes (not on the primary branch, uncommitted `.gitignore` changes). Read literally, a freshly initialised `master` with no `.gitignore` is a case where the rule should be committed (as the root commit). Decisions justifies the refusal partly by test convenience (existing fixtures that run the installer right after a bare `git init` without an identity), which a failed-commit refusal would also cover.",
+      "fix": "Either keep the refusal and confirm the interpretation with the requester, or drop the unborn-branch refusal: remove the second scenario of TC-REFUSE-COMMIT-FAILS and the \"in a repository on `master` that has no commit yet\" clause of WI-0140_REQ_003_AC_003 and of REQ_003, and let a missing identity fall under the existing failed-commit refusal."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2"],
+    "2": "pass",
+    "3": ["SR-3"],
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "Whether every existing test file listed in WI-0140_REQ_004_AC_001 can be kept passing through fixture setup alone was judged by reading the fixtures of foreign-repository-hooks, precommit-trace-enforcement, planning-branch-commits, install-agents and install-skill; git-hooks.test.ts fixtures that check out `main` with commits were not traced test by test.",
+    "Ownership overlaps with WI-0148, WI-0146, WI-0118, WI-0121, WI-0104 and WI-0112 named in the planning commit were not re-checked; they are advisory ordering notes."
+  ]
+}
