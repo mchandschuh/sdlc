@@ -4,7 +4,7 @@ taskUid: WI-0080-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Remove the temporary directories the hook, CLI, and install-skill tests create
 objective: Register every temporary directory that tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts create and remove it after each test, whether the test passes or fails, and record the cleanup runs and gates.
 references:
@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -138,4 +138,88 @@ task:
       - "Before relying on the TMPDIR runs, grep the three files for any other temporary directory created under os.tmpdir() (including helper functions) and register those too. If another test file leaves `sdlc-` entries in the passing run, request its path through STATE scope-request rather than editing it."
       - "tests/live-work-items-guard.test.ts (TC-TITLES-AND-MARKERS) pins the declaration line, the adjacent `SDLC-TEST-CASE:` marker, and the it.each parameters in the six lines above the declaration for 29 tests of tests/cli.test.ts and one of tests/git-hooks.test.ts; leave those lines and their spacing as they are."
       - Run the gates, then record verification.tests entries for TC-PER-TEST-REMOVAL (inspection, listing each mkdtemp call by file and line with its removal), TC-PASSING-SUITE-LEAVES-NOTHING (the `yarn test` gate run under a dedicated TMPDIR, with the directory listing and the os.tmpdir() value), TC-FAILING-TESTS-CLEAN-UP (the inducement used, the failing tests named per file and helper, the listing, and a clean `git status --porcelain`), and TC-SCOPE-AND-GATES (operational). Keep scratch files under .claude/.scratch/WI-0080/; only the dedicated TMPDIR lives under the system temporary directory, because tests/cli.test.ts expects os.tmpdir() to be outside any Git repository.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts each have a module-level `temporaryDirectories` list and an afterEach that removes every listed directory with `rm(directory, { recursive: true, force: true })`. Every mkdtemp result in the three files, including those inside createRepository, createRealCliRepository, workItem26Fixture, and createFixture, is pushed onto the list on the line after the mkdtemp call, before any other awaited step, so a failure later in the test or in fixture setup still removes it. No assertion, test, title, or SDLC-TEST-CASE marker changed, and no marker was added, because every WI-0080 strategy case is operational or inspection."
+      changes:
+        - id: WI-0080-20000000_CHANGE-001
+          type: test-code
+          summary: "tests/git-hooks.test.ts: imported afterEach; added `temporaryDirectories` and an afterEach that removes them; registered the mkdtemp results of createRepository (sdlc-git-hooks-), createRealCliRepository (sdlc-request-only-real-cli-), and the dispatcher-routing, local-release, and release-ahead tests. In the branch-operations test (WI-0061 TC-HOOK-INTEGRATION), `realpath(await mkdtemp(...))` was split into mkdtemp, registration, then realpath, so no awaited step runs before registration; the sibling worktree path `${root}-WI-0032-hook-delivery-tests` is also registered, and its existing finally removal stays."
+          objectiveRefs:
+            - WI-0080-20000000_OBJ-001
+            - WI-0080-20000000_OBJ-002
+            - WI-0080-20000000_OBJ-004
+          paths:
+            - tests/git-hooks.test.ts
+        - id: WI-0080-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/cli.test.ts: added `temporaryDirectories`; the existing afterEach that restores mocks became async and also removes the listed directories (no second hook). All 41 mkdtemp results are registered on the next line, including the one in workItem26Fixture (and so trackedWorkItem26Fixture). The existing removals of the request-only-heading test (finally) and the request-only-list test (end of test, not in a finally) stay; both directories are now also registered."
+          objectiveRefs:
+            - WI-0080-20000000_OBJ-001
+            - WI-0080-20000000_OBJ-002
+            - WI-0080-20000000_OBJ-004
+          paths:
+            - tests/cli.test.ts
+        - id: WI-0080-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/install-skill.test.ts: imported rm and afterEach; added `temporaryDirectories` and an afterEach that removes them; registered the mkdtemp results of createFixture (sdlc-install-skill-) and the sdlc-install-other- directory of the other-repository test."
+          objectiveRefs:
+            - WI-0080-20000000_OBJ-001
+            - WI-0080-20000000_OBJ-002
+            - WI-0080-20000000_OBJ-004
+          paths:
+            - tests/install-skill.test.ts
+        - id: WI-0080-20000000_CHANGE-004
+          type: documentation
+          summary: "Lifecycle only: the test-strategy task.status moved from defined to awaiting-review for review of this implementation. No test case, coverage entry, or minimum required reference was added, removed, renamed, or changed."
+          objectiveRefs:
+            - WI-0080-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0080/steps/WI-0080-10000000-test-strategy.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0080-20000000_OBJ-001
+        - WI-0080-20000000_OBJ-002
+        - WI-0080-20000000_OBJ-004
+        - WI-0080-20000000_OBJ-003
+      tests:
+        - id: WI-0080-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0080-10000000#test-case/WI-0080-10000000_TC-PASSING-SUITE-LEAVES-NOTHING
+          target: "`yarn test` (vitest run, all test files) on the WI-0080 context branch after the final test-code edit"
+          command: D=$(mktemp -d /tmp/wi0080-suite-XXXXXX); TMPDIR="$D" node -e 'console.log(require("os").tmpdir())'; TMPDIR="$D" yarn test; ls -A "$D"
+          status: passed
+          result: "TMPDIR was /tmp/wi0080-suite-76BTXp (a new empty directory under /tmp, outside any Git repository) and os.tmpdir() in that environment printed the same path. `yarn test` exited 0: 28 test files passed, 489 tests passed, 1 skipped. The listing afterwards held only v8-compile-cache-1000 and yarn--1795917355042-0.5858772269289623, and no entry starting with `sdlc-`. Without the change (the same suite on the unchanged test files, run with a dedicated TMPDIR before the edits), the listing held 16 sdlc-git-hooks-*, 3 sdlc-request-only-real-cli-*, 7 sdlc-install-skill-*, 1 sdlc-install-other-*, and one directory per other tests/cli.test.ts and tests/git-hooks.test.ts prefix (sdlc-hook-branch-operations-, sdlc-dispatcher-routing-, sdlc-collection-batch-02- ... -11-, sdlc-task-lifecycle-*-, and others). That baseline run also had 4 test failures: three 5000 ms timeouts at load average 25 to 29 on 18 cores, and one ENOENT in tests/cli.test.ts that followed from a timed-out test. None of these tests is touched by this change, and they passed in every later run at lower load."
+        - id: WI-0080-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0080-10000000#test-case/WI-0080-10000000_TC-FAILING-TESTS-CLEAN-UP
+          target: tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts with an uncommitted inducement applied and then restored
+          command: .claude/.scratch/WI-0080/implementer-induced-run.sh induced-with-cleanup worktree (saves the three files, applies .claude/.scratch/WI-0080/implementer-induce.py, runs `TMPDIR="$D" npx vitest run tests/git-hooks.test.ts tests/cli.test.ts tests/install-skill.test.ts` with D from `mktemp -d /tmp/wi0080-induced-with-cleanup-XXXXXX`, lists D, restores the files byte for byte); then the same script with `induced-without-cleanup HEAD` for the comparison run
+          status: passed
+          result: 'The inducement inserts `throw new Error(...)` at 8 points, each after the temporary directory exists: in createRepository after the baseline commit (the last step before return), in createRealCliRepository after the request-only commit (after dist/ and schemas/ were copied), in the dispatcher-routing test after its baseline commit, in the branch-operations test after `work-item start` created the linked worktree, in workItem26Fixture after defineReferencedTestCases, in the nested-CWD test of tests/cli.test.ts after its README is written, and in the install-skill other-repository test (after both sdlc-install-skill- and sdlc-install-other- exist) and regular-file test. Run with the change (TMPDIR /tmp/wi0080-induced-with-cleanup-GjuXlt, equal to os.tmpdir()): vitest exited 1 with 29 failed and 110 passed; tests/git-hooks.test.ts 19 of 22 failed (15 tests with "induced failure in createRepository", 2 with "induced failure in createRealCliRepository", the dispatcher-routing test, and the branch-operations test), tests/cli.test.ts 8 of 110 failed (7 with "induced failure in workItem26Fixture" and the nested-CWD test), tests/install-skill.test.ts 2 of 7 failed. The listing afterwards held only node-compile-cache: 0 entries starting with `sdlc-`. Fail-without-change: the same inducement on the HEAD versions of the three files (TMPDIR /tmp/wi0080-induced-without-cleanup-hLuHjg) failed the same 29 tests and left 78 `sdlc-` entries, among them 15 sdlc-git-hooks-*, 2 sdlc-request-only-real-cli-*, 7 sdlc-install-skill-*, 1 sdlc-install-other-*, sdlc-hook-branch-operations-*, sdlc-dispatcher-routing-*, sdlc-operative-root-*, sdlc-task-lifecycle-*, and one per passing tests/cli.test.ts test that creates a directory. After each run the three files matched their saved sha256 sums, `git diff -- <three files> | sha256sum` was c62dd69db1b7a6073f2a7af5f833de1d9f6d493215d818660610db0dd766260c before and after, no "WI-0080 induced" line remained, and `git status --porcelain` listed only the three intended test-file modifications. Logs: .claude/.scratch/WI-0080/implementer-induced-with-cleanup.log and implementer-induced-without-cleanup.log.'
+        - id: WI-0080-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0080-10000000#test-case/WI-0080-10000000_TC-PER-TEST-REMOVAL
+          target: every mkdtemp call and its removal in tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts
+          command: grep -n -A1 "mkdtemp(" tests/git-hooks.test.ts tests/cli.test.ts tests/install-skill.test.ts, plus reading each afterEach and each finally removal
+          status: passed
+          result: "Each file has one afterEach that removes every listed directory after each test: tests/git-hooks.test.ts lines 51-53, tests/cli.test.ts lines 155-158 (with vi.restoreAllMocks), tests/install-skill.test.ts lines 12-14. The hook uses `temporaryDirectories.splice(0)`, so each test removes only what it registered. No afterAll exists in the three files. Every mkdtemp call (49) is followed on the next line by `temporaryDirectories.push(...)`, with no awaited step between. tests/git-hooks.test.ts: 77 sdlc-git-hooks- (createRepository) -> 78; 142 sdlc-dispatcher-routing- -> 143; 285 sdlc-hook-branch-operations- -> 286 (realpath at 287; worktree sibling registered at 289; existing finally removal of the worktree kept); 352 sdlc-hook-local-release- -> 353; 382 sdlc-release-ahead-hook- -> 383; 435 sdlc-request-only-real-cli- (createRealCliRepository) -> 436. tests/install-skill.test.ts: 17 sdlc-install-skill- (createFixture) -> 18; 50 sdlc-install-other- -> 51. tests/cli.test.ts: 41 (workItem26Fixture prefix) -> 42; 195 -> 196; 233 -> 234; 271 -> 272; 384 -> 385; 415 -> 416; 714 -> 715; 801 -> 802; 856 -> 857; 881 -> 882; 918 -> 919; 963 -> 964; 985 -> 986; 1036 -> 1037; 1070 -> 1071; 1082 -> 1083; 1115 -> 1116; 1144 -> 1145; 1395 -> 1396; 1443 -> 1444; 1480 -> 1481; 1522 -> 1523; 1555 -> 1556; 1589 -> 1590; 1632 -> 1633; 1670 -> 1671; 1707 -> 1708; 1760 -> 1761; 1805 -> 1806; 1831 -> 1832; 1887 -> 1888; 2039 -> 2040; 2348 -> 2349; 2388 -> 2389; 2448 -> 2449; 2472 -> 2473; 2506 -> 2507; 2541 -> 2542 (existing finally removal kept); 2583 -> 2584 (existing end-of-test removal kept); 2596 -> 2597; 2631 -> 2632. Each cli.test.ts process.chdir into a temporary directory is restored in a finally before the afterEach runs. The full listing is .claude/.scratch/WI-0080/implementer-inspection.txt."
+        - id: WI-0080-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0080-10000000#test-case/WI-0080-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0080 context branch after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- tests | grep "^[-+]" | grep SDLC-TEST-CASE; git diff master...HEAD -- tests | grep "^+" | grep -E "\.(skip|todo)\b"; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0080 --json; sdlc hook precommit testCase
+          status: passed
+          result: "The branch diff against the merge base lists only tests/cli.test.ts, tests/git-hooks.test.ts, tests/install-skill.test.ts, and the WI-0080 task records under .docs/work-items/WI-0080/steps/; no file under src/, bin/, scripts/, schemas/, package.json, yarn.lock, or vitest.config.ts changes. No added or removed line contains `SDLC-TEST-CASE:` and no line adds `.skip` or `.todo`; no test title or assertion changed. After the final test-code edit: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test` exit 0 (28 files, 489 passed, 1 skipped; EXEC-001). After the final record edit: `node ./bin/cli.js work-item validate --work-item WI-0080 --json` exit 0 with valid true, and `sdlc hook precommit testCase` exited 0 with no findings; it listed 20 notices of kind modified for existing markers in tests/cli.test.ts and tests/git-hooks.test.ts whose line numbers moved, with the marker lines themselves unchanged. tests/live-work-items-guard.test.ts, which pins the lines above 30 marked declarations in these files, passed alone and in the suite."
+    limitations:
+      - Directories created inside tests/support/work-item-fixture-repository.ts (createWorkItemFixtureRepository and createReferenceFixtureRepository, used by tests/cli.test.ts and tests/git-hooks.test.ts) are removed by their callers in a finally once the helper returns; a failure inside the helper after its own mkdtemp would still leave that directory. The support file is outside ownedPaths and is named by the files-that-already-clean-up non-goal, so it is unchanged; the inducement did not fail inside it.
+      - src/core/work-item-validation.ts creates sdlc-work-item-validation-* directories under the hardcoded /tmp path whatever TMPDIR is; they fall outside the dedicated listings, and the source is out of scope.
+      - The runs prove cleanup for the recorded passing and induced-failure runs on this machine; they do not prove cleanup when the test process is killed before vitest runs its hooks.
+      - The context branch was rebased onto master (723df5f, the WI-0064 merge, then cb645de) before the change; the cleanup patch reapplied cleanly over the WI-0064 edit of tests/cli.test.ts. The without-cleanup suite baseline was taken on the earlier base 339b0cf; the induced comparison run used the rebased HEAD.
