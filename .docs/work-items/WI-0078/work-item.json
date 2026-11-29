@@ -1,0 +1,156 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0078",
+  "status": "planned",
+  "title": "Limit sdlc work-item list title output to 50 char",
+  "type": "feature",
+  "objective": "Prevent line wrapping in the plain output of `sdlc work-item list`: drop the record path (work-item.json or work-item-request.md) from each item line, and, when standard output is a terminal, shorten a title so its line fits the terminal width while showing as much of the title as fits. Titles are printed in full when standard output is not a terminal. No configuration value or default title length is added, because the terminal width can be read.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0078-list-title-width",
+      "created": false,
+      "rationale": "Isolates the work-item list output change and its tests from master until tests and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nMax this configurable via our ~/.sdlc/config.json:listTitleMaxLength configuration value defaulting to 50 characters.\nThe goal is to prevent line wrapping in the terminal. As part of this ticket we can also drop the work-item.json link\nsince we follow conventions so well (as well as the work-item-request.md link). Ideally we can compute the terminal\nwidth when rendering output to ensure we put as much on the screen as possible. IFF we can do this, then we don't\nrequire a configuration value or a default value at all and we can rely on terminal width math to prevent line\nwrapping, which is the real goal of this work item. No line wrapping in sdlc work-item list output. Booyah",
+    "sha256": "6ec911d03631747234a1a1dea86a02589b5d3d5beaf88e22307ece2d250bc323"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "drop-record-path",
+      "description": "Remove the ` (<path>)` suffix from each item line of the plain `work-item list` output in src/cli/commands/work-item/list.command.ts, for work-item.json and work-item-request.md items alike, keeping the `  <id>  <status padded to 12> <title>` layout.",
+      "reason": "Request: \"we can also drop the work-item.json link ... (as well as the work-item-request.md link)\"."
+    },
+    {
+      "name": "terminal-width-titles",
+      "description": "When standard output is a terminal with a known column count, shorten a title that would make its item line longer than that count by printing only the first that-many characters of the line; a title that fits is printed in full. When standard output is not a terminal, print titles in full. The width logic may live in src/cli/commands/work-item/list.command.ts or as a pure function in src/core/work-item-list-filter.ts.",
+      "reason": "Request: \"Ideally we can compute the terminal width when rendering output to ensure we put as much on the screen as possible\" and \"No line wrapping in sdlc work-item list output\"."
+    },
+    {
+      "name": "list-output-tests",
+      "description": "Extend tests/work-item-list-filter.test.ts (WI-0042) with the WI-0078 cases, using a fixture repository of their own, and update the two WI-0042 expectations that pin the removed path suffix (the TC-STATUS-SELECTION expected lines and the PLAIN_LINE pattern of TC-JSON-CONTRACT), keeping every marker.",
+      "reason": "The new output must be proven with controlled terminal widths, and existing WI-0042 assertions pin the old line format."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-title-length-configuration",
+      "description": "Do not add `listTitleMaxLength` or any other configuration property, default title length, or command option for the width, and do not change the sdlc configuration loader or its schema.",
+      "reason": "The request says that if the terminal width can be computed \"we don't require a configuration value or a default value at all\"; Node reports it for terminals. Adding a property would also change the closed sdlc-config/v1 schema.",
+      "forbiddenFileWrites": [
+        "src/core/configuration.ts",
+        "schemas/sdlc-config/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "json-contract-unchanged",
+      "description": "Do not change the `--json` output: items keep their full `title` and their `path`, and the cli-work-item-list/v1 schema is not edited.",
+      "reason": "The request concerns terminal line wrapping; JSON output is consumed by scripts and is not wrapped.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-list/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-output-and-commands",
+      "description": "Do not change the `Work items:` header, the `  none` line, the `Finding:` lines on stderr, filtering, sorting, limiting, exit codes, work-item discovery, or any other command.",
+      "reason": "The request targets item titles and paths in the list output only; findings are error messages that must stay complete.",
+      "forbiddenFileWrites": [
+        "src/core/discovery.ts",
+        "src/cli/command-runner.ts",
+        "tests/cli.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0078_REQ_001",
+        "name": "record-path-dropped",
+        "description": "Plain `work-item list` item lines must not show the record path of work-item.json or work-item-request.md items.",
+        "reason": "Request: \"As part of this ticket we can also drop the work-item.json link since we follow conventions so well (as well as the work-item-request.md link).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0078_REQ_001_AC_001",
+            "description": "For a qualified (work-item.json) item and a request-only (work-item-request.md) item whose titles fit, or when standard output is not a terminal, each plain item line is exactly `  <id>  <status padded to 12> <title>`, with no path and no parentheses after the title."
+          }
+        ]
+      },
+      {
+        "id": "WI-0078_REQ_002",
+        "name": "titles-fit-terminal-width",
+        "description": "When standard output is a terminal of known width, each item title must use the columns left after the id and status columns: a title that fits is printed in full, and a longer title is shortened so its line fills the terminal width without exceeding it.",
+        "reason": "Request: \"Ideally we can compute the terminal width when rendering output to ensure we put as much on the screen as possible.\" and \"No line wrapping in sdlc work-item list output.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0078_REQ_002_AC_001",
+            "description": "With standard output a terminal of W columns, an item whose full line is at most W characters, including one exactly W characters long, is printed with its full title."
+          },
+          {
+            "id": "WI-0078_REQ_002_AC_002",
+            "description": "With standard output a terminal of W columns, an item whose full line would exceed W characters is printed as the first W characters of that full line, so the line is exactly W characters long and keeps its `  <id>  <status padded to 12> ` prefix."
+          }
+        ]
+      },
+      {
+        "id": "WI-0078_REQ_003",
+        "name": "no-configured-title-length",
+        "description": "When standard output is not a terminal, titles must be printed in full; no configured or default title length applies.",
+        "reason": "Request: \"IFF we can do this, then we don't require a configuration value or a default value at all and we can rely on terminal width math to prevent line wrapping\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0078_REQ_003_AC_001",
+            "description": "With standard output not a terminal, an item whose title is longer than 50 characters and whose line is longer than 120 characters is printed with its full title."
+          }
+        ]
+      },
+      {
+        "id": "WI-0078_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the `--json` output keeps full titles and paths regardless of terminal width, and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; scripts consume the JSON form.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0078_REQ_004_AC_001",
+            "description": "With standard output a terminal narrower than an item's full line, `work-item list --json` prints that item with its full `title` and its `path`, and the output conforms to cli-work-item-list/v1."
+          },
+          {
+            "id": "WI-0078_REQ_004_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0078 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0078/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes the human-readable output of a public command (the path suffix is removed and titles are shortened on narrow terminals); the JSON contract is unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
