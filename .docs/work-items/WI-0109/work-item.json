@@ -1,0 +1,191 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0109",
+  "status": "planned",
+  "title": "Stop recording review reproducibility digests that nothing computes",
+  "type": "maintenance",
+  "priority": "medium",
+  "objective": "Stop requiring and writing the four review reproducibility digests (`policyDigest`, `renderedPromptDigest`, `agentConfigurationDigest`, `executionReceiptDigest`) that no sdlc command computes and that reviewers fill with all-zero placeholders. In place in schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, the review result no longer requires `reproducibility` (neither the JSON Schema `required` list of the result nor the `requiredResultPaths` of any lifecycle status), its review-result examples no longer show it, and its descriptions say it is optional and omitted by new results; .claude/agents/sdlc-reviewer.md tells the reviewer not to write it. The property and its definition stay, so every existing review record, including the ones with all-zero digests, stays valid and is not rewritten.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0109-drop-review-digests",
+      "created": false,
+      "rationale": "Isolates the review-schema relaxation, the reviewer-definition instruction and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\n`schemas/sdlc-task-review/v1/sdlc-task-review.schema.json` requires four digests in every review result, under\n`result.reproducibility`: `policyDigest`, `renderedPromptDigest`, `agentConfigurationDigest` and\n`executionReceiptDigest`. The schema describes them as \"Content digests that allow the host to reproduce which\npolicy, rendered prompt, agent configuration, and execution receipt governed the result.\"\n\nNothing computes them. `grep -rn policyDigest src scripts .claude` finds no match, and no agent definition\nmentions them. A reviewer who has to record a valid result therefore writes `sha256:` followed by 64 zeros.\n\nFound by the process reviews of 2026-11-28 and 2026-11-29 in the sdlc repository:\n\n- On master at 93cacd8, 42 review task records under `.docs/work-items/*/steps/` have the field, and 41 of them\n  hold all-zero digests.\n- That includes the reviews of WI-0044, WI-0061, WI-0062 and WI-0063, which were merged on 2026-11-29.\n- The reviewers of WI-0051 and WI-0067 each reported on 2026-11-29 that the reproducibility digests in their\n  record are placeholders, under what they could not verify: a review spends a statement on a required field\n  that carries no information.\n\nA review record that validates while its digests are placeholders reads as reproducible when it is not.\n\n## Required behavior\n\n- A reviewer can record a valid review result without inventing a digest value.\n- Each of the four fields is either computed by an sdlc command from the content it names, with the reviewer\n  definition naming that command, or is no longer required by the schema and no longer written. Planning\n  decides this for each field and records the reason.\n- A review result written after this change holds no all-zero digest.\n- Existing review records stay valid and are not rewritten.\n\n## Scope limits\n\nThe review task schema (a new version if the change requires one), the code or reviewer-definition text needed\nfor the choice made for each field, and tests. No change to any other field of the review result, to the review\ndecision or the findings, or to what a review checks. No change to other task schemas. Existing records under\n`.docs/work-items/` are not edited.",
+    "sha256": "013156275f4dd58fcc3f23a86ac35594369bbae2a0d9b9c4ffaedfd07865dbbe"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "per-field-decision",
+      "description": "All four fields are no longer required by the schema and no longer written; none is computed. policyDigest: it names the digest of the effective sdlc/policy-review/v1 document, and the repository has no such document (review intents carry `policyRef.sha256: null`), so there is no content to digest. renderedPromptDigest: the reviewer's prompt is composed by the dispatcher and exists only in the Claude Code session transcripts under the user's HOME, outside the repository; nothing gives the reviewer its own transcript, and an sdlc command reading the user's HOME to digest it would add a dependency on agent-host internals that no reader needs. agentConfigurationDigest: it names a resolved agent configuration translated into llm-request/v1, which nothing in the repository produces; a digest of the reviewer definition file alone would claim more than it identifies. executionReceiptDigest: the execution receipt is recorded inline in the same result (`executionReceipt`, which stays required), and no separate durable receipt exists, so a digest of it adds nothing a reader of the record cannot recompute. No reader of any of the four values exists.",
+      "reason": "Request: \"Each of the four fields is either computed by an sdlc command from the content it names, with the reviewer definition naming that command, or is no longer required by the schema and no longer written. Planning decides this for each field and records the reason.\""
+    },
+    {
+      "name": "review-schema-in-place",
+      "description": "In schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, remove `reproducibility` from /$defs/ReviewResult/required and `/result/reproducibility` from the requiredResultPaths of the lifecycle statuses awaiting-decision, reviewed and complete. Keep the `reproducibility` property, /$defs/Reproducibility, and `/result/reproducibility` in every allowedResultPaths and forbiddenResultPaths list where it is today. Remove `reproducibility` from the review-result examples (/examples, /properties/result/examples, /$defs/ReviewResult/examples), and update the descriptions that present the digests as recorded by every result (at least /$defs/ReviewResult/properties/reproducibility and /$defs/Reproducibility) to say the property is optional, that no sdlc command computes its digests, and that new review results omit it. No new schema version.",
+      "reason": "Request: \"A reviewer can record a valid review result without inventing a digest value\" and \"The review task schema (a new version if the change requires one)\". Removing a `required` entry keeps every document v1 accepts today valid, so no new version is required; a v2 would not reach the review tasks already planned under v1."
+    },
+    {
+      "name": "reviewer-definition",
+      "description": "In .claude/agents/sdlc-reviewer.md, where it describes recording the review result, tell the reviewer not to write `reproducibility`: no sdlc command computes its digests and the schema does not require it.",
+      "reason": "Request: \"no longer written\" and \"A review result written after this change holds no all-zero digest.\" Reviewers model their records on earlier ones, which carry the placeholders."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/task-review-schema.test.ts with the schema and validation cases. The validation cases copy a new stored fixture, tests/fixtures/work-items/WI-0082/ (a test-owned snapshot of the completed WI-0082 records, whose review record carries the four all-zero digests), into a temporary Git repository with copyStoredWorkItemFixture of tests/support/work-item-fixture-repository.ts and vary its review task's status and result. Add one definition-content case to the `sdlc agent definitions` block of tests/agent-definitions.test.ts.",
+      "reason": "Request scope limit: \"and tests\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-review-result-fields",
+      "description": "Do not change any other field of the review result or its definition, including `executionReceipt`, `decision`, `findings` and `criteriaEvaluations`; do not change the review intent, including `target.result.sha256` and `policyRef.sha256`; do not change what a review checks.",
+      "reason": "Request scope limit: \"No change to any other field of the review result, to the review decision or the findings, or to what a review checks.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-schemas",
+      "description": "Do not change any other task schema or any other schema, including schemas/sdlc-policy-review/v1/ with its `requireReproducibility` option and `requiredFields` list, and add no new schema version.",
+      "reason": "Request scope limit: \"No change to other task schemas.\" The policy-review schema is not the review task schema the request names, and no policy document in the repository sets those options.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-policy-review/",
+        "schemas/sdlc-task-envelope/",
+        "schemas/sdlc-task-implementation/",
+        "schemas/sdlc-task-test-strategy/",
+        "schemas/sdlc-task-validation/",
+        "schemas/sdlc-task-rework/",
+        "schemas/sdlc-task-decision/",
+        "schemas/sdlc-task-decomposition/",
+        "schemas/sdlc-task-delivery/",
+        "schemas/sdlc-task-design/",
+        "schemas/sdlc-task-design-validation/",
+        "schemas/sdlc-task-research/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-records",
+      "description": "Do not edit, migrate or rewrite any existing record under .docs/work-items/, including the review records that hold all-zero digests; tests never read the repository's own .docs data.",
+      "reason": "Request: \"Existing review records stay valid and are not rewritten\" and scope limit \"Existing records under `.docs/work-items/` are not edited.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-digest-command-or-enforcement",
+      "description": "Add no sdlc command that computes a digest, and no hook, guard or validation rule that rejects a review result carrying digests; src/, scripts/, .claude/hooks/ and .claude/scripts/ are unchanged, as are the other agent definitions and SKILL.md.",
+      "reason": "Planning chose to stop requiring and writing all four fields, so no command is needed; rejecting digests in validation would make the existing records invalid, which the request forbids.",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0109_REQ_001",
+        "name": "result-valid-without-digests",
+        "description": "A review result must be valid without `reproducibility`, so a reviewer need not invent a digest value.",
+        "reason": "Request: \"A reviewer can record a valid review result without inventing a digest value\" and \"... or is no longer required by the schema\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0109_REQ_001_AC_001",
+            "description": "In a temporary repository, a work item whose review task (task-review/v1) is in status awaiting-decision, reviewed or complete, with a result that omits `reproducibility` and holds every other required result field, passes `sdlc work-item validate --json` with `valid: true` and no finding, in each of the three statuses."
+          }
+        ]
+      },
+      {
+        "id": "WI-0109_REQ_002",
+        "name": "digests-not-written",
+        "description": "New review results must not carry the reproducibility digests: the schema shows and describes the property as omitted by new results, and the reviewer definition tells the reviewer not to write it.",
+        "reason": "Request: \"... is no longer required by the schema and no longer written\" and \"A review result written after this change holds no all-zero digest.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0109_REQ_002_AC_001",
+            "description": "No review-result example in schemas/sdlc-task-review/v1/sdlc-task-review.schema.json (the `result` of each /examples entry, each /properties/result/examples entry, each /$defs/ReviewResult/examples entry) contains `reproducibility`, and the descriptions at /$defs/ReviewResult/properties/reproducibility and /$defs/Reproducibility each say that the property is optional and that new review results omit it."
+          },
+          {
+            "id": "WI-0109_REQ_002_AC_002",
+            "description": "The \"Decide and record\" section of .claude/agents/sdlc-reviewer.md tells the reviewer not to write `reproducibility` in the review result."
+          }
+        ]
+      },
+      {
+        "id": "WI-0109_REQ_003",
+        "name": "existing-records-valid",
+        "description": "Existing review records must stay valid and must not be rewritten.",
+        "reason": "Request: \"Existing review records stay valid and are not rewritten.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0109_REQ_003_AC_001",
+            "description": "In a temporary repository, a complete review task whose result carries `reproducibility` with the four digests each `sha256:` followed by 64 zeros, the form existing records have, still passes `sdlc work-item validate --json` with `valid: true` and no finding."
+          },
+          {
+            "id": "WI-0109_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists no path under .docs/work-items/ outside .docs/work-items/WI-0109/."
+          }
+        ]
+      },
+      {
+        "id": "WI-0109_REQ_004",
+        "name": "otherwise-unchanged",
+        "description": "Every other field of the review result stays required as before, no other schema changes, and the quality gates pass.",
+        "reason": "Request scope limit: \"No change to any other field of the review result, to the review decision or the findings, or to what a review checks. No change to other task schemas.\" This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0109_REQ_004_AC_001",
+            "description": "/$defs/ReviewResult/required is exactly status, decision, summary, actor, criteriaEvaluations, findings, evidence, limitations, nonClaims and executionReceipt; the requiredResultPaths of awaiting-decision, reviewed and complete are exactly the `/result/` paths of those ten fields; `/result/reproducibility` is still in the allowedResultPaths of every status except planned and in the forbiddenResultPaths of planned; and a complete review result that omits `executionReceipt` still fails `sdlc work-item validate --json` with a finding naming `executionReceipt`."
+          },
+          {
+            "id": "WI-0109_REQ_004_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, .claude/agents/sdlc-reviewer.md, tests/task-review-schema.test.ts, tests/agent-definitions.test.ts, paths under tests/fixtures/work-items/WI-0082/ and paths under .docs/work-items/WI-0109/; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8, and `node ./bin/cli.js work-item validate --work-item WI-0109 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0109/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Relaxes the published task-review/v1 contract: `reproducibility` becomes optional for review results. Every document the schema accepted stays valid, and no command, option or response shape changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
