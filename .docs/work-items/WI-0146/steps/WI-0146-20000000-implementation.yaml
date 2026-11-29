@@ -1,0 +1,157 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0146
+taskUid: WI-0146-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Make the primary-branch pre-push release check work in consumer repositories
+objective: Change prePush in scripts/git_hooks.mjs so that a missing package.json skips the release version check in one line, the baseline comes from package.json in the base commit when no annotated SemVer tag is reachable, an unparsable package.json is refused in one line, and `git config --local sdlc.releasePolicy false` skips the primary-branch release checks; add the marked tests to tests/git-hooks.test.ts and document the rules in SKILL.md.
+references:
+  required:
+    - .docs/work-items/WI-0146/work-item.json
+    - .docs/work-items/WI-0146/steps/WI-0146-10000000-test-strategy.yaml
+    - scripts/git_hooks.mjs
+    - tests/git-hooks.test.ts
+    - SKILL.md
+  informational:
+    - tests/foreign-repository-hooks.test.ts
+dependsOn:
+  - WI-0146-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0146/steps/WI-0146-20000000-implementation.yaml
+    - scripts/git_hooks.mjs
+    - tests/git-hooks.test.ts
+    - SKILL.md
+  commitSubject: "WI-0146: fix(hooks): let pre-push handle consumer repositories"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0146
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A reordered and guarded package.json read, a package.json-at-base fallback baseline, one-line refusals, and a local Git configuration opt-out in prePush; six marked pre-push tests in tests/git-hooks.test.ts; an extended pre-push bullet in SKILL.md section 7.
+    changeTypes:
+      - production-code
+      - test-code
+      - documentation
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0146-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0146#work-item.json#requirement/WI-0146_REQ_001
+        purpose: A missing package.json skips the version check.
+        required: true
+      - id: WI-0146-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0146#work-item.json#requirement/WI-0146_REQ_002
+        purpose: The baseline without an annotated tag.
+        required: true
+      - id: WI-0146-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0146#work-item.json#requirement/WI-0146_REQ_003
+        purpose: Refusals are one line.
+        required: true
+      - id: WI-0146-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0146#work-item.json#requirement/WI-0146_REQ_004
+        purpose: The sdlc.releasePolicy opt-out.
+        required: true
+      - id: WI-0146-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0146#work-item.json#requirement/WI-0146_REQ_005
+        purpose: The SKILL.md documentation.
+        required: true
+      - id: WI-0146-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0146#work-item.json#requirement/WI-0146_REQ_006
+        purpose: Existing behavior otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0146-20000000_OBJ-001
+        statement: On main or master, prePush reads package.json only when the release version check would run; when it does not exist, the hook prints one line saying the release version check is skipped and applies only the refusal to delete a SemVer tag.
+        inputRefs:
+          - WI-0146-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-NO-PACKAGE-JSON
+      - id: WI-0146-20000000_OBJ-002
+        statement: When no annotated SemVer tag is reachable from the base commit, the baseline is the X.Y.Z version of package.json in that base commit, and 0.0.0 when there is none; an unparsable package.json in the base commit counts as none, and an unparsable package.json at the tip is refused in one line naming package.json.
+        inputRefs:
+          - WI-0146-20000000_INPUT-REQ-002
+          - WI-0146-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-LIGHTWEIGHT-TAGS
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-NO-TAGS
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-UNPARSABLE-PACKAGE-JSON
+      - id: WI-0146-20000000_OBJ-003
+        statement: With sdlc.releasePolicy set to false in the repository's local Git configuration, every push from main or master skips every primary-branch release check, including the refusal to delete a SemVer tag, with one line naming the setting; the non-primary branch of prePush does not read the setting.
+        inputRefs:
+          - WI-0146-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT
+      - id: WI-0146-20000000_OBJ-004
+        statement: The pre-push bullet of SKILL.md section 7 documents the three rules; annotated tags still take precedence, the release-tag requirement and every other existing behavior stay, only the owned files change, and the gates pass.
+        inputRefs:
+          - WI-0146-20000000_INPUT-REQ-005
+          - WI-0146-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-SKILL-DOCUMENTATION
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-ANNOTATED-TAG-PRECEDENCE
+          - WI-0146-10000000#test-case/WI-0146-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - scripts/git_hooks.mjs
+      - tests/git-hooks.test.ts
+      - SKILL.md
+    nonGoals:
+      - Do not change the non-primary branch of prePush, changedCompletedWorkItems, how impacts are combined, or the release-tag requirement of validatePrimaryTagUpdates.
+      - Do not write package.json, tags, or refs from the hook, and do not read the user's global or system Git configuration for the opt-out.
+      - Do not change pre-commit, post-merge, scripts/install.mjs, the wrapper forms, DISPATCHING_GIT_HOOKS, src/, schemas/, bin/, or .claude/.
+      - Do not change an existing assertion or marker in tests/git-hooks.test.ts or tests/foreign-repository-hooks.test.ts; add tests only.
+      - Do not read the repository's own .docs data, the user's HOME or Git configuration, or the network in tests.
+    steps:
+      - "Ordering: WI-0118 (planned) owns scripts/git_hooks.mjs, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, and SKILL.md and makes passing hooks print nothing; this work item's two skip lines are output the request asks for, so whichever lands second keeps them and WI-0118's silent-pass tests, whose fixtures have a package.json and no opt-out, stay valid. WI-0104 (active) also owns tests/git-hooks.test.ts; WI-0060, WI-0110, WI-0121, WI-0122 (planned) and WI-0101 (active) also own SKILL.md. If any of these lands on master first, rebase the context branch onto master (never merge master into it) and keep both changes."
+      - Add the six executable tests next to the existing pre-push tests of the `unified Git hook dispatcher` describe block (or a new describe block beside it), building each temporary repository as `rejects a primary push when package.json is ahead of calculated impact` does and running the handler through runDispatcher; run them against the unchanged hook and record which fail.
+      - "Change prePush: check the opt-out right after the non-primary branch handling, before any primary-branch check, and return 0 after its line; check the missing package.json after the early return for pushes that complete no work item and do not change package.json, then print its line and apply only the tag-deletion refusal (validatePrimaryTagUpdates with no expected version); keep reading package.json at the tip from the checkout, where it is read today; read the opt-out from the repository's local Git configuration only (for example `git config --local --type=bool --get sdlc.releasePolicy`) and treat only false as the opt-out; take the fallback baseline from package.json in the base commit (`git show <base>:package.json`); report an unparsable package.json at the tip in one line. The wording of the new lines is the implementer's choice within the acceptance criteria."
+      - Extend the pre-push bullet of SKILL.md section 7 with the statements of WI-0146_REQ_005_AC_001.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0146-10000000_TC-* id, with the id in the test title."
+      - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES and the inspected SKILL.md lines for TC-SKILL-DOCUMENTATION.
+  result: null
