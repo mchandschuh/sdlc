@@ -317,9 +317,9 @@ logEvent(root, { type: 'entry-started', name, pid: process.pid, config });
 
 // A repository with no steward baseline would otherwise make the first process review cover its whole
 // history. Record what is already complete. A repository other than sdlc keeps its steward state in its
-// own Git common directory (sdlc-orchestrator/steward.json), so this writes nothing into the sdlc
-// checkout; the sdlc repository keeps its own in .docs/process-reviews/state.json, which the steward
-// commits with its process reviews.
+// own Git common directory (sdlc-orchestrator/steward.json); the sdlc repository keeps its own in
+// ~/.sdlc/steward/state.json, carried over from the .docs/process-reviews/state.json it once committed.
+// Neither is in a working tree, so this writes nothing into the sdlc checkout.
 const baseline = spawnSync(process.execPath, [join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'steward-baseline', '--repository', root], { encoding: 'utf8' });
 if (baseline.status !== 0) console.error(`launch: warning: could not record the steward baseline: ${baseline.stderr.trim()}`);
 else if (JSON.parse(baseline.stdout).created) console.error(`launch: recorded a steward baseline for ${root}`);

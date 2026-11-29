@@ -22,17 +22,19 @@
 //   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
 //
 // The sdlc repository itself (the repository sharing the Git common directory of the checkout whose
-// scripts run) keeps its steward state in that checkout's committed .docs/process-reviews/state.json,
-// { reviewedAt, covered: [IDs] }, which the steward commits with each process review. No steward state
-// holds a repository path.
+// scripts run) keeps its steward state, { reviewedAt, covered: [IDs] }, in ~/.sdlc/steward/state.json in
+// the home directory of the running process, outside every repository; only the state script writes it.
+// No steward state holds a repository path.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
 export const CONFIG_FILE = join(SDLC_ROOT, '.claude', 'sdlc-orchestrator.json');
-export const STEWARD_STATE_FILE = join(SDLC_ROOT, '.docs', 'process-reviews', 'state.json');
+// Where the sdlc repository kept its steward state before it moved to ~/.sdlc/steward/state.json.
+export const COMMITTED_STEWARD_STATE_PATH = '.docs/process-reviews/state.json';
 export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable'];
 export const LOCK_NAMES = ['integrator', 'main-checkout', 'steward'];
 export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
@@ -296,11 +298,19 @@ export function isSdlcRepository(root) {
 }
 
 /**
- * The steward state file of `root`: STEWARD_STATE_FILE for the sdlc repository, otherwise
+ * The sdlc repository's steward state file, `~/.sdlc/steward/state.json`, resolved from the home directory
+ * of the running process at each call, so a process started with HOME=<dir> uses `<dir>/.sdlc/steward/state.json`.
+ */
+export function sdlcStewardStateFile() {
+  return join(homedir(), '.sdlc', 'steward', 'state.json');
+}
+
+/**
+ * The steward state file of `root`: sdlcStewardStateFile() for the sdlc repository, otherwise
  * `<git-common-dir>/sdlc-orchestrator/steward.json`, outside every working tree.
  */
 export function stewardStateFile(root) {
-  return isSdlcRepository(root) ? STEWARD_STATE_FILE : join(stateDirectory(root), 'steward.json');
+  return isSdlcRepository(root) ? sdlcStewardStateFile() : join(stateDirectory(root), 'steward.json');
 }
 
 /**
