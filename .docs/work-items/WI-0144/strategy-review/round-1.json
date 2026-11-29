@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0144",
+  "round": 1,
+  "commit": "e7deb2ddc580029a1281423121cfe31e15526982",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0144-10000000_TC-RERUN-PASS",
+      "problem": "The expectedOutcome asks for a rerun record \"with the same keys and gate entries, in the same order, as the record of the fresh run in the second fixture, apart from `at` and the commit id\". A gate that fails on its first run and passes afterwards needs run state outside the clean checkout. That state lives in the per-fixture `effects` directory, which is part of the gate command (as with WI-0097's `countingGate(counter)`). So the `command` values of the two fixtures differ, and literal equality of the gate entries cannot hold. The passCriteria correctly say \"differs in shape\".",
+      "fix": "In expectedOutcome, replace \"the same keys and gate entries, in the same order\" with \"the same record keys, the same number of gate entries with the same keys in the same order\" (the shape), so it agrees with the passCriteria."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0144_REQ_001_AC_001",
+      "problem": "TC-RERUN-PASS describes a gate list with \"a gate that fails on the first run and passes afterwards\". With a single configured gate, a rerun that ran only the first gate would still satisfy \"runs every configured gate exactly once\".",
+      "fix": "In the TC-RERUN-PASS steps, give the gate list at least two gates (for example WI-0097's OK_GATE followed by the fail-then-pass gate), and assert in expectedOutcome that the rerun record lists every configured command in order."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0144-10000000_TC-ADMIT",
+      "problem": "The step says to \"keep the `start` entry of the first item\" from the classification with no result. Under the fixture's integrator cap of 1 (WI-0097's setGates), only the lower-id `integrate` item (W) gets a start entry. If the implementer admits the other item, there is no no-result entry to compare with.",
+      "fix": "State in the step that the admitted item is the one the no-result classification starts (the lower id under the integrator cap of 1)."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0144-10000000_TC-ADMIT-REFUSED",
+      "problem": "The title says the case is refused, but step 2's `primary-gates-admit`, for an item that would not be `integrate`, runs while a failing result names the current tip. Under the admit-command scope that run succeeds and writes the admission. The case does not state the exit status of that run, so a reader may expect exit 1 there too.",
+      "fix": "In expectedOutcome, state that step 2's admission exits 0 and is recorded, and that only the item's classification (stage and reason) is compared with the no-admission classification."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0144-10000000_TC-RERUN-CANNOT-RUN",
+      "problem": "The case needs a checkout failure on a branch that exists and whose failing record names its tip, and it leaves the means to the implementer. WI-0097's tests only cover a missing branch, which this case rightly excludes. A known route exists in WI-0097's prepareCheckout: it throws, before any gate runs, when the checkout's package.json declares dependencies and neither the repository nor the main checkout has node_modules.",
+      "fix": "Optionally name that route in the fixture setup: commit a package.json that declares a dependency, record the failing result while an untracked node_modules directory exists in the fixture root, then remove it and run `primary-gates-rerun`."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-3", "SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-1", "SR-5"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "primary-gates, primary-gates-show, the primary-gates-failed hold (holdIntegrationsWhilePrimaryFails) and gatesFixture() were checked on the WI-0097 context branch WI-0097-primary-gate-status (tip 4a45ed1), not on master; WI-0097 is active and unmerged, and the implementation task's stop condition covers that dependency.",
+    "The plan's work-item and task validation was run with the main checkout's built CLI using --repository-root on the planning worktree (valid, 5 pending references); the planning worktree has no build of its own.",
+    "That `gateEnvironment()` and the `state()` test helper isolate HOME was not inspected; the plan relies on WI-0097's existing helpers for it."
+  ]
+}
