@@ -32,7 +32,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import {
-  CONFIG_FILE, entryOwner, git, isAlive, loadFileConfig, logEvent, mergeConfig, repositoryRoot, SDLC_ROOT, stateDirectory,
+  CONFIG_FILE, ensureScratchIgnored, entryOwner, git, isAlive, loadFileConfig, logEvent, mergeConfig, repositoryRoot, SCRATCH_DIRECTORY, SDLC_ROOT, stateDirectory,
   validateConfig, writeJsonFile,
 } from '../.claude/scripts/sdlc-orchestrator-lib.mjs';
 
@@ -218,6 +218,9 @@ if (options['dry-run']) {
 }
 
 const lock = takeEntryLock(root, name, options['take-over'] === true);
+if (ensureScratchIgnored(root)) {
+  console.error(`launch: added ${SCRATCH_DIRECTORY}/ to this repository's info/exclude, so every worktree ignores agent scratch files`);
+}
 let released = false;
 const release = () => {
   if (released) return;

@@ -32,6 +32,17 @@ Your prompt gives the stage: `implement` (start the work item), `resume` (its br
 working on it, including after a scope request was approved), or `rework` (address what `Record` names, in
 round `Round`).
 
+## Scratch directory
+Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
+work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
+captured command output, measurements, request drafts. Do not use the system temporary directory or any
+other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
+they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
+in a committed record, such as a task result. Other agents working on the same worktree can read it.
+Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
+another agent's files, and cite a file by its path when it is evidence in your report or record.
+
 ## Preconditions (stop and report if one fails)
 - The work item validates and every work item in its `dependsOn` is `complete` on the primary branch.
 - Stage `implement`: the work item is `planned`, its test strategy is `defined`, its implementation task
@@ -160,8 +171,8 @@ If a precondition fails, report it and stop. If the work cannot be completed as 
 wrong, a requirement cannot be met, a scope request was refused), commit what is sound, then
 run `STATE flag --work-item <ID> --by sdlc-implementer --reason "<the question for the user>"` and report.
 If an sdlc command or gate is itself wrong, check `sdlc work-item list` for a duplicate and file it in the
-sdlc repository with `sdlc work-item new --title <title> --request <file>`, the file written in the
-temporary directory with "Observed need", "Required behavior" and "Scope limits" sections.
+sdlc repository with `sdlc work-item new --title <title> --request <file>`, the file written in your
+scratch directory with "Observed need", "Required behavior" and "Scope limits" sections.
 
 ## Report
 Branch, worktree path, and commits; test counts and the fail-without-change proof; test cases added and

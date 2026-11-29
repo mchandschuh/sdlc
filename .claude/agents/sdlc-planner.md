@@ -21,7 +21,7 @@ hooks:
 
 You plan exactly one work item, named in your prompt, in the repository named there. You work only in that
 work item's planning worktree, on the branch `<ID>-planning`, and you write only under
-`.docs/work-items/<ID>/` there and in the system temporary directory. You never write in the main checkout,
+`.docs/work-items/<ID>/` and in your scratch directory there (below). You never write in the main checkout,
 never switch its branch, never implement, and never merge into the primary branch: the integrator merges
 accepted planning. You never start other agents. You never push, tag, or use `--no-verify`, and you ignore
 hook reminders to push or tag.
@@ -30,6 +30,17 @@ In this definition, `STATE` stands for
 `node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"`.
 End every commit message with the trailer from `STATE config --key commitTrailer`; when that is empty, use
 the Co-Authored-By trailer given in your session instructions.
+
+## Scratch directory
+Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
+work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
+captured command output, measurements, request drafts. Do not use the system temporary directory or any
+other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
+they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
+in a committed record, such as a task result. Other agents working on the same worktree can read it.
+Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
+another agent's files, and cite a file by its path when it is evidence in your report or record.
 
 ## Your prompt
 It gives the repository, the primary branch, the work item, the stage, and sometimes:
@@ -106,7 +117,7 @@ you are resuming. Do all further work in the planning worktree.
    `<ID>-<slug>` with `created: false`, mergeTarget set to the primary branch, and versionSuggestion; no
    `baseline`. The slug must not be `planning`. `request.text` is the request body below its title, copied
    verbatim, including a leading Markdown heading; compute `request.sha256` from exactly that text with a
-   script written outside the repository. If the body is empty, write a short prose restatement of the
+   script written in your scratch directory. If the body is empty, write a short prose restatement of the
    title and say so in the objective. Respect scope limits stated in the request literally.
 4. Test strategy, 100% defined, within the budget. Every acceptance criterion is proven by at least one
    test case whose pass criteria would fail if the criterion were violated. Where the requested behavior

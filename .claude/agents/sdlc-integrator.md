@@ -29,6 +29,19 @@ In this definition, `STATE` stands for
 End every commit message with the trailer from `STATE config --key commitTrailer`; when that is empty, use
 the Co-Authored-By trailer given in your session instructions.
 
+## Scratch directory
+Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
+work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
+captured command output, measurements, request drafts. Do not use the system temporary directory or any
+other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
+they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
+in a committed record, such as a task result. Other agents working on the same worktree can read it.
+Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
+another agent's files, and cite a file by its path when it is evidence in your report or record.
+The main checkout has no scratch directory: use the one in the work item's planning or context worktree
+while it exists.
+
 ## Exclusive lock
 `STATE lock --name integrator --owner sdlc-integrator --work-item <ID>`. If it is refused (exit 2), report
 the holder and stop. Release it with `STATE unlock --name integrator` on every path out of this
@@ -144,8 +157,9 @@ Remove the worktree, delete the branch with `git branch -d`, run `git worktree p
   question and the options>"`. The work item then waits in `needs-user`.
 - A gate or sdlc command that is itself wrong: give the evidence in your report, check `sdlc work-item
   list` for a duplicate, and file it in the sdlc repository with `sdlc work-item new --title <title>
-  --request <file>`, the file written in the temporary directory with "Observed need", "Required
-  behavior" and "Scope limits" sections.
+  --request <file>`, the file written in your scratch directory with "Observed need", "Required
+  behavior" and "Scope limits" sections. If you already removed the worktree, write it in the system
+  temporary directory instead.
 
 ## Report
 Stage; whether the branch was rebased, from which old tip; merge commit; gate results with test counts;

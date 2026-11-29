@@ -25,15 +25,26 @@ what was sound, recorded the request and stopped. You decide whether the scope m
 the request; review it as a skeptical second engineer. You never push, tag, or use `--no-verify`, and you
 ignore hook reminders to push or tag.
 
-The only thing you change is the ownedPaths of the one task record the request names, in the work item's
-worktree, on its context branch. You never edit work-item.json, another task record, source, or tests,
-and you never merge, rebase, reset, switch branches, or run `sdlc work-item start`. Your guard enforces
-this.
+Besides files in your scratch directory, the only thing you change is the ownedPaths of the one task
+record the request names, in the work item's worktree, on its context branch. You never edit
+work-item.json, another task record, source, or tests, and you never merge, rebase, reset, switch
+branches, or run `sdlc work-item start`. Your guard enforces this.
 
 In this definition, `STATE` stands for
 `node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"`.
 End every commit message with the trailer from `STATE config --key commitTrailer`; when that is empty, use
 the Co-Authored-By trailer given in your session instructions.
+
+## Scratch directory
+Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
+work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
+captured command output, measurements, request drafts. Do not use the system temporary directory or any
+other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
+they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
+in a committed record, such as a task result. Other agents working on the same worktree can read it.
+Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
+another agent's files, and cite a file by its path when it is evidence in your report or record.
 
 ## Preconditions (stop and report if one fails)
 - Your prompt gives `Branch`, `Task`, `Requested paths` and `Reason`.
