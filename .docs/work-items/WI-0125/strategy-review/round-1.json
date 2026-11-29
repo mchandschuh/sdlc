@@ -1,0 +1,47 @@
+{
+  "workItemId": "WI-0125",
+  "round": 1,
+  "commit": "cd72017051bb8857e11ab6a1c7faf4b821a61091",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0125-10000000_TC-SCOPE-AND-GATES",
+      "problem": "FIX-99A89A1-COPY puts a copy of the tree, tests included, under .claude/.scratch/WI-0125/ inside the context worktree. Vitest 2.1.9 globs test files with `dot: true`, and its default exclude (node_modules, dist, cypress, .idea/.git/.cache/.output/.temp, tool configs) does not cover `.claude/`, so a leftover copy is collected by `yarn test` in TC-SCOPE-AND-GATES and by the reviewer's `yarn test`, where the swapped-in 99a89a1 file makes TC-STAGING-FAILURE-ROLLBACK fail. The fixture teardown says to remove the copy, but implementation step 2 says to keep 'the 99a89a1 copy in .claude/.scratch/WI-0125/', which reads as keep it.",
+      "fix": "In WI-0125-20000000 step 2, drop 'the 99a89a1 copy' from the list of things kept in the scratch directory, and state in FIX-99A89A1-COPY teardown (or the TC-FAILS-ON-99A89A1 steps) that the copy is deleted before TC-SCOPE-AND-GATES runs, keeping only the captured command output."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "FIX-99A89A1-COPY",
+      "problem": "'Make a copy of the context-branch tree' copies the repository's own .docs/work-items data (and .claude/, including other agents' scratch files) into the fixture. The run does not read it, but the plan's own isolation rule says nothing copies that data.",
+      "fix": "Say the copy holds only what the run needs (src/, tests/, package.json, tsconfig.json, vitest.config.ts), for example via `git archive HEAD -- src tests package.json tsconfig.json vitest.config.ts`, without .docs, .claude, or node_modules."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0125-10000000_TC-LOCK-ROLLBACK",
+      "problem": "The compiled-CLI step runs `node ./bin/cli.js` outside vitest, so tests/support/git-config-isolation.ts does not apply and the Git processes read the user's global and system configuration (for example commit.gpgSign, which `git commit-tree` honors, or init.defaultBranch for the fixture). FIX-CONTEXT-WORKTREE and INV-002 claim no fixture run reads HOME configuration, but the procedure does not say how the CLI run achieves it. FIX-LOCK-REPO also allows the system temporary directory, while the implementation step says the lock repository is kept in the scratch directory.",
+      "fix": "In the TC-LOCK-ROLLBACK step, run the CLI with HOME and XDG_CONFIG_HOME pointing at an empty temporary directory and GIT_CONFIG_NOSYSTEM=1, with master the explicit initial branch of the fixture, and pick one location for FIX-LOCK-REPO."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": ["SR-2"],
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-1", "SR-3"]
+  },
+  "unverified": [
+    "TC-FAILS-ON-99A89A1 was not run: that the marked test fails on an assertion with the 99a89a1 src/core/work-item-new-edit.ts swapped in is inferred from the code (the old catch block restores the file and rethrows any commitToBranch error, so master keeps the edit commit), from matching blob b28a61e43d1dbd1674bd05be34d37a8e4a536b18 at 99a89a1 and 0ee6bd9 (an ancestor of master), and from its imports and exports existing on master.",
+    "That vitest would collect a leftover copy under .claude/.scratch/ is inferred from the vitest 2.1.9 glob options and default exclude in node_modules, not observed in a run.",
+    "No test, CLI edit, or gate was run; WI-0051 trace (exit 0, no gap for WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK, marker at tests/work-item-new-edit.test.ts:587) is in .claude/.scratch/WI-0125/strategy-reviewer-trace-wi0051.json, and work-item validate for WI-0125 (valid, 0 findings, 6 pending) in .claude/.scratch/WI-0125/strategy-reviewer-validate.json."
+  ]
+}
