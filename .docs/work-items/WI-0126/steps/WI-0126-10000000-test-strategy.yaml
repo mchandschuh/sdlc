@@ -45,7 +45,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -405,6 +405,23 @@ task:
         fixtureRefs: *shared
         limitations:
           - Proves the read forms named, not every read option of `git config` or `git remote`.
+      - id: WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED
+        title: Allow a configuration read whose output or errors are redirected
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: Boundary case for WI-0126_REQ_004_AC_001. The guard keeps a redirection such as `2>/dev/null` or `> out.txt` as words of the Git call, so a legacy read `git config <name>` with a redirection has two or more words after `config` and a classification that counts them as positional words blocks the read; a probe of the first implementation blocked `git config user.name 2>/dev/null`."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for the planner and a Bash hook input, checked through the guard helpers of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in a repository built by its fixtureRepository helper
+          steps:
+            - With the hook's working directory in the linked worktree, decide `git config remote.origin.url 2>/dev/null`, `git config remote.origin.url > out.txt`, `git config --type bool --default false core.bare 2>&1` and `git config user.name >> out.txt 2>&1`.
+            - With the same working directory, decide `git config user.name x 2>/dev/null`.
+        expectedOutcome: The four reads are allowed; the write with a redirection is blocked with status 2 and a reason containing `Git configuration` and `shared repository`.
+        passCriteria: The test passes when the four reads allow and the write blocks with that reason, and fails when any read is blocked or the write is allowed. It fails on the first implementation, which counted redirection words as positional words (.claude/.scratch/WI-0126/implementer-probe-redirect-before.txt in the WI-0126 worktree).
+        evidenceTier: unit
+        fixtureRefs: *shared
+        limitations:
+          - Proves the redirection forms named; the guard recognises redirection words by their operator and does not run a shell.
       - id: WI-0126-10000000_TC-BLOCK-LOGGED
         title: Name the block on stderr and write it to the event log
         type: unit
@@ -528,6 +545,17 @@ task:
         testCaseRefs:
           - WI-0126-10000000_TC-SCOPE-AND-GATES
         rationale: The unchanged existing guard tests, the diff scope, and the gates are a recorded run.
+      - id: COV-006
+        requirementRefs:
+          - REQ-004
+          - REQ-004-AC-001
+        invariantRefs:
+          - WI-0126-10000000_INV-002
+        objectiveRefs:
+          - WI-0126-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED
+        rationale: "Added during implementation: reads of the shared configuration stay allowed when their output or errors are redirected, and a redirected write is still blocked; fails for a classification that counts redirection words as positional words."
     minimumRequiredTestCaseRefs:
       - WI-0126-10000000_TC-WRITING-FORMS-BLOCKED
       - WI-0126-10000000_TC-EVERY-ROLE-BLOCKED
@@ -535,6 +563,7 @@ task:
       - WI-0126-10000000_TC-GIT-DIR-RESOLUTION
       - WI-0126-10000000_TC-SELF-MADE-WRITABLE
       - WI-0126-10000000_TC-READS-ALLOWED
+      - WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED
       - WI-0126-10000000_TC-BLOCK-LOGGED
       - WI-0126-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
