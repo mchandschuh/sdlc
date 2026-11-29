@@ -30,9 +30,12 @@ Add work-item overrides: values given at intake that the generated work-item.jso
   invalid against the work-item schema is refused at intake when that can be checked, and otherwise surfaces as a
   validation finding at planning.
 
-Relationship to other work items: WI-0163 (`--depends-on` in the request front matter) is one case of this
-mechanism; its planner should decide whether `--depends-on` becomes shorthand for an override of `/dependsOn` (and
-dispatch reads it from there) or stays separate. This item does not change dispatch.
+Relationship to other work items: WI-0163 (`--depends-on` in the request front matter) is not a case of this
+mechanism and stays separate. Its dependencies are a floor: the planner keeps every one of them and adds the
+dependencies it resolves itself. An override replaces the value it names, so an override of `/dependsOn` would
+discard the planner's dependencies; this item does not change how `dependsOn` is planned. If both items land,
+`--depends-on` and an override of `/dependsOn` on the same request are refused at intake, with one line naming
+both. This item does not change dispatch.
 
 Out of scope: allowing a merge target other than `main` or `master`. An override can carry
 `/context/mergeTarget/branch`, but branch validation, the work-item schema, the pre-push and post-merge hooks,
