@@ -44,7 +44,8 @@ Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`),
 another agent's files, and cite a file by its path when it is evidence in your report or record.
 
 ## Preconditions (stop and report if one fails)
-- The work item validates and every work item in its `dependsOn` is `complete` on the primary branch.
+- The work item validates and every work item in its `dependsOn` is `complete` on the primary branch of its
+  own repository.
 - Stage `implement`: the work item is `planned`, its test strategy is `defined`, its implementation task
   is `planned`, and its context branch does not exist or has no commits beyond the primary branch.
 - Stage `resume` or `rework`: the context branch exists. Do not run `work-item start`.

@@ -113,7 +113,7 @@ planner declined that round's required findings as out of proportion to the requ
 ### Preconditions
 - On the context branch the work item, its implementation task, its review task, and its test strategy
   are `complete`, and the latest review has no `high` finding.
-- Every work item in its `dependsOn` is `complete` on the primary branch.
+- Every work item in its `dependsOn` is `complete` on the primary branch of its own repository.
 
 ### Gate (in the work item's worktree)
 1. If the primary branch is already an ancestor of the context branch (`git merge-base --is-ancestor
