@@ -1,0 +1,54 @@
+{
+  "workItemId": "WI-0127",
+  "round": 1,
+  "commit": "1872d6a9d07257416e79d4752730c501d6920769",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0127-10000000_TC-STALE-OVERRIDE",
+      "problem": "The case needs a main-checkout owner record that classifyRepository reports as stale, but does not say which staleness condition to use. sdlc-dispatch-preview.mjs (lines 552-555) reports it stale when isStale(record, entry) holds (entryPid of a dead process) or when `at` is 15 minutes or more in the past. A record that `lock` writes in the test has entryPid null and a current `at`, so it is not stale. A dead-pid record depends on the pid not being reused; an `at` that is 15 minutes old is close to the boundary.",
+      "fix": "In the step of TC-STALE-OVERRIDE, say the owner record carries `owner` sdlc-implementer, `workItemId` WI-0001 and a fixed `at` far in the past (for example 2000-01-01T00:00:00.000Z), with no live entryPid, so staleness comes from the age rule and not from a pid."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "WI-0127-10000000_INV-001",
+      "problem": "INV-001 and the work item's non-goal live-state-and-data say no test reads the live orchestrator state or locks. TC-STALE-OVERRIDE calls classifyRepository in-process, and that function always reads the live steward lock (lockOwner(root, 'steward') resolves to SDLC_ROOT's Git common directory) and the steward state file (readStewardState, sdlc-dispatch-preview.mjs line 568). Existing tests have the same reads (tests/claude-entry-dispatch.test.ts line 138). The Decisions section already accepts this by asserting only the main-checkout entry, but the invariant as worded contradicts the case, and a reviewer could flag the implementation for it.",
+      "fix": "Reword INV-001 (and the non-goal) to say tests never write the live state, locks or event log, never take or release the steward lock, and assert nothing that depends on the live steward lock or steward state; the reads classifyRepository makes are allowed."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0127-10000000_TC-DEFINITIONS-IDENTITY",
+      "problem": "The pass criterion 'no file other than sdlc-claude-entry.md contains `--override`' (also in WI-0127_REQ_004_AC_001) checks every occurrence of the string in .claude/agents. A later definition that mentions an unrelated `--override` option (a Git or CLI flag) would fail this test although no lock is involved.",
+      "fix": "Limit the check to unlock commands: no `unlock --name` command in a file other than sdlc-claude-entry.md carries `--override`."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0127-20000000 (step 1, WI-0091 re-pin)",
+      "problem": "The plan covers only the case where WI-0091 lands first. If WI-0127 lands first, WI-0091's TC-STATE-RECORDS (tests/claude-entry-dispatch.test.ts line 988 on WI-0091-fewer-dispatch-git-processes) calls `unlock --name integrator` without `--owner`. After the rebase it exits 1, and its expected `{ released: true }` and lockFileAfterUnlock false no longer match. WI-0091's implementer needs the same re-pin, and nothing in WI-0127 tells them.",
+      "fix": "In the Next section of the implementation commit, say that a work item rebased onto WI-0127 whose test runs `unlock` without `--owner` gives that call the holder's identity (for WI-0091: `--owner sdlc-integrator --work-item WI-0007`) and keeps its expected values."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": ["SR-3"],
+    "4": ["SR-4"],
+    "5": ["SR-2"],
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-1"]
+  },
+  "unverified": [
+    "Whether classifyRepository runs without error on a repository smaller than the file's fixture(); the plan allows either one, and existing tests use fixture().",
+    "The landing transition described in Decisions (agents started before the merge run a bare `unlock`, which then exits 1 and leaves the lock held) was not reproduced; the plan states it and names the way out in Next."
+  ]
+}
