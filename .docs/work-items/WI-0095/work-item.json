@@ -1,0 +1,118 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0095",
+  "status": "planned",
+  "title": "Make the dispatch tests independent of the live orchestrator round limits",
+  "type": "bugfix",
+  "objective": "Make tests/claude-entry-dispatch.test.ts independent of the round limits in the live .claude/sdlc-orchestrator.json. The four dispatch tests the request names failed after d9ca8e1 lowered reviewRounds and strategyRounds; 42944f4 then deleted them, so `yarn test` passes on master today but those behaviors are no longer tested and the remaining tests still take their limits from the live file. Restore the four tests with the round limits they assert on pinned by a fixture configuration, and pin the limits for every other test in the file that classifies a fixture repository, so that tuning .claude/sdlc-orchestrator.json does not break the suite. The live configuration and the dispatch scripts stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0095-dispatch-test-round-limits",
+      "created": false,
+      "rationale": "Isolates the dispatch test changes from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [],
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\n`yarn test` fails on master 9c5f084 with 4 failures in `tests/claude-entry-dispatch.test.ts`:\n\n- sdlc-claude-entry dispatch preview > returns to review after rework, and asks the user after three review rounds (expected `{ stage: 'rework', round: 3 }`, received `{ stage: 'needs-user', round: 2 }`)\n- sdlc-claude-entry planning proportion > passes the recorded tier to the strategy reviewer and the revising planner (expected `plan-revise`, received `needs-user`)\n- sdlc-claude-entry planning proportion > sends a plan whose current round the planner declined to plan-integrate, with the reason (expected `plan-revise`, received `needs-user`)\n- sdlc-claude-entry planning proportion > tells the revising planner which round to decline\n\nCommit d9ca8e1 (\"tooling: Reduce review/strategy rounds\") changed the live `.claude/sdlc-orchestrator.json` to `reviewRounds: 2` and `strategyRounds: 1` (from 3 and 3). The received values match the new limits, so the tests depend on the live repository configuration. Every work item reaching the integrate stage fails the `yarn test` gate until this is fixed.\n\n## Required behavior\n\n`yarn test` passes on master. The dispatch tests either pin the round limits they assert on (a fixture configuration) or derive their expectations from the configured limits, so that tuning `.claude/sdlc-orchestrator.json` does not break the suite.\n\n## Scope limits\n\nChange only the dispatch tests (and, if needed, how the entry script under test receives its configuration). Do not change the chosen round limits in `.claude/sdlc-orchestrator.json` or the dispatch behavior itself.",
+    "sha256": "e17e375a860f0eccfe514a66bf584f3ffdbc550e17ba06a5bc6ac45ae122a3ff"
+  },
+  "scope": [
+    {
+      "name": "restore-named-tests",
+      "description": "Add back to tests/claude-entry-dispatch.test.ts the four tests the request names, which 42944f4 deleted: \"returns to review after rework, and asks the user after three review rounds\" in the dispatch preview group, and \"passes the recorded tier to the strategy reviewer and the revising planner\", \"sends a plan whose current round the planner declined to plan-integrate, with the reason\", and \"tells the revising planner which round to decline\" in the planning proportion group, with the stage, round, and prompt assertions they had before 42944f4 (42944f4^:tests/claude-entry-dispatch.test.ts).",
+      "reason": "The request names these four tests as the ones that fail, and requires `yarn test` to pass with the tests pinning the round limits they assert on. Deleting them made the suite pass without testing the behavior; restoring them pinned is the fix the request asks for."
+    },
+    {
+      "name": "pin-round-limits",
+      "description": "Every test in tests/claude-entry-dispatch.test.ts that classifies a fixture repository takes reviewRounds and strategyRounds from a configuration the test supplies (a fixture configuration), not from the live .claude/sdlc-orchestrator.json. The scripts already accept one: `classifyRepository(root, { config })` uses the configuration passed to it, and `loadConfig(root)` prefers the fixture repository's own `sdlc-orchestrator/config.json` in its Git common directory over the live file, merged over DEFAULT_CONFIG. The implementer chooses the mechanism.",
+      "reason": "The request: \"The dispatch tests either pin the round limits they assert on (a fixture configuration) or derive their expectations from the configured limits, so that tuning .claude/sdlc-orchestrator.json does not break the suite.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "live-round-limits",
+      "description": "Do not change .claude/sdlc-orchestrator.json, and do not edit it, even temporarily, from a test.",
+      "reason": "The request: \"Do not change the chosen round limits in .claude/sdlc-orchestrator.json\".",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dispatch-behavior",
+      "description": "Do not change how the dispatch scripts classify work items or record orchestrator state. The scripts already let a test supply the configuration, so no script change is planned; the implementation task owns no script.",
+      "reason": "The request: \"Change only the dispatch tests (and, if needed, how the entry script under test receives its configuration). Do not change ... the dispatch behavior itself.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-tests-and-commands",
+      "description": "Do not change other test files, the `sdlc work-item dispatch` command or its tests, or pin configuration keys other than the round limits.",
+      "reason": "The request is limited to the dispatch tests and the round limits.",
+      "forbiddenFileWrites": [
+        "src/",
+        "tests/work-item-dispatch.test.ts"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0095_REQ_001",
+        "name": "named-tests-pass",
+        "description": "The four dispatch tests the request names must be in tests/claude-entry-dispatch.test.ts and pass in `yarn test`, with the round limits they assert on pinned to the values they were written for (reviewRounds 3, strategyRounds 3).",
+        "reason": "The request: \"`yarn test` fails on master 9c5f084 with 4 failures in `tests/claude-entry-dispatch.test.ts`\" (the four tests listed) and \"`yarn test` passes on master.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0095_REQ_001_AC_001",
+            "description": "With the review-round limit pinned to 3, the base fixture's WI-0006 is `review` round 2 after a rework commit, `rework` round 3 after a second review requesting changes, and `needs-user` round 3 after a further rework and a third such review."
+          },
+          {
+            "id": "WI-0095_REQ_001_AC_002",
+            "description": "With the strategy-round limit pinned to 3, the planning fixture's WI-0001 (strategy round 1 returned revise) is `plan-revise` round 2 with `Findings round: 1` in its prompt; a recorded tier `routine` appears as `Tier: routine` in that prompt and in the prompt of the round-2 `strategy-review` after a revised plan is committed; a decline recorded for round 1 makes it `plan-integrate` round 1 with the planning commit and the declined reason in its prompt, and recording `drafting` again returns it to `plan-revise`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0095_REQ_002",
+        "name": "limits-from-fixture-configuration",
+        "description": "Every test in tests/claude-entry-dispatch.test.ts that classifies a fixture repository must take reviewRounds and strategyRounds from a configuration the test supplies, never from the live .claude/sdlc-orchestrator.json.",
+        "reason": "The request: \"The dispatch tests either pin the round limits they assert on (a fixture configuration) or derive their expectations from the configured limits, so that tuning `.claude/sdlc-orchestrator.json` does not break the suite.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0095_REQ_002_AC_001",
+            "description": "No test in the file classifies a fixture repository with round limits read from .claude/sdlc-orchestrator.json, and the supplied limits decide the classification: the same fixture configuration with reviewRounds changed to 1 makes the base fixture's WI-0006 (one review requesting changes) `needs-user` round 1, and with strategyRounds changed to 1 makes the planning fixture's WI-0001 `needs-user` round 1 with no start entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0095_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "The change must be limited to the dispatch tests: the live round limits, the dispatch scripts, and the assertions of the other tests in the file stay as they are, and the gates pass.",
+        "reason": "The request: \"Change only the dispatch tests (and, if needed, how the entry script under test receives its configuration). Do not change the chosen round limits in `.claude/sdlc-orchestrator.json` or the dispatch behavior itself.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0095_REQ_003_AC_001",
+            "description": "The context branch changes only tests/claude-entry-dispatch.test.ts and files under .docs/work-items/WI-0095/; .claude/sdlc-orchestrator.json and .claude/scripts/ are unchanged; no existing test of the file is removed or has an assertion changed; `yarn typecheck`, `yarn build`, and `yarn test` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0095/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only a test file changes; no command, schema, script, or configuration changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
