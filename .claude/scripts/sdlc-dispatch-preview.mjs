@@ -13,13 +13,18 @@
 // orchestrator state in the Git common directory; see sdlc-orchestrator-lib.mjs.
 // Strategy-review rounds and verdicts are committed on the planning branch and read from there.
 //
+// Committed records, task lists and branch existence are read with a few `git cat-file --batch` processes
+// per classification (CommittedObjects), and each history query runs once per classification. Nothing read
+// from Git is kept after the exported call returns, so every call sees the repository as it is then.
+//
 // It is replaced by `sdlc work-item dispatch --json` once that command is registered.
 
+import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import YAML from 'yaml';
 import {
   entryOwner, git, isStale, listClaims, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  readStewardState, repositoryRoot,
+  readStewardState, repositoryRoot, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
@@ -51,24 +56,193 @@ export function planningBranch(workItemId) {
   return `${workItemId}-planning`;
 }
 
-function refExists(root, ref) {
-  return git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) !== undefined;
-}
-
-function show(root, ref, path) {
-  return git(root, ['show', `${ref}:${path}`]);
-}
-
 function lines(output) {
   return output === undefined ? [] : output.split('\n').filter(Boolean);
 }
 
-function listNames(root, ref, directory) {
-  return lines(git(root, ['ls-tree', '--name-only', `${ref}:${directory}`]));
+// Object names `git cat-file --batch` reads exactly as `git show`, `git ls-tree` and `git rev-parse` resolve
+// them: one line each, and not an option. Any other name is read with the single command.
+const BATCHABLE_NAME = /^[^\-\n\r\0][^\n\r\0]*$/u;
+const OBJECT_HEADER = /^([0-9a-f]{40}|[0-9a-f]{64}) ([a-z]+) ([0-9]+)$/u;
+
+/**
+ * Committed objects of one repository for the length of one exported call. `prefetch` reads many
+ * `<rev>:<path>` and `<ref>^{commit}` names with one `git cat-file --batch` process; `show`, `listNames`,
+ * `refExists` and `exists` answer from what was read and give exactly what the single git command they
+ * replace gives (`git show`, `git ls-tree --name-only`, `git rev-parse --verify --quiet`, `git cat-file -e`),
+ * running that command whenever the batch could not answer. `run` runs any other git command once per
+ * argument list.
+ */
+class CommittedObjects {
+  constructor(root) {
+    this.root = root;
+    this.objects = new Map();
+    this.outputs = new Map();
+  }
+
+  prefetch(names) {
+    const wanted = [...new Set(names)].filter((name) => typeof name === 'string' && BATCHABLE_NAME.test(name) && !this.objects.has(name));
+    if (wanted.length === 0) return;
+    let output;
+    try {
+      output = execFileSync('git', ['-C', this.root, 'cat-file', '--batch'], {
+        input: `${wanted.join('\n')}\n`, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 * 1024,
+      });
+    } catch {
+      return;
+    }
+    let offset = 0;
+    for (const name of wanted) {
+      const end = output.indexOf(0x0a, offset);
+      if (end < 0) return;
+      const header = output.toString('utf8', offset, end);
+      offset = end + 1;
+      const object = OBJECT_HEADER.exec(header);
+      if (object) {
+        const size = Number(object[3]);
+        this.objects.set(name, { type: object[2], idBytes: object[1].length / 2, data: output.subarray(offset, offset + size) });
+        offset += size + 1;
+      } else if (header === `${name} missing`) {
+        this.objects.set(name, null);
+      } else if (!header.startsWith(`${name} `)) {
+        return;
+      }
+    }
+  }
+
+  /** The object `name` names, null when it does not exist, undefined when the batch could not tell. */
+  object(name) {
+    this.prefetch([name]);
+    return this.objects.get(name);
+  }
+
+  run(args) {
+    const key = JSON.stringify(args);
+    if (!this.outputs.has(key)) this.outputs.set(key, git(this.root, args));
+    return this.outputs.get(key);
+  }
+
+  show(ref, path) {
+    const object = this.object(`${ref}:${path}`);
+    if (object === null) return undefined;
+    if (object?.type === 'blob') return object.data.toString('utf8');
+    return this.run(['show', `${ref}:${path}`]);
+  }
+
+  listNames(ref, directory) {
+    const object = this.object(`${ref}:${directory}`);
+    if (object === null) return [];
+    const names = object?.type === 'tree' ? treeNames(object.data, object.idBytes) : undefined;
+    return names ?? lines(this.run(['ls-tree', '--name-only', `${ref}:${directory}`]));
+  }
+
+  refExists(ref) {
+    const object = this.object(`${ref}^{commit}`);
+    if (object === null) return false;
+    if (object?.type === 'commit') return true;
+    return this.run(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) !== undefined;
+  }
+
+  exists(name) {
+    const object = this.object(name);
+    if (object !== undefined) return object !== null;
+    return this.run(['cat-file', '-e', name]) !== undefined;
+  }
 }
 
-function readJson(root, ref, path) {
-  const text = show(root, ref, path);
+/**
+ * Entry names of a raw tree object, in tree order, as `git ls-tree --name-only` prints them; undefined when a
+ * name holds a byte ls-tree may quote (control characters, `"`, `\\`, non-ASCII), so the caller runs ls-tree.
+ */
+function treeNames(data, idBytes) {
+  const names = [];
+  let offset = 0;
+  while (offset < data.length) {
+    const space = data.indexOf(0x20, offset);
+    const nul = data.indexOf(0x00, space + 1);
+    if (space < 0 || nul < 0 || nul + 1 + idBytes > data.length) return undefined;
+    for (let index = space + 1; index < nul; index += 1) {
+      const byte = data[index];
+      if (byte < 0x20 || byte >= 0x7f || byte === 0x22 || byte === 0x5c) return undefined;
+    }
+    names.push(data.toString('latin1', space + 1, nul));
+    offset = nul + 1 + idBytes;
+  }
+  return names;
+}
+
+/** Prefetching only saves processes; a record it cannot interpret is read by the normal path. */
+function prefetchSafely(objects, names) {
+  try {
+    objects.prefetch(names());
+  } catch {
+    // ignored: the reads below run the single commands
+  }
+}
+
+const TASK_FILE = /\.(?:ya?ml|json)$/u;
+
+/** The object names of the task files of `workItemId` at `ref`, as `tasksAt` reads them. */
+function taskFileNames(objects, ref, workItemId) {
+  const directory = `${WORK_ITEMS}/${workItemId}/steps`;
+  return objects.listNames(ref, directory).filter((name) => TASK_FILE.test(name)).map((name) => `${ref}:${directory}/${name}`);
+}
+
+/** Reads the task lists of `[ref, workItemId]` pairs, then every task file in them, with two batches. */
+function prefetchTasks(objects, pairs) {
+  prefetchSafely(objects, () => pairs.map(([ref, workItemId]) => `${ref}:${WORK_ITEMS}/${workItemId}/steps`));
+  prefetchSafely(objects, () => pairs.flatMap(([ref, workItemId]) => taskFileNames(objects, ref, workItemId)));
+}
+
+/**
+ * Reads what `classifyRepository` reads from committed objects for `workItemIds` with three batches: the
+ * records on the primary branch, then the dependencies, context and planning branches they name, then the
+ * task files of those branches and the newest strategy-review findings.
+ */
+function prefetchRecords(objects, options, fallbackPrimary, workItemIds) {
+  prefetchSafely(objects, () => workItemIds.flatMap((id) => [`${fallbackPrimary}:${WORK_ITEMS}/${id}/work-item.json`, `${fallbackPrimary}:${WORK_ITEMS}/${id}`]));
+  const branches = [];
+  const planning = [];
+  prefetchSafely(objects, () => workItemIds.flatMap((id) => {
+    const base = `${WORK_ITEMS}/${id}`;
+    const record = readJson(objects, fallbackPrimary, `${base}/work-item.json`);
+    if (record === undefined) {
+      const ref = `refs/heads/${planningBranch(id)}`;
+      planning.push([ref, `${base}/${STRATEGY_REVIEWS}`]);
+      return [`${ref}^{commit}`, `${ref}:${base}/${STRATEGY_REVIEWS}`];
+    }
+    if (record === null || record.status === 'complete') return [];
+    const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
+    const dependencies = (Array.isArray(record.dependsOn) ? record.dependsOn : []).map((dependency) => `${primary}:${WORK_ITEMS}/${dependency}/work-item.json`);
+    const name = record.context?.branch?.name;
+    if (typeof name !== 'string') return dependencies;
+    const ref = `refs/heads/${name}`;
+    branches.push([ref, id]);
+    return [...dependencies, `${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`];
+  }));
+  prefetchSafely(objects, () => [
+    ...branches.flatMap(([ref, id]) => taskFileNames(objects, ref, id)),
+    ...planning.flatMap(([ref, directory]) => {
+      const round = Math.max(0, ...objects.listNames(ref, directory).map((name) => Number(/^round-([0-9]+)\.json$/u.exec(name)?.[1] ?? 0)));
+      return round > 0 ? [`${ref}:${directory}/round-${round}.json`] : [];
+    }),
+  ]);
+}
+
+function refExists(objects, ref) {
+  return objects.refExists(ref);
+}
+
+function show(objects, ref, path) {
+  return objects.show(ref, path);
+}
+
+function listNames(objects, ref, directory) {
+  return objects.listNames(ref, directory);
+}
+
+function readJson(objects, ref, path) {
+  const text = show(objects, ref, path);
   if (text === undefined) return undefined;
   try {
     return JSON.parse(text);
@@ -100,12 +274,13 @@ function requestPriority(text) {
 }
 
 /** Every task envelope of one work item at `ref`, grouped by taskType, in file-name order. */
-function tasksAt(root, ref, workItemId) {
+function tasksAt(objects, ref, workItemId) {
   const directory = `${WORK_ITEMS}/${workItemId}/steps`;
   const tasks = new Map();
-  for (const name of listNames(root, ref, directory).sort()) {
-    if (!/\.(?:ya?ml|json)$/u.test(name)) continue;
-    const text = show(root, ref, `${directory}/${name}`);
+  prefetchTasks(objects, [[ref, workItemId]]);
+  for (const name of listNames(objects, ref, directory).sort()) {
+    if (!TASK_FILE.test(name)) continue;
+    const text = show(objects, ref, `${directory}/${name}`);
     if (text === undefined) continue;
     let envelope;
     try {
@@ -122,15 +297,20 @@ function tasksAt(root, ref, workItemId) {
 }
 
 /** Position of every commit on `branch` that is not on `primary`, oldest first. */
-function commitOrder(root, primary, branch) {
+function commitOrder(objects, primary, branch) {
   const order = new Map();
-  lines(git(root, ['rev-list', '--reverse', `${primary}..${branch}`])).forEach((sha, index) => order.set(sha, index));
+  lines(branchCommits(objects, primary, branch)).forEach((sha, index) => order.set(sha, index));
   return order;
 }
 
-function commitsTouching(root, primary, branch, paths) {
+/** `git rev-list --reverse <primary>..<branch>`: one line per commit, undefined when git fails. */
+function branchCommits(objects, primary, branch) {
+  return objects.run(['rev-list', '--reverse', `${primary}..${branch}`]);
+}
+
+function commitsTouching(objects, primary, branch, paths) {
   if (paths.length === 0) return new Set();
-  return new Set(lines(git(root, ['log', '--format=%H', `${primary}..${branch}`, '--', ...paths])));
+  return new Set(lines(objects.run(['log', '--format=%H', `${primary}..${branch}`, '--', ...paths])));
 }
 
 /** `changes-requested`, `changes_requested` and `Changes Requested` are the same decision. */
@@ -169,42 +349,42 @@ function reviewHistory(order, implementationCommits, reviewCommits) {
  * until a review commit exists on top of that tip. Merges of the primary branch into the branch (the older
  * practice) are still detected from the history.
  */
-function reReviewFiles(root, primary, branch, lastReview, request, reviewCommits) {
+function reReviewFiles(objects, primary, branch, lastReview, request, reviewCommits) {
   if (request?.tip && Array.isArray(request.files) && request.files.length > 0) {
-    const onBranch = git(root, ['merge-base', '--is-ancestor', request.tip, branch]) !== undefined;
-    const reviewedSince = onBranch && lines(git(root, ['rev-list', `${request.tip}..${branch}`])).some((sha) => reviewCommits.has(sha));
+    const onBranch = objects.run(['merge-base', '--is-ancestor', request.tip, branch]) !== undefined;
+    const reviewedSince = onBranch && lines(objects.run(['rev-list', `${request.tip}..${branch}`])).some((sha) => reviewCommits.has(sha));
     if (!reviewedSince) return [...request.files].sort();
   }
-  return lastReview ? mergedOverlap(root, primary, branch, lastReview) : [];
+  return lastReview ? mergedOverlap(objects, primary, branch, lastReview) : [];
 }
 
 /** Files this work item changed on its branch that a later merge of the primary branch also changed. */
-function mergedOverlap(root, primary, branch, lastReview) {
-  const merges = lines(git(root, ['rev-list', '--merges', `${lastReview}..${branch}`]));
+function mergedOverlap(objects, primary, branch, lastReview) {
+  const merges = lines(objects.run(['rev-list', '--merges', `${lastReview}..${branch}`]));
   if (merges.length === 0) return [];
-  const own = new Set(lines(git(root, ['log', '--no-merges', '--format=', '--name-only', `${primary}..${branch}`])));
+  const own = new Set(lines(objects.run(['log', '--no-merges', '--format=', '--name-only', `${primary}..${branch}`])));
   const shared = new Set();
   for (const merge of merges) {
-    for (const file of lines(git(root, ['diff', '--name-only', `${merge}^1`, merge]))) if (own.has(file)) shared.add(file);
+    for (const file of lines(objects.run(['diff', '--name-only', `${merge}^1`, merge]))) if (own.has(file)) shared.add(file);
   }
   return [...shared].sort();
 }
 
-function classifyBranch(root, primary, workItemId, record, branch, state, config) {
-  const workItem = readJson(root, branch, `${WORK_ITEMS}/${workItemId}/work-item.json`) ?? record;
-  const tasks = tasksAt(root, branch, workItemId);
+function classifyBranch(objects, primary, workItemId, record, branch, state, config) {
+  const workItem = readJson(objects, branch, `${WORK_ITEMS}/${workItemId}/work-item.json`) ?? record;
+  const tasks = tasksAt(objects, branch, workItemId);
   const implementations = [...(tasks.get('implementation') ?? []), ...(tasks.get('rework') ?? [])];
   const reviews = tasks.get('review') ?? [];
-  const order = commitOrder(root, primary, branch);
-  const implementationCommits = commitsTouching(root, primary, branch, implementations.map((task) => task.path));
-  const reviewCommits = commitsTouching(root, primary, branch, reviews.map((task) => task.path));
+  const order = commitOrder(objects, primary, branch);
+  const implementationCommits = commitsTouching(objects, primary, branch, implementations.map((task) => task.path));
+  const reviewCommits = commitsTouching(objects, primary, branch, reviews.map((task) => task.path));
   const { rounds, reviewedAfterImplementation, lastReview } = reviewHistory(order, implementationCommits, reviewCommits);
 
   // The decision of the review record that was committed last.
   let review;
   let reviewPosition = -1;
   for (const task of reviews) {
-    const position = Math.max(-1, ...[...commitsTouching(root, primary, branch, [task.path])].map((sha) => order.get(sha) ?? -1));
+    const position = Math.max(-1, ...[...commitsTouching(objects, primary, branch, [task.path])].map((sha) => order.get(sha) ?? -1));
     if (position >= reviewPosition) {
       reviewPosition = position;
       review = task;
@@ -220,7 +400,7 @@ function classifyBranch(root, primary, workItemId, record, branch, state, config
     return { stage: 'rework', round: rounds + 1, record: review.path, reason: `review round ${rounds} requested changes` };
   }
   if (workItem?.status === 'complete') {
-    const shared = reReviewFiles(root, primary, branch, lastReview, state.reReview, reviewCommits);
+    const shared = reReviewFiles(objects, primary, branch, lastReview, state.reReview, reviewCommits);
     if (shared.length > 0) {
       return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason: 'the primary branch changed files this work item also changed after its last review' };
     }
@@ -235,7 +415,7 @@ function classifyBranch(root, primary, workItemId, record, branch, state, config
 }
 
 /** A written work item (request only on the primary branch): where is its planning? */
-function classifyPlanning(root, primary, workItemId, state, config) {
+function classifyPlanning(objects, primary, workItemId, state, config) {
   const branch = planningBranch(workItemId);
   const ref = `refs/heads/${branch}`;
   const planning = state.planning ?? {};
@@ -246,15 +426,15 @@ function classifyPlanning(root, primary, workItemId, state, config) {
   if (planning.status === 'upgrade-requested') {
     return { stage: 'plan', branch, ...upgraded(true), reason: `planner requested an upgrade: ${planning.reason ?? 'no reason recorded'}` };
   }
-  const exists = refExists(root, ref);
-  const ahead = exists && git(root, ['rev-list', '--count', `${primary}..${ref}`])?.trim() !== '0';
+  const exists = refExists(objects, ref);
+  const ahead = exists && objects.run(['rev-list', '--count', `${primary}..${ref}`])?.trim() !== '0';
   if (!ahead) return { stage: 'plan', ...(exists ? { branch } : {}), ...upgraded(false), reason: 'work item is written (request only)' };
 
   // Strategy-review findings are committed on the planning branch by the strategy reviewer, one file per
   // round. A round is current when it names the newest commit that changed the planning records.
   const base = `${WORK_ITEMS}/${workItemId}`;
   const reviewDirectory = `${base}/${STRATEGY_REVIEWS}`;
-  const rounds = listNames(root, ref, reviewDirectory)
+  const rounds = listNames(objects, ref, reviewDirectory)
     .map((name) => /^round-([0-9]+)\.json$/u.exec(name)?.[1])
     .filter(Boolean)
     .map(Number)
@@ -264,10 +444,10 @@ function classifyPlanning(root, primary, workItemId, state, config) {
     if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning was sent back after round ${round}: ${planning.reason ?? 'no reason recorded'}` };
     return { stage: 'plan-revise', branch, round: round + 1, ...upgraded(false), ...tier, reason: `planning was sent back: ${planning.reason ?? 'no reason recorded'}` };
   }
-  const contentTip = git(root, ['log', '-1', '--format=%H', `${primary}..${ref}`, '--', base, `:(exclude)${reviewDirectory}`])?.trim();
+  const contentTip = objects.run(['log', '-1', '--format=%H', `${primary}..${ref}`, '--', base, `:(exclude)${reviewDirectory}`])?.trim();
   if (!contentTip) return { stage: 'plan', branch, ...upgraded(false), reason: 'planning branch exists without committed planning records; resume it' };
   const findingsPath = `${reviewDirectory}/round-${round}.json`;
-  const findings = round > 0 ? readJson(root, ref, findingsPath) : undefined;
+  const findings = round > 0 ? readJson(objects, ref, findingsPath) : undefined;
   if (!findings || findings.commit !== contentTip) {
     if (round >= config.strategyRounds) return { stage: 'needs-user', branch, round, reason: `planning changed after strategy round ${round}, the last round allowed` };
     return { stage: 'strategy-review', branch, round: round + 1, commit: contentTip, ...tier, reason: `strategy round ${round + 1} awaits review` };
@@ -306,9 +486,9 @@ function collectOwnedPaths(value, found) {
   }
 }
 
-function ownedPaths(root, ref, workItemId, types = ['implementation']) {
+function ownedPaths(objects, ref, workItemId, types = ['implementation']) {
   const found = new Set();
-  const tasks = tasksAt(root, ref, workItemId);
+  const tasks = tasksAt(objects, ref, workItemId);
   for (const type of types) for (const task of tasks.get(type) ?? []) collectOwnedPaths(task.envelope, found);
   return [...found];
 }
@@ -322,17 +502,25 @@ function pathsOverlap(left, right) {
  * primary branch after this planning branch was cut: plans the planner could not have seen.
  */
 export function planningOverlap(root, primary, workItemId) {
+  const objects = new CommittedObjects(root);
   const ref = `refs/heads/${planningBranch(workItemId)}`;
-  const base = git(root, ['merge-base', primary, ref])?.trim();
+  const base = objects.run(['merge-base', primary, ref])?.trim();
   if (!base) return { base: null, overlaps: [], error: 'no merge base between the primary branch and the planning branch' };
-  const own = ownedPaths(root, ref, workItemId);
-  const overlaps = [];
-  for (const other of listNames(root, primary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name) && name !== workItemId).sort()) {
+  const own = ownedPaths(objects, ref, workItemId);
+  const others = listNames(objects, primary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name) && name !== workItemId).sort();
+  prefetchSafely(objects, () => others.flatMap((other) => [`${primary}:${WORK_ITEMS}/${other}/work-item.json`, `${base}:${WORK_ITEMS}/${other}/work-item.json`]));
+  // Plans that are open on the primary branch and did not exist when the planning branch was cut.
+  const newer = others.filter((other) => {
     const path = `${WORK_ITEMS}/${other}/work-item.json`;
-    const record = readJson(root, primary, path);
-    if (!record || record.status === 'complete') continue;
-    if (git(root, ['cat-file', '-e', `${base}:${path}`]) !== undefined) continue;
-    const paths = own.filter((mine) => ownedPaths(root, primary, other).some((theirs) => pathsOverlap(mine, theirs)));
+    const record = readJson(objects, primary, path);
+    if (!record || record.status === 'complete') return false;
+    return !objects.exists(`${base}:${path}`);
+  });
+  if (own.length > 0) prefetchTasks(objects, newer.map((other) => [primary, other]));
+  const overlaps = [];
+  for (const other of newer) {
+    const theirs = own.length > 0 ? ownedPaths(objects, primary, other) : [];
+    const paths = own.filter((mine) => theirs.some((path) => pathsOverlap(mine, path)));
     if (paths.length > 0) overlaps.push({ workItemId: other, paths });
   }
   return { base, ownedPaths: own, overlaps };
@@ -352,18 +540,21 @@ function normalizePath(path) {
  * scope-request reviewer weighs them.
  */
 export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
+  const objects = new CommittedObjects(root);
   const problems = [];
   const base = `${WORK_ITEMS}/${workItemId}`;
-  const record = readJson(root, primary, `${base}/work-item.json`);
+  prefetchSafely(objects, () => [`${primary}:${base}/work-item.json`, `${primary}:${WORK_ITEMS}`]);
+  const record = readJson(objects, primary, `${base}/work-item.json`);
   if (!record) return { problems: [`${workItemId} has no valid work-item.json on ${primary}`], overlaps: [] };
   if (record.status !== 'planned' && record.status !== 'active') problems.push(`${workItemId} is ${record.status}; only planned or active work items can widen their scope`);
   const branch = record.context?.branch?.name;
   const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
-  if (!ref || !refExists(root, ref)) {
+  if (ref) prefetchSafely(objects, () => [`${ref}^{commit}`, `${ref}:${base}/work-item.json`, `${ref}:${base}/steps`]);
+  if (!ref || !refExists(objects, ref)) {
     return { problems: [...problems, `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist`], overlaps: [] };
   }
-  const own = readJson(root, ref, `${base}/work-item.json`) ?? record;
-  const tasks = tasksAt(root, ref, workItemId);
+  const own = readJson(objects, ref, `${base}/work-item.json`) ?? record;
+  const tasks = tasksAt(objects, ref, workItemId);
   const task = SCOPE_TASK_TYPES.flatMap((type) => tasks.get(type) ?? []).find((entry) => entry.envelope?.taskUid === taskUid);
   if (!task) problems.push(`${taskUid} is not an implementation or rework task of ${workItemId} on ${branch}`);
   const owned = new Set();
@@ -387,14 +578,29 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   }
 
   // Another open work item owning the same path, on the primary branch or on its own context branch.
+  const others = listNames(objects, primary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name) && name !== workItemId).sort();
+  prefetchSafely(objects, () => others.map((other) => `${primary}:${WORK_ITEMS}/${other}/work-item.json`));
+  const open = others.filter((other) => ['planned', 'active'].includes(readJson(objects, primary, `${WORK_ITEMS}/${other}/work-item.json`)?.status));
+  const otherBranchRef = (other) => {
+    const name = readJson(objects, primary, `${WORK_ITEMS}/${other}/work-item.json`).context?.branch?.name;
+    return typeof name === 'string' ? `refs/heads/${name}` : undefined;
+  };
+  prefetchSafely(objects, () => open.map(otherBranchRef).filter(Boolean).map((otherRef) => `${otherRef}^{commit}`));
+  prefetchSafely(objects, () => {
+    prefetchTasks(objects, open.flatMap((other) => {
+      const otherRef = otherBranchRef(other);
+      return [[primary, other], ...(otherRef && refExists(objects, otherRef) ? [[otherRef, other]] : [])];
+    }));
+    return [];
+  });
   const overlaps = [];
-  for (const other of listNames(root, primary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name) && name !== workItemId).sort()) {
-    const otherRecord = readJson(root, primary, `${WORK_ITEMS}/${other}/work-item.json`);
+  for (const other of others) {
+    const otherRecord = readJson(objects, primary, `${WORK_ITEMS}/${other}/work-item.json`);
     if (otherRecord?.status !== 'planned' && otherRecord?.status !== 'active') continue;
-    const theirs = new Set(ownedPaths(root, primary, other, SCOPE_TASK_TYPES));
+    const theirs = new Set(ownedPaths(objects, primary, other, SCOPE_TASK_TYPES));
     const otherBranch = otherRecord.context?.branch?.name;
-    if (typeof otherBranch === 'string' && refExists(root, `refs/heads/${otherBranch}`)) {
-      for (const path of ownedPaths(root, `refs/heads/${otherBranch}`, other, SCOPE_TASK_TYPES)) theirs.add(path);
+    if (typeof otherBranch === 'string' && refExists(objects, `refs/heads/${otherBranch}`)) {
+      for (const path of ownedPaths(objects, `refs/heads/${otherBranch}`, other, SCOPE_TASK_TYPES)) theirs.add(path);
     }
     const shared = requested.filter((mine) => [...theirs].some((path) => pathsOverlap(mine, path)));
     if (shared.length > 0) overlaps.push({ workItemId: other, status: otherRecord.status, paths: shared });
@@ -450,10 +656,23 @@ function holdIntegrationsDuringReReview(root, fallbackPrimary, items) {
   }
 }
 
+/** The primary branch `classifyRepository(root)` reports when no primary branch is given: master if it exists, else main. */
+export function fallbackPrimaryBranch(root) {
+  return refExists(new CommittedObjects(root), 'refs/heads/master') ? 'master' : 'main';
+}
+
 /** Classify every work item of `root` and decide what to start. */
 export function classifyRepository(root, options = {}) {
+  return withCommonDirectoryMemo(() => classify(root, options));
+}
+
+function classify(root, options) {
   const config = options.config ?? loadConfig(root);
-  const fallbackPrimary = options.primary ?? (refExists(root, 'refs/heads/master') ? 'master' : 'main');
+  const objects = new CommittedObjects(root);
+  prefetchSafely(objects, () => (options.primary === undefined ? ['refs/heads/master^{commit}', `master:${WORK_ITEMS}`, `main:${WORK_ITEMS}`] : [`${options.primary}:${WORK_ITEMS}`]));
+  const fallbackPrimary = options.primary ?? (refExists(objects, 'refs/heads/master') ? 'master' : 'main');
+  const workItemIds = listNames(objects, fallbackPrimary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name)).sort();
+  prefetchRecords(objects, options, fallbackPrimary, workItemIds);
   const entry = entryOwner(root);
   const claims = listClaims(root).map((claim) => ({ ...claim, stale: isStale(claim, entry) }));
   const claimOf = new Map(claims.map((claim) => [claim.workItemId, claim]));
@@ -462,9 +681,9 @@ export function classifyRepository(root, options = {}) {
   const completed = [];
   const priorityRanks = new Map();
 
-  for (const workItemId of listNames(root, fallbackPrimary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name)).sort()) {
+  for (const workItemId of workItemIds) {
     const base = `${WORK_ITEMS}/${workItemId}`;
-    const record = readJson(root, fallbackPrimary, `${base}/work-item.json`);
+    const record = readJson(objects, fallbackPrimary, `${base}/work-item.json`);
     const state = readItemState(root, workItemId);
     const claim = claimOf.get(workItemId);
     // Priority from the primary branch: the work-item.json `priority`, or a request-only item's front matter.
@@ -482,9 +701,9 @@ export function classifyRepository(root, options = {}) {
     };
 
     if (record === undefined) {
-      if (listNames(root, fallbackPrimary, base).includes('work-item-request.md')) {
-        priorityRanks.set(workItemId, priorityRank(requestPriority(show(root, fallbackPrimary, `${base}/work-item-request.md`))));
-        push(classifyPlanning(root, fallbackPrimary, workItemId, state, config));
+      if (listNames(objects, fallbackPrimary, base).includes('work-item-request.md')) {
+        priorityRanks.set(workItemId, priorityRank(requestPriority(show(objects, fallbackPrimary, `${base}/work-item-request.md`))));
+        push(classifyPlanning(objects, fallbackPrimary, workItemId, state, config));
       }
       continue;
     }
@@ -505,12 +724,12 @@ export function classifyRepository(root, options = {}) {
       continue;
     }
     const dependsOn = Array.isArray(record.dependsOn) ? record.dependsOn : [];
-    const incomplete = dependsOn.filter((dependency) => readJson(root, primary, `${WORK_ITEMS}/${dependency}/work-item.json`)?.status !== 'complete');
+    const incomplete = dependsOn.filter((dependency) => readJson(objects, primary, `${WORK_ITEMS}/${dependency}/work-item.json`)?.status !== 'complete');
     const branch = record.context?.branch?.name;
     const branchRef = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
     // An open scope request waits on its reviewer whatever else the branch shows: the implementer stopped for it.
     if (state.scopeRequest?.status === 'requested') {
-      if (branchRef && refExists(root, branchRef)) {
+      if (branchRef && refExists(objects, branchRef)) {
         const request = state.scopeRequest;
         push({ title, branch, stage: 'scope-request-review', scopeRequest: request, reason: `${request.by ?? 'an agent'} asks to add ${request.paths?.length ?? 0} path(s) to ${request.task}: ${request.reason ?? 'no reason recorded'}` });
       } else {
@@ -518,8 +737,10 @@ export function classifyRepository(root, options = {}) {
       }
       continue;
     }
-    if (branchRef && refExists(root, branchRef) && git(root, ['rev-list', '--count', `${primary}..${branchRef}`])?.trim() !== '0') {
-      const classified = classifyBranch(root, primary, workItemId, record, branchRef, state, config);
+    // `git rev-list --count` would print 0 exactly when this list is empty; a failure counts as ahead.
+    const commits = branchRef && refExists(objects, branchRef) ? branchCommits(objects, primary, branchRef) : '';
+    if (commits === undefined || lines(commits).length > 0) {
+      const classified = classifyBranch(objects, primary, workItemId, record, branchRef, state, config);
       if (classified.stage === 'rework' && incomplete.length > 0) {
         push({ title, branch, stage: 'blocked', reason: `rework waits on dependencies: ${incomplete.join(', ')}`, dependsOn: incomplete });
       } else if (classified.stage === 'in-progress' && !claim) {

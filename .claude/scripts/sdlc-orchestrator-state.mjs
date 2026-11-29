@@ -54,11 +54,11 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { classifyRepository, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
+import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import {
   acquireLock, claimPath, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner, logEvent,
   readItemState, readJsonFile, readStewardState, releaseLock, repositoryRoot, stateDirectory, STEWARD_STATE_FILE, updateItemState,
-  writeJsonFile,
+  withCommonDirectoryMemo, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -111,6 +111,17 @@ function stdin() {
 
 function print(value) {
   console.log(JSON.stringify(value, null, 2));
+}
+
+/**
+ * `--primary`, else the primary branch `classifyRepository(root).primaryBranch` reports, found without
+ * classifying every work item. The configuration is loaded first, as classifyRepository loads it, so a
+ * configuration file that is not valid JSON still fails the command.
+ */
+function primaryBranch(root, options) {
+  if (options.primary !== undefined) return options.primary;
+  loadConfig(root);
+  return fallbackPrimaryBranch(root);
 }
 
 const commands = {
@@ -211,7 +222,7 @@ const commands = {
 
   overlap(root, options) {
     const id = workItem(options);
-    const primary = options.primary ?? classifyRepository(root).primaryBranch;
+    const primary = primaryBranch(root, options);
     const result = planningOverlap(root, primary, id);
     print(result);
     if (result.error) return 1;
@@ -279,7 +290,7 @@ const commands = {
       print({ requested: false, reason: 'a scope request is already open for this work item; wait for its review', open });
       return 2;
     }
-    const primary = options.primary ?? classifyRepository(root).primaryBranch;
+    const primary = primaryBranch(root, options);
     const check = scopeRequestCheck(root, primary, id, task, paths);
     if (check.problems.length > 0) {
       logEvent(root, { type: 'scope-request-refused', workItemId: id, task, paths, by, problems: check.problems });
@@ -300,7 +311,7 @@ const commands = {
     const id = workItem(options);
     const open = readItemState(root, id).scopeRequest;
     if (open?.status !== 'requested') throw new UsageError(`${id} has no open scope request`);
-    const check = scopeRequestCheck(root, options.primary ?? classifyRepository(root).primaryBranch, id, open.task, open.paths);
+    const check = scopeRequestCheck(root, primaryBranch(root, options), id, open.task, open.paths);
     print({ request: open, problems: check.problems, overlaps: check.overlaps });
     return check.problems.length > 0 ? 3 : 0;
   },
@@ -357,7 +368,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     const root = repositoryRoot(start);
     if (!root) throw new UsageError(`not inside a Git repository: ${start}`);
     delete options.repository;
-    process.exitCode = commands[name](root, options) ?? 0;
+    process.exitCode = withCommonDirectoryMemo(() => commands[name](root, options)) ?? 0;
   } catch (error) {
     console.error(`sdlc-orchestrator-state: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
