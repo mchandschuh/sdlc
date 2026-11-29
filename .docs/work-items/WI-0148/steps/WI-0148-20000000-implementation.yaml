@@ -4,7 +4,7 @@ taskUid: WI-0148-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add installer help, option checks, hook prerequisites, and launch preflight checks
 objective: Give scripts/install.mjs `-h`/`--help` usage, reject unknown options and stray arguments, and check `dist/` and the CLI before `--hooks` changes anything; give the scripts/launch.mjs preflight the managed-hook error, the dispatcher warning, and the lockfile and PATH gate warnings without running any gate; supply the prerequisites in the existing hook-installing fixtures; and add the marked tests.
 references:
@@ -76,7 +76,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -185,4 +185,154 @@ task:
       - In the preflight of scripts/launch.mjs, for each configured gate take its first whitespace-separated word as its executable. If it is `npm`, `yarn` or `pnpm`, its lockfile (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`) is absent from the repository root and another of those lockfiles is present, warn naming the gate and the lockfile found. If the first word is not an executable on PATH, warn naming the gate and the word. Never spawn the gate or its executable.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0148-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "scripts/install.mjs parses every argument before it changes anything: `-h`/`--help` print usage and exit 0; an unknown option or a positional argument is one stderr line and exit 1; with `--hooks` it then checks that <sdlc>/dist exists and that `node <sdlc>/bin/cli.js --version` exits 0, failing with one actionable line otherwise. The launch.mjs preflight gains an error for each of pre-commit, post-merge and pre-push without the sdlc managed block, naming `node <sdlc>/scripts/install.mjs --hooks`; a warning for a block whose dispatcher is not this checkout's scripts/git_hooks.mjs; and, without spawning anything, warnings for a package-manager gate whose lockfile is absent while another manager's is present and for a gate whose first word is not an executable on PATH. Twelve marked tests were added (six in a new describe block of tests/foreign-repository-hooks.test.ts, six in the new tests/launch-preflight.test.ts), and the hook-installing fixtures of five existing test files were given an empty dist/ and, where missing, a runnable stub bin/cli.js. No test case was added to the strategy."
+      changes:
+        - id: WI-0148-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/install.mjs: parseArguments replaces optionValue and the process.argv lookups. It accepts -h, --help, --hooks, --no-agents, --skill <dir> and --skill=<dir>; any other argument starting with `-` throws `Unknown option \"<arg>\"; run install.mjs --help for the options. Nothing was changed.`, and any other argument throws `Unexpected argument \"<arg>\"; ...`. A --skill without a value or followed by an argument starting with `-` keeps the message `--skill requires a directory argument.`. The main block runs parseArguments, then help (USAGE: every option, what it does, and what each run changes: the repository's Git hooks, ~/.sdlc/config.json, the SKILL.md link and the ~/.claude/agents link), then, for --hooks, checkHookPrerequisites, and only then repositoryRoot and the writes. checkHookPrerequisites resolves <sdlc> from the script's directory (as the dispatcher path is), fails when <sdlc>/dist does not exist (line names the path and `yarn build`), and runs `process.execPath <sdlc>/bin/cli.js --version` with cwd <sdlc>, stdio ignored and a 60 s timeout, the way the dispatcher runs the CLI; a spawn error, a signal or a non-zero exit fails with one line naming the CLI path, the cause, `yarn install` and `yarn build`. installAgents takes the parsed --no-agents value. installHooks, managedBlock, the block content and ALL_GIT_HOOKS handling are unchanged."
+          objectiveRefs:
+            - WI-0148-20000000_OBJ-001
+            - WI-0148-20000000_OBJ-002
+            - WI-0148-20000000_OBJ-003
+          paths:
+            - scripts/install.mjs
+        - id: WI-0148-20000000_CHANGE-002
+          type: production-code
+          summary: "scripts/launch.mjs: preflight calls checkManagedHooks and checkGates after the existing branch and worktree checks. checkManagedHooks resolves the hooks directory with `git rev-parse --git-path hooks` against the repository root, as install.mjs does, and for each DISPATCHING_GIT_HOOKS name (imported from scripts/git_hooks.mjs) reads the hook: no file or no `# >>> sdlc managed hook >>>` ... `# <<< sdlc managed hook <<<` block is the error `the <hook> hook (<path>) has no sdlc managed block; run in the repository: node <sdlc>/scripts/install.mjs --hooks`; a block whose `node \"<path>\" dispatch` line names a path that, after realpath (or as written when it cannot be resolved), differs from this checkout's scripts/git_hooks.mjs, or that has no such line, is a warning naming that path, this checkout's dispatcher and the install command. checkGates takes each gate's first whitespace-separated word; for npm, yarn or pnpm whose lockfile (package-lock.json, yarn.lock, pnpm-lock.yaml) is absent from the repository root while another of them is present it warns naming the gate and the lockfiles found; a word that is not a regular executable file in any PATH directory (statSync and accessSync X_OK, nothing spawned) draws a warning naming the gate and the word. No column-0 `//` comment was added, so `launch.mjs --help` output is unchanged."
+          objectiveRefs:
+            - WI-0148-20000000_OBJ-004
+            - WI-0148-20000000_OBJ-005
+          paths:
+            - scripts/launch.mjs
+        - id: WI-0148-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/foreign-repository-hooks.test.ts: createLayout makes an empty dist/ in the sdlc fixture (fixture setup only; the WI-0053 tests are otherwise unchanged). A new describe block `WI-0148 installer help, argument checks, and hook prerequisites` with helpers runInstaller (spawns the fixture's installer in the consumer with the fixture HOME, capturing stdout and stderr separately), createInstallLayout (FIX-INSTALL-LAYOUT: createLayout plus a .claude/agents directory in the sdlc fixture), stderrLines and expectNothingChanged (no HOME/.sdlc/config.json, no HOME/.claude/agents, no consumer hook containing the managed-block start marker), and the six marked installer tests. The CLI-NOT-RUNNABLE stub writes two lines to stderr before exiting 1, so the test also proves the probe's output does not reach the installer's one line."
+          objectiveRefs:
+            - WI-0148-20000000_OBJ-001
+            - WI-0148-20000000_OBJ-002
+            - WI-0148-20000000_OBJ-003
+            - WI-0148-20000000_OBJ-006
+          paths:
+            - tests/foreign-repository-hooks.test.ts
+        - id: WI-0148-20000000_CHANGE-004
+          type: test-code
+          summary: "New tests/launch-preflight.test.ts (FIX-LAUNCH-ENVIRONMENT): a temporary parent with a repository on master holding one commit, a HOME, and a stub directory first on PATH holding a `claude` that answers --version and recording stubs `yarn` and `sdlc-wi0148-recorder` that append every invocation to a log. Children run with inherited GIT_* removed, GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1, so a user core.hooksPath cannot move the hooks directory. Hooks are written with the managed block launch.mjs looks for. Every run is this checkout's `scripts/launch.mjs --dry-run --repository <repository>`; errors are read only from the `  - ` lines after `launch: cannot launch:`, warnings only from `launch: warning:` lines. Hook names are matched on each line with this checkout's path replaced by `<sdlc>` (withoutCheckoutPath), because other preflight lines embed that path and a checkout such as sdlc-WI-0146-consumer-pre-push contains a hook name; the install command is still asserted on the raw line. Six marked tests."
+          objectiveRefs:
+            - WI-0148-20000000_OBJ-004
+            - WI-0148-20000000_OBJ-005
+          paths:
+            - tests/launch-preflight.test.ts
+        - id: WI-0148-20000000_CHANGE-005
+          type: test-code
+          summary: "Fixture setup only, additions only, so the existing installs pass the new --hooks prerequisite check: tests/git-hooks.test.ts createRepository makes an empty dist/ (its stub CLI already runs), and the inline setup of the unmarked test `exercises the installed primary pre-push wrapper for a local no-remote revision release` makes an empty dist/ and a stub bin/cli.js (`process.exitCode = 0;`), neither committed; tests/planning-branch-commits.test.ts planningRepository and tests/precommit-trace-enforcement.test.ts createLayout make an empty dist/; tests/install-agents.test.ts createFixture makes an empty dist/ and the same stub bin/cli.js. Empty directories are invisible to `git add -A` and `git status`. The real-CLI fixtures of tests/git-hooks.test.ts already copy dist/ and bin/cli.js. No test, title, marker or assertion changed (git diff --numstat: 6/0, 2/0, 2/0, 4/0 lines added/deleted; added lines in .claude/.scratch/WI-0148/implementer-existing-test-diff.txt)."
+          objectiveRefs:
+            - WI-0148-20000000_OBJ-006
+          paths:
+            - tests/git-hooks.test.ts
+            - tests/planning-branch-commits.test.ts
+            - tests/precommit-trace-enforcement.test.ts
+            - tests/install-agents.test.ts
+        - id: WI-0148-20000000_CHANGE-006
+          type: documentation
+          summary: "Task records: this implementation result (status implemented, processing_completed) and the test-strategy task status awaiting-review. The work item status was already active from the start commit on master."
+          objectiveRefs:
+            - WI-0148-20000000_OBJ-006
+          paths:
+            - .docs/work-items/WI-0148/steps/WI-0148-20000000-implementation.yaml
+            - .docs/work-items/WI-0148/steps/WI-0148-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-HELP
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0148 installer help, argument checks, and hook prerequisites WI-0148-10000000_TC-INSTALL-HELP prints usage for -h and --help and changes nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-HELP"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-UNKNOWN-OPTION
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0148 installer help, argument checks, and hook prerequisites WI-0148-10000000_TC-INSTALL-UNKNOWN-OPTION rejects --hook with one line before changing anything"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-UNKNOWN-OPTION"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-STRAY-ARGUMENT
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0148 installer help, argument checks, and hook prerequisites WI-0148-10000000_TC-INSTALL-STRAY-ARGUMENT rejects a stray argument with one line before changing anything"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-STRAY-ARGUMENT"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-DIST-MISSING
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0148 installer help, argument checks, and hook prerequisites WI-0148-10000000_TC-INSTALL-DIST-MISSING fails before changing anything when dist/ is not built"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-DIST-MISSING"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-CLI-NOT-RUNNABLE
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0148 installer help, argument checks, and hook prerequisites WI-0148-10000000_TC-INSTALL-CLI-NOT-RUNNABLE fails before changing anything when the sdlc CLI cannot run"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-CLI-NOT-RUNNABLE"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-PREREQUISITES-PRESENT
+          path: tests/foreign-repository-hooks.test.ts
+          selector: "WI-0148 installer help, argument checks, and hook prerequisites WI-0148-10000000_TC-INSTALL-PREREQUISITES-PRESENT installs the hooks when dist/ exists and the CLI runs"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-PREREQUISITES-PRESENT"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-HOOKS-MISSING
+          path: tests/launch-preflight.test.ts
+          selector: "WI-0148 launch preflight checks WI-0148-10000000_TC-LAUNCH-HOOKS-MISSING reports each dispatching hook without the managed block and the install command"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-LAUNCH-HOOKS-MISSING"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-HOOKS-PRESENT
+          path: tests/launch-preflight.test.ts
+          selector: "WI-0148 launch preflight checks WI-0148-10000000_TC-LAUNCH-HOOKS-PRESENT reports no hook error or dispatcher warning for this checkout's managed hooks"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-LAUNCH-HOOKS-PRESENT"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-DISPATCHER-ELSEWHERE
+          path: tests/launch-preflight.test.ts
+          selector: "WI-0148 launch preflight checks WI-0148-10000000_TC-LAUNCH-DISPATCHER-ELSEWHERE warns when a managed hook calls another checkout's dispatcher"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-LAUNCH-DISPATCHER-ELSEWHERE"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-LOCKFILE-MISMATCH
+          path: tests/launch-preflight.test.ts
+          selector: "WI-0148 launch preflight checks WI-0148-10000000_TC-LAUNCH-LOCKFILE-MISMATCH warns about a yarn gate in a repository with only package-lock.json"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-LAUNCH-LOCKFILE-MISMATCH"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-LOCKFILE-MATCH
+          path: tests/launch-preflight.test.ts
+          selector: "WI-0148 launch preflight checks WI-0148-10000000_TC-LAUNCH-LOCKFILE-MATCH prints no lockfile warning for a yarn gate with yarn.lock or with no lockfile"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-LAUNCH-LOCKFILE-MATCH"
+        - testCaseRef: WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-GATE-EXECUTABLE
+          path: tests/launch-preflight.test.ts
+          selector: "WI-0148 launch preflight checks WI-0148-10000000_TC-LAUNCH-GATE-EXECUTABLE warns about a gate executable missing from PATH and runs no gate"
+          traceMarker: "SDLC-TEST-CASE: WI-0148-10000000_TC-LAUNCH-GATE-EXECUTABLE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0148-20000000_OBJ-001
+        - WI-0148-20000000_OBJ-002
+        - WI-0148-20000000_OBJ-003
+        - WI-0148-20000000_OBJ-004
+        - WI-0148-20000000_OBJ-005
+        - WI-0148-20000000_OBJ-006
+      tests:
+        - id: WI-0148-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-HELP
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-UNKNOWN-OPTION
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-STRAY-ARGUMENT
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-DIST-MISSING
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-CLI-NOT-RUNNABLE
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-INSTALL-PREREQUISITES-PRESENT
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-HOOKS-MISSING
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-HOOKS-PRESENT
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-DISPATCHER-ELSEWHERE
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-LOCKFILE-MISMATCH
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-LOCKFILE-MATCH
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-LAUNCH-GATE-EXECUTABLE
+          target: tests/foreign-repository-hooks.test.ts and tests/launch-preflight.test.ts in the WI-0148 worktree
+          command: npx vitest run tests/foreign-repository-hooks.test.ts tests/launch-preflight.test.ts --reporter=verbose (before and after the production change); the final yarn test gate run
+          status: passed
+          result: "Fail-without-change proof: the twelve tests were written first and run against the unchanged scripts/install.mjs and scripts/launch.mjs (.claude/.scratch/WI-0148/implementer-prechange-run.log: exit 1, 9 failed, 11 passed of 20). Each of the nine failed at its intended assertion: INSTALL-HELP (the --help output was the install JSON report, without `--help`), INSTALL-UNKNOWN-OPTION, INSTALL-STRAY-ARGUMENT, INSTALL-DIST-MISSING and INSTALL-CLI-NOT-RUNNABLE (exit status 0 where non-zero was expected), LAUNCH-HOOKS-MISSING, LAUNCH-DISPATCHER-ELSEWHERE, LAUNCH-LOCKFILE-MISMATCH and LAUNCH-GATE-EXECUTABLE (no matching error or warning line). INSTALL-PREREQUISITES-PRESENT, LAUNCH-HOOKS-PRESENT and LAUNCH-LOCKFILE-MATCH passed either way: they are regression guards that a valid installation, a correct hook set, and a matching or absent lockfile draw no refusal, error or warning, which the unchanged code already satisfies. After the change: .claude/.scratch/WI-0148/implementer-postchange-run-1.log exit 0, 20 passed; the seven affected files with tests/install-skill.test.ts, exit 0, 90 passed (.claude/.scratch/WI-0148/implementer-affected-run-1.log); after the withoutCheckoutPath edit to tests/launch-preflight.test.ts, that file alone exit 0, 6 passed (.claude/.scratch/WI-0148/implementer-launch-run-2.log), and all twelve pass in the final gate run (.claude/.scratch/WI-0148/implementer-gate2-test.json). The edit only narrows which lines the hook-name filters read; against the unchanged scripts no line named a missing hook or a foreign dispatcher at all, so the four launch failures in the pre-change run stand."
+        - id: WI-0148-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0148-10000000#test-case/WI-0148-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0148 context-branch worktree after the final source and test edit
+          command: git status --short and git diff --numstat (before the commit; git diff --name-only master...HEAD after it); yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0148 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Run after the final source and test edit (the withoutCheckoutPath edit to tests/launch-preflight.test.ts); afterwards only the two task records changed. Scope: before the commit, `git status --short` listed only scripts/install.mjs, scripts/launch.mjs, tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/install-agents.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts, the new tests/launch-preflight.test.ts and the two WI-0148 task records (the work-item.json status change is in the start commit on master, which is the branch base). `git diff --numstat` of the five existing test files: 122/0 (foreign-repository-hooks, of which 2 lines are createLayout setup and 120 the new describe block and helpers), 6/0 (git-hooks), 4/0 (install-agents), 2/0 (planning-branch-commits), 2/0 (precommit-trace-enforcement); no line deleted, so no test removed and no assertion changed; the added lines of the four other files are fixture setup only (.claude/.scratch/WI-0148/implementer-existing-test-diff.txt). Gates: yarn typecheck exit 0 (.claude/.scratch/WI-0148/implementer-gate2-typecheck.txt); yarn build exit 0 (implementer-gate2-build.txt); yarn test exit 0, 35 files passed, 627 tests: 626 passed, 1 skipped (the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) (implementer-gate2-test.txt, implementer-gate2-test.json; an earlier identical result before the test edit is in implementer-gate-test.*); node ./bin/cli.js work-item validate --work-item WI-0148 --json exit 0, valid, 0 findings (implementer-validate-2.json, after the record edit); node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings (implementer-precommit-2.txt); node ./bin/cli.js work-item trace --work-item WI-0148 --json on the committed tree exit 0, 14 rows, 0 gaps, 0 unresolved references (implementer-trace-1.json for the first commit)."
+    limitations:
+      - "The gate check takes the first whitespace-separated word literally: a shell builtin or a `VAR=value` prefix as first word draws a PATH warning, and a word containing `/` is a path, not a PATH lookup, and is not checked. A first word that is a shell alias or function is not seen."
+      - "The PATH check runs in the launching process's environment; the agents that later run the gates may have another PATH."
+      - "The installer's CLI check runs `node <sdlc>/bin/cli.js --version`; it proves the CLI starts and answers, not that every command the hooks use works."
+      - "A managed block in a dispatching hook that calls no dispatcher draws the dispatcher warning, not the missing-block error; no test case covers that form, which install.mjs never writes."
+      - "Stub executables stand in for claude, the sdlc CLI and the gate tools; nothing here proves behavior in a real consumer repository such as ~/src/github/llm."
+      - "Local tests do not establish remote publication or production readiness."

@@ -2,7 +2,7 @@
 
 import { chmod, lstat, mkdir, readFile, readlink, rename, symlink, unlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { basename, dirname, resolve } from 'node:path';
 import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
 
@@ -136,22 +136,69 @@ async function installHooks(root) {
   return ALL_GIT_HOOKS.map((name) => resolve(directory, name));
 }
 
-function optionValue(argv, name) {
-  const flag = `--${name}`;
+// The sdlc checkout this installer belongs to, resolved from the script's own directory like the dispatcher.
+const SDLC_ROOT = resolve(import.meta.dirname, '..');
+
+const USAGE = `Usage: node <sdlc>/scripts/install.mjs [options]
+
+Installs sdlc for the Git repository that contains the current directory. <sdlc> is the sdlc checkout
+this installer belongs to: ${SDLC_ROOT}
+
+Options:
+  -h, --help       Print this help and exit. Changes nothing.
+  --hooks          Install the sdlc managed block into every Git hook of the repository, in the hooks
+                   directory Git uses for it (git rev-parse --git-path hooks). pre-commit, post-merge and
+                   pre-push call node <sdlc>/scripts/git_hooks.mjs dispatch; the other hooks get a block
+                   that does nothing. Content outside the block is kept. Requires <sdlc>/dist (run
+                   \`yarn build\`) and a runnable <sdlc>/bin/cli.js; without them nothing is changed.
+  --skill <dir>    Also --skill=<dir>. Link <dir>/SKILL.md to <sdlc>/SKILL.md, creating <dir>; ~ expands
+                   to HOME. Replaces a link that points elsewhere, never a regular file.
+  --no-agents      Do not link ~/.claude/agents.
+
+Every run except --help:
+  - creates ~/.sdlc/config.json when it does not exist;
+  - links ~/.claude/agents to <sdlc>/.claude/agents, replacing a link that points elsewhere and never
+    a real directory, unless --no-agents is given.
+Without --hooks the Git hooks are not changed; without --skill no SKILL.md link is made.
+An unknown option or an extra argument changes nothing and fails.`;
+
+/** Parse every argument before anything changes; an argument error is thrown as one line. */
+function parseArguments(argv) {
+  const options = { help: false, hooks: false, agents: true, skill: undefined };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (argument.startsWith(`${flag}=`)) {
-      const value = argument.slice(flag.length + 1);
-      if (!value) throw new Error(`${flag} requires a directory argument.`);
-      return value;
-    }
-    if (argument === flag) {
-      const value = argv[index + 1];
-      if (!value || value.startsWith('--')) throw new Error(`${flag} requires a directory argument.`);
-      return value;
+    if (argument === '-h' || argument === '--help') options.help = true;
+    else if (argument === '--hooks') options.hooks = true;
+    else if (argument === '--no-agents') options.agents = false;
+    else if (argument === '--skill' || argument.startsWith('--skill=')) {
+      const value = argument === '--skill' ? argv[index + 1] : argument.slice('--skill='.length);
+      if (!value || (argument === '--skill' && value.startsWith('-'))) throw new Error('--skill requires a directory argument.');
+      if (argument === '--skill') index += 1;
+      options.skill ??= value;
+    } else if (argument.startsWith('-')) {
+      throw new Error(`Unknown option ${JSON.stringify(argument)}; run install.mjs --help for the options. Nothing was changed.`);
+    } else {
+      throw new Error(`Unexpected argument ${JSON.stringify(argument)}; install.mjs takes options only (run install.mjs --help). Nothing was changed.`);
     }
   }
-  return undefined;
+  return options;
+}
+
+/**
+ * WI-0148: the installed hooks run the sdlc CLI, which needs the build. Check both before anything is written: dist/
+ * must exist, and bin/cli.js must run the way the dispatcher runs it (node <cli>), here with --version.
+ */
+function checkHookPrerequisites() {
+  const dist = resolve(SDLC_ROOT, 'dist');
+  if (!existsSync(dist)) {
+    throw new Error(`${dist} is missing, and the sdlc Git hooks need the built CLI: run \`yarn build\` in ${SDLC_ROOT}, then rerun. Nothing was changed.`);
+  }
+  const cli = resolve(SDLC_ROOT, 'bin', 'cli.js');
+  const probe = spawnSync(process.execPath, [cli, '--version'], { cwd: SDLC_ROOT, stdio: 'ignore', timeout: 60_000 });
+  if (probe.error || probe.status !== 0) {
+    const cause = probe.error ? probe.error.message : probe.status === null ? `signal ${probe.signal}` : `exit status ${probe.status}`;
+    throw new Error(`The sdlc CLI ${cli} cannot run (${cause.replace(/\s+/gu, ' ')}): run \`yarn install\` and \`yarn build\` in ${SDLC_ROOT}, then rerun. Nothing was changed.`);
+  }
 }
 
 function expandHome(path) {
@@ -196,8 +243,8 @@ async function installSkill(directory) {
  * available in every repository. Runs by default; --no-agents disables it. An existing real
  * directory or file is never replaced: it is reported as skipped so the install still succeeds.
  */
-async function installAgents() {
-  if (process.argv.includes('--no-agents')) return { status: 'disabled' };
+async function installAgents(enabled) {
+  if (!enabled) return { status: 'disabled' };
   const source = resolve(import.meta.dirname, '..', '.claude', 'agents');
   if (!existsSync(source)) return { status: 'skipped', reason: `Agent definitions ${source} do not exist.` };
   const home = process.env.HOME;
@@ -218,13 +265,18 @@ async function installAgents() {
 }
 
 try {
-  const skillDirectory = optionValue(process.argv.slice(2), 'skill');
-  const root = repositoryRoot();
-  const config = await installConfig(root);
-  const hooks = process.argv.includes('--hooks') ? await installHooks(root) : [];
-  const skill = skillDirectory ? await installSkill(skillDirectory) : null;
-  const agents = await installAgents();
-  console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents }, null, 2));
+  const options = parseArguments(process.argv.slice(2));
+  if (options.help) {
+    console.log(USAGE);
+  } else {
+    if (options.hooks) checkHookPrerequisites();
+    const root = repositoryRoot();
+    const config = await installConfig(root);
+    const hooks = options.hooks ? await installHooks(root) : [];
+    const skill = options.skill ? await installSkill(options.skill) : null;
+    const agents = await installAgents(options.agents);
+    console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents }, null, 2));
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');
   process.exitCode = 1;
