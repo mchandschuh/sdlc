@@ -341,6 +341,88 @@ describe('sdlc-claude-entry scope requests during rework', () => {
   });
 });
 
+/** WI-0111 FIX-STARTED-REPO: A active with its branch at master, B active without its branch, C planned with its branch at master. */
+const STARTED = { active: 'WI-0010', missing: 'WI-0011', planned: 'WI-0012' } as const;
+
+async function startedFixture(): Promise<string> {
+  const root = await fixture();
+  await commitOnPrimary(root, {
+    [`${ITEMS}/${STARTED.active}/work-item.json`]: workItem(STARTED.active, 'active'),
+    [`${ITEMS}/${STARTED.missing}/work-item.json`]: workItem(STARTED.missing, 'active'),
+    [`${ITEMS}/${STARTED.planned}/work-item.json`]: workItem(STARTED.planned, 'planned'),
+  }, 'started work items');
+  // `work-item start` creates the context branch at the start commit on the primary branch.
+  await git(root, ['branch', `${STARTED.active}-branch`, 'master']);
+  await git(root, ['branch', `${STARTED.planned}-branch`, 'master']);
+  return root;
+}
+
+type StartedItem = { readonly workItemId: string; readonly stage: string; readonly branch?: string; readonly reason?: string; readonly claimedBy?: string };
+
+/** Classify with an implementer cap that leaves a slot for every implementer item, whatever the live configuration holds. */
+async function classifyStarted(root: string): Promise<{
+  item(id: string): StartedItem | undefined; startOf(id: string): { readonly agent: string; readonly stage: string; readonly prompt: string } | undefined;
+}> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps: { ...DEFAULT_CONFIG.caps, implementer: 10 } };
+  const { classifyRepository } = await preview() as unknown as {
+    classifyRepository(root: string, options: unknown): { items: StartedItem[]; start: Array<{ workItemId: string; agent: string; stage: string; prompt: string }> };
+  };
+  const result = classifyRepository(root, { config });
+  return {
+    item: (id) => result.items.find((entry) => entry.workItemId === id),
+    startOf: (id) => result.start.find((entry) => entry.workItemId === id),
+  };
+}
+
+describe('sdlc-claude-entry started work items without branch commits (WI-0111)', () => {
+  // SDLC-TEST-CASE: WI-0111-10000000_TC-RESUME-UNCLAIMED
+  it('WI-0111-10000000_TC-RESUME-UNCLAIMED resumes an active work item whose context branch has no commits when nobody holds its claim', async () => {
+    const root = await startedFixture();
+    const result = await classifyStarted(root);
+    expect(result.item(STARTED.active)).toMatchObject({ stage: 'resume', branch: `${STARTED.active}-branch` });
+    expect(result.item(STARTED.active)?.claimedBy).toBeUndefined();
+    const entry = result.startOf(STARTED.active);
+    expect(entry).toMatchObject({ agent: 'sdlc-implementer', stage: 'resume' });
+    expect(entry?.prompt).toContain('Stage: resume');
+  });
+
+  // SDLC-TEST-CASE: WI-0111-10000000_TC-IN-PROGRESS-CLAIMED
+  it('WI-0111-10000000_TC-IN-PROGRESS-CLAIMED keeps such a work item in progress while an agent holds its claim, and resumes it after the release', async () => {
+    const root = await startedFixture();
+    const claimed = await state(root, ['claim', '--work-item', STARTED.active, '--stage', 'implement', '--agent', 'sdlc-implementer']);
+    expect(claimed.status, 'claim recorded').toBe(0);
+    const whileClaimed = await classifyStarted(root);
+    expect(whileClaimed.item(STARTED.active)).toMatchObject({ stage: 'in-progress', claimedBy: 'sdlc-implementer' });
+    expect(whileClaimed.startOf(STARTED.active), 'no second implementer').toBeUndefined();
+
+    expect((await state(root, ['release', '--work-item', STARTED.active])).status, 'claim released').toBe(0);
+    const released = await classifyStarted(root);
+    expect(released.item(STARTED.active)).toMatchObject({ stage: 'resume', branch: `${STARTED.active}-branch` });
+    expect(released.startOf(STARTED.active)).toMatchObject({ agent: 'sdlc-implementer', stage: 'resume' });
+  });
+
+  // SDLC-TEST-CASE: WI-0111-10000000_TC-MISSING-BRANCH
+  it('WI-0111-10000000_TC-MISSING-BRANCH reports an active work item whose context branch does not exist for the user, naming the branch', async () => {
+    const root = await startedFixture();
+    const result = await classifyStarted(root);
+    const item = result.item(STARTED.missing);
+    expect(item?.stage).toBe('needs-user');
+    expect(item?.reason).toContain(`${STARTED.missing}-branch`);
+    expect(result.startOf(STARTED.missing), 'not started').toBeUndefined();
+  });
+
+  // SDLC-TEST-CASE: WI-0111-10000000_TC-PLANNED-UNCHANGED
+  it('WI-0111-10000000_TC-PLANNED-UNCHANGED classifies planned work items as before, including one whose context branch exists without commits', async () => {
+    const root = await startedFixture();
+    const result = await classifyStarted(root);
+    expect(result.item('WI-0002')?.stage).toBe('implement');
+    expect(result.item('WI-0003')?.stage).toBe('blocked');
+    expect(result.item(STARTED.planned)?.stage).toBe('implement');
+    expect(result.startOf(STARTED.planned)).toMatchObject({ agent: 'sdlc-implementer', stage: 'implement' });
+  });
+});
+
 describe('sdlc-claude-entry re-review after a rebase', () => {
   it('sends a rebased, completed work item back to review until a review commit lands on the rebased tip', async () => {
     const root = await fixture();

@@ -1080,8 +1080,16 @@ function classify(root, options) {
       }
       continue;
     }
+    // An active work item without branch commits was started (`work-item start` commits `active` to the
+    // primary branch and creates the context branch there) and its implementer has not committed yet.
     if (record.status !== 'planned') {
-      push({ title, stage: 'in-progress', reason: `status is ${record.status} with no branch commits` });
+      if (!branchRef || !refExists(objects, branchRef)) {
+        push({ title, stage: 'needs-user', reason: `status is ${record.status} but its context branch ${branch ?? '(none declared)'} does not exist` });
+      } else if (claim) {
+        push({ title, stage: 'in-progress', reason: `status is ${record.status} with no branch commits` });
+      } else {
+        push({ title, branch, stage: 'resume', reason: `status is ${record.status} with no branch commits, and no agent holds the work item` });
+      }
       continue;
     }
     if (incomplete.length > 0) {
