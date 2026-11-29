@@ -11,17 +11,19 @@ function skippedLine(item: SkippedWorkItem): string {
 export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item next',
-  summary: 'Select the first discovered work item whose status is not complete.',
-  description: ['Work items are considered in work-item ID order; work-item dependsOn is not consulted.'],
+  summary: 'Select the first discovered non-complete work item whose dependsOn work items are all complete.',
+  description: [
+    'Work items are considered in work-item ID order. A non-complete work item is skipped while any work item in its own dependsOn is not complete; a dependency that is missing, request-only, unreadable, the item itself, or part of a cycle blocks it. Every skipped work item is reported with its blocking dependencies and their statuses: one line each in human output, and in the skipped array of the JSON response. Blockers are not findings and do not change the exit status.',
+  ],
   options: [
-    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-next/v1 JSON response.' },
+    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-next/v2 JSON response.' },
   ],
   examples: [
     'sdlc work-item next',
     'sdlc work-item next --json',
   ],
   exitStatuses: [
-    { code: 0, description: 'A work item was selected, or every work item is complete.' },
+    { code: 0, description: 'A work item was selected, every work item is complete, or every remaining work item is waiting on dependencies.' },
     { code: 1, description: 'Work-item discovery reported findings, or an option or argument is not recognized.' },
   ],
 };

@@ -22,7 +22,7 @@ export const HELP: CommandHelp = {
   path: 'work-item validate',
   summary: 'Validate one complete work item, its task records, references, and dependencies.',
   description: [
-    'Validates work-item.json and every task record of the work item against their schemas, resolves their references, and checks the work-item dependsOn graph; every finding is printed on stderr. A request-only work item cannot be validated.',
+    'Validates work-item.json and every task record of the work item against their schemas, resolves their references, and checks the work-item dependsOn graph; without --json, every finding is printed on stderr. A request-only work item cannot be validated.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },

@@ -17,7 +17,7 @@ export const HELP: CommandHelp = {
   path: 'work-item data',
   summary: 'Read the value at an exact JSON path of one work-item.json.',
   description: [
-    'Reads only the selected work-item.json and prints the selected value as two-space JSON. The path is an absolute JSON Pointer evaluated against the document root. A path that cannot be selected or a record that cannot be read is a finding, printed on stderr.',
+    'Reads only the selected work-item.json and prints the selected value as two-space JSON. The path is an absolute JSON Pointer evaluated against the document root. A path that cannot be selected or a record that cannot be read is a finding, printed on stderr without --json.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },

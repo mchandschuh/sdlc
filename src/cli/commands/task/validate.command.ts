@@ -20,7 +20,7 @@ export const HELP: CommandHelp = {
   kind: 'command',
   path: 'task validate',
   summary: 'Validate one canonical task record, its selected payload, and its references.',
-  description: ['Validates the task envelope and its intent and result against the selected task schema and checks its references; every finding is printed on stderr.'],
+  description: ['Validates the task envelope and its intent and result against the selected task schema and checks its references; without --json, every finding is printed on stderr.'],
   options: [
     { name: 'task', type: 'string', placeholder: 'task-identifier', description: 'Canonical task identifier, for example WI-0001-10000000.', required: true },
     { name: 'repository-root', type: 'string', placeholder: 'path', description: 'Use an explicit repository root instead of the current directory.' },
