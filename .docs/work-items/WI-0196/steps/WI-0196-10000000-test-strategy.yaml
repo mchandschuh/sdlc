@@ -1,0 +1,312 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0196
+taskUid: WI-0196-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the command-substitution splitting test strategy for the agent guard
+objective: Define the tests that prove the agent guard's command splitter keeps an unquoted command substitution inside its word, so the rule that blocks pushing and the shared-configuration rule see the whole Git call, that the substitution is still analysed as its own command line, and that nothing else changes.
+references:
+  required:
+    - .docs/work-items/WI-0196/work-item.json
+    - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
+    - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+    - .docs/work-items/WI-0196/steps/WI-0196-10000000-test-strategy.yaml
+  informational:
+    - .docs/work-items/WI-0126/work-item.json
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0196/steps/WI-0196-10000000-test-strategy.yaml
+  commitSubject: "WI-0196: docs(planning): keep command substitutions inside guard words"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0196
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Three marked tests in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts decide Bash hook inputs through its runGuard helper, in a repository built by its fixtureRepository helper (a main checkout on master and a linked worktree sharing one Git common directory). The unchanged existing guard tests, the diff scope, and the quality gates are proven by a recorded command run.
+    inputs:
+      - id: WI-0196-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0196#work-item.json#requirement/WI-0196_REQ_001
+        purpose: An unquoted command substitution in a word stays in that word, so every rule sees the whole Git call.
+        required: true
+      - id: WI-0196-10000000_INPUT-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0196#work-item.json#acceptance-criterion/WI-0196_REQ_001_AC_001
+        purpose: Trace WI-0196_REQ_001_AC_001.
+        required: true
+      - id: WI-0196-10000000_INPUT-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0196#work-item.json#acceptance-criterion/WI-0196_REQ_001_AC_002
+        purpose: Trace WI-0196_REQ_001_AC_002.
+        required: true
+      - id: WI-0196-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0196#work-item.json#requirement/WI-0196_REQ_002
+        purpose: The substitution is still analysed as its own command line.
+        required: true
+      - id: WI-0196-10000000_INPUT-AC-003
+        kind: acceptanceCriterion
+        ref: WI-0196#work-item.json#acceptance-criterion/WI-0196_REQ_002_AC_001
+        purpose: Trace WI-0196_REQ_002_AC_001.
+        required: true
+      - id: WI-0196-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0196#work-item.json#requirement/WI-0196_REQ_003
+        purpose: Only the splitter and the guard tests change; existing behavior is otherwise unchanged.
+        required: true
+      - id: WI-0196-10000000_INPUT-AC-004
+        kind: acceptanceCriterion
+        ref: WI-0196#work-item.json#acceptance-criterion/WI-0196_REQ_003_AC_001
+        purpose: Trace WI-0196_REQ_003_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: An unquoted `$(...)` or backquoted command that is part of a word of a simple command must stay part of that word, so the Git call keeps its subcommand and arguments and the rule that blocks pushing and the shared-configuration rule see them.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: "For every role in the guard's exported ROLES, with the hook's working directory in the main checkout, the guard blocks `git -C $(pwd) push origin master` and `` git -C `pwd` push origin master `` with exit status 2 and a reason that contains `pushing is never allowed`."
+        inputRefs:
+          - WI-0196-10000000_INPUT-AC-001
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: "For the planner, with the hook's working directory in the linked worktree, the guard blocks `git -C $(git rev-parse --show-toplevel) config --unset remote.origin.url` and its backquoted form with exit status 2 and a reason that contains both `Git configuration` and `shared repository`, and allows `git -C $(git rev-parse --show-toplevel) config --get remote.origin.url` and its backquoted form."
+        inputRefs:
+          - WI-0196-10000000_INPUT-AC-002
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: The substitution itself must still be analysed as its own command line, as today.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: "For the planner, from the main checkout the guard blocks `echo $(git push origin master)`, `` echo `git push origin master` `` and `echo $(git push origin $(git branch --show-current))` with a reason that contains `pushing is never allowed`, and from the linked worktree `echo $(git config --unset remote.origin.url)` with a reason that contains both `Git configuration` and `shared repository`."
+        inputRefs:
+          - WI-0196-10000000_INPUT-AC-003
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: Only the command splitter of the agent guard and the guard tests may change; every other guard decision must stay as it is, and the gates must pass.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: Every test that the `sdlc agent guard` describe block of tests/agent-definitions.test.ts had before this work item passes with its assertions unchanged; `git diff --name-only master...HEAD` on the context branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0196/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0196 --json` exit 0 after the final edit.
+        inputRefs:
+          - WI-0196-10000000_INPUT-AC-004
+        required: true
+    invariants:
+      - id: WI-0196-10000000_INV-001
+        statement: A Git call whose word holds an unquoted command substitution is decided as the same call with that substitution double-quoted is decided today; every Git call inside the substitution is still found and decided.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-001
+          - WI-0196-10000000_INPUT-REQ-002
+        required: true
+      - id: WI-0196-10000000_INV-002
+        statement: No guard rule, reason, role, or the block logging changes; the splitter still separates simple commands at every other operator it separates at today.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-003
+        required: true
+    objectives:
+      - id: WI-0196-10000000_OBJ-001
+        statement: A Git call with an unquoted `$(...)` or backquoted `-C` value is blocked by the rule that blocks pushing for every role and by the shared-configuration rule, and a configuration read in that form stays allowed.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-001
+          - WI-0196-10000000_INPUT-AC-001
+          - WI-0196-10000000_INPUT-AC-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0196-10000000_INV-001
+      - id: WI-0196-10000000_OBJ-002
+        statement: A Git call inside an unquoted substitution, also one with a substitution nested in it, is still found and blocked.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-002
+          - WI-0196-10000000_INPUT-AC-003
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0196-10000000_INV-001
+      - id: WI-0196-10000000_OBJ-003
+        statement: The existing guard tests pass unchanged, only the guard and its test file change, and the gates pass.
+        inputRefs:
+          - WI-0196-10000000_INPUT-REQ-003
+          - WI-0196-10000000_INPUT-AC-004
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0196-10000000_INV-002
+    nonGoals:
+      - Do not test a substitution's output being evaluated, heredoc handling (WI-0102), or `${...}` parameter expansions and command groups in braces (WI-0198); the request excludes or does not name them.
+      - Do not repeat WI-0126's matrix of configuration write forms and repository resolution, or the guard's other rules; the request asks for one universal rule (push) and the shared-configuration rule, and the existing guard tests prove the rest is unchanged.
+      - Do not enumerate other positions or spellings of a substitution in a word (text before or after it, arithmetic `$((...))`, quotes or parentheses inside it); the request names a `-C` value that is an unquoted `$(...)` or backquoted command.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED
+        title: Block a push whose `-C` value is an unquoted `$(...)` or backquoted command, for every role
+        type: unit
+        requirementLevel: required
+        purpose: "Negative case: covers WI-0196_REQ_001_AC_001, the request's test of a universal rule (push) for both substitution forms; the push must be blocked because the Git call keeps its subcommand."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for each role in the guard's exported ROLES and a Bash hook input, through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in a repository built by its fixtureRepository helper
+          steps:
+            - With the hook's working directory in the main checkout, decide `git -C $(pwd) push origin master` and `` git -C `pwd` push origin master `` for every role.
+        expectedOutcome: Every decision is a block with status 2 and a reason containing `pushing is never allowed`.
+        passCriteria: The test passes when every decision is a block with that reason, and fails when any role is allowed either command or blocked with another reason. Against master's guard both commands are allowed for the planner (.claude/.scratch/WI-0196/planner-repro.txt in the planning worktree); the implementer records that fail-without-change run in the implementation result.
+        evidenceTier: unit
+        fixtureRefs: &shared
+          - FIX-GUARD-SHARED
+        limitations:
+          - Proves the guard's decision for the two command lines named, not for every position of a substitution in a word.
+      - id: WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG
+        title: Block a shared configuration write, and allow a read, whose `-C` value is an unquoted `$(...)` or backquoted command
+        type: unit
+        requirementLevel: required
+        purpose: "Negative and positive case: covers WI-0196_REQ_001_AC_002, the request's test of the shared-configuration rule for both substitution forms (the reported WI-0126 case); the allowed reads show that the call keeps its arguments, so a fix that blocks every Git call with an unquoted substitution fails."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for the planner and a Bash hook input, through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in a repository built by its fixtureRepository helper
+          steps:
+            - With the hook's working directory in the linked worktree, decide the two `config --unset remote.origin.url` commands and the two `config --get remote.origin.url` commands of WI-0196_REQ_001_AC_002.
+        expectedOutcome: Both writes are blocked with status 2 and a reason containing `Git configuration` and `shared repository`; both reads are allowed with status 0.
+        passCriteria: The test passes when both writes are blocked with that reason and both reads are allowed, and fails when either write is allowed or blocked with another reason, or either read is blocked. With the guard of the WI-0126 branch both unquoted writes are allowed from its linked worktree while the double-quoted form is blocked (planner-repro.txt); against this work item's base with WI-0126 merged the implementer records the fail-without-change run.
+        evidenceTier: unit
+        fixtureRefs: *shared
+        limitations:
+          - Depends on the shared-configuration rule of WI-0126 (this work item's dependsOn); the rule's own forms and repository resolution are proven by WI-0126.
+      - id: WI-0196-10000000_TC-SUBSTITUTION-ANALYSED
+        title: Still find a Git call inside an unquoted substitution, also with a substitution nested in it
+        type: unit
+        requirementLevel: required
+        purpose: "Negative case: covers WI-0196_REQ_002_AC_001, the request's 'The substitution itself is still analysed as its own command line, as today', for both rules and for a nested substitution."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for the planner and a Bash hook input, through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in a repository built by its fixtureRepository helper
+          steps:
+            - With the hook's working directory in the main checkout decide the three push commands of WI-0196_REQ_002_AC_001, and with it in the linked worktree decide `echo $(git config --unset remote.origin.url)`.
+        expectedOutcome: The three push commands are blocked with status 2 and a reason containing `pushing is never allowed`; the configuration write is blocked with status 2 and a reason containing `Git configuration` and `shared repository`.
+        passCriteria: The test passes when all four are blocked with those reasons, and fails when any is allowed or blocked with another reason. Master's guard blocks the three push commands (planner-repro.txt), so this is a regression guard. A splitter that keeps the substitution in its word but analyses only substitutions without parentheses inside them, as the guard's separate substitution pass does today, misses the push of `echo $(git push origin $(git branch --show-current))` and fails here.
+        evidenceTier: unit
+        fixtureRefs: *shared
+        limitations:
+          - Substitutions inside double quotes are analysed as today and are not part of this case.
+      - id: WI-0196-10000000_TC-SCOPE-AND-GATES
+        title: Keep the existing guard tests, change only the guard and its test, and pass the gates
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0196_REQ_003_AC_001."
+        procedure:
+          executionMode: operational
+          target: the WI-0196 context branch
+          steps:
+            - Run `git diff master...HEAD -- tests/agent-definitions.test.ts` and `git diff --name-only master...HEAD`.
+            - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0196 --json` after the final edit.
+        expectedOutcome: The test-file diff only adds tests, the branch diff lists only the guard, its test file, and WI-0196 records, and every command exits 0.
+        passCriteria: The test-file diff removes or changes no line of an existing test of the `sdlc agent guard` describe block; the branch diff lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0196/; all four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations: []
+    fixtures:
+      - id: FIX-GUARD-SHARED
+        name: guard-shared-repository
+        purpose: A temporary repository from the fixtureRepository helper, a main checkout on master and a linked worktree on WI-0001-feature sharing one Git common directory. Lives under the system temporary directory; no repository `.docs` data, HOME, configuration, or network is read.
+        setup: Built by the test from the fixtureRepository helper.
+        teardown: Removed by the file's afterEach cleanup.
+        sourceRefs:
+          - WI-0196#work-item.json#requirement/WI-0196_REQ_001
+          - WI-0196#work-item.json#requirement/WI-0196_REQ_002
+      - id: FIX-QUALITY-GATES
+        name: quality-gate-worktree
+        purpose: The clean WI-0196 context-branch worktree.
+        setup: Clean working tree on the WI-0196 context branch.
+        teardown: Remove temporary output only.
+        sourceRefs:
+          - WI-0196#work-item.json#requirement/WI-0196_REQ_003
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0196-10000000_INV-001
+        objectiveRefs:
+          - WI-0196-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED
+          - WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG
+        rationale: Both substitution forms as a `-C` value are blocked by the push rule for every role and by the shared-configuration rule, and a read in the same form is allowed; the blocks fail on the guard before the fix.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0196-10000000_INV-001
+        objectiveRefs:
+          - WI-0196-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0196-10000000_TC-SUBSTITUTION-ANALYSED
+        rationale: Git calls inside unquoted substitutions, including one with a nested substitution, are still blocked by both rules.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0196-10000000_INV-002
+        objectiveRefs:
+          - WI-0196-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0196-10000000_TC-SCOPE-AND-GATES
+        rationale: The unchanged existing guard tests, the diff scope, and the gates are a recorded run.
+    minimumRequiredTestCaseRefs:
+      - WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED
+      - WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG
+      - WI-0196-10000000_TC-SUBSTITUTION-ANALYSED
+      - WI-0196-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - The guard is a best-effort backstop that parses command lines without running a shell; the tests prove its decision for fixture hook inputs, not that every shell word is split as a shell would split it.
