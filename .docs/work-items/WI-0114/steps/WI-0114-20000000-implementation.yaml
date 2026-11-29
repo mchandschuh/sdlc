@@ -4,7 +4,7 @@ taskUid: WI-0114-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Take the agent guard's branch from a rebase in progress
 objective: Make the agent guard take the branch of a linked worktree from the head-name of a rebase in progress there, and add the marked guard tests.
 references:
@@ -61,7 +61,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -120,4 +120,77 @@ task:
       - Change the branch detection of .claude/hooks/sdlc-agent-guard.mjs so that, in a linked worktree, a `rebase-merge/head-name` or `rebase-apply/head-name` in that worktree's Git directory supplies the branch; leave every rule that reads the branch unchanged.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0114-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The agent guard's repository() now determines the branch of a linked worktree from a rebase in progress when HEAD is detached. It still reads `git symbolic-ref --quiet --short HEAD` first; only when that yields nothing (detached HEAD) and the path is in a linked worktree does the new rebasedBranch(gitDirectory) read `rebase-merge/head-name`, then `rebase-apply/head-name`, from that worktree's own Git directory, and take the branch from a value of the form `refs/heads/<branch>`. Any other value, or no such file, leaves the branch empty as before. Every rule in checkWrite and checkBash reads target.branch unchanged, so during a stopped rebase of WI-0001-feature a write is decided exactly as on WI-0001-feature. The main checkout and every case without a rebase are determined as before. Three marked tests at the end of the `sdlc agent guard` describe block of tests/agent-definitions.test.ts prove the allowed writes for both rebase backends, the unchanged blocks with the branch's reasons, and the refused detached HEAD without a rebase."
+      changes:
+        - id: WI-0114-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: imports readFileSync; new rebasedBranch(gitDirectory) returns the branch named by `rebase-merge/head-name` or `rebase-apply/head-name` (in that order) in the given Git directory when the value starts with `refs/heads/` and names a branch, else undefined (a missing file is skipped; a `detached HEAD` head-name yields no branch). repository() computes linkedWorktree once and sets branch to `symbolic-ref ?? (linkedWorktree ? rebasedBranch(gitDirectory) : undefined) ?? ''`; gitDirectory is the per-worktree Git directory (`rev-parse --git-dir`), not the common directory. No rule in checkWrite, checkBash or checkUniversal, no block logging, and no Bash parsing changed."
+          objectiveRefs:
+            - WI-0114-20000000_OBJ-001
+            - WI-0114-20000000_OBJ-002
+            - WI-0114-20000000_OBJ-003
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0114-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts, appended to the end of the `sdlc agent guard` describe block (no existing line changed): a local helper stopRebaseOnConflict(main, worktree, backend) that commits a README.md change on master and a different README.md change plus other.txt on WI-0001-feature in the fixtureRepository worktree, runs `git rebase master` or `git rebase --apply master` there expecting it to stop, and asserts that `rebase-merge/head-name` or `rebase-apply/head-name` exists in the worktree's absolute Git directory and that README.md is the one unmerged file. Three marked tests using runGuard: TC-REBASE-WRITES-ALLOWED (eight decisions, both backends, collected and asserted with one toEqual), TC-REBASE-SAME-BLOCKS (the three block reasons recorded on the branch before the rebase, asserted to name .docs/work-items/WI-0001/ and .claude/.scratch/WI-0001/, and asserted equal during the stopped rebase), TC-DETACHED-WITHOUT-REBASE-REFUSED (`git switch --detach`, no rebase-merge or rebase-apply, the implementer's Edit blocked with the exact no-branch reason)."
+          objectiveRefs:
+            - WI-0114-20000000_OBJ-001
+            - WI-0114-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0114-20000000_CHANGE-003
+          type: documentation
+          summary: "Records: the test strategy WI-0114-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged. No test case was added to the strategy."
+          objectiveRefs:
+            - WI-0114-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0114/steps/WI-0114-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0114/steps/WI-0114-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0114-10000000#test-case/WI-0114-10000000_TC-REBASE-WRITES-ALLOWED
+          path: tests/agent-definitions.test.ts
+          selector: "sdlc agent guard WI-0114-10000000_TC-REBASE-WRITES-ALLOWED allows the writes of the rebased context branch while a rebase is stopped on a conflict"
+          traceMarker: "SDLC-TEST-CASE: WI-0114-10000000_TC-REBASE-WRITES-ALLOWED"
+        - testCaseRef: WI-0114-10000000#test-case/WI-0114-10000000_TC-REBASE-SAME-BLOCKS
+          path: tests/agent-definitions.test.ts
+          selector: "sdlc agent guard WI-0114-10000000_TC-REBASE-SAME-BLOCKS keeps blocking, with the branch's reasons, what the rebased context branch blocks"
+          traceMarker: "SDLC-TEST-CASE: WI-0114-10000000_TC-REBASE-SAME-BLOCKS"
+        - testCaseRef: WI-0114-10000000#test-case/WI-0114-10000000_TC-DETACHED-WITHOUT-REBASE-REFUSED
+          path: tests/agent-definitions.test.ts
+          selector: "sdlc agent guard WI-0114-10000000_TC-DETACHED-WITHOUT-REBASE-REFUSED refuses the implementer's edit on a detached HEAD with no rebase in progress"
+          traceMarker: "SDLC-TEST-CASE: WI-0114-10000000_TC-DETACHED-WITHOUT-REBASE-REFUSED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0114-20000000_OBJ-001
+        - WI-0114-20000000_OBJ-002
+        - WI-0114-20000000_OBJ-003
+      tests:
+        - id: WI-0114-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0114-10000000#test-case/WI-0114-10000000_TC-REBASE-WRITES-ALLOWED
+            - WI-0114-10000000#test-case/WI-0114-10000000_TC-REBASE-SAME-BLOCKS
+            - WI-0114-10000000#test-case/WI-0114-10000000_TC-DETACHED-WITHOUT-REBASE-REFUSED
+          target: tests/agent-definitions.test.ts in the WI-0114 worktree
+          command: "npx vitest run tests/agent-definitions.test.ts -t WI-0114 with .claude/hooks/sdlc-agent-guard.mjs as at the start commit 25fd59a; then npx vitest run tests/agent-definitions.test.ts with the change"
+          status: passed
+          result: "With the change: 1 file, 36 tests passed (.claude/.scratch/WI-0114/implementer-guard-tests-with-change.txt). Fail-without-change proof (.claude/.scratch/WI-0114/implementer-fail-without-change.txt), new tests in place and the guard unchanged: exit 1, 2 failed and 1 passed. TC-REBASE-WRITES-ALLOWED failed: for both backends (merge and apply) the implementer's Edit of README.md, the implementer's scratch Write and the integrator's scratch Write were blocked (status 2); the integrator's Edit of the conflicted README.md was allowed for both backends, as the strategy predicts, because that rule reads the unmerged files rather than the branch. TC-REBASE-SAME-BLOCKS failed: during the stopped rebase the reviewer's reason was `the reviewer writes only in a work item's worktree, on its context branch` instead of the branch's `the reviewer writes only task records and work-item.json under .docs/work-items/WI-0001/; defects are findings, not fixes`, and the scratch reason named `.claude/.scratch/<ID>/` instead of `.claude/.scratch/WI-0001/`; the integrator's reason (`the integrator edits only files with unresolved merge conflicts`) was the same either way. Passed either way: TC-DETACHED-WITHOUT-REBASE-REFUSED, a regression guard by design (a detached HEAD without a rebase has no branch on master's guard and with the change)."
+        - id: WI-0114-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0114-10000000#test-case/WI-0114-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0114 context branch worktree after the final edit
+          command: "git diff master...HEAD -- tests/agent-definitions.test.ts; git diff --name-only master...HEAD (run on the staged commit as git diff --cached against the merge base 25fd59a, and again after the commit); yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0114 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final code edit (records staged), in one run (.claude/.scratch/WI-0114/implementer-gates-final.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (37 files, 677 passed, 1 skipped: the pre-existing conditional skip); node ./bin/cli.js work-item validate --work-item WI-0114 --json exit 0 (valid true, pendingReferenceCount 0); node ./bin/cli.js hook precommit testCase exit 0 with no findings (the three WI-0114 markers added). After filling in this result, work-item validate and hook precommit testCase were rerun with exit 0. git diff --cached --name-only 25fd59a (the merge base, equal to master...HEAD after the commit) lists only .claude/hooks/sdlc-agent-guard.mjs, .docs/work-items/WI-0114/steps/WI-0114-10000000-test-strategy.yaml, .docs/work-items/WI-0114/steps/WI-0114-20000000-implementation.yaml and tests/agent-definitions.test.ts. The diff of tests/agent-definitions.test.ts against the merge base removes no line (0 removed lines; 68 added at the end of the sdlc agent guard describe block), so every existing guard test is unchanged, and all 33 tests the file had before pass (36 with the three new ones)."
+    limitations:
+      - "The tests prove the guard's decision for the hook inputs named, in temporary repositories built from fixtureRepository; they do not prove that an agent run resolves a conflict end to end."
+      - "Only a head-name of the form refs/heads/<branch> supplies a branch. A rebase of a detached HEAD (head-name `detached HEAD`) and a rebase in the main checkout leave the branch as before; neither is claimed, as the strategy's non-goals say."
+      - "The branch from head-name is used only when symbolic-ref yields nothing; since HEAD is always detached while a rebase is in progress, this is the same as taking head-name whenever it exists, and keeps every case without a rebase identical."
+      - "Overlap noted at planning: WI-0098, WI-0099 and WI-0102 (active) also own tests/agent-definitions.test.ts, and WI-0102 the guard; none had landed on master. WI-0141 landed on master after the start commit and changed tests/agent-definitions.test.ts in the `sdlc agent definitions` describe block and its imports, not the guard block, so the branch was not rebased; the integrator brings it up to date at merge."
+      - Local checks do not establish remote publication, deployment, or production readiness.
