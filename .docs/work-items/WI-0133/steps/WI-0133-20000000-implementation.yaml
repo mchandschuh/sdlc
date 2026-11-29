@@ -1,0 +1,171 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0133
+taskUid: WI-0133-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Block replacing commits on a primary branch in the agent guard
+objective: Add the agent-guard rule that blocks, for every role, Git commands after which a primary branch of the shared repository would no longer contain the commit it pointed to, resolving the repository as WI-0126 does, and add the marked guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0133/work-item.json
+    - .docs/work-items/WI-0133/steps/WI-0133-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0126/work-item.json
+    - .claude/agents/sdlc-integrator.md
+    - .claude/agents/sdlc-planner.md
+dependsOn:
+  - WI-0133-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0133/steps/WI-0133-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0133: fix(agents): block replacing commits on the primary branch"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0133
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A rule that holds for every role blocks `git commit --amend` on a checked-out primary branch, and `git update-ref`, `git branch -f`, `git reset`, `git update-ref -d` and `git branch -D` that would leave a primary branch without its tip, in the repository that has the Git common directory of the hook's working directory, resolved as WI-0126 resolves it; eight marked tests in the existing `sdlc agent guard` describe block prove the blocks, the allowed forward moves, branches and self-made repositories, the resolution, and the logged block.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0133-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_001
+        purpose: Block `git commit --amend` on a checked-out primary branch of the shared repository.
+        required: true
+      - id: WI-0133-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_002
+        purpose: Block moves of a primary branch off its tip and its deletion.
+        required: true
+      - id: WI-0133-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_003
+        purpose: Hold the rule for every role and for another agent's call.
+        required: true
+      - id: WI-0133-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_004
+        purpose: Keep forward moves, the integrator's merge under the lock, and the sdlc CLI calls allowed.
+        required: true
+      - id: WI-0133-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_005
+        purpose: Keep context and planning branches and self-made repositories writable.
+        required: true
+      - id: WI-0133-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_006
+        purpose: Resolve the changed repository as WI-0126 does.
+        required: true
+      - id: WI-0133-20000000_INPUT-REQ-007
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_007
+        purpose: Name the block and log it like every other guard block.
+        required: true
+      - id: WI-0133-20000000_INPUT-REQ-008
+        kind: requirement
+        ref: WI-0133#work-item.json#requirement/WI-0133_REQ_008
+        purpose: Only the guard and its tests change; existing behavior is otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0133-20000000_OBJ-001
+        statement: For every role, and for calls from another agent, `git commit --amend` with a primary branch checked out in the command's directory, and `git update-ref`, `git branch -f` and `git reset` to a commit that does not have the primary branch's tip among its ancestors (or that the guard cannot resolve), `git update-ref -d` and `git branch -D` of a primary branch, are blocked in the shared repository with a reason that contains the branch name and `never amended or replaced`.
+        inputRefs:
+          - WI-0133-20000000_INPUT-REQ-001
+          - WI-0133-20000000_INPUT-REQ-002
+          - WI-0133-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-AMEND-BLOCKED
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-BRANCH-MOVES-BLOCKED
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-EVERY-ROLE-BLOCKED
+      - id: WI-0133-20000000_OBJ-002
+        statement: The integrator's merge under the lock, forward moves of a primary branch, `git reset` without a commit or with paths only, the sdlc CLI calls, amends and resets on context and planning branches, and every command in a repository with its own Git common directory stay allowed.
+        inputRefs:
+          - WI-0133-20000000_INPUT-REQ-004
+          - WI-0133-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-FORWARD-MOVES-ALLOWED
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-CONTEXT-BRANCH-AMEND-ALLOWED
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-SELF-MADE-ALLOWED
+      - id: WI-0133-20000000_OBJ-003
+        statement: The repository a command changes, and the branch checked out there, are taken from the resolution WI-0126 adds to the guard (the call's directory, `-C`, `--git-dir` and `GIT_DIR`), compared with the shared repository by Git common directory.
+        inputRefs:
+          - WI-0133-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-RESOLVED-AS-WI-0126
+      - id: WI-0133-20000000_OBJ-004
+        statement: The block reaches stderr and the event log through the guard's existing block path.
+        inputRefs:
+          - WI-0133-20000000_INPUT-REQ-007
+        testCaseRefs:
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-BLOCK-LOGGED
+      - id: WI-0133-20000000_OBJ-005
+        statement: Every other guard decision stays as it is; the existing guard tests pass unchanged, only the guard and its test file change, and the gates pass.
+        inputRefs:
+          - WI-0133-20000000_INPUT-REQ-008
+        testCaseRefs:
+          - WI-0133-10000000#test-case/WI-0133-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change the commit trailer, the integrator's merge message, which roles may commit on a primary branch, the integrator-lock rule, the guard's rules for context and planning branches, the Git configuration rule of WI-0126, heredoc handling, any other guard rule, or the guard's block logging; do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.
+      - Do not cover `git branch -d`, `-m`/`-M` onto a primary branch, `git checkout -B`, `git switch -C`, `git rebase` or `git pull` on a primary branch, `git update-ref --stdin`, or `git commit-tree`; see the work item's non-goals.
+      - Do not change, remove, or skip any existing assertion of the `sdlc agent guard` describe block.
+      - Do not edit other work items' records.
+    steps:
+      - "Precondition: WI-0126 is complete on master (this work item's dependsOn). Its rule resolves the repository a Git call changes from the call's directory, `-C`, `--git-dir` and `GIT_DIR`, and compares it with the shared repository by Git common directory; use that resolution here rather than a second one, in whatever form WI-0126 left it."
+      - "Ordering: WI-0092 (active) changes how the guard tests decide their cases (in process through the exported `decide`); WI-0102 (active) and WI-0110 and WI-0114 (planned) also own .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts, WI-0102 changes how the guard splits command lines, and WI-0114 takes the guard's branch from a rebase in progress; WI-0098, WI-0099, WI-0108, WI-0109, WI-0121, WI-0122, WI-0124, WI-0127 and WI-0130 also own tests/agent-definitions.test.ts. If any has landed on master first, rebase the context branch onto master (never merge master into it), keep both changes, and use the guard helpers of the describe block as they are then. TC-BLOCK-LOGGED and the other-agent call of TC-EVERY-ROLE-BLOCKED need the guard's command-line entry or the `agent` argument of `decide`, whichever the helpers then offer."
+      - Add the eight executable tests to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, building their repositories from fixtureRepository, run them against the unchanged guard, and record which assertions fail.
+      - "Add the rule to the rules that hold for every agent in .claude/hooks/sdlc-agent-guard.mjs, so it applies on both decision paths and decides before any role rule. It applies only when the repository the call changes has the Git common directory of the hook's working directory, and only to a primary branch (`main` or `master`) of it. `git commit --amend` is blocked when that repository's checked-out branch is a primary branch. For `git update-ref` (a ref `refs/heads/<primary>`, or `HEAD` when it refers to a primary branch, unless `--no-deref` is given), `git branch -f <primary> [<start>]` (start defaulting to `HEAD`) and `git reset [<mode>] [<commit>]` on a checked-out primary branch (commit defaulting to `HEAD`; arguments after `--` are paths and move nothing), resolve the target in that repository and block unless the branch's current tip is an ancestor of it (`git merge-base --is-ancestor`); a target that does not resolve to a commit, including a word with a shell expansion or one the command splitter cut short, is blocked. `git update-ref -d` of a primary branch ref and `git branch -D <primary>` are blocked. The reason names the branch and contains `never amended or replaced`."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0133-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
+  result: null
