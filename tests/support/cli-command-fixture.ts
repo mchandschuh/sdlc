@@ -275,6 +275,32 @@ export async function createPrioritizedRepository(fixture: CliFixture): Promise<
   return copy;
 }
 
+/** The active work item of FIX-ABANDONABLE, with its context branch and worktree. */
+export const ABANDONABLE_WORK_ITEM = 'WI-0907';
+
+/**
+ * FIX-ABANDONABLE (added by WI-0135 for `work-item abandon`, which exits 0 only for an active work item, and no
+ * FIX-CLI-REPO work item is active): a copy with WI-0907 committed as an active work item, its context branch
+ * WI-0907-fixture at that commit, and a worktree with the branch checked out at `<root>-WI-0907-fixture`, the path
+ * `work-item start` would use. Nothing else in the copy changes; removeCliFixture removes the worktree.
+ */
+export async function createAbandonableRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0060-abandonable-');
+  const id = ABANDONABLE_WORK_ITEM;
+  const branch = `${id}-fixture`;
+  const path = join('.docs', 'work-items', id, 'work-item.json');
+  await writeWorkItemFromTemplate(copy.root, id, branch);
+  const record = JSON.parse(await readFile(join(copy.root, path), 'utf8')) as Record<string, any>;
+  record.status = 'active';
+  record.context.branch.created = true;
+  await writeFile(join(copy.root, path), `${JSON.stringify(record, null, 2)}\n`);
+  await fixtureGit(copy, ['add', '--', path]);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'abandonable fixture']);
+  await fixtureGit(copy, ['branch', branch]);
+  await fixtureGit(copy, ['worktree', 'add', '--quiet', `${copy.root}-${branch}`, branch]);
+  return copy;
+}
+
 /** Remove a fixture, including any worktree a row created. */
 export async function removeCliFixture(fixture: CliFixture | undefined): Promise<void> {
   if (!fixture) return;
@@ -463,7 +489,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized' | 'abandonable';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -600,6 +626,15 @@ const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
     { kind: 'invalid', args: ['--task', 'WI-0902'] },
     { kind: 'invalid', args: ['--task', 'WI-0999-10000000'] },
     { kind: 'unknown', args: ['--task', WI_0902_TEST_STRATEGY, '--bogus'] },
+  ],
+  'work-item abandon': [
+    { kind: 'success', args: ['--work-item', ABANDONABLE_WORK_ITEM], fixture: 'abandonable', mutating: true },
+    { kind: 'json', args: ['--work-item', ABANDONABLE_WORK_ITEM, '--json'], fixture: 'abandonable', mutating: true },
+    { kind: 'missing', args: ['--json'], omits: 'work-item' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0901'], label: 'not-active' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0999'], label: 'not-found' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0901', '--work-item', 'WI-0901'], label: 'duplicate' },
+    { kind: 'unknown', args: ['--work-item', 'WI-0901', '--bogus'] },
   ],
   'work-item data': [
     { kind: 'success', args: ['--work-item', 'WI-0902', '--path', '/title'] },
@@ -858,6 +893,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'staged') return { fixture: await createStagedMarkerRepository(fixtures.cli), owned: true };
   if (row.fixture === 'traced') return { fixture: await createTracedRepository(fixtures.cli), owned: true };
   if (row.fixture === 'prioritized') return { fixture: await createPrioritizedRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'abandonable') return { fixture: await createAbandonableRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
 }
 
@@ -979,6 +1015,7 @@ export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
   "task list": {"command":"task list","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "task next": {"command":"task next","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "task validate": {"command":"task validate","keys":["help","json","repository-root","task","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","task":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
+  "work-item abandon": {"command":"work-item abandon","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item data": {"command":"work-item data","keys":["help","json","path","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item dispatch": {"command":"work-item dispatch","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item list": {"command":"work-item list","keys":["help","json","limit","priority","search","sort","status","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","limit":"string","priority":"string","search":"string","sort":"string","status":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
@@ -1340,4 +1377,17 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help : work-item withdraw --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : work-item withdraw --bogus": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item","Unknown option: --bogus"]},
   "help #token : work-item withdraw help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "success @abandonable : work-item abandon --work-item WI-0907": {"code":0,"stdout":["Abandoned WI-0907: committed status abandoned on master (<oid>), removed the worktree <root>-WI-0907-fixture, and deleted branch WI-0907-fixture at <oid>; `git branch WI-0907-fixture <oid>` recreates it."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/WI-0907-fixture removed","refs/heads/master changed"],"status":[],"commits":["WI-0907: chore(work-item): abandon work item"],"files":{".docs/work-items/WI-0907/work-item.json":"written"},"contents":{".docs/work-items/WI-0907/work-item.json":"55ae1a32d708f6a02cb06f0de25a06ebc76fb2373e51223c375c0a47e3e09065"}}},
+  "json @abandonable : work-item abandon --work-item WI-0907 --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-abandon/v1\",\n  \"workItemId\": \"WI-0907\",\n  \"status\": \"abandoned\",\n  \"branch\": \"WI-0907-fixture\",\n  \"branchTip\": \"<oid>\",\n  \"primaryCommit\": \"<oid>\",\n  \"worktreePath\": \"<root>-WI-0907-fixture\",\n  \"message\": \"Abandoned WI-0907: committed status abandoned on master (<oid>), removed the worktree <root>-WI-0907-fixture, and deleted branch WI-0907-fixture at <oid>; `git branch WI-0907-fixture <oid>` recreates it.\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/WI-0907-fixture removed","refs/heads/master changed"],"status":[],"commits":["WI-0907: chore(work-item): abandon work item"],"files":{".docs/work-items/WI-0907/work-item.json":"written"},"contents":{".docs/work-items/WI-0907/work-item.json":"55ae1a32d708f6a02cb06f0de25a06ebc76fb2373e51223c375c0a47e3e09065"}}},
+  "missing : work-item abandon --json": {"code":1,"stdout":[],"stderr":["<usage>"]},
+  "invalid #not-active : work-item abandon --work-item WI-0901": {"code":1,"stdout":[],"stderr":["Cannot abandon WI-0901: its status on master is planned; only an active work item can be abandoned."]},
+  "invalid #not-found : work-item abandon --work-item WI-0999": {"code":1,"stdout":[],"stderr":["Cannot abandon WI-0999: .docs/work-items/WI-0999/work-item.json does not exist, so the work item is missing or request-only (written); only an active work item can be abandoned."]},
+  "invalid #duplicate : work-item abandon --work-item WI-0901 --work-item WI-0901": {"code":1,"stdout":[],"stderr":["Duplicate --work-item option."]},
+  "unknown : work-item abandon --work-item WI-0901 --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
+  "help : work-item abandon --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : work-item abandon -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help @abandonable #valid-options : work-item abandon --work-item WI-0907 --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : work-item abandon --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "control : work-item abandon --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
+  "help #token : work-item abandon help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
 };
