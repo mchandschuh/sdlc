@@ -116,12 +116,18 @@ planner declined that round's required findings as out of proportion to the requ
 - Every work item in its `dependsOn` is `complete` on the primary branch of its own repository.
 
 ### Gate (in the work item's worktree)
+Every gate and full-suite run in this stage goes through
+`STATE gate-run --work-item <ID> --agent sdlc-integrator --command "<command>"`, never straight to the
+command: it waits while the configured number of gate runs execute across the repository's worktrees, then
+runs the command in the current directory and passes its output and exit code through unchanged. It never
+retries. Repeated full-suite runs made for a comparison (for example to tell a timing failure from a real
+one) go through `STATE gate-run` too.
 1. If the primary branch is already an ancestor of the context branch (`git merge-base --is-ancestor
    <primary> HEAD`), go to step 4. Otherwise rebase the context branch onto the primary branch (see
    "Bringing a context branch up to date"), noting the old tip and old base first.
 2. On conflict, attempt one resolution that keeps both sides' intent, establishing what each side requires
    from the two work items' records, not from the code alone. When the rebase has finished, run the full
-   test suite. If a test fails or you are not confident, you may consult the advisor once, giving it both
+   test suite through `STATE gate-run`. If a test fails or you are not confident, you may consult the advisor once, giving it both
    work items' requirements and the failures. If that does not produce a resolution whose tests pass:
    - when real implementation work is needed: abort or restore the old tip, then hand the branch over with
      `STATE handoff --work-item <ID> --reason "<one line>"`, giving the brief on standard input: the
@@ -137,9 +143,10 @@ planner declined that round's required findings as out of proportion to the requ
    sdlc-integrator --file <f> [--file <f> ...]`, release the lock, report `re-review-required` with those
    files, and stop. Do not merge. The dispatcher starts the reviewer on the rebased branch, and the work
    item returns to you after an accepted re-review.
-4. Run every command that `STATE gates` prints, in order, then `STATE validate --work-item <ID>`, which
-   validates the work item against the schemas of the worktree's own tree, and
-   `sdlc hook precommit testCase` with no findings.
+4. Run every command that `STATE gates` prints, in order, each through
+   `STATE gate-run --work-item <ID> --agent sdlc-integrator --command "<gate>"`, then
+   `STATE validate --work-item <ID>`, which validates the work item against the schemas of the worktree's
+   own tree, and `sdlc hook precommit testCase` with no findings.
 5. Run `sdlc work-item merge-check --work-item <ID>` if this build registers it, and record its full
    result whether it passes or not. If it fails while every other gate passes, stop and report: it is
    either a real problem or a merge-check defect.
@@ -151,7 +158,7 @@ subject `Merge branch '<branch>'`, then the trailer. A commit that is on the pri
 amended or replaced: if its message is wrong, leave it and say so in your report. Confirm
 the merge commit's tree equals the gated branch tip. If this repository is the sdlc repository itself,
 rebuild the main checkout, because the shared Git hooks run its built CLI. Run the full test suite on the
-primary branch. If it fails, do not revert without instruction; the merge has already landed: clean up
+primary branch, through `STATE gate-run` in the main checkout. If it fails, do not revert without instruction; the merge has already landed: clean up
 (see "Clean up after a merge"), then flag the item (below) with the failures, release the lock, and
 report.
 

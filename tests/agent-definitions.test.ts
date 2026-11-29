@@ -607,6 +607,39 @@ describe('sdlc agent definitions', () => {
     const rule = preconditions.split(/ - /u).map((bullet) => bullet.trim()).find((bullet) => bullet.includes('`dependsOn`')) ?? '';
     expect(rule, 'dependency precondition').toBe('Every work item in its `dependsOn` is `complete` on the primary branch of its own repository.');
   });
+
+  // SDLC-TEST-CASE: WI-0108-10000000_TC-AGENT-DEFINITIONS
+  it('WI-0108-10000000_TC-AGENT-DEFINITIONS has the implementer, reviewer and integrator run the gates, the full suite and comparison runs through STATE gate-run', async () => {
+    const gateRun = '`STATE gate-run';
+    const implementer = await agentBody('sdlc-implementer.md');
+    const reviewer = await agentBody('sdlc-reviewer.md');
+    const integrator = await agentBody('sdlc-integrator.md');
+
+    // Each site is its own sentence, bullet or numbered step, so a mention elsewhere cannot satisfy it.
+    const rework = /Keep the marker rules[^.]*\./u.exec(definitionSection(implementer, 'Rework (stage `rework`)'))?.[0] ?? '';
+    expect(rework, 'implementer rework: rerun the gates').toContain(gateRun);
+    const rebase = sectionBullets(definitionSection(implementer, 'Keeping the branch current')).find((bullet) => bullet.startsWith('Git hooks do not run while a rebase')) ?? '';
+    expect(rebase, 'implementer rebase rule').toContain(gateRun);
+    const gates = sectionBullets(definitionSection(implementer, 'Gates and commits')).find((bullet) => bullet.startsWith('After the final edit')) ?? '';
+    expect(gates, 'implementer "Gates and commits"').toContain(gateRun);
+    const scope = numberedStep(definitionSection(implementer, 'Scope requests'), '1. ');
+    expect(scope, 'implementer scope-request step 1').toMatch(/run the gates through `STATE gate-run/u);
+
+    const trace = definitionSection(reviewer, 'Trace gate');
+    expect(numberedStep(trace, '1. '), 'reviewer trace-gate step 1').toMatch(/^1\. Run the full test suite yourself[^.]*`STATE gate-run/u);
+    expect(numberedStep(trace, '3. '), 'reviewer trace-gate step 3: reproduced quality gates').toMatch(/which you reproduce for quality gates[^.]*`STATE gate-run/u);
+    const criterion = sectionBullets(definitionSection(reviewer, 'Review criteria (each criterion in the review task, plus)')).find((bullet) => bullet.startsWith('Every command that `STATE gates` prints')) ?? '';
+    expect(criterion, 'reviewer gates criterion').toContain(gateRun);
+
+    const integrate = definitionSection(integrator, 'Stage `integrate`: merge a completed work item');
+    expect(numberedStep(integrate, '2. '), 'integrator gate step 2').toMatch(/When the rebase has finished, run the full test suite through `STATE gate-run/u);
+    expect(numberedStep(integrate, '4. '), 'integrator gate step 4').toMatch(/^4\. Run every command that `STATE gates` prints[^.]*`STATE gate-run/u);
+    expect(integrate, 'integrator suite run on the primary branch').toMatch(/Run the full test suite on the primary branch[^.]*`STATE gate-run/u);
+
+    for (const [name, body] of [['implementer', implementer], ['reviewer', reviewer], ['integrator', integrator]] as const) {
+      expect(flat(body), `${name}: comparison runs`).toMatch(/Repeated full-suite runs made for a comparison\b[^.]*go through `STATE gate-run` too\./u);
+    }
+  });
 });
 
 /** Step 2 (Dependencies) of the planner's `3. Plan` section, on one line; '' when there is none. */
@@ -651,6 +684,11 @@ function sdlcFilingSection(agent: AgentDefinition): string {
 /** A read-only role's sdlc filing rule: the section that puts the complete request text in the report. */
 function readOnlyFilingSection(agent: AgentDefinition): string {
   return sectionWith(agent, 'complete request text (title, priority, and body)');
+}
+
+/** The numbered step of a definitionSection() that starts with `prefix` (for example `2. `), on one line. */
+function numberedStep(section: string, prefix: string): string {
+  return section.split('\n').find((line) => line.startsWith(prefix)) ?? '';
 }
 
 /** The body of one agent definition. */
