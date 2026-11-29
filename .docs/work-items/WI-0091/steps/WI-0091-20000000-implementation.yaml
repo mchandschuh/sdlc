@@ -4,7 +4,7 @@ taskUid: WI-0091-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: processing_in_progress
+processingStatus: processing_completed
 title: Read dispatch classification data with fewer git processes
 objective: Make dispatch classification and the orchestrator state commands start fewer git processes while every classification, stage, and state-command result stays the same; add the WI-0091 characterization tests to tests/claude-entry-dispatch.test.ts; and measure the member tests against the request's baseline.
 references:
@@ -72,7 +72,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -167,9 +167,9 @@ task:
     - Make the after trace of tests/claude-entry-dispatch.test.ts and measure the complete suite as TC-MEASUREMENT describes, after the final code edit, and commit the new file .docs/work-items/WI-0091/measurement-report.md; keep raw trace and reporter output in .claude/.scratch/WI-0091/ and cite it.
     - Perform TC-MEMBER-TESTS-KEPT and run the gates after the final edit, and record a verification.tests entry for TC-MEMBER-TESTS-KEPT, TC-MEASUREMENT, and TC-QUALITY-GATES.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: "In progress. The seven executable WI-0091 characterization tests are added to tests/claude-entry-dispatch.test.ts and passed against the unchanged scripts; the three scripts now read Git with fewer processes and the tests pass against them. The process traces and the suite measurement are not made yet."
+      summary: "Dispatch classification and the orchestrator state commands start fewer git processes with unchanged results. Committed records, task lists and branch existence are read with a few `git cat-file --batch` processes per exported call, each history query runs once per call, the common directory is looked up once per repository per classification or state command, and overlap, scope-request and scope-check no longer classify the whole repository to learn the primary branch. Nothing read from Git outlives the exported call. Seven characterization tests, with expected values taken from the unchanged scripts, pin the complete classification report and state-command results; they passed before and after the change. In the X-TRACE trace of tests/claude-entry-dispatch.test.ts every existing member test starts 72 to 90 percent fewer classification git processes (file: 4236 to 789), and .docs/work-items/WI-0091/measurement-report.md reports the counts and the suite medians beside WI-0062's."
       changes:
         - id: WI-0091-20000000_CHANGE-001
           type: test-code
@@ -206,6 +206,16 @@ task:
             - WI-0091-20000000_OBJ-005
           paths:
             - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0091-20000000_CHANGE-005
+          type: documentation
+          summary: ".docs/work-items/WI-0091/measurement-report.md (new): the X-TRACE counts before and after the change per member test and for the file beside WI-0062's published G-05 counts, the nine suite runs with their process checks (runs 2, 7, 9 used; six excluded for overlapping other vitest processes), and every member's median per test and per file beside the request's baseline, with the tests/data-path.test.ts ratio and the absent member test. Records: test strategy WI-0091-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0091-20000000_OBJ-001
+            - WI-0091-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0091/measurement-report.md
+            - .docs/work-items/WI-0091/steps/WI-0091-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0091/steps/WI-0091-20000000-implementation.yaml
       testImplementations:
         - testCaseRef: WI-0091-10000000#test-case/WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES
           path: tests/claude-entry-dispatch.test.ts
@@ -236,9 +246,13 @@ task:
           selector: WI-0091-10000000_TC-FRESH-RESULTS reflects every change made between classifications in one process
           traceMarker: "SDLC-TEST-CASE: WI-0091-10000000_TC-FRESH-RESULTS"
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
+        - WI-0091-20000000_OBJ-001
         - WI-0091-20000000_OBJ-002
+        - WI-0091-20000000_OBJ-003
+        - WI-0091-20000000_OBJ-004
+        - WI-0091-20000000_OBJ-005
       tests:
         - id: WI-0091-20000000_EXEC-001
           type: integration
@@ -267,6 +281,43 @@ task:
           target: tests/claude-entry-dispatch.test.ts against the changed scripts
           command: node node_modules/vitest/vitest.mjs run tests/claude-entry-dispatch.test.ts
           status: passed
-          result: "After the script change: exit 0, 21 passed. Output: .claude/.scratch/WI-0091/implementer-after-tests-run-1.txt."
+          result: "After the script change: exit 0, 21 passed. Output: .claude/.scratch/WI-0091/implementer-after-tests-run-1.txt. Fail-without-change proof: none of the seven tests fails without the production change, by design; they are characterization tests whose expected values were taken from the unchanged scripts (INV-001), so they pass before (EXEC-001) and after the change. What they prove is that the change kept every result. To show they can fail, a mutation that shared one CommittedObjects reader per root across classifyRepository calls (a remembered snapshot) made TC-FRESH-RESULTS fail with the stage map of the call after the primary-branch commit unchanged (.claude/.scratch/WI-0091/implementer-mutation-fresh-results.txt); the mutation was reverted. Supporting check outside the suite: the master scripts and the changed scripts gave equal reports, apart from the steward data, for the sdlc repository itself (55 work items in the report) and for eight other local repositories without work items (.claude/.scratch/WI-0091/implementer-compare-live.mjs)."
+        - id: WI-0091-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-STEWARD-BASELINE-INSPECTION
+          target: .claude/scripts/sdlc-orchestrator-state.mjs steward-baseline and the `completed` list of classifyRepository
+          command: "git diff 51c321cbbde75234b8baf657d8adb28a12944d98 HEAD -- .claude/scripts/sdlc-orchestrator-state.mjs .claude/scripts/sdlc-dispatch-preview.mjs, read for steward-baseline and `completed`"
+          status: passed
+          result: "steward-baseline has no changed line: it still records `[...classifyRepository(root).completed].sort()` and prints created, repository, covered and file as before. In classifyRepository the `completed` list is still filled by `if (record.status === 'complete') { completed.push(workItemId); continue; }` for every record read from the fallback primary branch, before any other check; only how that record is read changed (cat-file batch instead of git show), and TC-REPORT-CONTEXT-BRANCHES asserts `completed`. The command was not run, because it writes into the sdlc repository itself."
+        - id: WI-0091-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-MEMBER-TESTS-KEPT
+          target: tests/claude-entry-dispatch.test.ts on the context branch at 736378a
+          command: "git diff --unified=0 \"$(git merge-base master HEAD)\" HEAD -- tests/claude-entry-dispatch.test.ts; grep -nE '\\.skip|\\.todo|\\.only|skipIf|runIf' tests/claude-entry-dispatch.test.ts; yarn test tests/claude-entry-dispatch.test.ts --reporter=verbose"
+          status: passed
+          result: "Against the merge base 51c321c the diff has 1005 added and 0 removed lines (two hunks: two import lines after line 6, and the WI-0091 block after the last existing test). The search finds nothing (grep exit 1). The verbose run exited 0 with 21 passed and lists as passed, by full name, the six member tests that exist in the file; the member test `sdlc-claude-entry dispatch preview returns to review after rework, and asks the user after three review rounds` is absent, removed from master by 42944f4 before WI-0091 was planned. Output: .claude/.scratch/WI-0091/implementer-member-tests-kept.txt and implementer-member-tests-verbose.txt."
+        - id: WI-0091-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-MEASUREMENT
+          target: tests/claude-entry-dispatch.test.ts traced alone and the complete suite, on the context branch at 736378a (clean tree)
+          command: "X-TRACE: .claude/.scratch/WI-0091/implementer-trace-run.sh (vitest run of the file with a git shim on PATH, a Node preload logging every process, and a reporter logging each test's window; --testTimeout=60000) with the three scripts restored from the merge base, then with the changed scripts; counted by implementer-trace-count.mjs. Suite: implementer-measure-loop.sh, running `npm run test -- --reporter=default --reporter=json --outputFile.json=<scratch>/implementer-measure-run-<n>.json --reporter=<scratch>/implementer-file-timing-reporter.mjs` one at a time with `ps -eo pid=,ppid=,args=` sampled before, every 2 s during, and after each run; medians by implementer-medians.mjs."
+          status: passed
+          result: "Trace (both runs exit 0, 21 passed): classification git processes per member test before -> after, WI-0062 in brackets: 734 -> 77 [734], 347 -> 52 [347], absent [177], 375 -> 61 [375], 269 -> 54 [269], 246 -> 69 [246], 189 -> 52 [189]; every existing member test has fewer after. File, 21 tests: 4236 -> 789 classification git processes [2688 for 15 tests], 47 state-script processes in both [23] with 44.7 (max 123) -> 4.8 (max 10) git processes each [59, max 111], rev-parse --git-common-dir 873 -> 109 [548]; the 14 tests that predate WI-0091: 2581 -> 461. Suite: 9 runs, runs 2, 7, 9 used (536 passed, 1 skipped each), runs 1, 3, 4, 5, 6, 8 excluded for overlapping other vitest processes (runs 1 and 3 also failed under that load and external removal of temporary directories). tests/data-path.test.ts median 40.9 against 31.0 (ratio 1.318). Member medians (baseline -> median, normalized/baseline): 1986.8 -> 1046.6 (0.40), 1404.8 -> 607.3 (0.33), 1262.8 absent, 1137.5 -> 858.0 (0.57), 810.5 -> 694.5 (0.65), 738.0 -> 602.1 (0.62), 621.8 -> 688.3 (0.84); file 10261.2 -> 11472.4 with the seven new tests (0.85 normalized), 7326.3 without them. Written to .docs/work-items/WI-0091/measurement-report.md; raw data in .claude/.scratch/WI-0091/ (implementer-trace-before/, implementer-trace-after/, implementer-measure-run-*.json, implementer-medians.txt)."
+        - id: WI-0091-20000000_EXEC-006
+          type: operational
+          testCaseRefs:
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-QUALITY-GATES
+          target: the WI-0091 context-branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; node .claude/.scratch/WI-0091/implementer-exports.mjs; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0091 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final code and test edit (the records and the report changed afterwards): git diff --name-only master...HEAD lists only .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts, and paths under .docs/work-items/WI-0091/. implementer-exports.mjs: every export of the three scripts on master keeps its name, kind and declared parameter count (preview 7, lib 32; added fallbackPrimaryBranch and withCommonDirectoryMemo), so the imports of scripts/launch.mjs, .claude/scripts/sdlc-dispatch-watch.mjs, .claude/scripts/sdlc-status.mjs, and tests/agent-definitions.test.ts resolve unchanged. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (32 files, 536 passed, 1 skipped: the pre-existing conditional skip in tests/live-work-items-guard.test.ts). node ./bin/cli.js work-item validate --work-item WI-0091 --json exit 0 (valid, 0 invalid objects, 0 unresolved references) and node ./bin/cli.js hook precommit testCase exit 0 with no findings, both with the final records staged. No path outside ownedPaths was needed. Output: .claude/.scratch/WI-0091/implementer-gates-2.txt, implementer-gate2-*.txt, implementer-exports.txt, implementer-final-validate.json, implementer-final-hook.txt."
     limitations:
-      - "In progress: the process traces, the suite measurement, and the final gates are not recorded yet."
+      - "The characterization tests pin the results of the repositories they build; they cannot prove equality for every repository. The batch reader falls back to the original single git command for every case it cannot answer exactly (names that are not one line or start with `-`, objects of another type, ambiguous names, tree entry names ls-tree may quote, a failed batch), and path-limited log queries are unchanged, so history simplification is unchanged."
+      - "overlap, scope-request and scope-check no longer classify every work item first. They still load the configuration first, so a configuration file that is not valid JSON fails them as before, but an error that only the full classification raised, from corrupt orchestrator state of another work item (for example an open scope request without a paths list, which buildPrompt cannot join) or from a configuration value of the wrong type, no longer fails these three commands. The work item's scope names this technique."
+      - "classifyRepository is documented to take a repository root; given a subdirectory, `git ls-tree` would limit its listing to that subdirectory and the batch would not. Every caller passes the root from `git rev-parse --show-toplevel` or a temporary repository root."
+      - "Timings come from a shared, loaded machine (load average 12 to 51) and are compared with the baseline by the tests/data-path.test.ts ratio; file totals include the seven new tests. The member test `returns to review after rework, and asks the user after three review rounds` is absent from the file and is reported as absent."
+      - "Master moved after the start commit (4952d78 at the time of the measurement), including 6c1c637, which changes the `config` command of .claude/scripts/sdlc-orchestrator-state.mjs; the branch was not rebased, because nothing of that change is needed here, and the integrator brings the branch up to date at merge time."
+      - Local checks do not establish remote publication, deployment, or production readiness.
