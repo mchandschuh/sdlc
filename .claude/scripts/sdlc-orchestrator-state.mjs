@@ -5,7 +5,8 @@
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-orchestrator-state.mjs <command> [--repository <path>] [options]
 //
-//   config [--key <name>]                 Print the effective configuration (or one top-level key).
+//   config [--key <name>]                 Print the effective configuration (or one top-level key; a string
+//                                         value is printed as it is, without JSON quotes).
 //   gates                                 Print the gate commands, one per line, in order.
 //   status                                Print the entry session, claims, locks and per-item state.
 //
@@ -115,7 +116,10 @@ function print(value) {
 const commands = {
   config(root, options) {
     const config = loadConfig(root);
-    print(options.key === undefined ? config : config[options.key] ?? null);
+    const value = options.key === undefined ? config : config[options.key] ?? null;
+    // A string is printed as it is: an empty value must read as empty in a shell, not as `""`.
+    if (options.key !== undefined && typeof value === 'string') console.log(value);
+    else print(value);
   },
 
   gates(root) {
