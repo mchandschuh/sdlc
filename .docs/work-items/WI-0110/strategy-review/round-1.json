@@ -1,0 +1,70 @@
+{
+  "workItemId": "WI-0110",
+  "round": 1,
+  "commit": "c8818056c1378899d3533257d228b2afadf78d6a",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0110_REQ_006_AC_001",
+      "problem": "WI-0110-10000000_TC-QUALITY-GATES names only .claude/agents/sdlc-steward.md, .docs/process-reviews, .claude/sdlc-orchestrator.json, src and schemas in its diff check, plus the diff of the existing tests. The criterion says the steward's guard role, `stewardEvery` and start rule are unchanged, but those live in .claude/hooks/sdlc-agent-guard.mjs (the `steward` branches of checkBash/checkWrite and STEWARD_PATHS), .claude/scripts/sdlc-orchestrator-lib.mjs (DEFAULT_CONFIG.stewardEvery, the validateConfig interval loop) and .claude/scripts/sdlc-dispatch-preview.mjs (the steward block of classifyRepository). This work item changes all three files. No fixture test covers the steward start rule, because the existing dispatch tests cannot reach the live steward state, so a change to it would pass the gate case as written.",
+      "fix": "In the first step of TC-QUALITY-GATES, also inspect the diff hunks of those three files and record in the verification that the steward-specific lines (the steward block of classifyRepository, the steward role rules and STEWARD_PATHS, and stewardEvery in DEFAULT_CONFIG and validateConfig) are unchanged, apart from the new key joining the validateConfig interval list. Do not add a new case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0110-10000000_TC-DUE-AT-THRESHOLD",
+      "problem": "The pass criterion that the other `start` entries equal those of the not-due comparison is the only proof of the AC_001 clause \"The other start entries are the same as when the agent is not due\". It holds trivially when the fixture has no other startable work item, and FIX-CADENCE-REPOSITORY does not require one.",
+      "fix": "State in the case that the fixture also holds at least one work item that is listed in `start` (for example a planned work item with no dependencies, stage `implement`), so the comparison is not of two empty lists."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0110-10000000_TC-BASELINE",
+      "problem": "The pass criterion \"the new completion counts as uncovered\" names nothing observable. With a threshold above 1 a classification after one new completion shows no entry whether or not the completion counts. The classification report also exposes no uncovered list for this agent (the steward has `steward.completedSinceReview`; the plan adds no counterpart).",
+      "fix": "Say how this is asserted: either classify with `stabilityImproverEvery` 1 after the second baseline and expect exactly one entry whose `Completed since the last review` line names only the new work item, or read the coverage record and assert that its `covered` does not contain the new id."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "WI-0110-10000000_INV-001",
+      "problem": "INV-001 and FIX-CADENCE-REPOSITORY say no test reads the sdlc repository's orchestrator state or its .docs data. Every classifyRepository call nevertheless reads readStewardState(), which is <sdlc checkout>/.docs/process-reviews/state.json, and lockOwner(root, 'steward'), which reads the steward lock under SDLC_ROOT's Git common directory. This behavior already exists in the current code and does not affect any asserted outcome: a fresh temporary root is never in the steward's `covered` map, and the steward lock adds attention only for its own repository. The invariant is still false as written, and a reviewer checking it literally would flag every classification the plan makes.",
+      "fix": "Reword INV-001 and the fixture purpose to say that no new code path reads live state, and that the steward state file and the steward lock, which classifyRepository already reads, do not affect the asserted outcomes for a temporary repository."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0110-10000000_TC-DUE-AT-THRESHOLD",
+      "problem": "WI-0110_REQ_002_AC_001 and the case expect the five ids \"joined by \\\", \\\"\" without stating their order. classifyRepository builds `completed` in sorted work-item order, and the steward prompt keeps that order. A test author could expect completion order instead.",
+      "fix": "Add \"in identifier order\" to the pass criterion of TC-DUE-AT-THRESHOLD, and to the two-id prompt check of TC-REVIEWED-AND-CLAIMED."
+    }
+  ],
+  "checklist": {
+    "1": [
+      "SR-1",
+      "SR-2",
+      "SR-3",
+      "SR-5"
+    ],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": [
+      "SR-4"
+    ],
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "No test, typecheck or build was run; the claims that the eleven executable cases fail on master were checked only by reading the source (no `stability-improver` role, stage, pseudo claim id, or state command exists on this branch).",
+    ".claude/scripts/sdlc-dispatch-watch.mjs and .claude/scripts/sdlc-status.mjs were not read beyond the existing actionableSignature test; how sdlc-status.mjs shows a `stability-improver` claim was not checked (the planner records this as out of scope).",
+    "Whether `sdlc work-item new`, run by the agent from a repository other than the sdlc repository with --repository-root, succeeds while the sdlc main checkout is on master was not exercised; the steward and reviewer already rely on the same command."
+  ]
+}
