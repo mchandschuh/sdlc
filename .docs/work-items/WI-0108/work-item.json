@@ -1,0 +1,238 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0108",
+  "status": "planned",
+  "title": "Limit how many test-suite runs agents execute at the same time",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Add the subcommand `gate-run` to the orchestrator state script .claude/scripts/sdlc-orchestrator-state.mjs (`STATE gate-run --work-item <ID> --agent <name> --command \"<command line>\"`). It runs the command line through the shell in the directory it was started from, but only while fewer than the configured number of gate runs execute across all worktrees of the repository; otherwise it waits for a turn. A run that ends in any way, including a killed process, frees its turn. The limit is the new configuration key `gateConcurrency` of .claude/scripts/sdlc-orchestrator-lib.mjs, default 2. Every run is recorded in the orchestrator event log (work item, agent, command, wait time, run time, exit code). The command passes the gate's output and exit code through unchanged and never retries. The implementer, reviewer and integrator definitions name `STATE gate-run` wherever they tell the agent to run the gates or the full suite, including repeated full-suite runs made for a comparison.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0108-limit-concurrent-gate-runs",
+      "created": false,
+      "rationale": "Isolates the orchestrator command, its configuration key, the three agent definitions and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the second process review of 2026-11-29 in the sdlc repository (evidence from 00:32Z to 01:07Z): the\nfinal reports of the agents started by the dispatcher session of 00:31:47Z, the scratch files those reports\nname, and the orchestrator event log.\n\nEvery implementer, reviewer and integrator runs the full suite (`yarn test`, one of the `gates` in\n`.claude/sdlc-orchestrator.json`) in its own worktree whenever it reaches that step, and nothing limits how many\nsuites run at the same time. With the caps of that session (3 planners, 2 strategy reviewers, 4 implementers,\n3 reviewers, 1 integrator) the host, which has 18 CPUs, had a one-minute load average between 27 and 55, and\ntests that pass when run alone ran out of time:\n\n| Agent run | First suite run | What followed |\n| --- | --- | --- |\n| WI-0050 rework, implementer, 00:36Z | 1 failed of 421: 5000 ms timeout in tests/claude-entry-dispatch.test.ts, \"refuses the whole request when any path fails a deterministic check, and records nothing\"; load about 34 | passed on a second full run |\n| WI-0060 review round 1, 00:36Z | the same test, 5043 ms | recorded as finding FIND-002 |\n| WI-0044 re-review, 00:36Z | tests/git-hooks.test.ts, 15 s limit | recorded as finding FIND-010 |\n| WI-0051 integrate, 00:52Z | 2 failed of 475: tests/data-command.test.ts (WI-0045 TC-JSON-LOSSLESS) and the dispatch test above | passed on a second full run |\n| WI-0064 integrate, 00:59Z | 8 failed of 472; load 46 to 55 | 4 suite runs and still no clean full run; reported as unproven |\n| WI-0061 integrate, 01:04Z | 1 failed of 468: the dispatch test above | passed on a second full run |\n| WI-0069 review, 01:00Z | tests/git-hooks.test.ts; load 48 | filed as WI-0104 |\n| WI-0051 re-review, 00:59Z | tests/git.test.ts saw another process's temporary directory; load about 45 | filed as WI-0105 |\n\nThat is 8 of the 27 implementer, reviewer and integrate-stage runs of those 35 minutes. A ninth, the WI-0050 re-review\nafter the window, filed WI-0106 for tests/cli.test.ts and tests/claude-entry-dispatch.test.ts.\n\nOne agent alone, the WI-0068 implementer, ran the full suite 29 times between 00:46Z and 01:11Z to compare its\nbranch with its base commit (the `implementer-*-suite-*.json`, `implementer-ab-*.json` and `implementer-t1-*.json`\nfiles under `.claude/.scratch/WI-0068/` of its worktree). 11 of those runs had failed tests.\n\nEach false failure costs at least one more full run (32 to 49 seconds each in the WI-0068 runs of that period), which\nadds to the load for every other agent. Reviewers record it as a finding, an integrator could not prove its\ngates, and the failing tests are being filed one test file at a time (WI-0104, WI-0105, WI-0106) although the\ncause is the same for all of them.\n\n## Required behavior\n\n- Agents start each gate command through one orchestrator command instead of starting it directly. That command\n  lets at most a configured number of gate runs execute at the same time across all worktrees of the repository.\n  A run over that number waits for its turn and then runs. A run that ends in any way, including a killed\n  process, frees its turn.\n- The limit is part of the orchestrator configuration and has a default. The event log records every gate run:\n  the work item, the agent, the command, how long it waited, how long it ran, and its exit code.\n- The command passes the gate's output and exit code through unchanged. It never retries a gate and never hides\n  or reinterprets a failure.\n- The implementer, reviewer and integrator definitions name this command wherever they tell the agent to run the\n  gates or the full suite, and say that repeated full-suite runs made for a comparison go through it too.\n\n## Scope limits\n\nNo change to any test, its time limit or its assertions: WI-0104, WI-0105 and WI-0106 own the test files they\nname, and this request does not replace them. No change to how fast the suite runs (WI-0087 to WI-0094), to the\nagent caps, or to the list of gates. No retries. It adds no Git hook and is neither the trace gate nor\nmerge-check. Tests use temporary repositories and temporary orchestrator state, never the live event log or the\nrepository's own `.docs` data.",
+    "sha256": "16136164f5bfa735532443c7e0b9ac7397af6bfe8532bdbebb62b586df7a86cf"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "gate-run-command",
+      "description": "A new subcommand `gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs with the options `--work-item`, `--agent` and `--command`. It accepts any command line (not only the strings `STATE gates` prints, because the reviewer's machine-readable suite run and comparison runs are not), runs it through the shell in the directory it was started from, and shares one limit among all worktrees of the repository by keeping its turns in the repository's Git common directory. A turn is held only while its run is alive, so a run whose processes are killed frees its turn without running any code of its own. The command adds no output of its own to a run: it writes nothing to stdout, and to stderr only for its own usage errors, before any command starts.",
+      "reason": "Request, \"Required behavior\", first and third points."
+    },
+    {
+      "name": "gate-concurrency-configuration",
+      "description": "A top-level key `gateConcurrency` in `DEFAULT_CONFIG` of .claude/scripts/sdlc-orchestrator-lib.mjs, default 2, accepted by `validateConfig` only as an integer of at least 1. Because `loadConfig` merges `DEFAULT_CONFIG` under the effective configuration, a session launched before this change gets the default.",
+      "reason": "Request, \"Required behavior\", second point: \"The limit is part of the orchestrator configuration and has a default.\""
+    },
+    {
+      "name": "gate-run-events",
+      "description": "Two events per run in the orchestrator event log, both with the same run id, the work item, the agent and the command: `gate-start` when `gate-run` starts, before any wait, and `gate-end` when its command ends, with the wait time, the run time and the exit code. A run whose `gate-run` process is killed cannot write its end, so its `gate-start` event is its record.",
+      "reason": "Request, \"Required behavior\", second point: \"The event log records every gate run: the work item, the agent, the command, how long it waited, how long it ran, and its exit code.\""
+    },
+    {
+      "name": "agent-definitions",
+      "description": "In .claude/agents/sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md, every instruction to run the gates or the full test suite names `STATE gate-run`, and each definition says that repeated full-suite runs made for a comparison go through it too.",
+      "reason": "Request, \"Required behavior\", fourth point."
+    },
+    {
+      "name": "tests",
+      "description": "A new test file tests/orchestrator-gate-run.test.ts (new) runs `gate-run` in temporary repositories with a linked worktree, an effective configuration and event log in each repository's own Git common directory, and fake gate commands coordinated through files; new cases in tests/agent-definitions.test.ts check the three definitions.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories and temporary orchestrator state, never the live event log or the repository's own `.docs` data.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "tests-owned-elsewhere",
+      "description": "Change no existing test, its time limit or its assertions. Do not edit the test files WI-0104, WI-0105 and WI-0106 own, and do not replace those work items.",
+      "reason": "Request, \"Scope limits\": \"No change to any test, its time limit or its assertions: WI-0104, WI-0105 and WI-0106 own the test files they name, and this request does not replace them.\"",
+      "forbiddenFileWrites": [
+        "tests/git-hooks.test.ts",
+        "tests/git.test.ts",
+        "tests/cli.test.ts",
+        "tests/claude-entry-dispatch.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "suite-speed-caps-and-gates",
+      "description": "Do not change how fast the suite runs (WI-0087 to WI-0094), the agent caps, or the list of gates; add no command-line option to scripts/launch.mjs.",
+      "reason": "Request, \"Scope limits\": \"No change to how fast the suite runs (WI-0087 to WI-0094), to the agent caps, or to the list of gates.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs",
+        "vitest.config.ts",
+        "package.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-retry-hook-trace-or-merge-check",
+      "description": "No retries of a gate, no wait timeout, no Git hook, and no enforcement in the agent guard that blocks running a gate directly. This is neither the trace gate nor merge-check, and SKILL.md is not changed: the request names only the three agent definitions.",
+      "reason": "Request, \"Scope limits\": \"No retries. It adds no Git hook and is neither the trace gate nor merge-check.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/sdlc-agent-guard.mjs",
+        "src/",
+        "schemas/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0108_REQ_001",
+        "name": "limit-concurrent-gate-runs",
+        "description": "One orchestrator command must start a gate command and let at most the configured number of gate runs execute at the same time across all worktrees of the repository; a run over that number must wait for its turn and then run.",
+        "reason": "Request: \"Agents start each gate command through one orchestrator command instead of starting it directly. That command lets at most a configured number of gate runs execute at the same time across all worktrees of the repository. A run over that number waits for its turn and then runs.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0108_REQ_001_AC_001",
+            "description": "`STATE gate-run --work-item <ID> --agent <name> --command <command line>` runs the command line through the shell in the directory it was started from, and accepts a command line that `STATE gates` does not print."
+          },
+          {
+            "id": "WI-0108_REQ_001_AC_002",
+            "description": "With a limit of N, runs started from the main checkout and from a linked worktree of one repository never have more than N commands running at the same time, and N of them do run at the same time."
+          },
+          {
+            "id": "WI-0108_REQ_001_AC_003",
+            "description": "A run started while N commands of the repository run does not start its command until one of them has ended, and then runs it to its end."
+          },
+          {
+            "id": "WI-0108_REQ_001_AC_004",
+            "description": "`gate-run` without `--work-item`, `--agent` or `--command` exits 1 with an error on stderr, starts no command, and records no gate event."
+          }
+        ]
+      },
+      {
+        "id": "WI-0108_REQ_002",
+        "name": "every-end-frees-its-turn",
+        "description": "A gate run that ends in any way, including a killed process, must free its turn.",
+        "reason": "Request: \"A run that ends in any way, including a killed process, frees its turn.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0108_REQ_002_AC_001",
+            "description": "With a limit of 1, a run waiting behind a run whose command exits non-zero, or whose command is killed by a signal, starts its command after that run ends."
+          },
+          {
+            "id": "WI-0108_REQ_002_AC_002",
+            "description": "With a limit of 1, when the `gate-run` process holding the turn is killed with SIGKILL together with its command, a run waiting for the turn starts its command and ends with its command's exit code, although the killed run never ran any code of its own after the kill."
+          }
+        ]
+      },
+      {
+        "id": "WI-0108_REQ_003",
+        "name": "configured-limit-with-default",
+        "description": "The limit must be part of the orchestrator configuration and must have a default.",
+        "reason": "Request: \"The limit is part of the orchestrator configuration and has a default.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0108_REQ_003_AC_001",
+            "description": "The configuration key `gateConcurrency` sets the limit `gate-run` applies; `DEFAULT_CONFIG.gateConcurrency` is 2, and `gate-run` applies it when the effective configuration does not set the key."
+          },
+          {
+            "id": "WI-0108_REQ_003_AC_002",
+            "description": "`validateConfig` reports a `gateConcurrency` that is not an integer of at least 1 and reports nothing for the default configuration; `gate-run` under an effective configuration with such a value exits 1 with an error on stderr and starts no command."
+          }
+        ]
+      },
+      {
+        "id": "WI-0108_REQ_004",
+        "name": "gate-run-events",
+        "description": "The event log must record every gate run: the work item, the agent, the command, how long it waited, how long it ran, and its exit code.",
+        "reason": "Request: \"The event log records every gate run: the work item, the agent, the command, how long it waited, how long it ran, and its exit code.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0108_REQ_004_AC_001",
+            "description": "Each run appends to the repository's orchestrator event log a `gate-start` event when `gate-run` starts, before any wait, with a `runId`, `workItemId`, `agent` and `command`, and a `gate-end` event when its command ends, with the same `runId`, `workItemId`, `agent` and `command` and with `waitMs` (from the start of `gate-run` to the start of its command), `runMs` (from the start of the command to its end) and `exitCode` (the status `gate-run` exits with)."
+          },
+          {
+            "id": "WI-0108_REQ_004_AC_002",
+            "description": "A run whose `gate-run` process is killed with SIGKILL keeps its `gate-start` event in the log."
+          }
+        ]
+      },
+      {
+        "id": "WI-0108_REQ_005",
+        "name": "unchanged-output-and-exit-code",
+        "description": "The command must pass the gate's output and exit code through unchanged, must never retry a gate, and must never hide or reinterpret a failure.",
+        "reason": "Request: \"The command passes the gate's output and exit code through unchanged. It never retries a gate and never hides or reinterprets a failure.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0108_REQ_005_AC_001",
+            "description": "The stdout and the stderr of `gate-run` are byte for byte the gate's, with nothing added, also for a run that waited for its turn, and `gate-run` exits with the gate's exit code, 0 or not."
+          },
+          {
+            "id": "WI-0108_REQ_005_AC_002",
+            "description": "Each `gate-run` starts its command exactly once, also when the command fails."
+          },
+          {
+            "id": "WI-0108_REQ_005_AC_003",
+            "description": "When the command is ended by a signal, `gate-run` exits with 128 plus the signal number, as a shell reports it, and never with 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0108_REQ_006",
+        "name": "agent-definitions-use-gate-run",
+        "description": "The implementer, reviewer and integrator definitions must name this command wherever they tell the agent to run the gates or the full suite, and must say that repeated full-suite runs made for a comparison go through it too.",
+        "reason": "Request: \"The implementer, reviewer and integrator definitions name this command wherever they tell the agent to run the gates or the full suite, and say that repeated full-suite runs made for a comparison go through it too.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0108_REQ_006_AC_001",
+            "description": "In .claude/agents/sdlc-implementer.md, sdlc-reviewer.md and sdlc-integrator.md, every instruction to run the gates or the full test suite names `STATE gate-run`: in the implementer the rework, rebase, \"Gates and commits\" and scope-request instructions; in the reviewer trace-gate step 1, the quality gates that trace-gate step 3 has the reviewer reproduce, and the gates criterion; in the integrator gate steps 2 and 4 and the suite run on the primary branch after the merge."
+          },
+          {
+            "id": "WI-0108_REQ_006_AC_002",
+            "description": "Each of the three definitions says that repeated full-suite runs made for a comparison also go through `STATE gate-run`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0108_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the existing orchestrator commands, the agent caps and the gate list stay as they are, no existing test changes, and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it carries the request's scope limits \"No change to any test, its time limit or its assertions\" and \"No change ... to the agent caps, or to the list of gates.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0108_REQ_007_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0108 --json` exit 0 after the final edit; the branch changes none of the non-goals' forbiddenFileWrites, and its diff of tests/agent-definitions.test.ts only adds tests."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0108/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an orchestrator command (`gate-run`) and a configuration key; no existing command, schema, hook, or published sdlc CLI output changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
