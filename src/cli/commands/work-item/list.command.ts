@@ -9,7 +9,7 @@ export const HELP: CommandHelp = {
   path: 'work-item list',
   summary: 'List the work items of the repository, request-only intake entries included.',
   description: [
-    'Prints each work item with its ID, status, title, and path; a request-only entry has the status written. Filters apply before sorting, and --limit applies last.',
+    'Prints each work item with its ID, status, and title, one line each, cut to the terminal width when the output is a terminal; a request-only entry has the status written. Filters apply before sorting, and --limit applies last.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Limit the output to one work-item ID.' },
@@ -27,7 +27,7 @@ export const HELP: CommandHelp = {
   ],
   exitStatuses: [
     { code: 0, description: 'The work items were listed without findings.' },
-    { code: 1, description: 'A work item has findings, an option value is invalid or given twice, or an option or argument is not recognized.' },
+    { code: 1, description: 'A work item has findings, a work-item-request.md is not a valid request document, an option value is invalid or given twice, or an option or argument is not recognized.' },
   ],
 };
 
