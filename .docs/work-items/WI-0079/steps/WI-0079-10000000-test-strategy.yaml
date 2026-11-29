@@ -1,0 +1,276 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0079
+taskUid: WI-0079-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the work-item.json deletion remediation test strategy
+objective: Define the hook tests that prove the deletion-block remediation keeps a locally edited work-item.json after `git rm --cached` and names the worktree restore only for a file absent from the worktree, plus the scope and gate run that proves nothing else changed.
+references:
+  required:
+    - .docs/work-items/WI-0079/work-item.json
+    - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
+    - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+    - scripts/git_hooks.mjs
+    - tests/git-hooks.test.ts
+    - .docs/work-items/WI-0079/steps/WI-0079-10000000-test-strategy.yaml
+  informational:
+    - .docs/work-items/WI-0049/work-item.json
+    - SKILL.md
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0079/steps/WI-0079-10000000-test-strategy.yaml
+  commitSubject: "WI-0079: docs(planning): keep worktree edits in deletion remediation"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0079
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Two marked tests in tests/git-hooks.test.ts commit through the installed pre-commit hook in temporary repositories, assert the deletion-block remediation text, and follow it; the diff scope and the quality gates are a recorded command run.
+    inputs:
+      - id: WI-0079-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0079#work-item.json#requirement/WI-0079_REQ_001
+        purpose: The request requires a remediation that undoes the staged deletion without discarding worktree content.
+        required: true
+      - id: WI-0079-10000000_INPUT-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0079#work-item.json#acceptance-criterion/WI-0079_REQ_001_AC_001
+        purpose: Trace WI-0079_REQ_001_AC_001.
+        required: true
+      - id: WI-0079-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0079#work-item.json#requirement/WI-0079_REQ_002
+        purpose: The request names the worktree restore only for a file absent from the worktree.
+        required: true
+      - id: WI-0079-10000000_INPUT-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0079#work-item.json#acceptance-criterion/WI-0079_REQ_002_AC_001
+        purpose: Trace WI-0079_REQ_002_AC_001.
+        required: true
+      - id: WI-0079-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0079#work-item.json#requirement/WI-0079_REQ_003
+        purpose: The request's scope limits keep the blocked commits and everything but the remediation text unchanged.
+        required: true
+      - id: WI-0079-10000000_INPUT-AC-003
+        kind: acceptanceCriterion
+        ref: WI-0079#work-item.json#acceptance-criterion/WI-0079_REQ_003_AC_001
+        purpose: Trace WI-0079_REQ_003_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: The deletion-block message must suggest `git restore --staged -- <path>`, which undoes the staged deletion without discarding worktree content, in place of `git restore --staged --worktree -- <path>`.
+        inputRefs:
+          - WI-0079-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: After a committed work-item.json is edited in the worktree and removed with `git rm --cached`, the blocked commit's message line for the path contains `git restore --staged -- <path>` and not `--staged --worktree`; running `git restore --staged -- <path>` keeps the edit in the worktree, leaves the deletion unstaged, and HEAD unmoved.
+        inputRefs:
+          - WI-0079-10000000_INPUT-AC-001
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: The deletion-block message must name the worktree restore only for the case where the file is absent from the worktree.
+        inputRefs:
+          - WI-0079-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: After `git rm` of a committed work-item.json, the blocked commit's message line contains `git restore --worktree -- <path>` only after `git restore --staged -- <path>` and after a clause stating the file is missing or absent from the worktree; running the two commands in order restores the committed content and leaves no status entry for the path.
+        inputRefs:
+          - WI-0079-10000000_INPUT-AC-002
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: Which commits are blocked must not change, and nothing besides the remediation text and its tests changes.
+        inputRefs:
+          - WI-0079-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: The branch diff lists only scripts/git_hooks.mjs, tests/git-hooks.test.ts, and WI-0079 records; the scripts/git_hooks.mjs diff changes only the deletion-block message text; the test diff deletes no line; and `yarn typecheck`, `yarn build`, `yarn test`, and `work-item validate --work-item WI-0079 --json` exit 0 after the final edit.
+        inputRefs:
+          - WI-0079-10000000_INPUT-AC-003
+        required: true
+    invariants:
+      - id: WI-0079-10000000_INV-001
+        statement: A staged deletion of a work-item.json blocks the commit with one message line per deleted path, whether the file was removed from the worktree or only from the index, and the hook edits no file.
+        inputRefs:
+          - WI-0079-10000000_INPUT-REQ-003
+        required: true
+    objectives:
+      - id: WI-0079-10000000_OBJ-001
+        statement: Following the suggested remediation after `git rm --cached` of a locally edited work-item.json keeps the edit and unstages the deletion.
+        inputRefs:
+          - WI-0079-10000000_INPUT-REQ-001
+          - WI-0079-10000000_INPUT-AC-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0079-10000000_INV-001
+      - id: WI-0079-10000000_OBJ-002
+        statement: The worktree restore is named only for a file absent from the worktree, and following the remediation in that case restores the file.
+        inputRefs:
+          - WI-0079-10000000_INPUT-REQ-002
+          - WI-0079-10000000_INPUT-AC-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0079-10000000_INV-001
+      - id: WI-0079-10000000_OBJ-003
+        statement: Only the remediation text and its tests change, existing hook tests pass as written, and the gates pass.
+        inputRefs:
+          - WI-0079-10000000_INPUT-REQ-003
+          - WI-0079-10000000_INPUT-AC-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0079-10000000_INV-001
+    nonGoals:
+      - Do not test or claim behavior of the other pre-commit checks beyond the existing tests.
+      - Do not test against or modify the repository's own .docs/work-items records.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT
+        title: Keep a locally edited work-item.json when following the remediation after git rm --cached
+        type: integration
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0079_REQ_001_AC_001, the request's `git rm --cached` hook test. Negative case: the commit itself stays blocked with no mutation, and the old `--staged --worktree` remediation fails the text assertion."
+        procedure:
+          executionMode: executable
+          target: "`git commit` in a FIX-HOOKED-REPOSITORY fixture"
+          steps:
+            - Commit a work-item directory holding a request and a work-item.json, edit the work-item.json in the worktree, remove it from the index with `git rm --cached`, and commit.
+            - Run `git restore --staged -- <path>` for the work-item.json.
+        expectedOutcome: The commit is blocked with a remediation naming the index-only restore; following it keeps the edit and unstages the deletion.
+        passCriteria: "The commit exits non-zero, HEAD is unchanged, and exactly one output line contains the work-item.json path; that line contains `git restore --staged -- <path>` and does not contain `--staged --worktree`. After the restore command, the worktree file's content equals the edited content, and `git status --short` lists the path as ` M <path>` (modified in the worktree, no staged deletion). On the unchanged text the line contains `git restore --staged --worktree -- <path>`, so the text assertions fail; following that old command loses the edit (reproduced while planning)."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-HOOKED-REPOSITORY
+        limitations: []
+      - id: WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE
+        title: Name the worktree restore only for a work-item.json absent from the worktree
+        type: integration
+        requirementLevel: required
+        purpose: "Boundary case: covers WI-0079_REQ_002_AC_001 for the `git rm` deletion, where the file is absent from the worktree and the worktree restore is the only way back. Negative case: an unconditional worktree restore fails the clause assertion."
+        procedure:
+          executionMode: executable
+          target: "`git commit` in a FIX-HOOKED-REPOSITORY fixture"
+          steps:
+            - Commit a work-item directory holding a request and a work-item.json, remove the work-item.json with `git rm`, and commit.
+            - Run `git restore --staged -- <path>`, then `git restore --worktree -- <path>`.
+        expectedOutcome: The commit is blocked; the remediation names the worktree restore after the index-only restore, for the case where the file is missing from the worktree, and following both commands restores the file.
+        passCriteria: "The commit exits non-zero, HEAD is unchanged, and exactly one output line contains the work-item.json path. In that line `git restore --staged -- <path>` occurs before `git restore --worktree -- <path>`, and the text between them contains `missing` or `absent` together with `worktree`. After the two commands, the file's content equals the committed content and `git status --short -- <path>` prints nothing."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-HOOKED-REPOSITORY
+        limitations: []
+      - id: WI-0079-10000000_TC-SCOPE-AND-GATES
+        title: Change only the remediation text and its tests, and pass the gates
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0079_REQ_003_AC_001; the unchanged WI-0049 deletion and classification tests prove the blocked commits are the same."
+        procedure:
+          executionMode: operational
+          target: the WI-0079 context branch
+          steps:
+            - Run `git diff --name-only master...HEAD`, `git diff master...HEAD -- scripts/git_hooks.mjs`, and `git diff --numstat master...HEAD -- tests/git-hooks.test.ts`.
+            - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0079 --json` after the final edit.
+        expectedOutcome: The diff is limited to the message text, the added hook tests, and WI-0079 records; existing tests are unchanged and pass; every command exits 0.
+        passCriteria: The name-only diff lists only scripts/git_hooks.mjs, tests/git-hooks.test.ts, and paths under .docs/work-items/WI-0079/; every changed line of scripts/git_hooks.mjs is the deletion-block message; the numstat deletion count for tests/git-hooks.test.ts is 0; all four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations:
+          - Unchanged blocking is proven by the existing WI-0049 hook tests passing as written, including WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED, not by new cases.
+    fixtures:
+      - id: FIX-HOOKED-REPOSITORY
+        name: hooked-repository
+        purpose: The existing fixture of tests/git-hooks.test.ts, a temporary repository whose hooks are installed by scripts/install.mjs with the stub CLI, as WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED uses it. No live .docs/work-items data, HOME, or network is used.
+        setup: The existing createRepository, commitFixture, and tryCommit helpers; the implementer chooses how each case builds its history.
+        teardown: The existing temporary-directory handling of the test file.
+        sourceRefs:
+          - WI-0079#work-item.json#requirement/WI-0079_REQ_001
+          - WI-0079#work-item.json#requirement/WI-0079_REQ_002
+      - id: FIX-QUALITY-GATES
+        name: quality-gate-worktree
+        purpose: The clean WI-0079 context-branch worktree.
+        setup: Clean working tree on the WI-0079 context branch.
+        teardown: Remove temporary output only.
+        sourceRefs:
+          - WI-0079#work-item.json#requirement/WI-0079_REQ_003
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0079-10000000_INV-001
+        objectiveRefs:
+          - WI-0079-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT
+        rationale: The request's own test, with the remediation text and its effect asserted.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0079-10000000_INV-001
+        objectiveRefs:
+          - WI-0079-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE
+        rationale: The absent-file case is the only one where the worktree restore is named, and following it restores the file.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0079-10000000_INV-001
+        objectiveRefs:
+          - WI-0079-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0079-10000000_TC-SCOPE-AND-GATES
+        rationale: Diff scope, unchanged existing tests, and the gates are a recorded run.
+    minimumRequiredTestCaseRefs:
+      - WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT
+      - WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE
+      - WI-0079-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - Local hook runs in temporary repositories do not prove hosted enforcement or remote behavior.
