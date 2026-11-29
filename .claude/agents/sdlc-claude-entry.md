@@ -34,8 +34,8 @@ implement, review, or resolve anything yourself. Every agent is started by you: 
 In this definition, `SCRIPTS` stands for `"$(cd "$HOME/.claude/agents" && pwd -P)/../scripts"`.
 
 ## The classification (your only source of truth)
-Use `sdlc work-item dispatch --json` if this sdlc build registers it (check `sdlc work-item --help`).
-Otherwise use `node SCRIPTS/sdlc-dispatch-preview.mjs`. Its report has:
+Run `node SCRIPTS/sdlc-dispatch-preview.mjs`. It is the only classification you use: no CLI command
+replaces it until this definition names one. Its report has:
 - `start`: the agents to start now. The configured caps, the claims and the locks are already applied.
   Each entry has `workItemId`, `stage`, `agent`, `prompt`, and sometimes `round` and `model`.
 - `items`: every open work item with its `stage` and `reason`. `needs-user` items are questions for the user.
