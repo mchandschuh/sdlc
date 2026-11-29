@@ -53,7 +53,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -113,60 +113,65 @@ task:
       required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1 review of branch tip 4c04979 (WI-0061-work-item-start-worktree; merge base 9dde8c6, branch start commit 0ba88a7; master is now b59eac9). The design is implemented as specified on every path the strategy names: the start commit goes to master through commitToBranch with an expectedParent compare-and-swap, the branch is created at it, the worktree is added at the sibling path, the v2 report and message direct work there, restart is a no-op or a clear error, and the strategy's rollback and refusal paths leave the repository unchanged. The reviewer's full suite run passed (21 files, 389 tests, 388 passed, 1 skipped), all 13 executable WI-0061 cases are marked once and passed, the fail-without-change baseline reproduced exactly (12 failed, 42 passed), and three reviewer mutations (no expectedParent check, no rollback update-ref, no validation check) were each caught. One high finding remains. FIND-001: when the start commit's ref update succeeds but commitToBranch's follow-up `git add` in the main checkout fails, for example because another process holds .git/index.lock, start reports `nothing was committed. Run start again.` while master keeps the start commit. It also leaves the main checkout with a staged revert of work-item.json, and a re-run then fails on the missing branch. This is reproduced deterministically and violates WI-0061_REQ_003 (no mutation on any failure). FIND-002 to FIND-006 are lesser and not pursued as new work items."
+    decision: accepted
+    summary: "Round 2 review of branch tip 1ca3d2c (WI-0061-work-item-start-worktree; merge base 9dde8c6, branch start commit 0ba88a7; master is b07c5aa). The rework commits f7df185 and 1ca3d2c fix the round 1 high finding FIND-001. Git.commitToBranch now throws CommittedButNotStagedError, carrying the commit, when the ref update succeeded and only the staging in the checkout failed. startWorkItem sends that error, like branch and worktree failures, through one checked rollback routine. That routine says `as they were` only when every step succeeded, and otherwise names each leftover or the start commit to revert. The reviewer's full suite run passed: 21 files, 390 tests, 389 passed, 1 skipped. All 14 executable WI-0061 cases are marked once and passed, including the new TC-INDEX-LOCK-ROLLBACK. The baseline at 0ba88a7 reproduced exactly (13 failed, 42 passed). Five reviewer mutations of the rework (M1 to M5) were each caught. Every acceptance criterion is met by the code. No high finding remains. FIND-001 and FIND-004 are resolved. The lesser findings FIND-002, FIND-003, FIND-005 to FIND-008, FIND-010, and FIND-011 are not pursued. FIND-009, a defect in work-item new that predates WI-0061, is worth a follow-up, but the reviewer's attempt to file it was denied by the session's permission policy; its request draft is in the finding."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
       authorityRef: repository-local-review-policy
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
-        status: unsatisfied
-        summary: "startWorkItem reads the record at the merge-target tip, requires planned, writes and validates the started record (validateWorkItem; the INVALID-RECORD mutation proved the check is load-bearing), and commits only work-item.json with commitToBranch({ expectedParent: tip }). Git.commitToBranch throws `Branch <b> moved` before creating anything when the tip differs, and update-ref <ref> <commit> <parent> remains the atomic swap; the default path is unchanged. The main checkout stays on master, clean, with the committed bytes (TC-MAIN-CHECKOUT-UNCHANGED). A moved tip fails with nothing committed (TC-CAS-MOVED-TIP; removing the expectedParent check fails it and TC-COMMIT-TO-BRANCH-EXPECTED-PARENT). Unsatisfied because of FIND-001: the criterion requires that start fails cleanly. When the ref update succeeds and the main-index sync inside commitToBranch fails, start misreads the moved tip as a race, claims nothing was committed, restores the old record bytes over the new HEAD, and leaves master with the start commit."
-        evidenceRefs:
-          - WI-0061-20000000#result/implementation
-          - EVID-001
-          - EVID-003
-          - EVID-005
-        findingRefs:
-          - "#finding/WI-0061-30000000_FIND-001"
-      - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "The branch is created with `git branch --no-track <branch> <start commit>` and the worktree with `git worktree add` at join(dirname(main worktree), basename(main worktree)-<branch>), using the first `worktree list` entry so a run from a linked worktree still targets the main checkout's sibling. TC-BRANCH-AND-WORKTREE asserts the branch at the start commit, exactly one new worktree entry at the default path, and a clean worktree on the branch. The v2 schema is closed, requires every field, and passes schema-validate. TC-REPORT-SCHEMA-AND-MESSAGE validates a real CLI report against it, rejects a report without worktreePath, and checks that the human output names the path and says to work only in that worktree. TC-HOOK-INTEGRATION proves the flow under installed hooks: main stays checked out, the task-processing commit is refused in the main checkout and accepted in the worktree."
+        summary: "startWorkItem reads the record at the merge-target tip and requires planned. It writes and validates the started record and commits only work-item.json with commitToBranch({ expectedParent: tip }). The main checkout stays on master, clean, with the committed bytes (TC-PRIMARY-COMMIT, TC-MAIN-CHECKOUT-UNCHANGED). A moved tip before the commit fails with nothing committed (TC-CAS-MOVED-TIP, TC-COMMIT-TO-BRANCH-EXPECTED-PARENT). FIND-001 is fixed. commitToBranch wraps only the post-update-ref `git add` in CommittedButNotStagedError (src/git/git.ts). startWorkItem rethrows it past the moved-tip branch and rolls back through rollBackStart (src/core/work-item-start.ts lines 199-214). `nothing was committed` is now reported only for failures before the ref update. TC-INDEX-LOCK-ROLLBACK run 1 holds .git/index.lock across the commit. It asserts that the message names the start commit, says `as they were` and not `nothing was committed`, and that the before and after snapshots are identical. M1 (no rethrow) and M2 (no wrapping) each fail it."
         evidenceRefs:
           - WI-0061-20000000#result/implementation
           - EVID-001
           - EVID-002
-        findingRefs:
-          - "#finding/WI-0061-30000000_FIND-003"
-      - criterionRef: "#criterion/CRIT-003"
-        status: unsatisfied
-        summary: "Refusals for request-only and implemented, complete, blocked, accepted items, an off-target checkout, an index or working-tree change to the record, an existing branch, and an existing worktree path all happen before any write, and their before and after snapshots are identical (TC-NOT-PLANNED, TC-PRECONDITION-FAILURES). Unrelated dirty files do not block start and are left in place. Branch-step and worktree-step failures after the commit roll back to the exact snapshot, and a second move of master leaves the start commit and names it for revert (TC-POST-COMMIT-ROLLBACK; removing the rollback update-ref fails it). Restart is a no-op from the main checkout and from the worktree, and a partial state fails naming the missing branch or worktree. No dependency check and no task-status change was added: the diff touches neither src/core/work-item-dependencies.ts nor any task record outside WI-0061. Unsatisfied because of FIND-001: a failure inside commitToBranch after its ref update is a post-commit failure that neither rolls back nor names the start commit. The rollback path's own `git reset` and `git branch -D` run through gitOptional, which ignores errors, so the same index lock would leave the checkout dirty while the message says everything is as it was."
-        evidenceRefs:
-          - WI-0061-20000000#result/implementation
-          - EVID-001
           - EVID-003
-          - EVID-005
         findingRefs:
           - "#finding/WI-0061-30000000_FIND-001"
-      - criterionRef: "#criterion/CRIT-004"
+          - "#finding/WI-0061-30000000_FIND-008"
+      - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "The 13 executable cases each have one testImplementations entry and one `// SDLC-TEST-CASE:` marker in the committed tree, directly above the test at the recorded path and selector, and every one passed in the reviewer's JSON run. No WI-0061 marker is orphaned, duplicated, or undefined. Every test the diff adds or modifies is marked: the WI-0058 tests in tests/cli-parse-failure.test.ts keep their WI-0058 markers. The operational and inspection cases have verification entries. The reviewer reproduced TC-FAILS-AT-BASELINE, TC-SKILL-GUIDANCE (the three greps return nothing, and the row and section 4 describe the new flow), and TC-QUALITY-GATES as amended in 4c04979. Tests use realpath-resolved temporary repositories built from tests/fixtures, with HOME, XDG_CONFIG_HOME, GIT_CONFIG_NOSYSTEM, and SDLC_CONFIG isolated in tests/work-item-start.test.ts. The WI-0058 positive control asserts the start commit and its subject, the branch at it, the worktree, and HEAD on master, and registers the worktree for cleanup. The WI-0067 changes needed in sdlc-implementer.md are recorded in the implementation result's limitations. Lesser trace and evidence notes are FIND-002 to FIND-004 and FIND-006."
+        summary: "Unchanged since round 1. The branch is created at the start commit and the worktree at join(dirname(main worktree), basename(main worktree)-<branch>). The closed v2 schema requires every field and passes schema-validate. The report and the human message name the worktree and say to work only there (TC-BRANCH-AND-WORKTREE, TC-REPORT-SCHEMA-AND-MESSAGE). TC-HOOK-INTEGRATION shows main stays checked out and the task-processing commit is refused in the main checkout and accepted in the worktree. All three pass in the reviewer's run."
         evidenceRefs:
           - WI-0061-20000000#result/implementation
           - EVID-002
           - EVID-004
         findingRefs:
+          - "#finding/WI-0061-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Refusals happen before any write, with identical snapshots (TC-NOT-PLANNED, TC-PRECONDITION-FAILURES, TC-INVALID-RECORD-NOT-COMMITTED). Branch-step, worktree-step, and staging failures after the commit all go through rollBackStart, which restores the exact snapshot (TC-POST-COMMIT-ROLLBACK runs 1-2, TC-INDEX-LOCK-ROLLBACK run 1). When master moved again, the start commit is kept and named for revert (TC-POST-COMMIT-ROLLBACK run 3). The rollback now checks each step. The index entry is compared with `ls-files --stage` and reset only when it differs, so a staging failure that never touched the index needs no lock. A step that cannot be applied is named instead of reported as restored (TC-INDEX-LOCK-ROLLBACK run 2; M3, M4, and M5 each fail a test). Restart is a no-op or a clear error (TC-RESTART-NOOP, TC-RESTART-PARTIAL-STATE). The diff adds no dependency check and changes no task record outside WI-0061. Untested defensive paths and narrow races are lesser findings FIND-007, FIND-008, and FIND-011."
+        evidenceRefs:
+          - WI-0061-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0061-30000000_FIND-007"
+          - "#finding/WI-0061-30000000_FIND-008"
+          - "#finding/WI-0061-30000000_FIND-011"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "The reviewer joined the trace by hand (.claude/.scratch/WI-0061/reviewer-r2-trace.txt). The strategy has 17 cases: 14 executable, 2 operational, and 1 inspection. Each executable case has exactly one testImplementations entry and one `// SDLC-TEST-CASE:` marker in the committed tree, directly above the test at the recorded path and selector, and each passed. No WI-0061 marker is orphaned, duplicated, or undefined. Every test the diff adds is marked. The modified WI-0058 tests keep their WI-0058 markers. The operational and inspection cases have verification entries (EXEC-001, EXEC-003, EXEC-004), and the reviewer reproduced them: baseline 13 failed / 42 passed; the three SKILL.md greps exit 1; the gates pass. The added case TC-INDEX-LOCK-ROLLBACK is justified (purpose `Added during implementation:`, FIND-001), in scope of WI-0061_REQ_003_AC_003, listed in COV-003 and minimumRequiredTestCaseRefs, and covered by a passing marked test. SKILL.md section 4 describes the staging-failure rollback and the named leftovers. The WI-0067 notes for sdlc-implementer.md are recorded in the implementation result."
+        evidenceRefs:
+          - WI-0061-20000000#result/implementation
+          - EVID-002
+          - EVID-004
+          - EVID-005
+          - EVID-006
+        findingRefs:
           - "#finding/WI-0061-30000000_FIND-002"
           - "#finding/WI-0061-30000000_FIND-003"
           - "#finding/WI-0061-30000000_FIND-004"
           - "#finding/WI-0061-30000000_FIND-006"
+          - "#finding/WI-0061-30000000_FIND-010"
     findings:
       - id: WI-0061-30000000_FIND-001
         severity: required
-        status: open
-        message: "High: a failure inside commitToBranch after its ref update is misreported and not rolled back. commitToBranch runs `update-ref refs/heads/<target> <commit> <tip>` and then, because the merge target is checked out in the invoking checkout, `git add` of work-item.json in that checkout's index. If that add fails, startWorkItem's inner catch (src/core/work-item-start.ts lines 185-190) sees the tip differ from the one it read. It throws `merge target master moved from <tip> to <start commit> while starting; nothing was committed. Run start again.` and the outer catch writes the old record bytes back. Reproduced by the reviewer in a scratch copy of the branch with a held `.git/index.lock` in the main checkout, which is what any concurrent git operation there produces. The start commit stayed on master, no branch was created, `git status --porcelain` showed `M  .docs/work-items/WI-0001/work-item.json` (a staged revert of the start commit), and a re-run failed with `it is active on master, but its context branch WI-0001-fixture is missing`. This violates WI-0061_REQ_003 and the objective (a failure at any step leaves the primary branch and the main checkout as they were), and the error message is false. In the same rollback block (lines 207-217), `git reset tip -- <record>` and `git branch -D` run through gitOptional, which ignores failures, so under the same lock the rollback reports `the start was rolled back; ... as they were` while the index still holds the start-commit blob."
-        requestedChange: "After the ref update, never report `nothing was committed`. Detect that the merge target now points at this start's commit (for example, check that the tip is a commit whose parent is the old tip and whose tree differs only in the record, or have the commit step return or expose the commit before the index sync). Treat a failure after that point as a post-commit failure: roll back with the compare-and-swap update-ref, or when that cannot apply, name the start commit to revert, as WI-0061_REQ_003_AC_003 requires. Also make the main-checkout restore (record bytes and index entry) and the branch delete in the rollback checked operations, so the success-of-rollback message is only printed when they succeeded and otherwise names what is left. Add a marked test, justified in the implementation result as an addition to TC-POST-COMMIT-ROLLBACK or a new case, that holds the main checkout's index lock (or injects a failure after the ref update) and asserts the snapshot is unchanged, or that the message names the start commit."
+        status: resolved
+        message: "Round 1 high finding: a failure inside commitToBranch after its ref update was reported as `nothing was committed` and not rolled back. The rollback also ignored failures of its own index reset and branch delete. Resolved in f7df185. CommittedButNotStagedError marks a failure after the ref update, startWorkItem rolls back through the checked rollBackStart, and the success message is printed only when every step succeeded. Proven by TC-INDEX-LOCK-ROLLBACK, which passes in the reviewer's run. M1, M2, and M3 each make it fail, and the test fails on the round 1 sources (EXEC-001)."
+        requestedChange: "None; resolved."
         criterionRefs:
           - "#criterion/CRIT-001"
           - "#criterion/CRIT-003"
@@ -175,46 +180,47 @@ task:
           - src/git/git.ts
           - tests/work-item-start.test.ts
         evidenceRefs:
-          - EVID-005
+          - EVID-002
+          - EVID-003
       - id: WI-0061-30000000_FIND-002
         severity: advisory
         status: open
-        message: "Lesser. WI-0061_REQ_006_AC_001, the strategy's REQ-006-AC-001 statement, and the TC-QUALITY-GATES title still require schema validation of every schemas/**/*.schema.json to exit 0. Commit 4c04979 (`Remove schema-validate acceptance criterion`) removed only the step from TC-QUALITY-GATES, and `STATE gates` no longer lists it. The reviewer reproduced schema-validate exiting 1 with 19 FAIL files on this branch and the identical 19 on master, all outside ownedPaths. The new v2 schema passes. The criterion is met under the amended case, but not as literally worded."
-        requestedChange: "None in this work item. The user owns the AC wording change (WI-0061 work-item.json and the strategy statement); WI-0075 owns the 19 pre-existing schema failures. Not filed: the amendment is the user's own and its follow-up already exists."
+        message: "Lesser, carried from round 1. WI-0061_REQ_006_AC_001 and the strategy's REQ-006-AC-001 statement still name schema validation of every schemas/**/*.schema.json. The round 2 run still exits 1 with the same 19 pre-existing FAIL files as master (.claude/.scratch/WI-0061/reviewer-r2-schema-validate.txt, isolated HOME, SDLC_CONFIG unset). The new v2 schema passes. TC-QUALITY-GATES as amended by the user in 4c04979, and `STATE gates`, no longer include it."
+        requestedChange: "Not pursued: the AC wording is the user's, and WI-0075 owns the 19 failures."
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - .docs/work-items/WI-0061/work-item.json
-          - .docs/work-items/WI-0061/steps/WI-0061-10000000-test-strategy.yaml
         evidenceRefs:
           - EVID-004
       - id: WI-0061-30000000_FIND-003
         severity: informational
         status: open
-        message: "Lesser. The TC-HOOK-INTEGRATION marker sits above `exercises work-item start and task-processing branch enforcement through installed hooks`, whose title does not contain the test-case id. The strategy case explicitly says to keep the title, the marker is the only one, and the recorded selector matches exactly one passing test, so the trace is unambiguous; the title rule is not met by design."
-        requestedChange: "Not pursued. A rename would contradict the accepted strategy. The general conflict between keep-title strategies and the title-contains-id rule belongs to the trace-gate wording, not to this work item."
+        message: "Lesser, carried from round 1. The TC-HOOK-INTEGRATION marker sits above a test whose title does not contain the id, as the accepted strategy directs. The selector matches exactly one passing test."
+        requestedChange: "Not pursued; renaming would contradict the strategy."
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - tests/git-hooks.test.ts
         evidenceRefs:
-          - EVID-002
+          - EVID-005
       - id: WI-0061-30000000_FIND-004
         severity: informational
-        status: open
-        message: "Lesser. The implementation result's evidence is stale against this tip. EXEC-004 is recorded `failed` and verification.status `partial`, both only because of the schema-validate step that 4c04979 later removed. EXEC-002 and EXEC-004 record 20 files and 377 tests, but the reviewer's run of the same tip has 21 files and 389 tests (388 passed, 1 skipped). EXEC-001 names branch start commit de5279f, while this branch's start commit is 0ba88a7."
-        requestedChange: "Refresh these entries in the implementation result during the FIND-001 rework. No separate work item."
+        status: resolved
+        message: "Round 1: the implementation evidence was stale. Resolved in f7df185 and 1ca3d2c. EXEC-001 names start commit 0ba88a7 and the round 2 baseline (13 failed, 42 passed), which the reviewer reproduced. EXEC-002 records 21 files and 390 tests (389 passed, 1 skipped), matching the reviewer's run. EXEC-004 is passed under the amended gate list."
+        requestedChange: "None; resolved."
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - .docs/work-items/WI-0061/steps/WI-0061-20000000-implementation.yaml
         evidenceRefs:
           - EVID-002
+          - EVID-005
       - id: WI-0061-30000000_FIND-005
         severity: informational
         status: open
-        message: "Lesser. src/git/README.md documents commitToBranch but not the new expectedParent option; the file is outside the task's ownedPaths, as the implementation result notes."
-        requestedChange: "Not pursued as a work item: low value on its own. The rework may include it through a scope request if it touches git.ts again."
+        message: "Lesser, carried from round 1. src/git/README.md documents commitToBranch but neither expectedParent nor the new CommittedButNotStagedError. The file is outside the task's ownedPaths. The JSDoc on both in src/git/git.ts describes them."
+        requestedChange: "Not pursued as a work item: low value; the JSDoc carries the contract."
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
@@ -224,61 +230,124 @@ task:
       - id: WI-0061-30000000_FIND-006
         severity: informational
         status: open
-        message: "Lesser, predates this work item. tests/cli-parse-failure.test.ts does not isolate HOME, XDG_CONFIG_HOME, or SDLC_CONFIG, and its WI-0058 positive control now runs start, which validates in-process. The reviewer reran that file, tests/git-hooks.test.ts, and tests/work-item-start.test.ts with an empty HOME and SDLC_CONFIG unset: 52 passed, 0 failed, the same as under the user's HOME. The results do not depend on the environment."
-        requestedChange: "Not pursued: the fixture pattern predates WI-0061 and the result is environment-independent today."
+        message: "Lesser, predates WI-0061, carried from round 1. tests/cli-parse-failure.test.ts does not isolate HOME, XDG_CONFIG_HOME, or SDLC_CONFIG. Round 1 showed that the results do not depend on the environment. Round 2 did not change that file."
+        requestedChange: "Not pursued; WI-0068 covers isolating test Git invocations from user configuration."
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - tests/cli-parse-failure.test.ts
         evidenceRefs:
           - EVID-002
+      - id: WI-0061-30000000_FIND-007
+        severity: informational
+        status: open
+        message: "Lesser, new in round 2. Some of rollBackStart's checked steps have no failing test. If these are removed, no test fails: the leftover report for a branch delete that fails, the check that the worktree was removed, and the index-entry alignment after a refused rollback compare-and-swap. The implementation result discloses this. The reachable paths are covered: the restored-path index check (M3), the byte restore (M4), and the compare-and-swap (M5). The untested steps are defensive. `git branch -D` and worktree removal do not need the index lock, so the reviewer could not find a practical trigger."
+        requestedChange: "Not pursued: low risk, and the code is a straightforward check-and-report."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-start.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0061-30000000_FIND-008
+        severity: informational
+        status: open
+        message: "Lesser, new in round 2. If the `finally` block of commitToBranch (rm of its fresh temporary index directory with force) threw after the ref update, startWorkItem would see a plain error with a moved tip and still report `nothing was committed`. This is FIND-001's symptom by another route. The reviewer found no practical trigger: rm with force of a directory the process just created does not fail in practice. The implementation result discloses it."
+        requestedChange: "Not pursued: no practical trigger. A later change to commitToBranch could return or throw the commit for cleanup failures too."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/git/git.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0061-30000000_FIND-009
+        severity: advisory
+        status: open
+        message: "Lesser, predates WI-0061, outside its scope. src/core/work-item-new.ts (createWorkItemNew) catches every commitToBranch error. It then deletes the generated request and reports `Unable to commit the WI-#### request to master`. That includes a staging failure after the ref update, for example on a held .git/index.lock in a shared main checkout. From code inspection (not reproduced), master keeps the request commit while the command reports failure. The main checkout then shows the request as a staged deletion that the next ordinary commit there would carry to master. A retry allocates a new id and creates a duplicate request. WI-0061 adds CommittedButNotStagedError, which makes the fix small, and the implementation result records the gap as a limitation."
+        requestedChange: "Worth a follow-up work item: on CommittedButNotStagedError, work-item new should either keep the committed request and report the commit, naming `git reset -- <request path>`, or roll the commit back with a compare-and-swap. It needs a test that holds the index lock, and it depends on WI-0061. The reviewer checked for duplicates (none; WI-0051 and WI-0093 touch work-item new and commitToBranch for other reasons). It tried to file the item with `sdlc work-item new` from the main checkout, but the session's permission policy denied the command. So it is not filed. The dispatcher or the user should file it. Proposed title: `BUG: work-item new reports failure and deletes the request after the request commit landed`."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-new.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0061-30000000_FIND-010
+        severity: informational
+        status: open
+        message: "Lesser, new in round 2. Rework commit f7df185 changed the test-strategy record, which is not in the implementation task's ownedPaths, to add TC-INDEX-LOCK-ROLLBACK to testCases, COV-003, and minimumRequiredTestCaseRefs. Round 1's 716d261 likewise moved the strategy status to awaiting-review. The trace gate accepts test cases added during implementation when they are justified, in scope, and covered. This one is: its purpose starts `Added during implementation:`, it answers FIND-001, it proves WI-0061_REQ_003_AC_003, and its marked test passes. No existing case, coverage entry, or requirement was changed or removed."
+        requestedChange: "Not pursued: an accepted practice for added test cases. Whether the implementation task's ownedPaths should list the strategy record for this purpose is a planning-template question beyond WI-0061."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0061/steps/WI-0061-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+          - EVID-006
+      - id: WI-0061-30000000_FIND-011
+        severity: informational
+        status: open
+        message: "Lesser, new in round 2. When the compare-and-swap refuses the start commit, start writes back the record bytes it read at the old tip. If the commit that moved master changed the same record, the restore leaves that record modified in the checkout, as the implementation result discloses. The commit would have to come from the same checkout, since master is checked out there, so this needs a concurrent start of the same item. The orchestrator's per-item claim prevents that."
+        requestedChange: "Not pursued: requires a concurrent double start of one item, which the orchestrator's claims prevent."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-start.ts
+        evidenceRefs:
+          - EVID-001
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0061-20000000#result/implementation
-        claim: "git diff master...4c04979 changes only the WI-0061 records, SKILL.md, schemas/sdlc-work-item-start/v2, start.command.ts, work-item-start.ts, git.ts, and four test files. All are inside the implementation task's ownedPaths, or are WI-0061 records changed by the start commit, the implementation lifecycle, and the user's 4c04979. No forbiddenFileWrites path (.claude/, scripts/, schemas/work-item/, next/new commands, work-item-dependencies.ts, .env) is touched."
+        claim: "git diff master...1ca3d2c changes only the WI-0061 records, SKILL.md, schemas/sdlc-work-item-start/v2, start.command.ts, work-item-start.ts, git.ts, and four test files. The rework range e6692d2..1ca3d2c changes work-item-start.ts, git.ts, SKILL.md, tests/work-item-start.test.ts, and the strategy and implementation records. Every source, test, schema, and documentation path is in the implementation task's ownedPaths (the strategy-record edit is FIND-010). No forbiddenFileWrites path is touched: .claude/, scripts/, schemas/work-item/, the next and new commands, work-item-dependencies.ts, and .env."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: test
         ref: WI-0061-20000000#result/implementation
-        claim: "Reviewer run at 4c04979: yarn typecheck 0, yarn build 0, yarn test with the JSON reporter 0 (21 files, 389 tests, 388 passed, 1 skipped WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). All 13 marked WI-0061 tests, the hook test, and WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL passed. Rerun with an empty HOME and SDLC_CONFIG unset: the start-related files passed 52 of 52."
+        claim: "Reviewer run at 1ca3d2c: yarn typecheck 0 and yarn build 0 (.claude/.scratch/WI-0061/reviewer-r2-typecheck-build.txt). `npx vitest run --reporter=json` exited 0 with 21 files and 390 tests: 389 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, environment-gated), 0 failed (.claude/.scratch/WI-0061/reviewer-r2-suite.json). All 14 marked WI-0061 tests, the hook test, and WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL passed."
         tier: integration
         source: host
       - id: EVID-003
         kind: test
         ref: WI-0061-20000000#result/implementation
-        claim: "Reviewer mutations in scratch copies outside the worktree, running tests/work-item-start.test.ts and tests/git.test.ts. Disabling the expectedParent check fails TC-COMMIT-TO-BRANCH-EXPECTED-PARENT and TC-CAS-MOVED-TIP. Skipping the rollback update-ref fails TC-POST-COMMIT-ROLLBACK. Skipping the validation check fails TC-INVALID-RECORD-NOT-COMMITTED. With work-item-start.ts, git.ts, and start.command.ts taken from start commit 0ba88a7, the run fails 12 and passes 42, reproducing TC-FAILS-AT-BASELINE."
+        claim: "Reviewer mutations of the rework, each run against tests/work-item-start.test.ts and tests/git.test.ts in a scratch copy of 1ca3d2c (.claude/.scratch/WI-0061/reviewer-r2-mutations.txt). M1: the inner catch no longer forwards CommittedButNotStagedError; TC-INDEX-LOCK-ROLLBACK fails on `nothing was committed`. M2: commitToBranch does not wrap the staging failure; TC-INDEX-LOCK-ROLLBACK fails the same way. M3: the restored-path index check is ignored; TC-INDEX-LOCK-ROLLBACK run 2 fails on `as they were`. M4: the rollback skips restoring the record bytes; TC-POST-COMMIT-ROLLBACK and TC-INDEX-LOCK-ROLLBACK fail on the snapshot. M5: the rollback compare-and-swap is skipped; both fail."
         tier: integration
         source: host
       - id: EVID-004
         kind: validation
         ref: WI-0061-20000000#result/implementation
-        claim: "node ./bin/cli.js work-item validate --work-item WI-0061 --json exits 0 (valid, no findings, 0 pending). task validate exits 0 for all three tasks, and task linearize is valid. schema-validate over every schemas/**/*.schema.json (isolated HOME, SDLC_CONFIG unset) exits 1 with 19 FAIL files, identical to master's set; the new v2 schema passes. This build registers neither `work-item trace` nor `work-item merge-check`, so the trace was joined by hand."
+        claim: "Before the review edit: node ./bin/cli.js work-item validate --work-item WI-0061 --json exited 0 (valid, 0 findings, 0 pending). task validate exited 0 for all three tasks, and task linearize was valid. schema-validate of schemas/sdlc-work-item-start/v2 printed PASS. The run over every schemas/**/*.schema.json exited 1 with 19 FAIL files, all pre-existing (FIND-002). This build registers neither `work-item trace` nor `work-item merge-check`."
         tier: cli-audit
         source: host
       - id: EVID-005
         kind: test
         ref: WI-0061-20000000#result/implementation
-        claim: "FIND-001 reproduction: in a scratch copy of 4c04979, a fixture repository with a planned WI-0001 and an empty `.git/index.lock` held during startWorkItem. Start rejected with `merge target master moved from <T0> to <C> while starting; nothing was committed. Run start again.` master was at C with subject `WI-0001: chore(work-item): start processing branch`, `git status --porcelain` was `M  .docs/work-items/WI-0001/work-item.json`, no context branch existed, and a re-run failed with `it is active on master, but its context branch WI-0001-fixture is missing`."
+        claim: "TC-FAILS-AT-BASELINE reproduced. In a scratch copy with src/core/work-item-start.ts, src/git/git.ts, and start.command.ts taken from start commit 0ba88a7, `npx vitest run tests/work-item-start.test.ts tests/git.test.ts` exited 1 with 13 failed and 42 passed. The 13 are all 12 work-item-start cases, including TC-INDEX-LOCK-ROLLBACK, plus TC-COMMIT-TO-BRANCH-EXPECTED-PARENT (.claude/.scratch/WI-0061/reviewer-r2-baseline.txt). This matches EXEC-001. TC-SKILL-GUIDANCE reproduced: the three greps in EXEC-003 exit 1, and the row and section 4 describe the new flow, including the staging-failure rollback."
         tier: integration
         source: host
+      - id: EVID-006
+        kind: validation
+        ref: WI-0061-20000000#result/implementation
+        claim: "Hand-joined trace (.claude/.scratch/WI-0061/reviewer-r2-trace.txt, from `task test-case list`, `task test-implementation list`, `git grep` of markers at HEAD, and the JSON results). For each of the 14 executable cases: one implementation, one marker, the marker directly above the selector at the recorded path, and a passed result. Only TC-HOOK-INTEGRATION's title lacks the id (FIND-003). No orphaned or duplicated WI-0061 marker. Every acceptance criterion maps through COV-001 to COV-006 to at least one passing case or reproduced operational or inspection case."
+        tier: cli-audit
+        source: host
     limitations:
-      - "The reviewer did not race a real concurrent process; FIND-001 is reproduced with a held index lock, and the strategy's race cases are seam-simulated."
-      - "Evidence is from temporary local repositories without a remote. Start against a merge target with a configured remote, and on platforms other than Linux, is not proven."
-      - "No `work-item trace` or `work-item merge-check` command exists in this build; the trace was joined by hand from the records, the committed markers, and the JSON test results."
-      - "The branch is not rebased onto current master (b59eac9); this review covers tip 4c04979 only."
+      - "The branch is not rebased onto current master b07c5aa. Since merge base 9dde8c6, master has changed SKILL.md and tests/git-hooks.test.ts, which this branch also changes, so the integrator's rebase will need a re-review of those files."
+      - "No concurrent process was raced. Staging failures are reproduced with a held index lock created through seams, and the race cases are seam-simulated."
+      - "Evidence is from temporary local repositories without a remote, on Linux. Start against a merge target with a configured remote is not proven, and neither is behavior on other platforms."
+      - "No `work-item trace` or `work-item merge-check` command exists in this build; the trace was joined by hand."
+      - "FIND-009's follow-up could not be filed because the permission policy denied `sdlc work-item new`. It is recorded here for the dispatcher or the user."
       - This review does not establish deployment, remote publication, or production readiness.
     nonClaims:
       - This review is not an approval for deployment or remote publication.
-      - This decision does not change the implementation or test-strategy task lifecycle.
+      - Acceptance does not prove behavior under real concurrent Git processes.
     reproducibility:
       policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0061-30000000_EXEC-REVIEW-R1
+      executionId: WI-0061-30000000_EXEC-REVIEW-R2
       status: succeeded
-      startedAt: 2026-11-28T19:55:00Z
-      finishedAt: 2026-11-28T20:20:49Z
+      startedAt: 2026-11-29T00:35:55Z
+      finishedAt: 2026-11-29T00:55:00Z
