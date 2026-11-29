@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
 import { validateWorkItem } from './work-item-validation.js';
@@ -46,6 +47,20 @@ interface WorkItemRecord {
     branch?: { name?: unknown; created?: unknown };
   };
   [key: string]: unknown;
+}
+
+interface Rollback {
+  readonly repositoryRoot: string;
+  readonly workItemId: string;
+  readonly mergeTarget: string;
+  readonly targetRef: string;
+  /** The merge-target tip start read, which the start commit has as its parent. */
+  readonly tip: string;
+  readonly branch: string;
+  readonly worktreePath: string;
+  readonly recordRelativePath: string;
+  readonly recordPath: string;
+  readonly originalBytes: Buffer;
 }
 
 interface Worktree {
@@ -172,6 +187,7 @@ export async function startWorkItem(repositoryRoot: string, workItemId: string, 
   // Validation reads the record from this checkout, and commitToBranch stages it from here,
   // so the started record is written in place and restored on any failure before the commit.
   await writeFile(recordPath, `${JSON.stringify(updated, null, 2)}\n`);
+  const rollback: Rollback = { repositoryRoot, workItemId, mergeTarget, targetRef, tip, branch, worktreePath, recordRelativePath, recordPath, originalBytes };
   let primaryCommit: string;
   try {
     const validation = await validateWorkItem(repositoryRoot, workItemId);
@@ -183,6 +199,9 @@ export async function startWorkItem(repositoryRoot: string, workItemId: string, 
     try {
       primaryCommit = await Git.fromRepository(repositoryRoot).commitToBranch({ branch: mergeTarget, files: [recordRelativePath], message, expectedParent: tip });
     } catch (error) {
+      // The ref update succeeded and only the staging in this checkout failed: the start
+      // commit is on the merge target, so this is a post-commit failure, handled below.
+      if (error instanceof CommittedButNotStagedError) throw error;
       const current = await gitOptional(repositoryRoot, ['rev-parse', '--verify', '--quiet', targetRef]);
       if (current !== tip) {
         throw new DiscoveryError(`Cannot start ${workItemId}: merge target ${mergeTarget} moved from ${tip} to ${current ?? 'nothing'} while starting; nothing was committed. Run start again.`);
@@ -190,6 +209,9 @@ export async function startWorkItem(repositoryRoot: string, workItemId: string, 
       throw new DiscoveryError(`Cannot start ${workItemId}: the commit to ${mergeTarget} failed: ${errorMessage(error)}`);
     }
   } catch (error) {
+    if (error instanceof CommittedButNotStagedError) {
+      throw await rollBackStart(rollback, error.commit, errorMessage(error), { branchCreated: false, worktreeAttempted: false });
+    }
     await writeFile(recordPath, originalBytes);
     throw error;
   }
@@ -205,16 +227,7 @@ export async function startWorkItem(repositoryRoot: string, workItemId: string, 
     await git(repositoryRoot, ['worktree', 'add', '--quiet', worktreePath, branch]);
     await seams.afterWorktreeAdded?.();
   } catch (error) {
-    const cause = errorMessage(error);
-    if (worktreeAttempted) await removeWorktree(repositoryRoot, worktreePath);
-    if (branchCreated) await gitOptional(repositoryRoot, ['branch', '-D', branch]);
-    const restored = await gitOptional(repositoryRoot, ['update-ref', '-m', `${workItemId}: roll back start`, targetRef, tip, primaryCommit]) !== null;
-    if (!restored) {
-      throw new DiscoveryError(`Cannot start ${workItemId}: ${cause}. The branch and worktree were removed, but ${mergeTarget} moved after start commit ${primaryCommit} and could not be rolled back; revert ${primaryCommit} on ${mergeTarget}.`);
-    }
-    await writeFile(recordPath, originalBytes);
-    await gitOptional(repositoryRoot, ['reset', '--quiet', tip, '--', recordRelativePath]);
-    throw new DiscoveryError(`Cannot start ${workItemId}: ${cause}. The start was rolled back; ${mergeTarget}, branches, and worktrees are as they were.`);
+    throw await rollBackStart(rollback, primaryCommit, errorMessage(error), { branchCreated, worktreeAttempted });
   }
 
   return {
@@ -252,9 +265,64 @@ function restartReport(workItemId: string, mergeTarget: string, branch: string, 
   };
 }
 
-async function removeWorktree(repositoryRoot: string, worktreePath: string): Promise<void> {
+/**
+ * Undo a start whose commit is already on the merge target: remove the worktree and the
+ * branch start created, move the merge target back to the tip start read with a
+ * compare-and-swap, and restore this checkout's record bytes and index entry. Every step is
+ * checked; the returned error says the start was rolled back only when nothing is left, and
+ * otherwise names each leftover, including the start commit to revert when the merge target
+ * moved again.
+ */
+async function rollBackStart(context: Rollback, primaryCommit: string, cause: string, created: { readonly branchCreated: boolean; readonly worktreeAttempted: boolean }): Promise<DiscoveryError> {
+  const { repositoryRoot, workItemId, mergeTarget, targetRef, tip, branch, worktreePath, recordRelativePath, recordPath, originalBytes } = context;
+  const left: string[] = [];
+  if (created.worktreeAttempted && !(await removeWorktree(repositoryRoot, worktreePath))) {
+    left.push(`the worktree ${worktreePath}`);
+  }
+  if (created.branchCreated && await gitOptional(repositoryRoot, ['branch', '-D', branch]) === null) {
+    left.push(`the branch ${branch}`);
+  }
+  const restored = await gitOptional(repositoryRoot, ['update-ref', '-m', `${workItemId}: roll back start`, targetRef, tip, primaryCommit]) !== null;
+  if (!restored) {
+    // The start commit stays on the merge target, so this checkout keeps the started record;
+    // only its index entry is brought in line with the checked-out commit.
+    if (!(await stageRecordAt(repositoryRoot, 'HEAD', recordRelativePath))) {
+      left.push(`the index entry of ${recordRelativePath} in ${repositoryRoot}, which differs from ${mergeTarget} (run \`git reset -- ${recordRelativePath}\`)`);
+    }
+    const leftover = left.length === 0 ? '' : ` Also left in place: ${left.join('; ')}.`;
+    return new DiscoveryError(`Cannot start ${workItemId}: ${cause}. ${mergeTarget} moved after start commit ${primaryCommit} and could not be rolled back; revert ${primaryCommit} on ${mergeTarget}.${leftover}`);
+  }
+  try {
+    await writeFile(recordPath, originalBytes);
+  } catch {
+    left.push(`the started ${recordRelativePath} in ${repositoryRoot} (restore it with \`git checkout ${tip} -- ${recordRelativePath}\`)`);
+  }
+  if (!(await stageRecordAt(repositoryRoot, tip, recordRelativePath))) {
+    left.push(`the staged started ${recordRelativePath} in the index of ${repositoryRoot} (run \`git reset -- ${recordRelativePath}\`)`);
+  }
+  if (left.length > 0) {
+    return new DiscoveryError(`Cannot start ${workItemId}: ${cause}. Start commit ${primaryCommit} was rolled back from ${mergeTarget}, but the rollback left: ${left.join('; ')}.`);
+  }
+  return new DiscoveryError(`Cannot start ${workItemId}: ${cause}. The start was rolled back; ${mergeTarget}, branches, worktrees, and this checkout are as they were.`);
+}
+
+/**
+ * Make the checkout's index entry for `path` match `revision`. The entry is compared first and
+ * reset only when it differs, so an index that is already right needs no index lock.
+ */
+async function stageRecordAt(repositoryRoot: string, revision: string, path: string): Promise<boolean> {
+  const expected = await gitOptional(repositoryRoot, ['rev-parse', '--verify', '--quiet', `${revision}:${path}`]);
+  const staged = await gitOptional(repositoryRoot, ['ls-files', '--stage', '--', path]);
+  if (expected !== null && staged !== null && staged.split(/\s+/u)[1] === expected) return true;
+  return await gitOptional(repositoryRoot, ['reset', '--quiet', revision, '--', path]) !== null;
+}
+
+/** Remove the worktree at `worktreePath`; true when neither its directory nor its registration remains. */
+async function removeWorktree(repositoryRoot: string, worktreePath: string): Promise<boolean> {
   if (await gitOptional(repositoryRoot, ['worktree', 'remove', '--force', '--force', worktreePath]) === null) {
-    await rm(worktreePath, { recursive: true, force: true });
+    await rm(worktreePath, { recursive: true, force: true }).catch(() => undefined);
     await gitOptional(repositoryRoot, ['worktree', 'prune']);
   }
+  const registered = (await listWorktrees(repositoryRoot).catch(() => [] as Worktree[])).some((worktree) => worktree.path === worktreePath);
+  return !existsSync(worktreePath) && !registered;
 }
