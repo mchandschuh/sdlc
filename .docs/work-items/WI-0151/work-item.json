@@ -1,0 +1,243 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0151",
+  "status": "planned",
+  "title": "Resolve dependsOn entries that name other repositories' work items through the repository registry",
+  "type": "feature",
+  "objective": "Second slice of WI-0142: `work-item validate` resolves a work-item/v4 `dependsOn` entry that names another repository's work item through the `repositories` registry that WI-0138 adds to the sdlc configuration (~/.sdlc/config.json). It finds the registered checkout whose `repositoryIdentifier` equals the entry's percent-decoded repository ID and reads `.docs/work-items/<WI>/work-item.json` from that checkout's primary branch (`master`, otherwise `main`), never its working tree, with local Git commands only. An unavailable repository (not registered, checkout missing, no readable primary branch) stays the `pending` reference WI-0142 reports; an available repository without that work item, or with only its request, fails like a missing local work item. A bare ID inside another repository's record names that repository; the dependency traversal follows foreign dependencies as far as they resolve, reads each (repository, work item) record once, and writes the nodes of a cycle path that leaves the validated repository as `<repository-id>/<WI>`. Dependency resolution keeps its own function: `ref resolve` and `resolveReference` do not gain foreign resolution, so every other reference field resolves as before. SKILL.md section 5 documents the behavior.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0151-foreign-depends-on",
+      "created": false,
+      "rationale": "Isolates the foreign dependsOn resolution, its registry wiring, the SKILL.md update and the tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nSplit from WI-0142 (Allow dependsOn to name work items in other repositories with global references), whose\nplanner planned only the first slice and filed the rest. Depends on WI-0138 (the repository registry that\ninstall.mjs writes to ~/.sdlc/config.json and the `sdlc --repository <name>` option) and on WI-0142.\n\n## Observed need\n\nWork in ~/src/github/llm, which uses the sdlc orchestrator, has to wait for sdlc work items (WI-0138,\nWI-0140, WI-0141). WI-0142 lets a `dependsOn` entry in work-item/v4 be a global reference in the\n`sdlc/reference/v1` work-item form (`sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`),\ngives a dependency the identity (repository ID, work-item ID), and resolves a global reference to the\ncurrent repository exactly as the bare ID. It deliberately does not read other repositories: until the\nWI-0138 registry exists there is no way to find another repository's local checkout, so WI-0142 reports\nevery dependency on another repository's work item in `work-item validate` with the `pending` category\n(\"foreign repository not available\"), and its dependency cycle detection does not follow such entries.\n\nSo today, after WI-0142:\n\n- a foreign dependency that names a work item that does not exist, or only a request, in the other\n  repository still validates (it is `pending`, never checked);\n- cycles that cross repositories are never found;\n- the WI-0142 rule \"a bare ID inside a record means the repository that holds that record\" is only\n  exercised for the current repository, because no foreign record is ever read.\n\n`repositoryIdentifier` in `src/core/global-reference.ts` gives the repository ID: the normalized origin\nURL, otherwise `local/<basename of the repository root>`. `resolveLocal` in\n`src/core/reference-resolution.ts` rejects every global reference whose repository is not the current one.\n\n## Required behavior\n\n- A global reference to another repository is resolved through the WI-0138 registry: find the\n  registered checkout whose `repositoryIdentifier` equals the reference's repository ID (percent-encoding\n  canonicalized), and read `.docs/work-items/<WI>/work-item.json` from that repository's primary branch\n  (`main` or `master`), not its working tree.\n- An unavailable foreign repository (not registered, checkout missing, primary branch unreadable) stays\n  `pending`, as WI-0142 reports it, so validation and the pre-commit hook do not fail on a machine\n  without the other checkout. A foreign repository that is available but has no such work item, or only\n  a request, fails like a missing local one.\n- A bare ID inside a foreign record names that foreign repository. Cycle detection follows foreign\n  dependencies as far as they resolve, reads each record once, and reports cycle paths with\n  repository-qualified nodes when they cross repositories.\n- Decide whether `ref resolve` / `resolveReference` gains foreign-repository resolution for the work-item\n  form (and so becomes the single resolver dependsOn uses) or whether dependency resolution keeps its own\n  function, as WI-0142 does. Either way, other reference fields keep their current behavior.\n- Update SKILL.md section 5 for this behavior.\n\n## Scope limits\n\n- No network access and no `git fetch`: only local checkouts named by the registry are read.\n- No change to `work-item next`, `work-item dispatch` or `.claude/scripts/sdlc-dispatch-preview.mjs`;\n  they are a separate slice of WI-0142.\n- No change to task-envelope `dependsOn` or to how other reference fields resolve.\n- `repositoryIdentifier` keeps its rules; the `local/<basename>` fallback differs in linked worktrees for\n  repositories without an origin.\n- Records whose `dependsOn` names only the current repository keep validating unchanged.\n",
+    "sha256": "623480c8aaadac0f725bfbc2463446008685db6b6cba598a735c908198e2eafe"
+  },
+  "dependsOn": [
+    "WI-0138",
+    "WI-0142"
+  ],
+  "priority": "high",
+  "scope": [
+    {
+      "name": "foreign-record-reader",
+      "description": "A new module src/core/foreign-work-items.ts reads one work item of another repository: given the registry (name to absolute path) and an identity (repository ID, work-item ID), it takes the first registry entry, in the registry's order, whose path is an existing directory and whose `repositoryIdentifier` equals the repository ID; selects that checkout's primary branch, `master` when `refs/heads/master` exists and otherwise `main` when `refs/heads/main` exists; and reads `.docs/work-items/<WI>/work-item.json` and the presence of `work-item-request.md` from that branch's committed tree with local Git commands. It answers unavailable (with the reason: not registered, checkout missing, no readable primary branch), missing, request-only, or the parsed record. It never runs `git fetch` or any other network command.",
+      "reason": "Request: \"A global reference to another repository is resolved through the WI-0138 registry: find the registered checkout whose `repositoryIdentifier` equals the reference's repository ID (percent-encoding canonicalized), and read `.docs/work-items/<WI>/work-item.json` from that repository's primary branch (`main` or `master`), not its working tree\" and the scope limit \"No network access and no `git fetch`\". A module of its own keeps the reader out of src/core/reference-resolution.ts, which the request keeps unchanged, and lets WI-0152 read foreign records for `next` and dispatch."
+    },
+    {
+      "name": "foreign-dependency-resolution",
+      "description": "In src/core/work-item-dependencies.ts, resolve a root entry that names another repository through the reader: a record is a resolved `target` reference; missing or request-only is an unresolved `target` reference that makes the report invalid, as for a missing local work item; unavailable is the `pending` reference WI-0142 lists, with a reason naming the repository ID and work-item ID. Key the traversal on the (repository ID, work-item ID) identity: classify the entries of a foreign record with that record's repository as the current one, so a bare ID names it; resolve an entry of any record that names the validated repository as its bare ID resolves there, whether or not the registry names that repository; read each record at most once; report a deeper dependency that is missing or request-only in an available foreign repository once, as a `Dependency policy:` finding naming its repository-qualified identity and its dependent; do not follow, and do not report, a deeper entry whose repository is unavailable; and write a cycle path with bare IDs when every node is in the validated repository, otherwise with every node as `<repository-id>/<WI>`.",
+      "reason": "Request: \"An unavailable foreign repository (not registered, checkout missing, primary branch unreadable) stays `pending`, as WI-0142 reports it ... A foreign repository that is available but has no such work item, or only a request, fails like a missing local one\" and \"A bare ID inside a foreign record names that foreign repository. Cycle detection follows foreign dependencies as far as they resolve, reads each record once, and reports cycle paths with repository-qualified nodes when they cross repositories.\""
+    },
+    {
+      "name": "registry-wiring",
+      "description": "src/core/work-item-validation.ts lets its caller give `validateWorkItem` the registry and passes it to the dependency validation; src/cli/commands/work-item/validate.command.ts passes the `repositories` map of the sdlc configuration its command context already resolves. A caller that gives no registry has nothing registered, so validation itself never reads ~/.sdlc/config.json, and in-process callers that pass none, such as `work-item start` and the existing tests, keep WI-0142's `pending` result.",
+      "reason": "Request: \"so validation and the pre-commit hook do not fail on a machine without the other checkout\"; the pre-commit hook runs `work-item validate --json` as a CLI process (scripts/git_hooks.mjs), so the command is where the registry is read. Tests may not read the user's HOME, and the existing in-process tests of tests/work-item-dependencies.test.ts call `validateWorkItem` without any configuration."
+    },
+    {
+      "name": "resolver-decision",
+      "description": "Dependency resolution keeps its own function, as in WI-0142: `ref resolve` and `resolveReference` gain no foreign-repository resolution, so a global reference to another repository outside `dependsOn` is reported exactly as before, whatever the registry holds.",
+      "reason": "Request: \"Decide whether `ref resolve` / `resolveReference` gains foreign-repository resolution for the work-item form ... or whether dependency resolution keeps its own function, as WI-0142 does. Either way, other reference fields keep their current behavior.\" The generic reference discovery of work-item validation resolves every other field through `resolveReference`, so foreign resolution there would change how other reference fields resolve, which the request's scope limits forbid."
+    },
+    {
+      "name": "skill-guidance",
+      "description": "Update the work-item dependsOn passages of SKILL.md section 5 (`### Dependencies, references, and ordering`) for the registry resolution, the primary-branch read, the pending and failure rules, bare IDs in foreign records, cross-repository cycles, and the resolver decision.",
+      "reason": "Request: \"Update SKILL.md section 5 for this behavior.\""
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests in a new describe block of tests/work-item-dependencies.test.ts, building both repositories with its createDependencyRepository helper and running `work-item validate` and `ref resolve` through main() with a temporary HOME, as tests/work-item-next.test.ts runs `next`. Re-pin a SKILL.md phrase that the WI-0055 or WI-0142 TC-SKILL-GUIDANCE test asserts only if this change makes it untrue, keeping that test's title and marker.",
+      "reason": "Every requirement needs a test; that file and its helpers test the dependency validation (WI-0055, WI-0142)."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "next-and-dispatch",
+      "description": "Do not change `work-item next`, `work-item dispatch`, .claude/scripts/sdlc-dispatch-preview.mjs, or their response contracts, and keep the exports of src/core/work-item-dependencies.ts that src/core/work-item-next.ts uses compatible with it.",
+      "reason": "Request scope limit: \"No change to `work-item next`, `work-item dispatch` or `.claude/scripts/sdlc-dispatch-preview.mjs`; they are a separate slice of WI-0142\" (WI-0152).",
+      "forbiddenFileWrites": [
+        "src/core/work-item-next.ts",
+        "src/core/work-item-dispatch.ts",
+        ".claude/scripts/",
+        "schemas/sdlc-cli-work-item-next/",
+        "schemas/sdlc-cli-work-item-dispatch/",
+        "tests/work-item-next.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-references-and-identity",
+      "description": "Do not change `ref resolve`, `resolveReference`, how any reference field other than work-item `dependsOn` resolves, or `repositoryIdentifier` and its rules.",
+      "reason": "Request scope limits: \"No change to ... how other reference fields resolve\" and \"`repositoryIdentifier` keeps its rules\".",
+      "forbiddenFileWrites": [
+        "src/core/reference-resolution.ts",
+        "src/core/global-reference.ts",
+        "src/cli/commands/ref/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "registry-contract",
+      "description": "Do not change the registry the installer writes, the sdlc/config/v1 schema, or the configuration reader; this work item only reads the `repositories` map that WI-0138 defines.",
+      "reason": "Request: \"resolved through the WI-0138 registry\"; WI-0138 owns the registry and its contract.",
+      "forbiddenFileWrites": [
+        "src/core/configuration.ts",
+        "schemas/sdlc-config/",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "task-dependencies-and-contracts",
+      "description": "Do not change task-envelope `dependsOn`, `task linearize` or `task next`, the work-item schemas, the `sdlc-work-item-validation` contract, the reference schemas, or the stored test fixtures.",
+      "reason": "Request scope limit: \"No change to task-envelope `dependsOn`\"; the request asks for resolution behavior, not for a schema or response contract change.",
+      "forbiddenFileWrites": [
+        "src/core/dependency-graph.ts",
+        "schemas/work-item/",
+        "schemas/sdlc-work-item-validation/",
+        "schemas/common/",
+        "tests/fixtures/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Do not change the agent definitions or hooks under .claude/.",
+      "reason": "WI-0153 describes foreign dependencies in the agent definitions.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-network",
+      "description": "No network access and no `git fetch`, `git pull` or `git ls-remote`: only the local checkouts the registry names are read. Tests use temporary repositories and a temporary HOME, never the user's HOME, ~/.sdlc/config.json, SDLC_CONFIG, or this repository's .docs data.",
+      "reason": "Request scope limit: \"No network access and no `git fetch`: only local checkouts named by the registry are read.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0151_REQ_001",
+        "name": "registry-resolution",
+        "description": "`work-item validate` must resolve a work-item/v4 `dependsOn` entry that names another repository's work item through the registry of its sdlc configuration: the registered checkout whose `repositoryIdentifier` equals the entry's repository ID, with percent-encoding canonicalized, and the `.docs/work-items/<WI>/work-item.json` of that checkout's primary branch (`master`, otherwise `main`), not its working tree.",
+        "reason": "Request: \"A global reference to another repository is resolved through the WI-0138 registry: find the registered checkout whose `repositoryIdentifier` equals the reference's repository ID (percent-encoding canonicalized), and read `.docs/work-items/<WI>/work-item.json` from that repository's primary branch (`main` or `master`), not its working tree.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0151_REQ_001_AC_001",
+            "description": "Run through the CLI with a configuration whose `repositories` registers checkout B, `work-item validate --json` for a v4 record whose `dependsOn` holds a global reference to a work item committed on B's primary branch `main` (B has no `master`), written with a repository segment whose percent-encoding differs from `encodeURIComponent` of B's ID, while B's checkout is on a branch whose tree lacks that record, exits 0 with a valid report that lists exactly one `references` entry at that `$.dependsOn[<index>]`, with category `target` and `resolved: true`, and that conforms to `sdlc-work-item-validation/v2`."
+          },
+          {
+            "id": "WI-0151_REQ_001_AC_002",
+            "description": "With B available, a global reference to a work item whose `work-item.json` exists only in B's working tree, or only on a branch of B other than its primary branch, is listed as an unresolved `target` reference and the report is invalid."
+          }
+        ]
+      },
+      {
+        "id": "WI-0151_REQ_002",
+        "name": "availability",
+        "description": "A dependency on an unavailable repository (not registered, checkout missing, no readable primary branch) must stay the `pending` reference WI-0142 reports, so validation and the pre-commit hook do not fail on it; a dependency on a work item that an available repository does not have, or has only as a request, must fail like a missing local one.",
+        "reason": "Request: \"An unavailable foreign repository (not registered, checkout missing, primary branch unreadable) stays `pending`, as WI-0142 reports it, so validation and the pre-commit hook do not fail on a machine without the other checkout. A foreign repository that is available but has no such work item, or only a request, fails like a missing local one.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0151_REQ_002_AC_001",
+            "description": "`work-item validate --json` run through the CLI exits 0 with a valid report, one `pending` reference with `resolved: false` at the entry's `$.dependsOn[<index>]` whose reason names the repository ID and work-item ID, and that reference counted in `pendingReferenceCount`, when the configuration has no registry, when the registry names no checkout with the entry's repository ID, when the registered checkout's directory no longer exists, and when the registered checkout has neither a `master` nor a `main` branch."
+          },
+          {
+            "id": "WI-0151_REQ_002_AC_002",
+            "description": "With B available, a global reference to a work item B has on no branch, and one to a work item that is request-only on B's primary branch, are each listed as an unresolved `target` reference whose reason names B's repository ID and the work-item ID, and each report is invalid."
+          }
+        ]
+      },
+      {
+        "id": "WI-0151_REQ_003",
+        "name": "foreign-traversal",
+        "description": "A bare ID inside another repository's record must name that repository, and the dependency traversal must follow foreign dependencies as far as they resolve, read each record once, and write the nodes of a cycle path as `<repository-id>/<WI>` when the cycle leaves the validated repository.",
+        "reason": "Request: \"A bare ID inside a foreign record names that foreign repository. Cycle detection follows foreign dependencies as far as they resolve, reads each record once, and reports cycle paths with repository-qualified nodes when they cross repositories.\" A cycle entirely inside another repository is written qualified too, because its bare IDs would name the validated repository's work items.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0151_REQ_003_AC_001",
+            "description": "When WI-0001 of the validated repository A depends on B's WI-0002 and B's WI-0002 declares the bare ID WI-0001, which B has qualified, the report is valid and has no cycle finding; when B's WI-0002 instead declares a bare ID that A has qualified and B's primary branch lacks, the report is invalid with one `Dependency policy:` finding that names that work-item ID and B's repository ID."
+          },
+          {
+            "id": "WI-0151_REQ_003_AC_002",
+            "description": "With a registry that names only B, when A's WI-0001 depends on B's WI-0002 and B's WI-0002 holds a global reference to A's WI-0001, the report is invalid with exactly one `Dependency policy:` cycle finding whose path is `<A-id>/WI-0001 -> <B-id>/WI-0002 -> <A-id>/WI-0001`; when B's WI-0002 and WI-0003 depend on each other by bare IDs, the cycle finding's path is `<B-id>/WI-0002 -> <B-id>/WI-0003 -> <B-id>/WI-0002`."
+          },
+          {
+            "id": "WI-0151_REQ_003_AC_003",
+            "description": "When two dependencies of A's WI-0001 both depend on a work item that is request-only on B's primary branch, the report has exactly one `Dependency policy:` finding for that work item, naming B's repository ID; and a dependency record's entry naming an unregistered repository adds no finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0151_REQ_004",
+        "name": "other-references-unchanged",
+        "description": "Dependency resolution must keep its own function: `ref resolve` and `resolveReference` must not resolve another repository's references, whatever the registry holds.",
+        "reason": "Request: \"Decide whether `ref resolve` / `resolveReference` gains foreign-repository resolution for the work-item form (and so becomes the single resolver dependsOn uses) or whether dependency resolution keeps its own function, as WI-0142 does. Either way, other reference fields keep their current behavior.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0151_REQ_004_AC_001",
+            "description": "Run in A through the CLI, `ref resolve --ref <global work-item reference to a work item of B> --json` prints the same output and exits 1 with a configuration that registers B as with no configuration, and its finding says the reference belongs to B's repository ID, not A's."
+          }
+        ]
+      },
+      {
+        "id": "WI-0151_REQ_005",
+        "name": "skill-guidance",
+        "description": "SKILL.md section 5 must document the resolution of other repositories' dependsOn entries.",
+        "reason": "Request: \"Update SKILL.md section 5 for this behavior.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0151_REQ_005_AC_001",
+            "description": "The SKILL.md section `### Dependencies, references, and ordering` says that `work-item validate` resolves another repository's entry through the `repositories` registry of the sdlc configuration by `repositoryIdentifier`, reads its `work-item.json` from that checkout's primary branch and not its working tree, keeps it `pending` when the repository is not available, fails it like a missing local work item when the available repository lacks it or has only its request, that a bare ID in another repository's record names that repository, that cycle paths leaving the validated repository use `<repository-id>/<WI>` nodes, and that `ref resolve` does not resolve other repositories."
+          }
+        ]
+      },
+      {
+        "id": "WI-0151_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Records whose `dependsOn` names only the current repository must keep validating unchanged, no network command may run, only the owned files may change, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; request: \"Records whose `dependsOn` names only the current repository keep validating unchanged\" and \"No network access and no `git fetch`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0151_REQ_006_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0151/; the added lines run no `git fetch`, `git pull`, `git ls-remote` or other network command; the WI-0055 and WI-0142 tests in tests/work-item-dependencies.test.ts pass with their assertions unchanged, except a SKILL.md phrase this change makes untrue, re-pinned with the test's title and marker kept; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0151 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0151/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "`work-item validate` now reads registered local checkouts of other repositories and reports a dependency on a missing, request-only or cyclic foreign work item, where WI-0142 reported every foreign entry as `pending`. No schema, response contract or command option changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
