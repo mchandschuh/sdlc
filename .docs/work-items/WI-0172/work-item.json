@@ -1,0 +1,151 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0172",
+  "status": "planned",
+  "title": "Formalize release to github origin/master",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Formalize the push strategy that releases sdlc to its GitHub remote, origin/master, next to the release tagging strategy of WI-0159, and encode the part of it that is not yet deterministic. Today the pre-push hook already checks the release itself (on main or master it requires the version and the annotated release tag that completed work items call for, refuses deleting a SemVer tag, and refuses release tags from other branches), the agent guard refuses every `git push` by an agent, and `sdlc.releasePolicy false` opts a clone out of the release checks; but which remote a release goes to exists only as prose (the post-merge reminder says to push \"when a remote exists\"). This work item writes the push strategy into .docs/release-methodology.md, the release methodology WI-0159 creates, and into the pre-push bullet of SKILL.md, and adds one configurable, deterministic rule to the primary-branch pre-push check in scripts/git_hooks.mjs: the primary branch and SemVer release tags are pushed only to the release remote, `origin` unless the clone's local Git configuration names another with `sdlc.releaseRemote`. Nothing in this work item pushes, tags, or contacts a remote, and how release versions and tags are chosen stays with WI-0159 and the work items it files.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0172-release-push-strategy",
+      "created": false,
+      "rationale": "Isolates the push-strategy documentation, the release-remote rule of the pre-push hook and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nAn earlier work item (we depend on it, so find it) defines out release tagging strategy\nand should have created work items in order to accomplish the tagging strategy. In addition\nto the tagging strategy we require a push strategy to be formalized. This formalization\nis ideally configurable as well as encoded into git hooks or some other deterministic process.\nThis repository's ethos is to be as deterministic as possible w/ our process and use inference\nwhen it's actually required. Let's stick to that ethos",
+    "sha256": "78695bb8c7999bfab58fcf98ef3b7209d42d5cd477d210cb1efcc7522c81bd68"
+  },
+  "dependsOn": [
+    "WI-0159"
+  ],
+  "scope": [
+    {
+      "name": "push-strategy-document",
+      "description": "Add a push strategy section to .docs/release-methodology.md (created by WI-0159): which refs a release pushes, to which remote, who pushes and when, which of these the pre-push hook and the agent guard enforce and which are process rules, and how `sdlc.releaseRemote` and `sdlc.releasePolicy` configure it. Extend the pre-push bullet of SKILL.md section 7 with the release-remote rule and its setting.",
+      "reason": "The request: \"In addition to the tagging strategy we require a push strategy to be formalized.\" The earlier work item it names, WI-0159, puts the release methodology in .docs/release-methodology.md, and SKILL.md section 7 is where the pre-push contract is documented for agents."
+    },
+    {
+      "name": "release-remote-rule",
+      "description": "In prePush of scripts/git_hooks.mjs, on main or master and after the sdlc.releasePolicy opt-out, refuse with one line a push that updates the primary branch or a SemVer tag on a remote other than the release remote: the value of `sdlc.releaseRemote` in the clone's local Git configuration, or `origin` when it is not set. Pushes to the release remote continue to the existing release checks.",
+      "reason": "The request: \"This formalization is ideally configurable as well as encoded into git hooks or some other deterministic process.\" and the title \"Formalize release to github origin/master\"."
+    },
+    {
+      "name": "pre-push-tests",
+      "description": "Extend tests/git-hooks.test.ts, where the WI-0146 pre-push cases run the dispatcher's pre-push handler in temporary repositories on main, with marked tests for the default release remote, a configured release remote, and the opt-out.",
+      "reason": "Proves the rule with temporary repositories and simulated pre-push input, without a remote or the network."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-push-tag-or-remote-access",
+      "description": "Nothing pushes a branch or tag, creates, moves, or deletes a tag, or contacts a remote: the hook only accepts or refuses the push the operator started, and this work item adds no remote access to it. Tests feed the handler simulated pre-push input in temporary repositories and use no remote or network.",
+      "reason": "The request asks for a push strategy to be formalized, not for pushes; WI-0159's request: \"For now we're avoiding automated pushes until the repository is more stable\".",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    },
+    {
+      "name": "tagging-stays-with-wi-0159",
+      "description": "Do not change how pre-push finds completed work items or their impact, calculates the required version, requires the annotated release tag at the tip, or treats tag updates, and do not define the tag form, the version rule or the release gates; WI-0159 and the work items it files own the tagging strategy. The push strategy section refers to the existing checks instead of restating them.",
+      "reason": "The request: \"An earlier work item ... defines our release tagging strategy and should have created work items in order to accomplish the tagging strategy. In addition to the tagging strategy we require a push strategy\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-branches-hooks-and-tools",
+      "description": "Do not change what pre-push does from a checkout of a branch other than main or master, pre-commit, post-merge and its reminder, the installer, the hook wrappers or DISPATCHING_GIT_HOOKS, the sdlc CLI, schemas, package.json, the agent definitions, the agent guard, or the orchestrator scripts.",
+      "reason": "The release-remote rule belongs to the primary-branch pre-push check; agents already may not push.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        "src/",
+        "schemas/",
+        "bin/",
+        "package.json",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests do not read, copy, or write the repository's own .docs data, the user's HOME or Git configuration, a real remote, or the network.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0172_REQ_001",
+        "name": "push-strategy-documented",
+        "description": "The push strategy must be written down: .docs/release-methodology.md must state which refs a release pushes, to which remote, who pushes them and when, and which of these the pre-push hook or the agent guard enforces and which are process rules; and the pre-push bullet of SKILL.md section 7 must state the release-remote rule and its setting.",
+        "reason": "The request: \"In addition to the tagging strategy we require a push strategy to be formalized.\" and \"This repository's ethos is to be as deterministic as possible w/ our process and use inference when it's actually required.\" (each statement says whether a deterministic check enforces it).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0172_REQ_001_AC_001",
+            "description": "A push strategy section of .docs/release-methodology.md states that a release pushes the primary branch and its SemVer release tags to the release remote, which is `origin` unless the clone's local Git configuration sets `sdlc.releaseRemote`; that only the operator pushes, by hand, that agents never push, and that nothing pushes automatically; that a primary-branch push which releases work items carries its release tag, by reference to the existing pre-push release checks rather than restating the version rule; that pre-push runs these checks for pushes made from a checkout of main or master and that `git config --local sdlc.releasePolicy false` skips them; and, for each statement, whether pre-push, the agent guard, or neither enforces it."
+          },
+          {
+            "id": "WI-0172_REQ_001_AC_002",
+            "description": "The pre-push bullet of SKILL.md section 7 states that on main or master a push that updates the primary branch or a SemVer tag on a remote other than the release remote is refused, that the release remote is `origin` unless `git config --local sdlc.releaseRemote <name>` names another, and that `sdlc.releasePolicy false` also skips this rule."
+          }
+        ]
+      },
+      {
+        "id": "WI-0172_REQ_002",
+        "name": "release-remote-enforced",
+        "description": "On main or master, unless the clone's local Git configuration sets sdlc.releasePolicy to false, pre-push must refuse a push that updates the primary branch (`refs/heads/main` or `refs/heads/master` on the remote) or a SemVer tag when the remote it pushes to is not the release remote, with one line that names the remote pushed to, the release remote, and `sdlc.releaseRemote`. The release remote is the value of `sdlc.releaseRemote` in the clone's local Git configuration, or `origin` when it is not set. A push to the release remote goes on to the existing release checks; a push that updates neither the primary branch nor a SemVer tag is not refused by this rule.",
+        "reason": "The request: \"This formalization is ideally configurable as well as encoded into git hooks or some other deterministic process.\" and the title \"Formalize release to github origin/master\". The target remote is the one part of the push strategy that no deterministic check covers today.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0172_REQ_002_AC_001",
+            "description": "In a repository on main without sdlc.releaseRemote, a release push (its range completes a work item, package.json has the required version, and the annotated release tag at the tip is included) to the remote `origin` exits 0; the same input pushed to the remote `backup` exits 1 with exactly one line naming `backup`, `origin` and `sdlc.releaseRemote`; an input that pushes only a SemVer tag to `backup` also exits 1 with that line; an input that pushes only the main branch to `backup`, in a range that completes no work item and does not change package.json, also exits 1 with that line; an input that pushes only another branch to `backup` exits 0. No run changes package.json, a tag, or HEAD."
+          },
+          {
+            "id": "WI-0172_REQ_002_AC_002",
+            "description": "After `git config --local sdlc.releaseRemote github`, the same release push to `github` exits 0 and to `origin` exits 1 with exactly one line naming `origin`, `github` and `sdlc.releaseRemote`; a push to `github` whose package.json does not have the required version still exits 1 with the existing version mismatch line."
+          },
+          {
+            "id": "WI-0172_REQ_002_AC_003",
+            "description": "With `git config --local sdlc.releasePolicy false`, a push of the primary branch to `backup` from main exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0172_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Apart from these changes, the hooks must behave as they do today, and the gates must pass.",
+        "reason": "The one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0172_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only scripts/git_hooks.mjs, tests/git-hooks.test.ts, SKILL.md, .docs/release-methodology.md and paths under .docs/work-items/WI-0172/; no existing assertion of tests/git-hooks.test.ts or tests/foreign-repository-hooks.test.ts is changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0172 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0172/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a consumer-visible pre-push rule and a Git configuration setting: a primary-branch or SemVer-tag push to a remote other than the release remote, which pre-push accepted before, is now refused until the clone names that remote in sdlc.releaseRemote or opts out.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters another consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

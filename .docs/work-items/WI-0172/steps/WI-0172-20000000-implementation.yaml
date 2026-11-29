@@ -1,0 +1,137 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0172
+taskUid: WI-0172-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Write the release push strategy and enforce the release remote in pre-push
+objective: Add the push strategy section to .docs/release-methodology.md and the release-remote rule to the SKILL.md pre-push bullet, make the primary-branch pre-push check refuse primary-branch and SemVer-tag pushes to any remote but the release remote (`sdlc.releaseRemote`, default `origin`) unless sdlc.releasePolicy is false, and add the tests of the WI-0172 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0172/work-item.json
+    - .docs/work-items/WI-0172/steps/WI-0172-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0159/work-item-request.md
+    - scripts/git_hooks.mjs
+    - tests/git-hooks.test.ts
+    - SKILL.md
+  informational:
+    - .docs/work-items/WI-0146/work-item.json
+    - .docs/work-items/WI-0118/work-item.json
+    - tests/foreign-repository-hooks.test.ts
+    - .claude/hooks/sdlc-agent-guard.mjs
+dependsOn:
+  - WI-0172-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0172/steps/WI-0172-20000000-implementation.yaml
+    - scripts/git_hooks.mjs
+    - tests/git-hooks.test.ts
+    - SKILL.md
+    - .docs/release-methodology.md
+  commitSubject: "WI-0172: feat(hooks): push releases only to the release remote"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0172
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Formalize the release push strategy in the release methodology and SKILL.md, and encode its release remote as one deterministic, configurable rule of the primary-branch pre-push check.
+    changeTypes:
+      - production-code
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0172-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0172#work-item.json#requirement/WI-0172_REQ_001
+        purpose: .docs/release-methodology.md states the push strategy and what enforces each part, and the SKILL.md pre-push bullet states the release-remote rule and its setting.
+        required: true
+      - id: WI-0172-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0172#work-item.json#requirement/WI-0172_REQ_002
+        purpose: On main or master, unless sdlc.releasePolicy is false, pre-push refuses in one line a push that updates the primary branch or a SemVer tag on a remote other than the release remote.
+        required: true
+      - id: WI-0172-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0172#work-item.json#requirement/WI-0172_REQ_003
+        purpose: Apart from these changes, the hooks behave as before and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0172-20000000_OBJ-001
+        statement: The push strategy section of .docs/release-methodology.md and the SKILL.md pre-push bullet state the push strategy and what enforces each part of it.
+        inputRefs:
+          - WI-0172-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0172-10000000#test-case/WI-0172-10000000_TC-PUSH-STRATEGY-DOCUMENTED
+      - id: WI-0172-20000000_OBJ-002
+        statement: Pre-push on main or master refuses primary-branch and SemVer-tag pushes to any remote but the release remote, `origin` by default or the one `sdlc.releaseRemote` names, keeps the release checks for the release remote, and skips the rule when sdlc.releasePolicy is false.
+        inputRefs:
+          - WI-0172-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT
+          - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED
+          - WI-0172-10000000#test-case/WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT
+      - id: WI-0172-20000000_OBJ-003
+        statement: Only the owned paths change, the existing hook test assertions are unchanged, and the gates pass.
+        inputRefs:
+          - WI-0172-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0172-10000000#test-case/WI-0172-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - scripts/git_hooks.mjs
+      - tests/git-hooks.test.ts
+      - SKILL.md
+      - .docs/release-methodology.md
+    nonGoals:
+      - Do not push, tag, or contact a remote, and add no remote access to the hook.
+      - Do not change how pre-push finds completed work items or their impact, calculates the required version, requires the release tag at the tip, or treats tag updates; do not define the tag form, version rule or release gates, which belong to WI-0159 and the work items it files.
+      - Do not change pre-push from a checkout of another branch, pre-commit, post-merge, the installer, the wrappers, DISPATCHING_GIT_HOOKS, the CLI, schemas, package.json, the agent definitions, the agent guard, or the orchestrator scripts.
+      - Do not read or write the repository's own .docs data, the user's HOME or Git configuration, a real remote, or the network in tests.
+    steps:
+      - "Precondition: WI-0159 must be complete on master. It creates .docs/release-methodology.md, which this task extends, and adds a reference to .docs/ in SKILL.md; it also files the work items that carry out the tagging strategy. Read the document and those work items first. If the document already states a push strategy, or a filed work item already changes the pre-push release checks, follow master and record the difference. Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0118 also owns scripts/git_hooks.mjs, tests/git-hooks.test.ts and SKILL.md and makes passing hooks silent; whichever lands second keeps both changes. Many open work items own SKILL.md or tests/git-hooks.test.ts."
+      - "In prePush of scripts/git_hooks.mjs, on main or master, right after the sdlc.releasePolicy opt-out: read `sdlc.releaseRemote` from the local Git configuration only, as releasePolicyDisabled reads sdlc.releasePolicy, and use `origin` when it is not set. When the remote name the hook received (its first argument) differs from the release remote and any pre-push update's remote ref is `refs/heads/main`, `refs/heads/master`, or a SemVer tag (`refs/tags/<X.Y.Z>`), print one line naming the remote pushed to, the release remote and `sdlc.releaseRemote`, and return 1. Otherwise continue to the existing checks unchanged. Leave the non-primary branch handling, the opt-out line, and every existing message as they are."
+      - "Add a push strategy section to .docs/release-methodology.md that states each point of WI-0172_REQ_001_AC_001 and, for each, whether pre-push, the agent guard (which refuses every `git push` by an agent), or neither enforces it. Refer to the pre-push release checks in SKILL.md section 7 for the version and tag rules instead of restating them. State in the section that the release remote is matched by remote name, so a primary-branch or SemVer-tag push to a URL instead of a named remote is refused. Extend the pre-push bullet of SKILL.md section 7 as WI-0172_REQ_001_AC_002 states, beside the existing sdlc.releasePolicy text."
+      - "Add one test per executable case, WI-0172-10000000_TC-RELEASE-REMOTE-DEFAULT, WI-0172-10000000_TC-RELEASE-REMOTE-CONFIGURED and WI-0172-10000000_TC-RELEASE-REMOTE-OPT-OUT, to tests/git-hooks.test.ts, in or next to the `pre-push release check in consumer repositories` describe block, built on the WI-0146 helpers (createPrePushRepository, commitFiles, mainUpdate, releaseState, outputLines, expectNoStackTrace); runPrePush may gain an optional remote-name argument whose default stays `origin`. The new tests run the handler with `GIT_CONFIG_GLOBAL` naming an empty file and `GIT_CONFIG_NOSYSTEM=1` (runDispatcher may gain an optional environment argument; existing callers keep the current environment). Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
+      - Record fail-before evidence that the refusal checks of TC-RELEASE-REMOTE-DEFAULT (the release, tag-only and main-only pushes to `backup`) and TC-RELEASE-REMOTE-CONFIGURED fail against the current hook and pass after the change.
+      - Run the gates after the final edit and record verification.tests entries for WI-0172-10000000_TC-PUSH-STRATEGY-DOCUMENTED (inspection) and WI-0172-10000000_TC-SCOPE-AND-GATES.
+  result: null
