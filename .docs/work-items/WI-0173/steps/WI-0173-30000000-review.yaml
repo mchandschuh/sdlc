@@ -1,0 +1,109 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0173
+taskUid: WI-0173-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0173-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review holding the work items a blocking inbox question blocks
+objective: Independently review the WI-0173 implementation against its requirements, non-goals, test strategy, and the WI-0123 design it reads, before merge.
+references:
+  required:
+    - .docs/work-items/WI-0173/work-item.json
+    - .docs/work-items/WI-0173/steps/WI-0173-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0173/steps/WI-0173-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .docs/work-items/WI-0123/work-item.json
+    - .claude/scripts/sdlc-dispatch-watch.mjs
+    - .claude/agents/sdlc-claude-entry.md
+dependsOn:
+  - WI-0173-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0173/steps/WI-0173-30000000-review.yaml
+  commitSubject: "WI-0173: review(orchestrator): inspect the inbox blocker hold"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0173
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review how the classification reads the inbox and holds blocked work items, that it follows the WI-0123 design without defining inbox fields of its own, the tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0173-20000000
+      result:
+        ref: WI-0173-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The classification reads open questions where and as .docs/human-questions-design.md defines them, and lists every work item an open blocking question blocks as `blocked` with a reason naming the question and no `start` entry, whatever start-order stage it would otherwise have.
+        purpose: Verify WI-0173_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0173-20000000#result/implementation
+      - id: CRIT-002
+        statement: Non-blocking and no-longer-open questions hold nothing, and a blocking question holds no work item it does not block, including the work item it came from when that differs.
+        purpose: Verify WI-0173_REQ_002 and WI-0173_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0173-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0173/, and no forbidden path; no dispatch stage, report field or schema version is added; no existing test is removed or has an assertion changed; each executable WI-0173 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0173_REQ_004, the non-goals, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0173-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0173-20000000#result/implementation
+        purpose: Inspect the classification and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0173/steps/WI-0173-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

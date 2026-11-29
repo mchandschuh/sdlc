@@ -1,0 +1,138 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0173",
+  "status": "planned",
+  "title": "Ensure dispatch understands human inbox blockers",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Make the dispatch classification (`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, the only classification the dispatcher uses) take the open questions of the human-questions inbox into account. An open question that is blocking holds exactly the work items it blocks: each is listed with stage `blocked` and a reason naming the question, and no agent is started for it. A non-blocking question, an answered question, and a work item no blocking question names are classified as they are without the question. The inbox does not exist yet: WI-0123 designs it in .docs/human-questions-design.md (layout, entry content, and how dispatching treats an open question) and proposes the work items that build it. This work item therefore depends on WI-0123 and reads whether a question is open, whether it blocks, and which work items it blocks exactly as that design defines them; it defines no inbox format, field or command of its own.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0173-inbox-blocker-dispatch",
+      "created": false,
+      "rationale": "Isolates the classification change of the dispatch preview script and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWI-0123 adds a human inbox system where questions (blocking or non-blocking) can be asked of the\nhuman. The dispatcher needs to understand when a question is blocker vs non-blocking, who it\nblocks, and ensure that dispatching takes this into account.",
+    "sha256": "6243b092242973d4b69ee220384c3f226f47c19537489423695a42c462c5d6d3"
+  },
+  "scope": [
+    {
+      "name": "classification-holds-blocked-work-items",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, read the open questions of the human-questions inbox from where .docs/human-questions-design.md (WI-0123) keeps them, and list every work item an open blocking question blocks with stage `blocked` and a reason naming the question, whatever start-order stage it would otherwise have; such an item gets no `start` entry. A reader of the inbox may be added to .claude/scripts/sdlc-orchestrator-lib.mjs when the design keeps questions in the orchestrator state beside the item state.",
+      "reason": "Request: \"The dispatcher needs to understand when a question is blocker vs non-blocking, who it blocks, and ensure that dispatching takes this into account.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, which classifies temporary fixture repositories with `classifyRepository`, with the cases of the WI-0173 test strategy, writing inbox entries into the fixture repository as the design defines them.",
+      "reason": "The classification is tested in that file today (WI-0086, WI-0073, WI-0147)."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "inbox-is-wi-0123",
+      "description": "Do not create, define or change the inbox itself: its layout, the content of an entry, the commands that list, show or answer questions, how agents or the dispatcher put a question into it, or the design document. Those belong to WI-0123 and the work items its design proposes. Create no entry under .docs/human-questions/ in the repository.",
+      "reason": "The request says WI-0123 adds the inbox; this request is about how dispatching treats its questions.",
+      "forbiddenFileWrites": [
+        ".docs/human-questions-design.md",
+        ".docs/human-questions/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dispatcher-definition-and-asking",
+      "description": "Do not change how the dispatcher asks the user (the \"Ask the user\" section of .claude/agents/sdlc-claude-entry.md) or the dispatcher definition at all: the dispatcher acts only on the classification, and an item listed `blocked` is neither started nor asked about today.",
+      "reason": "How questions are asked is WI-0123 (design) and WI-0161 (written: dispatch not blocked while the dispatcher waits for an answer); the request asks only that dispatching take blocking questions into account.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-claude-entry.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-schema-hook-guard-or-configuration-change",
+      "description": "Do not change any schema, Git hook, the agent guard, or the orchestrator configuration, and add no new dispatch stage or report field.",
+      "reason": "The existing `blocked` stage with a reason already means \"not started; waits on what the reason names\", so the request needs none of these.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0173_REQ_001",
+        "name": "blocking-question-holds-the-work-items-it-blocks",
+        "description": "While the inbox holds an open question that .docs/human-questions-design.md defines as blocking, the dispatch classification must hold every work item the question blocks: it is listed with stage `blocked` and a reason naming the question, no agent is started for it, and once the question is answered it is classified as it is without the question.",
+        "reason": "Request: \"The dispatcher needs to understand when a question is blocker vs non-blocking, who it blocks, and ensure that dispatching takes this into account.\" The parts \"when a question is blocker\" and \"ensure that dispatching takes this into account\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0173_REQ_001_AC_001",
+            "description": "`classifyRepository` lists a work item that an open blocking question blocks, and that would otherwise be in a stage of the start order (in the test: a planned work item in `implement` and a request-only work item in `plan`), with stage `blocked` and a reason that names the question, and its `start` list has no entry for that work item."
+          },
+          {
+            "id": "WI-0173_REQ_001_AC_002",
+            "description": "When the only change is that the question becomes answered (no longer open, as the design defines it), the work item it blocked has the stage and reason it has without the question, and it is in `start` when it is there without the question."
+          }
+        ]
+      },
+      {
+        "id": "WI-0173_REQ_002",
+        "name": "non-blocking-question-holds-nothing",
+        "description": "An open question that the design defines as non-blocking must not change how any work item is classified or started.",
+        "reason": "Request: \"The dispatcher needs to understand when a question is blocker vs non-blocking, who it blocks, and ensure that dispatching takes this into account.\" The part \"when a question is blocker vs non-blocking\"; the first sentence names questions \"(blocking or non-blocking)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0173_REQ_002_AC_001",
+            "description": "When the only change to an open blocking question is that it becomes non-blocking, the work item it named has the stage and reason it has without the question, and it is in `start` when it is there without the question."
+          }
+        ]
+      },
+      {
+        "id": "WI-0173_REQ_003",
+        "name": "only-the-blocked-work-items-are-held",
+        "description": "A blocking question must hold only the work items it blocks; every other work item, including the work item the question came from when that is not one it blocks, is classified as it is without the question.",
+        "reason": "Request: \"The dispatcher needs to understand when a question is blocker vs non-blocking, who it blocks, and ensure that dispatching takes this into account.\" The part \"who it blocks\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0173_REQ_003_AC_001",
+            "description": "With an open blocking question, every work item it does not block has the stage and reason it has without the question, and one that is in `start` without the question is in `start` with it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0173_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: without open questions the classification is the same as today, the other dispatch rules and the existing tests stay as they are, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged. Nothing writes inbox entries until the work items of the WI-0123 design land, so this work item must not change dispatching in a repository without them.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0173_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0173/; no existing test of tests/claude-entry-dispatch.test.ts is removed or has an assertion changed, so the classifications they pin for fixtures without an inbox stay the same; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0173 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [
+    "WI-0123"
+  ],
+  "stepsPath": ".docs/work-items/WI-0173/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator dispatch script and its tests change; no sdlc command, schema, Git hook, or published output contract changes, and the existing `blocked` stage is reused.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
