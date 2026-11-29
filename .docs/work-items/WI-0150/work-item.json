@@ -1,0 +1,201 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0150",
+  "status": "planned",
+  "title": "Add required --authored-by and --from-repository to work-item-request.md",
+  "type": "feature",
+  "objective": "Record where a request came from. `sdlc work-item new` requires two new options, `--authored-by <author>` and `--from-repository <repository>`, each a non-empty single-line value, and writes them into the front matter of the work-item-request.md it commits as `authoredBy` and `fromRepository`, next to `title` and `priority`. The request-document rule (src/core/work-item-request.ts and the work-item-request/v1 schema) accepts the two keys, which stay optional there so that every existing request stays valid. work-item/v4 gains the same two optional properties, and the planner copies them from the request's front matter into the work-item.json it writes. SKILL.md and the agent definitions that file requests with `work-item new` pass the two options.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0150-request-origin",
+      "created": false,
+      "rationale": "Isolates the new `work-item new` options, the request-document rule, the two schema changes, the planner and filing instructions, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nNow that other repositories can file bugs/findings/feature requests with sdlc,\nwe need a mechanism to track where requests came from. Add these required parameters\nto the work-item new and persist them into the work-item.json.\n\n",
+    "sha256": "cbaea35218aa89aa26df5560eb6554d95115ede33a00cc99bfb3bf04655b052b"
+  },
+  "priority": "medium",
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "work-item-new-origin-options",
+      "description": "`sdlc work-item new` (src/cli/commands/work-item/new.command.ts, src/core/work-item-new.ts) demands `--authored-by <author>` and `--from-repository <repository>`. Each value is trimmed, as `--title` is, and must be a non-empty single line; there is no default, and the value is not checked against any registry or identifier format. A missing, empty, multi-line, or repeated option exits 1 with one stderr line before anything is written. The usage line names both options as required. The commit subject, the plain output, and the cli-work-item-new/v1 JSON report are unchanged. The two options are not global, so the nested `work-item new edit` neither demands nor accepts them.",
+      "reason": "The request: \"Add these required parameters to the work-item new and persist them into the work-item.json.\" The title names the two options."
+    },
+    {
+      "name": "request-origin-front-matter",
+      "description": "`work-item new` writes the two values into the request's front matter as `authoredBy` and `fromRepository`, one line each, after `title` and `priority`. The request-document rule in src/core/work-item-request.ts, used by `work-item list`, `work-item summary`, `work-item next`, the dispatch classification, and `work-item new edit`, accepts each key when it holds a non-empty single-line string and keeps rejecting every other extra key; `title` and `priority` stay the only required keys, so two-key front matter and `# Title` documents stay valid. schemas/work-item-request/v1/work-item-request.schema.json gains the two optional properties in place, as WI-0072 added `priority` to work-item/v3 in place.",
+      "reason": "The request title: \"Add required --authored-by and --from-repository to work-item-request.md\", and \"we need a mechanism to track where requests came from\". Existing requests are not migrated and carry neither key, so only the command can require them."
+    },
+    {
+      "name": "work-item-origin-properties",
+      "description": "schemas/work-item/v4/work-item.schema.json gains optional `authoredBy` and `fromRepository` properties in place, non-empty single-line strings described as copied from the request's front matter. .claude/agents/sdlc-planner.md tells the planner to copy both values from the request's front matter into work-item.json, and to omit them when the request states none.",
+      "reason": "The request: \"persist them into the work-item.json\". Planning is the step that writes work-item.json from the request, as it copies `priority` (WI-0072). Existing v4 records have neither value, so the properties are optional."
+    },
+    {
+      "name": "documented-invocations",
+      "description": "SKILL.md section 3.1 shows both options as required in the `work-item new` usage block and describes the two front-matter keys; the filing commands in .claude/agents/sdlc-implementer.md, sdlc-integrator.md, sdlc-reviewer.md, and sdlc-steward.md pass `--authored-by` with the agent's name and `--from-repository` with the directory name of the repository named in the agent's prompt.",
+      "reason": "Required options make every documented `work-item new --title <title> --request <file>` command fail; the documented callers must pass them for request filing to keep working."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-migration",
+      "description": "Do not rewrite any existing work-item-request.md or work-item.json, and do not add the two keys to WI-0150's own records. Do not add the properties to work-item/v2 or v3.",
+      "reason": "The request adds the values for new requests; v2 and v3 are historical contracts that new records do not use.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/v2/",
+        "schemas/work-item/v3/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-output-or-edit-change",
+      "description": "Do not add the two values to the output of `work-item list`, `work-item summary`, `work-item next`, `work-item dispatch`, or `work-item new`, or to their response schemas, and do not add options for them to `work-item new edit`.",
+      "reason": "The request asks to record and persist the values, not to report or edit them.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-new/",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-summary/",
+        "schemas/sdlc-cli-work-item-next/",
+        "schemas/sdlc-cli-work-item-new-edit/",
+        "src/cli/commands/work-item/new-edit.command.ts",
+        "src/cli/commands/work-item/list.command.ts",
+        "src/cli/commands/work-item/summary.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-hook-or-validation-change",
+      "description": "Do not change the pre-commit hook or `work-item validate`. The hook's request-only check looks only for a `title` key and accepts the new front matter unchanged.",
+      "reason": "The request does not touch the hook or validation; the CLI keeps the full request-document rule.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "src/core/work-item-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-repository-selection",
+      "description": "Do not add the `--repository` option, a repository registry, or validation of `--from-repository` against one, and do not rewrite the agents' filing rules beyond adding the two options.",
+      "reason": "The `--repository` option and the registry are WI-0138; filing sdlc defects in the sdlc repository is WI-0141.",
+      "forbiddenFileWrites": [
+        "src/cli/main.ts",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0150_REQ_001",
+        "name": "work-item-new-origin-options",
+        "description": "`sdlc work-item new` must require `--authored-by` and `--from-repository`, and the repository's documented invocations of it must pass both.",
+        "reason": "The request: \"Add these required parameters to the work-item new and persist them into the work-item.json.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0150_REQ_001_AC_001",
+            "description": "`work-item new` without `--authored-by`, without `--from-repository`, or without both; with either value empty, whitespace-only, or spanning more than one line; or with either option repeated, exits 1 with one stderr line that names the offending option (a repeated option gives `Duplicate --authored-by option.` or `Duplicate --from-repository option.`); master does not move, no work-item directory is created, and `git status --porcelain` is unchanged."
+          },
+          {
+            "id": "WI-0150_REQ_001_AC_002",
+            "description": "`work-item new --help` prints a usage line that contains `--authored-by <author>` and `--from-repository <repository>` outside square brackets."
+          },
+          {
+            "id": "WI-0150_REQ_001_AC_003",
+            "description": "SKILL.md section 3.1 shows both options as required in the `work-item new` usage block, and every `sdlc work-item new --title` command in .claude/agents/sdlc-implementer.md, sdlc-integrator.md, sdlc-reviewer.md, and sdlc-steward.md passes `--authored-by` and `--from-repository`, saying which values to give."
+          }
+        ]
+      },
+      {
+        "id": "WI-0150_REQ_002",
+        "name": "request-origin-front-matter",
+        "description": "`work-item new` must record both values in the front matter of the work-item-request.md it commits, and the request-document rule and its schema must accept them, while requests without them stay valid.",
+        "reason": "The request title: \"Add required --authored-by and --from-repository to work-item-request.md\", and \"we need a mechanism to track where requests came from\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0150_REQ_002_AC_001",
+            "description": "With both options, the committed front matter parses to exactly `{ title, priority, authoredBy, fromRepository }`, where `authoredBy` and `fromRepository` equal the trimmed option values, also when a value contains `: ` and ` #`; the block has one line per key; it validates against work-item-request/v1; the body below it is the `--request` content byte for byte; the commit subject and the JSON report are as before; and `work-item list --json` lists the work item as `written` with its title and no finding."
+          },
+          {
+            "id": "WI-0150_REQ_002_AC_002",
+            "description": "`work-item list` and `work-item summary` read a front-matter document with the four keys, one with only `title` and `priority`, and a `# Title` document as before; a front matter whose `authoredBy` or `fromRepository` is empty or not a string is reported as `Invalid work-item request document: <path>` by both commands, exiting 1."
+          },
+          {
+            "id": "WI-0150_REQ_002_AC_003",
+            "description": "schemas/work-item-request/v1/work-item-request.schema.json stays closed, still requires exactly `title` and `priority`, defines `authoredBy` and `fromRepository` as non-empty single-line strings, has an example with both keys, and rejects either key empty or not a string."
+          }
+        ]
+      },
+      {
+        "id": "WI-0150_REQ_003",
+        "name": "work-item-origin-properties",
+        "description": "work-item/v4 must allow optional `authoredBy` and `fromRepository`, and the planner definition must copy them from the request into the work-item.json it writes.",
+        "reason": "The request: \"persist them into the work-item.json\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0150_REQ_003_AC_001",
+            "description": "`work-item validate` reports no schema finding for a work-item/v4 record with both properties set to non-empty strings or without them, and reports the record invalid with a schema finding at `/authoredBy` or `/fromRepository`, not an additional-property finding, when that property is empty or a number; the v4 properties use the same value rule as the work-item-request/v1 keys."
+          },
+          {
+            "id": "WI-0150_REQ_003_AC_002",
+            "description": ".claude/agents/sdlc-planner.md tells the planner to write `authoredBy` and `fromRepository` in work-item.json from the request's front matter, and to omit them when the request states none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0150_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, request intake, editing, listing, summaries, validation, and existing records must behave as before, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0150_REQ_004_AC_001",
+            "description": "`work-item new edit` with `--title`, and with `--request`, on a request written by `work-item new` with both options succeeds without either option and keeps `authoredBy` and `fromRepository` with their values in the edited front matter."
+          },
+          {
+            "id": "WI-0150_REQ_004_AC_002",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0150/, and none of the non-goals' forbiddenFileWrites; no existing test is removed, and existing assertions change only to pass the two options to `work-item new` and to expect the two keys, the new usage line, and the new missing-option message; and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of the two changed schemas, and `node ./bin/cli.js work-item validate --work-item WI-0150 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0150/steps/",
+  "versionSuggestion": {
+    "impact": "major",
+    "rationale": "Makes two new options required on `sdlc work-item new`, so every existing invocation without them now exits 1; the request-document rule and work-item/v4 gain optional fields that keep existing documents and records valid.",
+    "disclaimer": "This is an inferred recommendation; reduce the impact only if the project treats pre-1.0 incompatible command changes as minor changes."
+  }
+}
