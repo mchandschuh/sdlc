@@ -1,0 +1,47 @@
+{
+  "workItemId": "WI-0072",
+  "round": 1,
+  "commit": "ee5cc2442b9ee3cdeddcd0d837aec253303856ea",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0072-10000000_TC-NEW-FRONT-MATTER",
+      "problem": "Every planned title is shorter than 80 characters, but many titles in this repository are longer (WI-0105's is about 90). By default `yaml` folds a long scalar across two lines at its 80-column lineWidth: YAML.stringify({ title: <90-character title>, priority: 'medium' }) yields `title: \"BUG: ... processes'\\n  git-index directories\"`. That output still round-trips through YAML.parse, and the planned hook rule still sees `title:` with a value. However, no test exercises the multi-line front matter that real `work-item new` runs will commit. A line-based reader or a stricter hook check would then fail only on real titles.",
+      "fix": "In TC-NEW-FRONT-MATTER (or in the real-CLI step of TC-HOOK-FRONT-MATTER-ACCEPTED), use a title longer than 80 characters that contains `: ` and `#`, instead of adding a new case. Alternatively, have the implementer write the front matter with lineWidth: 0 so the title stays on one line. Either change stays within the existing cases."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0072_REQ_006_AC_001",
+      "problem": "No case asserts the criterion's last clause, \"the schema describes the property as optional, with `medium` meaning the default\". TC-WORK-ITEM-PRIORITY checks validation behavior only, and TC-GUIDANCE inspects SKILL.md and the planner definition, not the v3 schema. The clause is more precise than the request.",
+      "fix": "Add schemas/work-item/v3/work-item.schema.json `properties.priority.description` to TC-GUIDANCE's target and passCriteria. It should state that the property is optional and that an absent priority means `medium`. No new case is needed."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "WI-0072-10000000_TC-SCOPE-AND-GATES",
+      "problem": "The repository list audit (`node ./bin/cli.js work-item list --json` exits 0 with `findings: []`) reads the live .docs/work-items. Its result therefore depends on the records of other work items on master when the implementer runs it, not only on this change. It is an operational command run, not a test, so it does not break test isolation. Today it passes: 101 items and no findings (.claude/.scratch/WI-0072/strategy-reviewer-list.json).",
+      "fix": "No plan change is needed. If the audit fails, the implementer should record a finding that names the offending record and should not treat it as a WI-0072 regression unless that record is a request document this change no longer reads."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": ["SR-3"],
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The test suite, typecheck, and build were not run in the planning worktree, which has no node_modules or dist. `work-item validate --work-item WI-0072 --json` was run with the main checkout's CLI and `--repository-root` pointing at the planning worktree: valid, no findings, 7 pending references (.claude/.scratch/WI-0072/strategy-reviewer-validate.json).",
+    "Not checked: whether `yargs` reports a bare trailing `--priority` as an empty string, as TC-NEW-INVALID-PRIORITY's empty-value run assumes. The case is still writable with `--priority ''`.",
+    "The real-CLI hook fixture (createRealCliRepository) copies dist/ from the test run's checkout. That dist must be rebuilt after the change for TC-HOOK-FRONT-MATTER-ACCEPTED to exercise the new `work-item new`; this follows the existing WI-0049 practice and was not exercised here."
+  ]
+}
