@@ -4,7 +4,7 @@ taskUid: WI-0065-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0065-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item trace command
 objective: Independently review the WI-0065 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -112,4 +112,120 @@ task:
         ref: .docs/work-items/WI-0065/steps/WI-0065-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 80f7dbb (merge base f195613). The WI-0065 implementation meets all four criteria and every acceptance criterion. src/core/work-item-trace.ts resolves each strategy input of kind acceptanceCriterion, each coverage test case (as `<strategy uid>#test-case/<id>`), and each testImplementations and verification.tests test-case ref through resolveReference. Input, requirement, and coverage ids are matched exactly inside one strategy, and no hop matches reference text. Rows are one per (criterion, test case) pair in work-item.json then strategy order, plus uncovered-criterion rows and null-criterion rows for untraced or undefined test cases. The nine gap codes follow the gap-rules scope: no implementation or marker gap for non-executable cases, and EXECUTION_NOT_PASSED when any matched entry did not pass. Markers come only from the HEAD tree (git grep on HEAD, git cat-file, scanMarkers); an unborn HEAD has none. The command validates the id before reading, prints every gap with remediation, emits closed cli-work-item-trace/v1 JSON, and exits 0 only with no gap and no unresolved reference. The reviewer's full suite run passed: 450 tests, 449 passed, 0 failed, 1 pre-existing skip; all 13 WI-0065 tests passed. typecheck, build, schema-validate on the new schema, work-item validate, and task validate pass. The new trace command on WI-0065 itself exits 0 with 59 rows, 0 gaps, and 0 unresolved references. There is no high finding. Three lesser findings are recorded and none is pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "buildWorkItemTrace collects criteria from work-item.json requirements.items[].acceptanceCriteria in order. For every strategy input of kind acceptanceCriterion it calls resolveReference with no task context. It accepts the input only when the resolution's repositoryPath is this work item's work-item.json and data.id is one of its criterion ids. A non-resolving or non-string ref is added to unresolvedReferences with task uid, JSON location, and ref. Strategy requirements map inputs by exact inputRefs id, and coverage entries map requirements by exact requirementRefs id, all inside the same strategy document. Each coverage testCaseRefs id is resolved as `<strategy uid>#test-case/<id>` and keyed by the resolved strategy path and id; a non-resolving id becomes an undefined test case whose rows carry only TEST_CASE_UNDEFINED. Rows follow criterion order, then defined test cases in strategy and testCases order, then undefined ones. A criterion with no pair gets one ACCEPTANCE_CRITERION_UNCOVERED row, and every test case paired with no criterion gets a null-criterion row (TEST_CASE_UNTRACED for defined cases). A Set per criterion prevents duplicate pairs. TC-CLEAN-MATRIX, TC-STRICT-AC-RESOLUTION (other work item's criterion, missing id, truncated id, requirement-kind input), TC-UNPAIRED-ROWS, and TC-NO-STRATEGY (empty and missing steps directory) assert exact row lists and gap codes, and all pass. The implementer's suffix-matching mutant fails TC-STRICT-AC-RESOLUTION. Removing the repositoryPath check is not detected; see FIND-002."
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0065-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "testImplementations testCaseRef and verification.tests testCaseRefs are resolved with the implementation task as TaskContext, so both the qualified and the task-local `#test-case/<id>` forms work (TC-CLEAN-MATRIX TC-C, TC-TEST-IMPLEMENTATION-MATCHING TC-ONE). A ref that does not resolve to a defined test case of this work item goes to unresolvedReferences. A null result contributes nothing. committedMarkers returns no markers when `git rev-parse --verify --quiet HEAD^{commit}` fails. Otherwise it lists files with `git grep -z -l -I -F -e SDLC-TEST-CASE: HEAD`, reads each blob with `git cat-file blob HEAD:<path>`, and parses it with the unmodified scanMarkers, which exempts Markdown fences and rejects malformed lines. It never reads the working tree or index for markers. TC-COMMITTED-MARKERS covers the worktree-only, staged-only, worktree-deleted, fenced, malformed, prefix-id, same-file, and two-file cases, and the traceMarker text. TC-UNBORN-HEAD covers an unborn HEAD. The executable-only rule is the single `if (testCase.executionMode === 'executable')` guard around the TEST_IMPLEMENTATION_* and MARKER_* gaps. TC-NON-EXECUTABLE-CASES checks all four non-executable modes, a marked operational case with two markers, and a recommended executable case. Execution gaps: none matched gives EXECUTION_MISSING; any matched status other than `passed` gives EXECUTION_NOT_PASSED (a filter over all entries). TC-EXECUTION-RESULTS covers failed, blocked, inconclusive, a passed and a failed entry across two tasks, two passed entries, and one grouped entry. An unresolved reference makes `valid` false, and TC-TEXT-GAP-OUTPUT proves exit 1 with 0 gaps and 1 unresolved reference. The implementer's mutants (markers from the index, prefix matching, no executable exemption, any-passed-hides-failure) were each killed; the scratch logs .claude/.scratch/WI-0065/implementer-mutation-*.txt show the failing runs. Judging only the last execution is not detected; see FIND-002."
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0065-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "formatWorkItemTrace prints `Trace for <id>: <rows> rows, <gaps> gaps, <unresolved> unresolved references`, one `row` line per row, one `gap <CODE> <ac|-> <tc|-> <message> Remediation: <remediation>` line per gap on each of its rows, and one `unresolved` line per unresolved reference. The --json report is checked with validateAgainstSchema against the new schema in TC-NO-STRATEGY, TC-UNBORN-HEAD, and TC-JSON-RESPONSE-SCHEMA. The last also compares text and JSON gaps, counts, and exit codes on three scenarios, and gets a finding for each of seven mutated copies. The reviewer confirmed the schema's `$id` is https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1, all 10 object nodes have additionalProperties false, and the GapCode enum holds exactly the nine codes. `schema-validate --root schemas` on the file prints PASS (TC-SCHEMA-VALIDATE reproduced), and the reviewer's own --json report for WI-0065 validates against it. The command rejects a duplicated, missing, or empty --work-item with the usage line. It rejects a malformed id with `Invalid work-item ID: <value>` before resolveCommandContext runs. resolveCommandContext reports bad roots. The missing, request-only, and record-less work items get the exact one-line messages naming `work-item trace`, and unparseable records get one line with the repository-relative path and the cause. TC-INVOCATION-ERRORS checks all of these in both modes and takes a before-and-after snapshot. The module only runs `git rev-parse`, `git grep`, and `git cat-file`, and only reads files. TC-READ-ONLY snapshots working-tree bytes, ls-files --stage, status, HEAD, and refs around both modes on a clean and a gapped repository. A read-only smoke run on WI-0069, WI-0061, WI-0044, and WI-0013 in the main checkout left `git status` clean."
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only .docs/work-items/WI-0065/ paths (the start commit's work-item.json, the strategy moved to awaiting-review, and the implementation result), SKILL.md, the new schema, the new command, the new module, tests/agent-definitions.test.ts, tests/command-discovery.test.ts, and tests/work-item-trace.test.ts (TC-SCOPE-DIFF reproduced). Every path is inside its task's ownedPaths, and no forbiddenFileWrites path is touched: scripts/, the hook command, src/core/test-case-correlation.ts, src/core/staged-test-case-markers.ts, src/core/reference-resolution.ts, src/core/discovery.ts, src/core/work-item-validation.ts, src/core/collection-list.ts, src/cli/command-runner.ts, existing schemas, .claude/, .cline/, and .env*. The pinned command list gains only `cli/commands/work-item/trace.command.ts` with no marker change. PLANNED_COMMANDS loses only `sdlc work-item trace`. SKILL.md gains the section 2 row and one read-only example. Trace gate: this build registers `work-item trace`, and the reviewer ran it on WI-0065 (exit 0, 59 rows, 0 gaps, 0 unresolved). The reviewer also joined it by hand: each of the 13 executable minimum-required test cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker in HEAD, in tests/work-item-trace.test.ts. Each marker sits directly above an `it` whose title equals the recorded selector and contains the id. No WI-0065 marker is orphaned or duplicated. The schema examples' traceMarker strings are not markers. All 13 tests passed in the reviewer's run. TC-SCHEMA-VALIDATE and TC-SCOPE-DIFF (operational) have verification entries, and the reviewer reproduced both. The tests build every repository with mkdtemp under os.tmpdir(), set HOME to an empty temporary directory, unset SDLC_CONFIG and XDG_CONFIG_HOME, and run Git with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1. They read no .docs data of this repository, use no network, and depend on no ordering. `STATE gates` lists yarn typecheck, yarn build, and yarn test, and all pass. Master has since changed SKILL.md and tests/command-discovery.test.ts; see FIND-001."
+        evidenceRefs:
+          - WI-0065-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0065-30000000_FIND-001"
+          - "#finding/WI-0065-30000000_FIND-003"
+    findings:
+      - id: WI-0065-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser. Since merge base f195613, master changed two files this branch also changes: SKILL.md section 2 (a607360 WI-0044 work-item summary row; 38c8aad and 1ebc995 WI-0061 work-item start row and section 4; c845730 WI-0069 section 6) and tests/command-discovery.test.ts (ba7c3d1 WI-0044 adds cli/commands/work-item/summary.command.ts, which sorts next to the trace entry). The integrator's rebase will touch both files, probably with conflicts next to this branch's added lines. Under the re-review rule the review must be repeated after the rebase. Not pursued as a change here: reviewers do not rebase, and the edits on both sides add rows and list entries that can coexist."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - SKILL.md
+          - tests/command-discovery.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0065-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser. The implementer records two mutants that no test detects (EXEC-001, limitations 2 and 3). The first removes the repositoryPath check on acceptance-criterion inputs. It goes undetected because criterion ids embed their work-item id, so the criterion-id check alone rejects the other work item's criterion. The second judges only the last execution of a test case. It goes undetected because TC-EXECUTION-RESULTS records the failed TC-MIXED entry last, as the strategy specifies. The reviewer read both code paths: the module has the repositoryPath check, and it filters over all matched executions. Not pursued: the code is correct by inspection, both tests meet the strategy's accepted pass criteria, and a reversed-order fixture would guard only against an unlikely regression."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/work-item-trace.test.ts
+          - src/core/work-item-trace.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+      - id: WI-0065-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Lesser. The work-item ID pattern /^[A-Z]{1,10}-[0-9]+$/u is defined a third time, in src/core/work-item-trace.ts and src/cli/commands/work-item/trace.command.ts, next to the copy in src/core/discovery.ts. The missing-work-item wording of work-item validate is also reimplemented in missingWorkItemRecordError. The implementer records why: the validation helper is not exported, and src/core/discovery.ts and src/core/work-item-validation.ts are forbidden writes here. Not pursued: the duplication follows from the work item's shared-modules-untouched non-goal, TC-INVOCATION-ERRORS pins the exact strings, and sharing them belongs in whatever later work item owns those modules."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - src/core/work-item-trace.ts
+          - src/cli/commands/work-item/trace.command.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0065-20000000#result/implementation
+        claim: "`git diff master...80f7dbb` (merge base f195613) contains the start commit's work-item.json change, the strategy status change from defined to awaiting-review, the implementation result, SKILL.md (+2), the new schema (908 lines), the new command (29 lines), the new module (595 lines), tests/agent-definitions.test.ts (-1), tests/command-discovery.test.ts (+1), and tests/work-item-trace.test.ts (824 lines), and nothing else. `git diff --check` is clean. The reviewer read the module, the command, and all 13 tests and their builders in full. `git log f195613..master` lists a607360, 38c8aad, 1ebc995, and c845730 for SKILL.md and ba7c3d1 for tests/command-discovery.test.ts."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0065-20000000#result/implementation
+        claim: "Reviewer runs at 80f7dbb, at a one-minute load average of about 10 to 18. yarn typecheck exited 0 (.claude/.scratch/WI-0065/reviewer-typecheck.txt) and yarn build exited 0 (reviewer-build.txt). `npx vitest run --reporter=json` exited 0: 66 suites, 450 tests, 449 passed, 0 failed, 1 skipped (reviewer-suite-run-1.json). The skip is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, the environment-gated it.runIf in the unchanged tests/live-work-items-guard.test.ts. All 13 WI-0065 tests, both command-discovery tests, and all agent-definitions tests passed. `schema-validate --root schemas schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json` printed PASS and exited 0. work-item validate --work-item WI-0065 --json exited 0 (valid, 4 objects, 0 invalid, 0 unresolved, 0 pending; reviewer-validate.json). task validate passed for all three tasks, and task linearize exited 0. `node ./bin/cli.js work-item trace --work-item WI-0065` exited 0 with 59 rows, 0 gaps, and 0 unresolved references (reviewer-trace.txt), and its --json report validated against the new schema (reviewer-trace.json). `STATE gates` prints yarn typecheck, yarn build, and yarn test, and all three pass. This build does not register `work-item merge-check`."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0065-20000000#result/implementation
+        claim: "The implementer's fail-without-change proof is in the worktree scratch logs. Against a stub buildWorkItemTrace, all 13 tests fail (.claude/.scratch/WI-0065/implementer-stub-run.txt). Each targeted mutant fails its named test: markers from the index (implementer-mutation-markers-from-index.txt), prefix marker matching, no executable exemption, criterion by suffix, and any-passed-hides-failure. The last-execution-only mutant passes all 13 tests, as the implementer recorded (implementer-mutation-last-execution-only.txt). The reviewer checked further mutants by reasoning, without running them. A per-test-case gap count would fail TC-UNPAIRED-ROWS (gapCount 4, not 5). Ignoring unresolved references in `valid` would fail TC-TEXT-GAP-OUTPUT, which expects exit 1 with 0 gaps. Not passing the implementation task context would fail TC-CLEAN-MATRIX on the task-local TC-C entry. Reading markers from the working tree would fail TC-COMMITTED-MARKERS on TC-WORKTREE and TC-DELETED."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: WI-0065-20000000#result/implementation
+        claim: "The reviewer smoke-ran the built command read-only against the main checkout (--repository-root /home/michael/src/github/sdlc). WI-0069 gave 5 rows and 0 gaps, exit 0. WI-0061 gave 47 rows and 0 gaps, exit 0. WI-0044 gave 122 rows and 6 EXECUTION_NOT_PASSED gaps, exit 1; its implementation result records a failed EXEC-005 for TC-QUALITY-GATES, so the gaps are genuine. WI-0013 gave 13 rows and 17 gaps, exit 1: uncovered criteria, untraced cases, and duplicate markers and entries in that older record. `git status --short` of the main checkout was empty afterwards (.claude/.scratch/WI-0065/reviewer-smoke-*.txt)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - The reviewer did not run new mutants; the extra mutants in EVID-003 were judged by reasoning, and the implementer's mutant runs were accepted from their scratch logs after reading them.
+      - The review covers tip 80f7dbb before the integrator's rebase; master has since changed SKILL.md and tests/command-discovery.test.ts (FIND-001), so a re-review follows the rebase.
+      - The full-directory schema-validate run over schemas/ was not a gate; it fails on master before this work item (WI-0071, WI-0075). Only the new schema file was checked.
+      - Smoke runs on real work items are a sample, not proof that every historical record shape traces correctly.
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+    nonClaims:
+      - This review is not an approval for hook wiring, deployment, remote publication, or production readiness.
+      - This review does not evaluate unmarked-test detection or path, selector, and title checks, which are later work items.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0065-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T01:13:00Z
+      finishedAt: 2026-11-29T01:30:00Z
