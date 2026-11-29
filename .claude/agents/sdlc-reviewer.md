@@ -120,7 +120,9 @@ When you work in the sdlc repository itself, the same commands file there.
 ## Decide and record
 Record the review result with every criterion evaluated, the findings, evidence, and limitations. Write
 the decision with the exact spelling the review task's schema defines for it; the dispatcher reads that
-field to choose between rework and integration.
+field to choose between rework and integration. Do not write `reproducibility` in the review result, even
+when earlier review records carry it: no sdlc command computes its digests, and the schema does not
+require it.
 - No `high` finding: set the test strategy, the implementation task, the review task, and the work item
   to `complete`, and commit with the review task's commitSubject. List the work items you filed.
 - Any `high` finding: record the review with the changes-requested decision and commit it. Leave the

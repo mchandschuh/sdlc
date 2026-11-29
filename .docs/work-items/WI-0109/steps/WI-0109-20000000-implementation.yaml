@@ -4,7 +4,7 @@ taskUid: WI-0109-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Stop requiring and writing review reproducibility digests
 objective: Make `reproducibility` optional in the task-review/v1 review result and its lifecycle metadata, remove it from the schema's review-result examples and describe it as omitted by new results, tell the reviewer not to write it, and add the WI-0109 tests.
 references:
@@ -70,7 +70,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -150,4 +150,114 @@ task:
     - 'Add one test per executable test case of WI-0109-10000000: TC-RESULT-WITHOUT-REPRODUCIBILITY, TC-ZERO-DIGEST-RECORD-VALID, TC-OTHER-FIELD-STILL-REQUIRED, TC-REQUIRED-LISTS and TC-SCHEMA-OMITS-REPRODUCIBILITY in the new tests/task-review-schema.test.ts, building FIX-REVIEW-REPO from a new stored fixture tests/fixtures/work-items/WI-0082/ (a copy of the completed .docs/work-items/WI-0082/work-item.json and steps/*.yaml as they are on master; leave out its strategy-review/ and request files if the copy validates without them) with copyStoredWorkItemFixture, and a commit on master in the temporary repository so the branch policy finds the merge target; TC-REVIEWER-OMITS-REPRODUCIBILITY in the `sdlc agent definitions` block of tests/agent-definitions.test.ts. Precede each with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0109-10000000_TC-* id, and put that id in the test title.'
     - Run TC-RESULT-WITHOUT-REPRODUCIBILITY, TC-SCHEMA-OMITS-REPRODUCIBILITY and TC-REVIEWER-OMITS-REPRODUCIBILITY against the unchanged schema and definition and record that they fail (fail-without-change evidence); then run them after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (the branch diff, yarn typecheck, yarn build, yarn test, the schema gate, and work-item validate for WI-0109).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The task-review/v1 review result no longer requires `reproducibility`: it left /$defs/ReviewResult/required and the requiredResultPaths of awaiting-decision, reviewed and complete, and the three review-result examples no longer show it. The property, /$defs/Reproducibility, and every allowedResultPaths and forbiddenResultPaths entry stay, so existing records with all-zero digests remain valid. The descriptions of the property, of /$defs/Reproducibility and of the schema root say it is optional and omitted by new results. The reviewer definition tells the reviewer not to write it. New tests/task-review-schema.test.ts (five marked tests over a stored WI-0082 fixture and the schema) and one marked test in tests/agent-definitions.test.ts prove it. No schema version, no command, and no other schema changed."
+      changes:
+        - id: WI-0109-20000000_CHANGE-001
+          type: schema
+          summary: "Removed `reproducibility` from /$defs/ReviewResult/required (now status, decision, summary, actor, criteriaEvaluations, findings, evidence, limitations, nonClaims, executionReceipt) and `/result/reproducibility` from the requiredResultPaths of the awaiting-decision, reviewed and complete statuses of x-sdlc-task-lifecycle. Every allowedResultPaths list (all statuses except planned) and the forbiddenResultPaths of planned still name `/result/reproducibility`; the `reproducibility` property, /$defs/Reproducibility with its four required digest fields, and their examples are unchanged. The edit removed only those lines (.claude/.scratch/WI-0109/implementer-edit-schema.mjs). Removing a `required` entry keeps every document v1 accepted valid, so no new version."
+          objectiveRefs:
+            - WI-0109-20000000_OBJ-001
+            - WI-0109-20000000_OBJ-003
+            - WI-0109-20000000_OBJ-004
+          paths:
+            - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+        - id: WI-0109-20000000_CHANGE-002
+          type: schema
+          summary: "Removed the `reproducibility` object from the three review-result examples (/examples/0/result, /properties/result/examples/0, /$defs/ReviewResult/examples/0). Rewrote the description of /$defs/ReviewResult/properties/reproducibility (optional and omitted by new review results; no sdlc command computes the digests; kept so records written before WI-0109 stay valid), of /$defs/Reproducibility (optional digests that no sdlc command computes or verifies; new review results omit the object; kept for records written before WI-0109, many with all-zero placeholders), and the root description, which no longer lists reproducibility data among what every result records (.claude/.scratch/WI-0109/implementer-edit-descriptions.mjs). The root `$comment`, which describes host checks of policy and prompt digests, is unchanged (see limitations)."
+          objectiveRefs:
+            - WI-0109-20000000_OBJ-002
+          paths:
+            - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+        - id: WI-0109-20000000_CHANGE-003
+          type: documentation
+          summary: "In the \"Decide and record\" section of .claude/agents/sdlc-reviewer.md, added after the decision-spelling sentence: \"Do not write `reproducibility` in the review result, even when earlier review records carry it: no sdlc command computes its digests, and the schema does not require it.\""
+          objectiveRefs:
+            - WI-0109-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-reviewer.md
+        - id: WI-0109-20000000_CHANGE-004
+          type: test-code
+          summary: "Added the stored fixture tests/fixtures/work-items/WI-0082/ (work-item.json and the three steps/*.yaml records, copied byte for byte from master at 16b7d2d; strategy-review/ and the request file are left out because the copy validates without them, as a probe showed before the tests were written). Its review record is complete and carries the four all-zero digests. Added tests/task-review-schema.test.ts: FIX-REVIEW-REPO is a temporary Git repository with one commit on master holding that fixture (copyStoredWorkItemFixture); each validation case rewrites the review task's status and result and runs validateWorkItem with the package schemas, the function `sdlc work-item validate` calls. Five marked tests: TC-RESULT-WITHOUT-REPRODUCIBILITY (one test looping over awaiting-decision, reviewed, complete), TC-ZERO-DIGEST-RECORD-VALID (asserts the fixture holds the four zero digests, then validates), TC-OTHER-FIELD-STILL-REQUIRED, TC-REQUIRED-LISTS and TC-SCHEMA-OMITS-REPRODUCIBILITY (both read the schema file). Added TC-REVIEWER-OMITS-REPRODUCIBILITY to the `sdlc agent definitions` block of tests/agent-definitions.test.ts: within the Decide and record section, a sentence naming `reproducibility` must contain `do not` or `never` followed by write, record or add, then `reproducibility`. No test reads the repository's .docs data, HOME, or the network."
+          objectiveRefs:
+            - WI-0109-20000000_OBJ-001
+            - WI-0109-20000000_OBJ-002
+            - WI-0109-20000000_OBJ-003
+            - WI-0109-20000000_OBJ-004
+          paths:
+            - tests/task-review-schema.test.ts
+            - tests/agent-definitions.test.ts
+            - tests/fixtures/work-items/WI-0082/work-item.json
+            - tests/fixtures/work-items/WI-0082/steps/WI-0082-10000000-test-strategy.yaml
+            - tests/fixtures/work-items/WI-0082/steps/WI-0082-20000000-implementation.yaml
+            - tests/fixtures/work-items/WI-0082/steps/WI-0082-30000000-review.yaml
+        - id: WI-0109-20000000_CHANGE-005
+          type: documentation
+          summary: "Lifecycle: implementation task planned -> implemented with this result (processingStatus processing_completed); test strategy task.status defined -> awaiting-review. The work item was already active from the start commit 16b7d2d. No test case was added, removed, renamed or weakened."
+          objectiveRefs:
+            - WI-0109-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0109/steps/WI-0109-20000000-implementation.yaml
+            - .docs/work-items/WI-0109/steps/WI-0109-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0109-10000000#test-case/WI-0109-10000000_TC-RESULT-WITHOUT-REPRODUCIBILITY
+          path: tests/task-review-schema.test.ts
+          selector: WI-0109-10000000_TC-RESULT-WITHOUT-REPRODUCIBILITY accepts a review result without reproducibility in awaiting-decision, reviewed and complete
+          traceMarker: "SDLC-TEST-CASE: WI-0109-10000000_TC-RESULT-WITHOUT-REPRODUCIBILITY"
+        - testCaseRef: WI-0109-10000000#test-case/WI-0109-10000000_TC-ZERO-DIGEST-RECORD-VALID
+          path: tests/task-review-schema.test.ts
+          selector: WI-0109-10000000_TC-ZERO-DIGEST-RECORD-VALID keeps a complete review result with the four all-zero digests valid
+          traceMarker: "SDLC-TEST-CASE: WI-0109-10000000_TC-ZERO-DIGEST-RECORD-VALID"
+        - testCaseRef: WI-0109-10000000#test-case/WI-0109-10000000_TC-OTHER-FIELD-STILL-REQUIRED
+          path: tests/task-review-schema.test.ts
+          selector: WI-0109-10000000_TC-OTHER-FIELD-STILL-REQUIRED still rejects a complete review result without executionReceipt
+          traceMarker: "SDLC-TEST-CASE: WI-0109-10000000_TC-OTHER-FIELD-STILL-REQUIRED"
+        - testCaseRef: WI-0109-10000000#test-case/WI-0109-10000000_TC-REQUIRED-LISTS
+          path: tests/task-review-schema.test.ts
+          selector: WI-0109-10000000_TC-REQUIRED-LISTS removes only reproducibility from the review result required lists
+          traceMarker: "SDLC-TEST-CASE: WI-0109-10000000_TC-REQUIRED-LISTS"
+        - testCaseRef: WI-0109-10000000#test-case/WI-0109-10000000_TC-SCHEMA-OMITS-REPRODUCIBILITY
+          path: tests/task-review-schema.test.ts
+          selector: WI-0109-10000000_TC-SCHEMA-OMITS-REPRODUCIBILITY shows review-result examples without reproducibility and describes it as omitted by new results
+          traceMarker: "SDLC-TEST-CASE: WI-0109-10000000_TC-SCHEMA-OMITS-REPRODUCIBILITY"
+        - testCaseRef: WI-0109-10000000#test-case/WI-0109-10000000_TC-REVIEWER-OMITS-REPRODUCIBILITY
+          path: tests/agent-definitions.test.ts
+          selector: WI-0109-10000000_TC-REVIEWER-OMITS-REPRODUCIBILITY tells the reviewer not to write reproducibility in the review result
+          traceMarker: "SDLC-TEST-CASE: WI-0109-10000000_TC-REVIEWER-OMITS-REPRODUCIBILITY"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0109-20000000_OBJ-001
+        - WI-0109-20000000_OBJ-002
+        - WI-0109-20000000_OBJ-003
+        - WI-0109-20000000_OBJ-004
+      tests:
+        - id: WI-0109-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0109-10000000#test-case/WI-0109-10000000_TC-RESULT-WITHOUT-REPRODUCIBILITY
+            - WI-0109-10000000#test-case/WI-0109-10000000_TC-ZERO-DIGEST-RECORD-VALID
+            - WI-0109-10000000#test-case/WI-0109-10000000_TC-OTHER-FIELD-STILL-REQUIRED
+            - WI-0109-10000000#test-case/WI-0109-10000000_TC-REQUIRED-LISTS
+            - WI-0109-10000000#test-case/WI-0109-10000000_TC-SCHEMA-OMITS-REPRODUCIBILITY
+            - WI-0109-10000000#test-case/WI-0109-10000000_TC-REVIEWER-OMITS-REPRODUCIBILITY
+          target: tests/task-review-schema.test.ts and tests/agent-definitions.test.ts
+          command: npx vitest run tests/task-review-schema.test.ts tests/agent-definitions.test.ts -t WI-0109 --reporter=json
+          status: passed
+          result: "With the change, all six WI-0109 tests pass (.claude/.scratch/WI-0109/implementer-after-change.json). Fail-without-change: the six tests were written first and run with the same command against the unchanged schema and reviewer definition (.claude/.scratch/WI-0109/implementer-fail-without-change.json): five failed. TC-RESULT-WITHOUT-REPRODUCIBILITY failed in awaiting-decision with four findings (the JSON Schema `required` 'reproducibility' and \"Lifecycle status awaiting-decision requires /result/reproducibility\"). TC-OTHER-FIELD-STILL-REQUIRED failed on its assertion that no finding names `reproducibility` (the unchanged schema reported it next to executionReceipt). TC-REQUIRED-LISTS failed because /$defs/ReviewResult/required had eleven entries. TC-SCHEMA-OMITS-REPRODUCIBILITY failed because /examples/0/result carried `reproducibility`. TC-REVIEWER-OMITS-REPRODUCIBILITY failed because the Decide and record section had no sentence naming `reproducibility`. TC-ZERO-DIGEST-RECORD-VALID passed either way, as intended: it is the regression guard for existing records, which the unchanged schema also accepts; it would fail if the property or /$defs/Reproducibility were removed or the zero form rejected, and it asserts the fixture really holds the four zero digests so it cannot pass vacuously."
+        - id: WI-0109-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0109-10000000#test-case/WI-0109-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0109 context branch in /home/michael/src/github/sdlc-WI-0109-drop-review-digests after the final edit
+          command: "git diff --name-only master...HEAD with the staged paths (git diff --cached --name-only) before the task commit; yarn typecheck; yarn build; yarn test; HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0109 --json; sdlc hook precommit testCase"
+          status: passed
+          result: "Paths changed against master before the task commit (git diff --name-only master...HEAD was empty, the branch holding only the start commit 16b7d2d, which is on master; the staged paths): .claude/agents/sdlc-reviewer.md, .docs/work-items/WI-0109/steps/WI-0109-10000000-test-strategy.yaml, .docs/work-items/WI-0109/steps/WI-0109-20000000-implementation.yaml, schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, tests/agent-definitions.test.ts, tests/fixtures/work-items/WI-0082/work-item.json, the three tests/fixtures/work-items/WI-0082/steps/*.yaml records, and tests/task-review-schema.test.ts; no other path under .docs/work-items/ and no other schema. After the final code edit: yarn typecheck exit 0, yarn build exit 0 (.claude/.scratch/WI-0109/implementer-final-tc-build.txt); the suite (vitest run, the yarn test script) exit 0 with 35 test files passed, 640 tests: 639 passed, 0 failed, 1 skipped (pre-existing environment-gated skip), including the six WI-0109 tests (.claude/.scratch/WI-0109/implementer-suite-run-2.json). An earlier run of the suite at load average 128 had 30 failures in untouched tests, all 5000 ms timeouts or knock-on errors of timed-out tests (for example a chdir into an already removed temporary directory), while the six WI-0109 tests passed (.claude/.scratch/WI-0109/implementer-suite-run-1.json); the rerun at lower load passed in full. The schema gate exit 0 with PASS for all 75 schemas, including schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, and only the pre-existing unknown-format notices (.claude/.scratch/WI-0109/implementer-schema-gate-2.txt). After the final record edit, node ./bin/cli.js work-item validate --work-item WI-0109 --json exit 0 with valid true and no finding, and sdlc hook precommit testCase (node ./bin/cli.js hook precommit testCase on the staged index) exit 0 with no findings, listing the six added WI-0109 markers."
+    limitations:
+      - "The root `$comment` of the review schema still says host validation must verify that policy and prompt digests are current. It is a comment on host checks, not a description of what results record, and no host implements it; it was left unchanged to keep the edit to the descriptions the plan names."
+      - No deterministic check rejects a new review result that carries digests; the schema cannot reject them without invalidating existing records. The reviewer definition is the control, and its test proves the instruction exists, not that a model obeys it.
+      - The reviewer agents run from the definitions linked under ~/.claude/agents, which follow the main checkout; the new instruction reaches reviewers only once this branch is merged.
+      - The test-strategy record's status change (defined -> awaiting-review) is outside the implementation task's ownedPaths; it is the lifecycle step the implementer makes, as in earlier work items.
+      - Local tests do not establish remote publication or production readiness.
