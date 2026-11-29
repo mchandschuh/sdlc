@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
+import YAML from 'yaml';
 import type { DiscoveryReport, WorkItemSummary } from './discovery.js';
 import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
@@ -118,7 +119,69 @@ function compareIdentifiers(left: WorkItemSummary, right: WorkItemSummary): numb
   return left.workItemId.localeCompare(right.workItemId, undefined, { numeric: true });
 }
 
-/** True when `text` occurs, as a literal case-sensitive substring, in any regular file under `directory`. */
+/**
+ * The leaf values of a parsed JSON value, nested ones included, without its property names: a string as
+ * it is, a number, boolean, or null as String() gives it.
+ */
+function jsonValues(value: unknown, values: string[]): string[] {
+  if (Array.isArray(value)) {
+    for (const item of value) jsonValues(item, values);
+  } else if (value !== null && typeof value === 'object') {
+    for (const item of Object.values(value)) jsonValues(item, values);
+  } else {
+    values.push(String(value));
+  }
+  return values;
+}
+
+/**
+ * The scalar values of a YAML node, nested ones included, without its mapping keys. A scalar that is
+ * not a string is searched as written in the source, so an empty value (`key:`) is the empty string.
+ * An alias repeats a value that is searched where it is anchored.
+ */
+function yamlValues(node: unknown, values: string[]): string[] {
+  if (YAML.isMap(node)) {
+    for (const pair of node.items) yamlValues(pair.value, values);
+  } else if (YAML.isSeq(node)) {
+    for (const item of node.items) yamlValues(item, values);
+  } else if (YAML.isScalar(node)) {
+    values.push(typeof node.value === 'string' ? node.value : node.source ?? String(node.value));
+  }
+  return values;
+}
+
+/**
+ * The texts of one file that `--search` matches against: the file without its field names. A front-matter
+ * work-item-request.md gives its front-matter values and its body; a `.json` file its values; a `.yaml` or
+ * `.yml` file its values. Every other file, a `# Title` request, and a request, JSON, or YAML file that does
+ * not parse give their whole text.
+ */
+function searchableTexts(path: string, source: string): readonly string[] {
+  const extension = extname(path);
+  if (basename(path) === 'work-item-request.md') {
+    const request = parseRequestDocument(source);
+    if (request?.priority !== undefined) return [request.title, request.priority, request.body];
+  } else if (extension === '.json') {
+    try {
+      return jsonValues(JSON.parse(source), []);
+    } catch {
+      return [source];
+    }
+  } else if (extension === '.yaml' || extension === '.yml') {
+    const documents = YAML.parseAllDocuments(source);
+    if (Array.isArray(documents) && documents.every((document) => document.errors.length === 0)) {
+      const values: string[] = [];
+      for (const document of documents) yamlValues(document.contents, values);
+      return values;
+    }
+  }
+  return [source];
+}
+
+/**
+ * True when `text` occurs, as a literal case-sensitive substring, in the searchable texts of any regular
+ * file under `directory` (see searchableTexts): field names are not searched.
+ */
 async function directoryContains(directory: string, text: string): Promise<boolean> {
   const entries = (await readdir(directory, { withFileTypes: true }))
     .sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
@@ -126,7 +189,7 @@ async function directoryContains(directory: string, text: string): Promise<boole
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
       if (await directoryContains(path, text)) return true;
-    } else if (entry.isFile() && (await readFile(path, 'utf8')).includes(text)) {
+    } else if (entry.isFile() && searchableTexts(path, await readFile(path, 'utf8')).some((value) => value.includes(text))) {
       return true;
     }
   }

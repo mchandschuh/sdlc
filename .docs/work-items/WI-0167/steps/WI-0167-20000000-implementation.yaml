@@ -4,7 +4,7 @@ taskUid: WI-0167-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Search work-item content without field names in work-item list
 objective: Make `sdlc work-item list --search` skip the front-matter keys of requests, the property names of JSON files, and the mapping keys of YAML files while still matching their values and the text of every other file, state the rule in the help, and add the marked tests of the test strategy.
 references:
@@ -69,7 +69,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -132,4 +132,92 @@ task:
       - "In src/cli/commands/work-item/list.command.ts, change the `--search` description so it says that field names (front-matter keys, JSON property names, YAML keys) are not searched, containing the words `field names`, and regenerate the same text in tests/fixtures/cli-help/work-item-list.txt."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0167-10000000_TC-* id, with the id in the test title. The golden help file gets no marker."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item list --search <text>` no longer searches the field names of a work item's files. applyWorkItemListOptions still walks every regular file under the work-item directory, but matches the text, as a literal, case-sensitive substring, against the file's searchable texts instead of its whole text: a work-item-request.md that is a valid front-matter request document gives its `title` value, its `priority` value, and its body; a `.json` file that JSON.parse accepts gives its leaf values, nested ones included; a `.yaml` or `.yml` file whose documents all parse without errors gives its scalar values, nested ones included, without mapping keys; every other file, a `# Title` request, and a request, JSON, or YAML file that does not parse give their whole text, as before. The `--search` help now ends `; field names (request front-matter keys, JSON property names, YAML keys) are not searched.`, and the golden help file holds the new help. The options, the plain lines, the cli-work-item-list/v1 response, discovery, and the other filters are unchanged. Three marked tests in a new WI-0167 describe block of tests/work-item-list-filter.test.ts prove it. On this repository's own work items (evidence only, not a test), `--search priority --json` lists 147 items with the master build and 55 with the branch build (.claude/.scratch/WI-0167/implementer-smoke.txt)."
+      changes:
+        - id: WI-0167-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-list-filter.ts: imports basename and extname from node:path and YAML from the existing `yaml` dependency. New private helpers: jsonValues (leaf values of a parsed JSON value, recursing through arrays and objects and skipping property names; a non-string leaf as String() gives it), yamlValues (recursing through YAML maps, taking only each pair's value, and sequences; a string scalar as its value, any other scalar as written in the source, so an empty `key:` value is the empty string and `--search null` does not match it; an alias is not followed, its anchored value is already collected), and searchableTexts(path, source), which chooses by file name: basename `work-item-request.md` with parseRequestDocument returning a front-matter document (priority defined) gives [title, priority, body]; extension `.json` gives jsonValues(JSON.parse(source)) or, when JSON.parse throws, [source]; extension `.yaml`/`.yml` gives the values of YAML.parseAllDocuments when no document has errors (so a multi-document file is not a fallback), otherwise [source]; anything else gives [source]. directoryContains keeps its walk and sort and matches `searchableTexts(...).some((value) => value.includes(text))` instead of `(await readFile(...)).includes(text)`. Nothing else in the file changed."
+          objectiveRefs:
+            - WI-0167-20000000_OBJ-001
+            - WI-0167-20000000_OBJ-002
+            - WI-0167-20000000_OBJ-003
+          paths:
+            - src/core/work-item-list-filter.ts
+        - id: WI-0167-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/list.command.ts: the `search` option description becomes `Include only items whose directory content contains this literal, case-sensitive text; field names (request front-matter keys, JSON property names, YAML keys) are not searched.` No other help metadata, option, or handler code changed."
+          objectiveRefs:
+            - WI-0167-20000000_OBJ-002
+          paths:
+            - src/cli/commands/work-item/list.command.ts
+        - id: WI-0167-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/fixtures/cli-help/work-item-list.txt: regenerated from `node ./bin/cli.js work-item list --help` of the built branch. Only the `--search` entry changed: its one line became two, the renderer wrapping the new description at 120 columns between `field` and `names`."
+          objectiveRefs:
+            - WI-0167-20000000_OBJ-002
+            - WI-0167-20000000_OBJ-003
+          paths:
+            - tests/fixtures/cli-help/work-item-list.txt
+        - id: WI-0167-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-list-filter.test.ts: appended only (79 lines added, 0 removed; no import changed). A WI-0167 describe block with its own FIX-SEARCH-REPO built by createWorkItemFixtureRepository and committed. `priority` occurs in WI-0001 only as its request front-matter key, in WI-0002 only as work-item.json property names (top-level and nested), in WI-0003 only as keys of a YAML task record under steps/ (top-level and nested), and in the request body of WI-0004. The token `kept-value-token` occurs in WI-0011 only in its request front-matter title value, in WI-0012 only in a nested JSON array value of work-item.json, in WI-0013 only in a value of a YAML task record (inside a sequence of mappings), in WI-0014 only in a key position of notes/broken.json, which does not parse, and in WI-0015 only in a key position of notes/broken.yaml, which the yaml package rejects (BAD_INDENT); the unparseable files sit beside a valid work-item.json, so discovery has no findings, and the key position proves that their whole text, not a parsed part, is searched. A helper searchHelpDescription joins the wrapped lines of the `--search` help entry. Three tests reuse the file's run and ids helpers, each preceded by exactly one SDLC-TEST-CASE marker naming its WI-0167-10000000_TC-* id, which its title contains."
+          objectiveRefs:
+            - WI-0167-20000000_OBJ-001
+            - WI-0167-20000000_OBJ-002
+          paths:
+            - tests/work-item-list-filter.test.ts
+        - id: WI-0167-20000000_CHANGE-005
+          type: documentation
+          summary: "Records: test strategy WI-0167-10000000 task.status defined to awaiting-review (no test case added, changed, or removed); this task planned to implemented, with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0167-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0167/steps/WI-0167-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0167/steps/WI-0167-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0167-10000000#test-case/WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES does not list items whose only occurrence of the searched text is a field name
+          traceMarker: "SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES"
+        - testCaseRef: WI-0167-10000000#test-case/WI-0167-10000000_TC-SEARCH-KEEPS-VALUES
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0167-10000000_TC-SEARCH-KEEPS-VALUES keeps matching front-matter values, JSON and YAML values, and the text of files that do not parse
+          traceMarker: "SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-KEEPS-VALUES"
+        - testCaseRef: WI-0167-10000000#test-case/WI-0167-10000000_TC-SEARCH-HELP
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0167-10000000_TC-SEARCH-HELP states in the --search help that field names are not searched
+          traceMarker: "SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-HELP"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0167-20000000_OBJ-001
+        - WI-0167-20000000_OBJ-002
+        - WI-0167-20000000_OBJ-003
+      tests:
+        - id: WI-0167-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0167-10000000#test-case/WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES
+            - WI-0167-10000000#test-case/WI-0167-10000000_TC-SEARCH-KEEPS-VALUES
+            - WI-0167-10000000#test-case/WI-0167-10000000_TC-SEARCH-HELP
+          target: tests/work-item-list-filter.test.ts and tests/cli-help.test.ts in the WI-0167 worktree
+          command: npx vitest run tests/work-item-list-filter.test.ts tests/cli-help.test.ts
+          status: passed
+          result: "With the change: 2 files, 47 tests passed (.claude/.scratch/WI-0167/implementer-tests-after-change.txt). Fail-without-change proof: with the WI-0167 tests appended and src/ and the golden help unchanged, `npx vitest run tests/work-item-list-filter.test.ts -t WI-0167` exited 1 with 2 failed and 1 passed (.claude/.scratch/WI-0167/implementer-tests-before-change.txt). TC-SEARCH-SKIPS-FIELD-NAMES failed: the unchanged search listed WI-0001, WI-0002, WI-0003, WI-0004, and WI-0011 (WI-0011's front-matter `priority` key) instead of WI-0004 alone. TC-SEARCH-HELP failed: the unchanged description `Include only items whose directory content contains this literal, case-sensitive text.` does not contain `field names`. TC-SEARCH-KEEPS-VALUES passed either way, as the strategy expects: it is a guard that values and unparseable files stay searched, and the unchanged whole-text search already finds all five items; it fails only if the change drops values or skips unparseable files. A first help wording, `... text. Field names are not searched: ...`, failed TC-SEARCH-HELP on the capital F and was reworded so the help contains the words `field names` as WI-0167_REQ_002_AC_002 states."
+        - id: WI-0167-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0167-10000000#test-case/WI-0167-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0167 context branch worktree after the final edit
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0167 --json; node <sdlc>/.claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0167; node ./bin/cli.js hook precommit testCase; node ./bin/cli.js work-item trace --work-item WI-0167; git diff --numstat master...HEAD -- tests/work-item-list-filter.test.ts tests/fixtures/cli-help/work-item-list.txt; git diff --name-only master...HEAD"
+          status: passed
+          result: "After the final source edit, in one run (.claude/.scratch/WI-0167/implementer-gates-run-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (42 files, 817 passed, 1 skipped: the pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts). Run 1 (.claude/.scratch/WI-0167/implementer-test-run-1.txt, before a comment-only edit to jsonValues) gave the same counts. With the records final and staged: node ./bin/cli.js work-item validate --work-item WI-0167 --json exit 0 (valid, 4 objects, 4 valid, 0 invalid, 29 references, 0 unresolved, 0 pending; .claude/.scratch/WI-0167/implementer-validate.json); STATE validate --work-item WI-0167 exit 0; node ./bin/cli.js hook precommit testCase exit 0 with no findings (it lists the 3 added WI-0167 markers and the unchanged WI-0042, WI-0078, and WI-0158 markers at their old lines). Diff scope, against the start commit b050278604dc822d3019c5db846ab03ae8bc2bfd (the merge base with master, which has since moved without touching any of these paths): tests/work-item-list-filter.test.ts 79 added, 0 removed (no import line changed); tests/fixtures/cli-help/work-item-list.txt 2 added, 1 removed, the removed line being the old `--search` entry and the added lines its wrapped replacement; the changed paths are exactly .docs/work-items/WI-0167/steps/WI-0167-10000000-test-strategy.yaml, .docs/work-items/WI-0167/steps/WI-0167-20000000-implementation.yaml, src/cli/commands/work-item/list.command.ts, src/core/work-item-list-filter.ts, tests/fixtures/cli-help/work-item-list.txt, and tests/work-item-list-filter.test.ts. On the commit b9c385ed (before this record amendment): node ./bin/cli.js work-item trace --work-item WI-0167 exit 0 (6 rows, 0 gaps, 0 unresolved references; each executable case has exactly one marker, at tests/work-item-list-filter.test.ts:674, 684, and 689; .claude/.scratch/WI-0167/implementer-trace.txt); git diff --name-only master...HEAD lists exactly the six paths above; git diff --numstat master...HEAD gives tests/work-item-list-filter.test.ts 79 added, 0 removed and tests/fixtures/cli-help/work-item-list.txt 2 added, 1 removed."
+    limitations:
+      - "A value is matched on its own: a text that spans two values, or that includes JSON quoting, escapes, or a key with its value (such as `\"status\": \"planned\"` or `priority: high`), no longer matches a JSON, YAML, or front-matter request file. A JSON number is matched as String() gives it (`1.50` is searched as `1.5`); a YAML non-string scalar is matched as written."
+      - "Comments are no longer searched in a parsed `.yaml`/`.yml` file or in the front matter of a valid front-matter request: only scalar values (and the request body) are matched, so a text that occurs only in a `#` comment of such a file no longer lists the item (probe: .claude/.scratch/WI-0167/implementer-comment-probe-*, master build lists the item, branch build does not). WI-0167_REQ_002 does not list comments among what must stay searchable, but strategy invariant WI-0167-10000000_INV-001 says only field names stop being content; this is left to the reviewer as a finding rather than widened without a strategy case. YAML quoting and escapes, like JSON quoting, are not searched either: a scalar is matched by its decoded value."
+      - "A work-item-request.md whose front matter breaks the request document rule (for example an extra key) is searched as whole text, keys included; discovery already reports such a request as invalid."
+      - "Only files named `.json`, `.yaml`, `.yml`, and `work-item-request.md` are parsed; front matter in any other Markdown file is searched as whole text."
+      - Local checks do not establish remote publication, deployment, or production readiness.
