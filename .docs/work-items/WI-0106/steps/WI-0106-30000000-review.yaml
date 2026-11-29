@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,43 +105,44 @@ task:
         required: true
   result:
     status: complete
-    decision: accepted
-    summary: "Round 1 review of branch tip aaf5c1c (WI-0106-cli-dispatch-test-limits, one commit on merge base a737b15). master has since moved 28 commits; of the two test files, only tests/cli.test.ts changed there, in 7768bd4 (WI-0158, 2 insertions and 1 deletion, no describe or it line); this branch touches no file under src/ or scripts/ and not vitest.config.ts. The diff adds a named constant per file (CLI_TEST_TIME_LIMIT_MS = 120_000, DISPATCH_TEST_TIME_LIMIT_MS = 120_000) with a comment naming WI-0104's approach, gives the three describe blocks of tests/cli.test.ts and the six describe blocks of tests/claude-entry-dispatch.test.ts that had no limit `{ timeout: <constant> }`, and sets HOLD_TIMEOUT, PRIORITY_TIMEOUT, WI0091_TIMEOUT and USAGE_TIMEOUT from 60_000 to the dispatch constant. Every test of both files sits in one of those blocks (cli 100 tests in 3 blocks; dispatch 20 tests in the 6 describe-limited blocks plus 28 per-test limits), and no test sets a smaller limit of its own. No test body, title, assertion, marker, helper, or hook changes. The reviewer recomputed the implementer's batches from the raw vitest reports and they match the record: the merge-base under-10x lists (cli 27, dispatch 19) are reproduced exactly from the merge-base limits; after the change, 60 runs per file all passed, 40 qualified per file, smallest ratios 21.2x (cli) and 24.5x (dispatch). The reviewer's own after-change batch (16 + 16 workers, 64 runs per file, 48 qualified per file at window minimum 74.64 and higher, samples up to 153.18) passed every run; at that heavier load six tests reached 8.3x to 9.8x of the 120000 ms limit (FIND-002, lesser). The full suite (`npx vitest run --reporter=json`) exited 0 on the first run: 623 tests, 622 passed, 0 failed, 1 opt-in skip; `yarn test`, yarn typecheck and yarn build exit 0; `work-item trace` exits 0 with 6 rows and 0 gaps; `work-item validate` is valid; `work-item merge-check` is not registered. No high finding; two lesser findings, not pursued. Decision accepted."
+    decision: changes_requested
+    summary: "Round 1 re-review of branch tip 127f186f (WI-0106-cli-dispatch-test-limits) after the integrator rebased it from merge base a737b15 (old tip 505eb5a) onto merge base 8c2f01e2. The first round accepted tip aaf5c1c at a737b15. Since then the primary branch changed both test files. In tests/cli.test.ts, WI-0060 (standardized command help: marked help tests, new usage strings) and WI-0158 (priority filter in work-item list help) changed titles, markers and `expect` lines inside the three existing describe blocks; they add no describe block and no test, so the file still has 100 tests. In tests/claude-entry-dispatch.test.ts, the primary branch grew the file from 48 to 91 tests. WI-0201 added the block 'integrations held after an accepted re-review (WI-0201)' and WI-0097 added 'primary-branch gate result'; both use HOLD_TIMEOUT, which this branch raises from 60000 to 120000 ms. WI-0188 (WAITING_TIMEOUT), WI-0152 (WI0152_TIMEOUT) and WI-0197 (WI0197_TIMEOUT) added blocks with their own 120000 ms constants. WI-0147 and WI-0170 added steward-state blocks with WI0147_TIMEOUT = 60000 ms. None of those work items' records depends on HOLD_TIMEOUT being 60000 ms. Their tests keep every title, marker and `expect` line at the rebased tip, and the WI-0106 hunks are the same 13 changed lines as before, so there is no competing demand and the merged code serves both sides. The re-reviewer's own batch at the tip (10 workers per file, 2 rounds, 20 runs per file, every load sample in every run window at least 44.53, samples up to 137.3) passed every run (cli 100 of 100, dispatch 91 of 91). The smallest ratio of limit to slowest duration is 31.9x in cli and 38.5x in dispatch; the 13 WI-0147/WI-0170 tests at 60000 ms are at 98.1x or more. With a global testTimeout of 7 ms all 191 tests pass, so each has a local limit. The gates pass: yarn typecheck 0, yarn build 0, `npx vitest run --reporter=json` 0 on the first run (818 tests, 817 passed, 0 failed, 1 opt-in skip), `yarn test` 0, `work-item trace` 0 (6 rows, 0 gaps), `work-item validate` valid, STATE validate 0, and `task validate` 0 for all three tasks. `work-item merge-check` is not registered. However, the implementation result still records the cli and dispatch measurements at the old merge base a737b15 and after the edit on that base: 48 dispatch tests, not the 91 at the tip. WI-0106_REQ_001_AC_001 requires the implementation result to record every test of both files at the merge base and after the final edit. On the rebased branch it omits 43 dispatch tests, and the merge-base under-10x list refers to a base that is no longer the merge base. CRIT-001 and TC-LIMITS-FIT-LOAD's pass criterion ('both measurements cover every test of both files') are therefore unmet on 127f186f (FIND-003, high). Decision changes_requested. The work item goes back to active and the implementation task back to implemented."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
       authorityRef: repository-local-review-policy
     criteriaEvaluations:
     - criterionRef: "#criterion/CRIT-001"
-      status: satisfied
-      summary: "WI-0106_REQ_001_AC_001. The reviewer's scripts read every run's vitest JSON report and the batch manifests. reviewer-recompute.mjs reproduces the recorded after-change figures: rb-after plus rb-after2, cli 60 runs, 100 tests in every run, 40 qualified (every 2-second load sample in the run window at least 40; lowest window minimum 62.82), smallest ratio 21.2x (validates every object in a complete work item, 5657 ms); dispatch 60 runs, 48 tests, 40 qualified (lowest 55.03), smallest ratio 24.5x (WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED, 4894 ms). At the merge base (rb-base plus rb-hooks), 38 qualified runs per file; 8 cli runs failed. reviewer-base-under10.mjs applies the merge-base limits (cli 5000 ms throughout; dispatch 5000 ms in the six describe blocks without a limit and 60000 ms in the four blocks with per-test constants) to the merge-base maxima and finds exactly the recorded names: cli 27 of 100 and dispatch 19 of 48, with none missing and none extra (reviewer-base-under10.txt). After the change every recorded duration is under a tenth of its limit, including the 10476 ms pre-rebase maximum (11.5x). The limits are set as WI-0104 sets them: WI-0104's accepted branch (d878293, reviewed at a5a1971) adds HOOK_TEST_TIME_LIMIT_MS = 120_000 as `{ timeout: ... }` on describe blocks with a comment naming the sizing rule, and no global testTimeout; WI-0106 uses the same form, the same 120000 ms value and the same thresholds, and its result names that approach and states that both items use it. Strategy-review advisories SR-2 (afterEach measured at 675 ms and 200 ms against the 10000 ms hookTimeout) and SR-3 (load sampled every 2 s, every sample in a qualified window at least 40) were handled. The limits govern: with the global testTimeout at 7 ms, both files pass every test (cli 100 of 100, dispatch 48 of 48; reviewer-global-7ms-*.json), so each test has a local limit; and the implementer's reports with the constants set to 7 ms, recounted by the reviewer, show cli 99 failed (93 'Test timed out in 7ms') and 1 passed, dispatch 48 of 48 'Test timed out in 7ms', 0 skipped, so an exceeded limit fails visibly. The measured files (implementer-final-*.test.ts.txt) are byte-identical to the committed files."
+      status: unsatisfied
+      summary: "WI-0106_REQ_001_AC_001, re-reviewed on 127f186f at merge base 8c2f01e2. The limits themselves fit: in the re-reviewer's batch (.claude/.scratch/WI-0106/rereviewer-load/summary.json, rereviewer-limits.txt), every test of both files is at least 10x under its limit in 20 qualified runs per file. The smallest ratios are cli 'validates every object in a complete work item' at 3756 ms (31.9x) and dispatch WI-0201-10000000_TC-HOLD-AFTER-HANDOFF-REREVIEW at 3118 ms (38.5x); the 60000 ms WI-0147/WI-0170 tests are at 98.1x or more. The limits keep WI-0104's form (describe options and per-test constants). But the criterion asks the implementation result to record every test's limit and slowest duration at the merge base and after the final edit, and to name the merge-base tests under 10x. The result's tables still describe merge base a737b15 and 48 dispatch tests ('dispatch: full test names: 48 in the first base report'). The 43 dispatch tests that the primary branch added (WI-0097, WI-0147, WI-0152, WI-0170, WI-0188, WI-0197, WI-0201) have no recorded limit or duration, at 8c2f01e2 or after the edit. The precedent applies: after the earlier rebase onto a737b15 the implementer re-measured (the rb-* batches, implementer-rb-base-commit.txt), and WI-0104's rework after its re-review re-recorded every test of its file."
       evidenceRefs:
       - WI-0106-20000000#result/implementation
-      - EVID-001
-      - EVID-002
+      - EVID-004
+      - EVID-005
       findingRefs:
       - "#finding/WI-0106-30000000_FIND-002"
+      - "#finding/WI-0106-30000000_FIND-003"
     - criterionRef: "#criterion/CRIT-002"
       status: satisfied
-      summary: "WI-0106_REQ_002_AC_001. Recomputed from the raw reports, the implementer's rb-after and rb-after2 batches pass every run: cli 60 of 60 runs with 100 of 100 tests passed and 0 failed, skipped or todo (40 qualified), dispatch 60 of 60 with 48 of 48 (40 qualified). The reviewer's own batch (reviewer-load-runs.mjs, reviewer-load2/: 16 looping workers per file, 4 rounds each, both files at once on aaf5c1c after yarn build) ran 64 runs per file with every run passed and 0 failed, skipped or todo; 48 runs per file qualified with window minima of at least 99.45 (cli) and 74.64 (dispatch), samples 24.81 to 153.18. A first reviewer batch (8 + 8 workers, reviewer-load/) reached only load 16 to 28, passed all 48 runs, and is not counted as qualified evidence. At the merge base, the implementer's rb-hooks batch failed 8 of 33 cli runs on 'Test timed out in 5000ms', so the change is what makes the files pass under that load."
+      summary: "WI-0106_REQ_002_AC_001 on 127f186f. The re-reviewer ran 20 runs per file at the tip after yarn build, all at load of at least 40 (every 2 s sample in every run window at least 44.53; samples 44.53 to 137.3). Every run passed: cli 100 of 100, dispatch 91 of 91, with 0 failed, skipped or todo tests (rereviewer-load/summary.json, runs.json). The first full-suite run at load 47.53 to 90.77 also passed both files completely (rereviewer-suite-run-1.json). The implementation result's own after-change runs cover the 48-test file at a737b15. This criterion's runs are the re-reviewer's; the record gap is FIND-003."
       evidenceRefs:
-      - WI-0106-20000000#result/implementation
-      - EVID-002
+      - EVID-005
+      - EVID-006
       findingRefs: []
     - criterionRef: "#criterion/CRIT-003"
       status: satisfied
-      summary: "WI-0106_REQ_003_AC_001 (reviewer-diff-checks.txt). `git diff --name-only master...HEAD` lists tests/cli.test.ts, tests/claude-entry-dispatch.test.ts, and the WI-0106 strategy and implementation records; each is in the ownedPaths of a WI-0106 task, and the strategy status change (defined to awaiting-review) follows the implementer process. src/, scripts/, vitest.config.ts and tests/git-hooks.test.ts have no diff, so no forbiddenFileWrites path is written. A grep of the added lines for retry, .skip, skipIf, runIf, .todo, .only, .fails, .concurrent, catch, try {, bail, testTimeout, hookTimeout and sequential finds nothing. The removed lines are exactly the nine describe headers without the option and the four `= 60_000;` constants. For each file the it/test call lines are identical to the merge base, the describe lines are identical apart from the added option, the sorted lines containing `expect` are identical (cli 473, dispatch 242), and the SDLC-TEST-CASE marker count is unchanged. No test body is wrapped. Gates on aaf5c1c: yarn typecheck 0, yarn build 0, the full suite 0 (EVID-003), `yarn test` 0 (34 files, 622 passed, 1 skipped), `work-item validate --work-item WI-0106 --json` valid with 0 findings and 0 pending references, and `task validate` 0 for all three tasks. Trace: `work-item trace --work-item WI-0106 --json` exits 0 with 6 rows, 0 gaps and 0 unresolved references; all four test cases are operational, each has a verification.tests entry (EXEC-001 to EXEC-004), and the reviewer reproduced each. No marker is added or removed, and no test case was added during implementation."
+      summary: "WI-0106_REQ_003_AC_001 on 127f186f (rereviewer-diff-checks.txt). `git diff --name-only master...HEAD` lists tests/cli.test.ts, tests/claude-entry-dispatch.test.ts, and four WI-0106 records. src/, scripts/, vitest.config.ts and tests/git-hooks.test.ts have no diff. The removed lines are the nine describe headers without an option and the four `= 60_000;` constants. A grep of the added lines for retry, skip, todo, only, fails, catch, try, bail, testTimeout, hookTimeout and sequential matches only the word 'concurrent' in the two comments. Against 8c2f01e2, the sorted it/test call lines (cli 83, dispatch 91), the lines containing `expect` (cli 474, dispatch 542) and the SDLC-TEST-CASE lines (cli 20, dispatch 77) are identical. Gates on 127f186f: yarn typecheck 0, yarn build 0, the full suite 0 on the first run, `yarn test` 0 (42 files, 817 passed, 1 skipped), `work-item validate --work-item WI-0106 --json` valid with 0 findings and 0 pending references, STATE validate 0, and `task validate` 0 for each task. Trace: `work-item trace` exits 0 with 6 rows, 0 gaps and 0 unresolved references. All four test cases are operational with verification.tests entries, and no marker is added or removed. FIND-001 stands as decided in round 1."
       evidenceRefs:
-      - WI-0106-20000000#result/implementation
-      - EVID-001
-      - EVID-003
+      - EVID-004
+      - EVID-006
       findingRefs:
       - "#finding/WI-0106-30000000_FIND-001"
+      - "#finding/WI-0106-30000000_FIND-004"
     findings:
     - id: WI-0106-30000000_FIND-001
       severity: informational
       status: waived
-      message: "Priority lesser; not pursued. The trace gate asks that every test the diff modifies be marked. No it/test call line changes, but the describe options and the four per-test constants change the time limit of unmarked tests and of tests marked for other work items (WI-0073, WI-0086, WI-0090, WI-0091, WI-0095, WI-0096). The reviewer decides this is not high, as WI-0104's review did for the same situation (WI-0104-30000000_FIND-001): a marker needs the test-case id in the test title, which WI-0106_REQ_003_AC_001 forbids by requiring identical titles; the accepted strategy makes all four cases operational and proves them by recorded runs, which the reviewer reproduced; the test bodies and assertions are unchanged, and the limits are shown to take effect."
+      message: "Priority lesser; not pursued (round 1, unchanged on re-review). The trace gate asks that every test the diff modifies be marked. No it/test call line changes, but the describe options and the four per-test constants change the time limit of unmarked tests and of tests marked for other work items. The reviewer decides this is not high, as WI-0104's review did for the same situation (WI-0104-30000000_FIND-001): a marker needs the test-case id in the test title, which WI-0106_REQ_003_AC_001 forbids by requiring identical titles; the accepted strategy makes all four cases operational and proves them by recorded runs; the test bodies and assertions are unchanged, and the limits are shown to take effect."
       requestedChange: "None."
       criterionRefs:
       - "#criterion/CRIT-003"
@@ -153,7 +154,7 @@ task:
     - id: WI-0106-30000000_FIND-002
       severity: informational
       status: waived
-      message: "Priority lesser; not pursued. In the reviewer's heavier batch (16 + 16 concurrent vitest processes on 18 CPUs, qualified window minima 74.64 to 99.45, samples up to 153.18), six tests had a slowest qualified duration over 12000 ms, between 8.3x and 9.8x under the 120000 ms limit: cli 'reports pending references in work-item validation without failing it' 14292 ms (8.4x), WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES 12344 ms, 'allows planned task lifecycle records with omitted results' 12278 ms; dispatch 'refuses the whole request when any path fails a deterministic check, and records nothing' 14446 ms (8.3x), 'sends a decline recorded for another round to the user, ...' 13546 ms, WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED 12971 ms (reviewer-load2-over-10x.txt). Non-qualified warm-up runs, all started together, reached 19772 ms. Every run of the batch passed. The reviewer decides this is not high: WI-0106_REQ_001_AC_001 sets the 10x rule against the durations recorded in the implementation result at a load of at least 40, and those meet it; the request's need, that the files pass under the orchestrator's load and fail visibly on a timeout, is met with every run passing here at a load above any the request reports (19 to 64); and any finite limit falls under 10x at some load, which the implementation records as a limitation. Raising the limits further would add little; how many suite runs agents execute at once is the subject of WI-0108, so no work item is filed."
+      message: "Priority lesser; not pursued (round 1, unchanged on re-review). In round 1's heavier batch (samples up to 153.18), six tests reached 8.3x to 9.8x of the 120000 ms limit. Every run passed. The 10x rule of WI-0106_REQ_001_AC_001 is set against the durations recorded in the implementation result at a load of at least 40. Any finite limit falls under 10x at some load, which the implementation records as a limitation. The re-review's batch at the tip (samples up to 137.3) found nothing under 31.9x."
       requestedChange: "None in this work item."
       criterionRefs:
       - "#criterion/CRIT-001"
@@ -162,40 +163,74 @@ task:
       - tests/claude-entry-dispatch.test.ts
       evidenceRefs:
       - EVID-002
+    - id: WI-0106-30000000_FIND-003
+      severity: required
+      status: open
+      message: "Priority high. On the rebased tip 127f186f (merge base 8c2f01e2), the implementation result no longer meets WI-0106_REQ_001_AC_001 or TC-LIMITS-FIT-LOAD's pass criterion that both measurements cover every test of both files. Its merge-base and after-change tables, its under-10x lists and its verification.tests entries describe merge base a737b15, where tests/claude-entry-dispatch.test.ts had 48 tests. At the tip it has 91. The 43 tests that WI-0097, WI-0147, WI-0152, WI-0170, WI-0188, WI-0197 and WI-0201 added on the primary branch have no recorded limit or slowest duration, at the merge base or after the edit. The 20 of them in the WI-0201 and primary-branch-gate blocks take HOLD_TIMEOUT, whose value this branch changes. tests/cli.test.ts keeps its 100 tests, but WI-0060 renamed seven of them (five test definitions, marker prefixes added), so the recorded names no longer match the file either. The re-reviewer's batch shows the limits do fit (smallest ratio 31.9x cli, 38.5x dispatch, all runs passed). The gap is the required record, not the limits."
+      requestedChange: "Re-measure both files as the strategy prescribes: at least eight runs per file at a one-minute load average of at least 40, at merge base 8c2f01e2 and at the tip after the final edit. Record every test's limit and slowest duration in the implementation result, name the tests whose limit at 8c2f01e2 was under 10x their slowest duration there, and update the verification.tests entries (and the TC-NO-HIDDEN-TIMEOUT and TC-SCOPE-AND-GATES evidence, which name a737b15) for 8c2f01e2. Raise any limit that falls under 10x. Change no assertion, title or marker."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .docs/work-items/WI-0106/steps/WI-0106-20000000-implementation.yaml
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-004
+      - EVID-005
+    - id: WI-0106-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued as a separate work item. The WI-0106 header comment in tests/claude-entry-dispatch.test.ts says that HOLD_TIMEOUT, PRIORITY_TIMEOUT, WI0091_TIMEOUT and USAGE_TIMEOUT are 'the per-test limits of the other blocks' and take the same value. Since the rebase the file also has WAITING_TIMEOUT, WI0152_TIMEOUT and WI0197_TIMEOUT (120000 ms) and WI0147_TIMEOUT (60000 ms, 98.1x or more under load), so the sentence no longer lists every per-test limit. No check reads the comment and every limit fits. The implementer may correct the sentence while reworking FIND-003, since the file is in its ownedPaths; it is not required."
+      requestedChange: "Optional: say which blocks the four named constants cover, or name the other constants."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-004
     evidence:
     - id: EVID-001
       kind: diff
       ref: WI-0106-20000000#result/implementation
-      claim: "The reviewer read `git diff master...HEAD` at aaf5c1c (merge base a737b15), the describe and test structure and every timeout use of both test files, vitest.config.ts (no retry, testTimeout or hookTimeout), the work item, all three task records, and strategy review round 1, and WI-0104's diff on its branch. It compared the merge-base and HEAD copies of both files for it/test lines, describe lines, `expect` lines and marker counts, grepped the added lines, and listed the changed paths (.claude/.scratch/WI-0106/reviewer-diff-checks.txt). It ran both files with `--testTimeout=7` (reviewer-global-7ms-cli.json, reviewer-global-7ms-claude-entry-dispatch.json: every test passed, so each has a local limit), and recounted the implementer's 7 ms limit-applies reports."
+      claim: "Round 1: the reviewer read `git diff master...HEAD` at aaf5c1c (merge base a737b15), both test files, vitest.config.ts, the work item, all task records and strategy review round 1, and WI-0104's diff, and ran the title, `expect`, marker and added-line checks (.claude/.scratch/WI-0106/reviewer-diff-checks.txt) and the 7 ms global timeout runs."
       tier: inspection
       source: repository
     - id: EVID-002
       kind: test
       ref: .claude/.scratch/WI-0106/reviewer-load2/summary.json
-      claim: "reviewer-recompute.mjs and reviewer-base-under10.mjs recompute the implementer's rb-base, rb-hooks, rb-after and rb-after2 batches from their raw reports and manifests, and the results match the recorded tables and lists (reviewer-recompute-implementer.txt, reviewer-base-under10.txt). reviewer-load-runs.mjs ran the reviewer's own after-change batch on aaf5c1c: 64 runs per file, all passed, 48 qualified per file, load samples 24.81 to 153.18 (reviewer-load2/runs.json, summary.json, reviewer-load2-over-10x.txt). An earlier 8 + 8 batch (reviewer-load/) peaked at load 28.63 and is not qualified evidence."
+      claim: "Round 1: the reviewer recomputed the implementer's batches at a737b15 and ran its own batch on aaf5c1c (64 runs per file, all passed, 48 qualified per file, load samples 24.81 to 153.18)."
       tier: cli-audit
       source: host
     - id: EVID-003
       kind: command
       ref: .claude/.scratch/WI-0106/reviewer-suite-run-1.json
-      claim: "Every `STATE gates` command on aaf5c1c: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), `npx vitest run --reporter=json` exit 0 on the first run with 623 tests, 622 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, not a test of this work item), cli 100 of 100 and dispatch 48 of 48 passed; `yarn test` exit 0 (reviewer-yarn-test.txt). `node ./bin/cli.js work-item validate --work-item WI-0106 --json` exits 0, valid, 0 findings, 0 pending (reviewer-validate.json); `work-item trace --work-item WI-0106 --json` exits 0, 6 rows, 0 gaps (reviewer-trace.json); `work-item merge-check` exits 2 as an unknown command (reviewer-merge-check.json)."
+      claim: "Round 1 gates on aaf5c1c: typecheck, build, full suite, yarn test, work-item validate and trace all exit 0."
+      tier: cli-audit
+      source: host
+    - id: EVID-004
+      kind: diff
+      ref: .claude/.scratch/WI-0106/rereviewer-diff-checks.txt
+      claim: "Re-review on 127f186f: `git log a737b15..8c2f01e2` for the two files lists 7768bd4c (WI-0158), 8d20254f and faa72be9 (WI-0060), b83b589c (WI-0147), 9fde9d7d (WI-0170), 17bb2677 (WI-0097), 38faa3bc (WI-0152), c39f6c70 (WI-0197), b709ff43 (WI-0201) and 133e7ccb (WI-0188). The records of WI-0097, WI-0147, WI-0152, WI-0188, WI-0197 and WI-0201 were searched for any dependence on the timeout constants, and none was found. The diff checks are in rereviewer-diff-checks.txt. The listing of every describe and per-test limit in the dispatch file shows 120000 ms everywhere except WI0147_TIMEOUT = 60000 ms in the WI-0147 and WI-0170 blocks. The implementation record's tables were read and cover merge base a737b15 and 48 dispatch tests."
+      tier: inspection
+      source: repository
+    - id: EVID-005
+      kind: test
+      ref: .claude/.scratch/WI-0106/rereviewer-load/summary.json
+      claim: "rereviewer-load-runs.mjs (a copy of the round 1 reviewer's script) ran both files at once on 127f186f after yarn build: 10 workers per file, 2 rounds, 20 runs per file. All 40 runs passed (cli 100 of 100, dispatch 91 of 91), and all qualified (every sample in each run window at least 40; samples 44.53 to 137.3). rereviewer-limits.mjs gives per-test ratios: none under 10x, smallest cli 31.9x and dispatch 38.5x, and the 60000 ms tests at 98.1x or more (rereviewer-limits.txt). With `--testTimeout=7`, both files pass 191 of 191 (rereviewer-global-7ms.json), so every test has a local limit."
+      tier: cli-audit
+      source: host
+    - id: EVID-006
+      kind: command
+      ref: .claude/.scratch/WI-0106/rereviewer-suite-run-1.json
+      claim: "Gates on 127f186f: yarn typecheck exit 0 (rereviewer-typecheck.txt), yarn build exit 0 (rereviewer-build.txt), `npx vitest run --reporter=json` exit 0 on the first run with 818 tests, 817 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA) at load 47.53 to 90.77 (rereviewer-suite-load.txt), and `yarn test` exit 0 (rereviewer-yarn-test.txt). Records: STATE validate --work-item WI-0106 exit 0 (rereviewer-state-validate.txt); work-item validate valid with 0 findings and 0 pending (rereviewer-validate.json); work-item trace exit 0 with 6 rows and 0 gaps (rereviewer-trace.json); task validate exit 0 for WI-0106-10000000, -20000000 and -30000000. `work-item merge-check` exits 2 as unknown arguments (rereviewer-merge-check.txt)."
       tier: cli-audit
       source: host
     limitations:
-    - "`work-item merge-check` is not registered in this build (`work-item --help` lists data, dispatch, list, new, next, start, summary, trace and validate), so no merge-check result exists."
-    - "The review covers tip aaf5c1c at merge base a737b15. master has moved since; its only change to the two test files is 7768bd4 (WI-0158) in tests/cli.test.ts, which changes no describe or it line, so a rebase adds no test outside the new limits, but the rebased branch is not reviewed here."
-    - "The load runs prove the margins and passes at the loads observed (implementer up to 162, reviewer up to 153), not at every load; the load was host-wide and partly from other agents."
-    - "The fail-without-change proof rests on the implementer's recorded merge-base timeouts, recounted from their raw reports; the reviewer ran no merge-base batch of its own."
-    - "The reproducibility digests are placeholders; no host computed them."
+    - "`work-item merge-check` is not registered in this build, so no merge-check result exists."
+    - "The re-reviewer ran no batch at merge base 8c2f01e2. Whether any test there was under 10x of its limit is left to the re-measurement FIND-003 requires."
+    - "The load runs prove the margins and passes at the loads observed (up to 137.3 in the re-review), not at every load; the load was host-wide and partly from other agents."
+    - "The primary branch changes tests/claude-entry-dispatch.test.ts often. If it changes either file again before integration, the re-measured record will again lag the file. The criterion ties the record to every test of a shared file."
     nonClaims:
     - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
-    reproducibility:
-      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0106-30000000_EXEC-REVIEW-R1
+      executionId: WI-0106-30000000_EXEC-REREVIEW-R1
       status: succeeded
-      startedAt: 2026-11-29T17:58:00Z
-      finishedAt: 2026-11-29T18:12:00Z
