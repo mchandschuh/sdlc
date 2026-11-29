@@ -792,12 +792,17 @@ yarn typecheck
 yarn build
 yarn test
 
-schema-validate \
+HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate \
   --root schemas \
   $(find schemas -type f -name '*.schema.json' -print | sort)
 
 node ./bin/cli.js work-item validate --work-item <id> --json
 ```
+
+The schema gate points HOME at a directory that does not exist and removes
+SDLC_CONFIG, so schema-validate does not load the home registry
+(`~/.schema-validate/config.json`), which can list another checkout's `schemas`
+directory and would make every schema `$id` a duplicate in a linked worktree.
 
 For task-bearing work items also run:
 

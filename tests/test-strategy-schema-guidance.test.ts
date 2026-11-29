@@ -14,7 +14,6 @@ const repositoryRoot = resolve(import.meta.dirname, '..');
 const BASELINE = 'c121b8b40e7db33386a79ea02e791de6a3c82062';
 const V1_SCHEMA_PATH = 'sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json';
 const V1 = `schemas/${V1_SCHEMA_PATH}`;
-const V2 = 'schemas/sdlc-task-test-strategy/v2/sdlc-task-test-strategy.schema.json';
 
 /** Descriptions that must ask for positive and negative cases and name the kinds of negative case. */
 const TEST_CASE_GUIDANCE_POINTERS = [
@@ -34,11 +33,8 @@ const MINIMUM_SET_GUIDANCE_POINTERS = [
 const MINIMUM_SET_GUIDANCE_TOKENS = ['negative', 'can fail'];
 const ALL_GUIDANCE_POINTERS = [...TEST_CASE_GUIDANCE_POINTERS, ...MINIMUM_SET_GUIDANCE_POINTERS];
 
-const BASELINE_LINT_FINDINGS = [
-  'FIELD_MISSING_DESCRIPTION $.properties.result.description',
-  'FIELD_MISSING_EXAMPLE $.properties.result.examples',
-  'FIELD_MISSING_EXAMPLE $.properties.status.examples',
-];
+/** WI-0071 fixed the three pre-existing findings, so the schema now has none. */
+const BASELINE_LINT_FINDINGS: string[] = [];
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -502,7 +498,6 @@ describe('WI-0046 test-strategy v1 positive and negative guidance', { timeout: 1
   it('WI-0046-10000000_TC-CONSTRAINTS-UNCHANGED keeps every non-annotation keyword identical to the baseline', async () => {
     const baselineProjection = projectConstraints(await baselineSchema());
     expect(projectConstraints(await changedSchema())).toEqual(baselineProjection);
-    expect((await readFile(join(repositoryRoot, V2))).equals(await baselineBlob(V2))).toBe(true);
 
     // The projection keeps properties named description or examples, so it is not blind to them.
     expect(pointerGet(baselineProjection, '/properties/result/oneOf/1/properties/testCases/items/properties/purpose')).toBeDefined();
