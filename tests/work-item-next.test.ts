@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli/main.js';
 import { discoverWorkItems } from '../src/core/discovery.js';
+import { repositoryIdentifier } from '../src/core/global-reference.js';
 import { declaredDependencies } from '../src/core/work-item-dependencies.js';
 import { nextWorkItem } from '../src/core/work-item-next.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
@@ -333,11 +334,11 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
 
   // SDLC-TEST-CASE: WI-0064-10000000_TC-DECLARED-EDGES
   it.each([
-    { name: 'duplicated entries', dependsOn: ['WI-0002', 'WI-0002'], blockers: ['WI-0002'] },
-    { name: 'only malformed entries', dependsOn: ['not-an-id', 42], blockers: [] },
-    { name: 'malformed beside well-formed', dependsOn: ['not-an-id', 'WI-0002'], blockers: ['WI-0002'] },
-    { name: 'a string instead of an array', dependsOn: 'WI-0002', blockers: [] },
-  ])('WI-0064-10000000_TC-DECLARED-EDGES uses exactly the edges declaredDependencies returns: $name', async ({ dependsOn, blockers }) => {
+    { name: 'duplicated entries', dependsOn: ['WI-0002', 'WI-0002'], blockers: ['WI-0002'], invalid: [] },
+    { name: 'only malformed entries', dependsOn: ['not-an-id', 42], blockers: [], invalid: ['not-an-id', 42] },
+    { name: 'malformed beside well-formed', dependsOn: ['not-an-id', 'WI-0002'], blockers: ['WI-0002'], invalid: ['not-an-id'] },
+    { name: 'a string instead of an array', dependsOn: 'WI-0002', blockers: [], invalid: [] },
+  ])('WI-0064-10000000_TC-DECLARED-EDGES uses exactly the edges declaredDependencies returns: $name', async ({ dependsOn, blockers, invalid }) => {
     const root = await createNextRepository({
       'WI-0001': { status: 'planned', dependsOn },
       'WI-0002': { status: 'planned' },
@@ -346,16 +347,30 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     const discovered = await discoverWorkItems(root);
     const statuses = new Map(discovered.items.map((item) => [item.workItemId, item.status]));
     const record = JSON.parse(await readFile(join(root, '.docs/work-items/WI-0001/work-item.json'), 'utf8')) as unknown;
-    const fromDeclared = [...new Set(declaredDependencies(record))].filter((id) => statuses.get(id) !== 'complete');
+    const declared = declaredDependencies(record, await repositoryIdentifier(root));
+    const fromDeclared = [...new Set(declared.flatMap((entry) => entry.kind === 'current' ? [entry.workItemId] : []))].filter((id) => statuses.get(id) !== 'complete');
     expect(fromDeclared).toEqual(blockers);
+    // WI-0142: a malformed entry is declared as invalid, never dropped.
+    expect(declared.filter((entry) => entry.kind === 'invalid').map((entry) => entry.entry)).toEqual(invalid);
 
     const { code, response } = await nextJson(root);
-    expect(code).toBe(0);
+    if (invalid.length > 0) {
+      // WI-0142: an item with an entry next cannot evaluate is never selected and is reported in findings.
+      expect(code).toBe(1);
+      expect(response.workItem).toEqual(summary('WI-0002', 'planned'));
+      for (const item of response.skipped.filter((skipped) => skipped.workItemId === 'WI-0001')) {
+        for (const blocker of item.blockedBy) expect(blocker.workItemId).toMatch(/^[A-Z]{1,10}-[0-9]+$/u);
+      }
+      const findings = response.findings.filter((finding) => finding.includes('WI-0001') && invalid.every((entry) => finding.includes(JSON.stringify(entry))));
+      expect(findings, response.findings.join('\n')).toHaveLength(1);
+    } else {
+      expect(code).toBe(0);
+      if (blockers.length === 0) expect(response.workItem).toEqual(summary('WI-0001', 'planned'));
+      else expect(response.workItem).toEqual(summary('WI-0002', 'planned'));
+    }
     if (blockers.length === 0) {
-      expect(response.workItem).toEqual(summary('WI-0001', 'planned'));
       expect(response.skipped).toEqual([]);
     } else {
-      expect(response.workItem).toEqual(summary('WI-0002', 'planned'));
       expect(response.skipped).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: blockers.map((workItemId) => ({ workItemId, status: 'planned' })) }]);
     }
     expect(response.skipped.flatMap((item) => item.blockedBy.map((blocker) => blocker.workItemId))).toEqual(fromDeclared);
@@ -604,5 +619,48 @@ describe('work-item next selects by priority (WI-0073)', { timeout: 120_000 }, (
     const third = await nextJson(root);
     expect(third.code).toBe(0);
     expect(third.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0002', 'planned'), skipped: [], findings: [] });
+  });
+});
+
+/** A repository ID that is never the fixture repository's own. */
+const OTHER_REPOSITORY = 'example.invalid/other/repository';
+
+/** The global work-item reference form of reference/v1. */
+function globalWorkItemReference(repositoryId: string, workItemId: string): string {
+  return `sdlc://repo/${encodeURIComponent(repositoryId)}/${workItemId}#work-item.json%23work-item/${workItemId}`;
+}
+
+describe('work-item next with global dependsOn entries', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY
+  it('WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY does not select an item whose dependency it cannot evaluate and reports it in findings', async () => {
+    for (const entry of ['not-a-work-item', globalWorkItemReference(OTHER_REPOSITORY, 'WI-0001')]) {
+      const root = await createNextRepository({ 'WI-0001': { status: 'planned', dependsOn: [entry] } });
+      const { code, response } = await nextJson(root);
+      expect(code, entry).toBe(1);
+      expect(response.selection, entry).toBe('none');
+      expect(response.workItem, entry).toBeNull();
+      expect(response.skipped, entry).toEqual([]);
+      expect(response.findings.filter((finding) => finding.includes('WI-0001') && finding.includes(entry)), response.findings.join('\n')).toHaveLength(1);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY
+  it('WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY treats a global reference to the current repository as the bare ID', async () => {
+    const root = await createNextRepository({ 'WI-0001': { status: 'planned' }, 'WI-0002': { status: 'planned' } });
+    await setItem(root, 'WI-0001', { status: 'planned', dependsOn: [globalWorkItemReference(await repositoryIdentifier(root), 'WI-0002')] });
+    const first = await nextJson(root);
+    expect(first.code).toBe(0);
+    expect(first.response).toEqual({
+      schema: NEXT_SCHEMA_V2,
+      selection: 'selected',
+      workItem: summary('WI-0002', 'planned'),
+      skipped: [{ ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0002', status: 'planned' }] }],
+      findings: [],
+    });
+
+    await setItem(root, 'WI-0002', { status: 'complete' });
+    const second = await nextJson(root);
+    expect(second.code).toBe(0);
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0001', 'planned'), skipped: [], findings: [] });
   });
 });

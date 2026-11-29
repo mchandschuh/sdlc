@@ -628,21 +628,49 @@ numeric order, directory order, task records, requests, or prose. Task-envelope
 `dependsOn` is a separate contract that lists task identifiers inside one work
 item.
 
+A work-item/v4 `dependsOn` entry also accepts a global work-item reference in
+the `sdlc/reference/v1` form
+`sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`, whose
+selector names the same work item as its path, for example
+`sdlc://repo/github.com%2Fmchandschuh%2Fsdlc/WI-0140#work-item.json%23work-item/WI-0140`.
+The repository ID is what `repositoryIdentifier` gives: the normalized origin
+URL, otherwise `local/<basename of the repository root>`. Every other global
+form, such as a task or requirement reference, is rejected at
+`$.dependsOn[<index>]`; work-item/v3 keeps accepting bare IDs only. A bare ID
+names a work item of the current repository, the one that holds the record. A
+dependency's identity is the pair (repository ID, work-item ID), compared after
+percent-decoding the repository ID, so a global reference to the current
+repository duplicates the bare ID of the same work item. Write a work item of
+another repository in the global form; a bare ID never names it.
+
 `node ./bin/cli.js work-item validate --work-item <id> --json` checks the
 declaration:
 
 - the schema rejects a non-array value, non-string or malformed entries, and
   duplicated entries;
-- every other entry is resolved to that work item's `work-item.json` definition
-  and reported in `references` at `$.dependsOn[<index>]`; an entry naming a
-  missing or request-only work item is an unresolved target finding;
+- an entry whose identity repeats an earlier entry written differently, such
+  as a bare ID and a global reference to the same work item of the current
+  repository, is a `Dependency policy:` duplicate finding at the later
+  `$.dependsOn[<index>]`;
+- every other entry of the current repository, bare or global, is resolved to
+  that work item's `work-item.json` definition and reported in `references` at
+  `$.dependsOn[<index>]`; a global reference to the current repository resolves
+  exactly as its bare ID. An entry naming a missing or request-only work item is
+  an unresolved target finding;
+- an entry naming another repository's work item is reported as a `pending`
+  reference whose reason names the repository ID and the work-item ID. Other
+  repositories are not read yet, so it is counted in `pendingReferenceCount` and
+  does not fail validation or the pre-commit hook;
 - an entry naming the validated work item itself is a `Dependency policy:`
   self-dependency finding;
 - declared dependencies are traversed from the validated work item, reading each
   record once; a dependency cycle reachable from it is a `Dependency policy:`
   finding with the ordered cycle path (every cyclic group yields at least one
   finding, though overlapping cycles are not all listed), and a deeper
-  dependency record that cannot be read is reported once.
+  dependency record that cannot be read is reported once. An entry of a
+  traversed dependency record that is neither a bare ID nor a global work-item
+  reference is a `Dependency policy:` finding naming that record and the entry;
+  entries naming another repository are not followed.
 
 Any of these findings makes the work item invalid. Validation does not check
 whether dependencies are complete, and `work-item start`, merges, and hooks do
@@ -668,6 +696,13 @@ per skipped item in human output. Blockers are not findings and do not change th
 exit code. When every work item has the same priority, the order is discovery
 order. The orchestrator's dispatch start list orders its candidates the same way
 first: by priority, then by stage, then by work-item id.
+
+A global reference to the current repository is evaluated as its bare ID, and
+blocks under that bare ID. `work-item next` does not select a work item whose
+`dependsOn` holds an entry it cannot evaluate, an invalid entry or a global
+reference to another repository's work item: it reports the work item and each
+such entry in `findings`, which makes the exit code 1, and lists the work item
+in `skipped` only when it also waits on a current-repository dependency.
 
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at

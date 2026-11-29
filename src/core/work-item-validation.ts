@@ -504,6 +504,18 @@ function discoverIdentifierFindings(value: unknown, path: string, taskUid?: stri
 const WORK_ITEM_EXCLUDED_REFERENCE_PATHS: ReadonlySet<string> = new Set(['$.request.text']);
 
 /**
+ * The work-item.json paths the generic reference discovery skips: the request prose, and each root `dependsOn`
+ * entry, whose references the dependency validation reports, so each entry is listed once.
+ */
+function workItemExcludedReferencePaths(workItemObject: unknown): ReadonlySet<string> {
+  const dependsOn = workItemObject && typeof workItemObject === 'object' && !Array.isArray(workItemObject)
+    ? (workItemObject as Record<string, unknown>).dependsOn
+    : undefined;
+  if (!Array.isArray(dependsOn)) return WORK_ITEM_EXCLUDED_REFERENCE_PATHS;
+  return new Set([...WORK_ITEM_EXCLUDED_REFERENCE_PATHS, ...dependsOn.map((_entry, index) => `$.dependsOn[${index}]`)]);
+}
+
+/**
  * Discover reference-like values below `path`. A value whose walker path equals one of `excludedPaths`
  * is skipped before any classification; the match is exact equality, never a key name or a content test.
  */
@@ -692,7 +704,7 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
       ? { references: [], findings: [], remediation: [] }
       : await validateWorkItemDependencies(repositoryRoot, schemaRoot, workItemId, workItemObject);
     const workItemReferenceFindings = [
-      ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$', undefined, WORK_ITEM_EXCLUDED_REFERENCE_PATHS),
+      ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$', undefined, workItemExcludedReferencePaths(workItemObject)),
       ...dependencyValidation.references,
     ];
     const workItemRepositoryPath = `.docs/work-items/${workItemId}/work-item.json`;

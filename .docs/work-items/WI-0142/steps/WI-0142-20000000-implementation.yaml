@@ -4,7 +4,7 @@ taskUid: WI-0142-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Accept global work-item references in work-item v4 dependsOn
 objective: Accept the global work-item form in work-item/v4 `dependsOn` through a `$ref` to reference/v1, classify every entry by its (repository ID, work-item ID) identity, resolve a current-repository global reference as its bare ID, report another repository's entry as `pending`, stop dropping invalid entries in validation and `work-item next`, document the behavior in SKILL.md, and add the marked tests.
 references:
@@ -78,7 +78,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -189,4 +189,151 @@ task:
       - "Edit the work-item dependsOn passages of SKILL.md section 5 for the points of WI-0142_REQ_005_AC_001, keeping every phrase the WI-0055 TC-SKILL-GUIDANCE test asserts in that section (including the `dependsOn` array of its work-item/v3 `work-item.json` sentence; add that v4 also accepts the global form)."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0142-10000000_TC-* id, with the id in the test title."
       - Run the gates, the diff-scope check and the schema-tree gate, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "work-item/v4 `dependsOn` items are an `anyOf` of the bare work-item ID pattern and a string that matches reference/v1 by `$ref` and the narrowing pattern `/([A-Z]{1,10}-[0-9]+)#work-item\\.json%23work-item/\\1$`, so every other global form, and a selector naming a different work item, is rejected by the schema at `/dependsOn/<index>`. src/core/work-item-dependencies.ts classifies every entry (`classifyDependency`, `declaredDependencies(record, currentRepositoryId)`) as current, foreign or invalid with its (percent-decoded repository ID, work-item ID) identity; validation resolves a current-repository entry, bare or global, through its bare ID, lists another repository's entry as one `pending` reference, reports identity duplicates written differently, self dependencies and cycles by identity, and reports invalid entries of traversed dependency records. src/core/work-item-validation.ts keeps the generic reference discovery away from `$.dependsOn[<index>]`. src/core/work-item-next.ts evaluates current-repository entries by the bare ID's status and never selects an item with an invalid or another-repository entry, reporting it in `findings`. SKILL.md section 5 documents both forms, the identity, resolution, the pending rule and the `next` handling. Twelve marked tests, the TC-V4-CONTRACT loop skipping `dependsOn`, and TC-DECLARED-EDGES re-pinned."
+      changes:
+        - id: WI-0142-20000000_CHANGE-001
+          type: schema
+          summary: "schemas/work-item/v4/work-item.schema.json `dependsOn`: `items` is now `anyOf` [bare pattern `^[A-Z]{1,10}-[0-9]+$` | `$ref` https://schemas.handschuh.dev/sdlc/reference/v1 plus the narrowing pattern `/([A-Z]{1,10}-[0-9]+)#work-item\\.json%23work-item/\\1$`], with an items description and two item examples; `uniqueItems` and the default are kept; the property description names both forms, the identity, current-repository resolution and the pending rule; one array example with a global entry was added. The narrowing pattern is unanchored at the start, so it equals neither reference/v1 `oneOf` pattern, and its backreference makes the schema enforce that the selector names the path's work item (checked with ajv 2020 through validateAgainstSchema, .claude/.scratch/WI-0142/implementer-schema-probe.ts). v2 and v3 are unchanged."
+          objectiveRefs:
+            - WI-0142-20000000_OBJ-001
+          paths:
+            - schemas/work-item/v4/work-item.schema.json
+        - id: WI-0142-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-dependencies.ts: new exported `DeclaredDependency` type and `classifyDependency`; `declaredDependencies(record, currentRepositoryId)` returns every entry of an array `dependsOn` classified (no entry dropped; a non-array value still declares none and is left to the schema). The repository segment is percent-decoded with decodeURIComponent (a sequence that cannot be decoded makes the entry invalid) and compared with the current repository's `repositoryIdentifier`. `validateWorkItemDependencies` reads `repositoryIdentifier(repositoryRoot)` once; for each root entry it reports a `Dependency policy: $.dependsOn[i]: duplicates $.dependsOn[j]; both name <WI> of repository <id>.` finding when the identity repeats an earlier entry written differently (equal strings stay with the schema's `uniqueItems`, so bare-only records get exactly the old findings); lists a foreign entry as one `pending` reference whose reason names the repository ID and work-item ID; and resolves a current entry through its bare ID, giving the self check and the `target` reference exactly what the bare ID gets, with `value` the declared string. The traversal's nodes stay bare work-item IDs of the current repository (cycle text unchanged); foreign entries are not followed; an invalid entry of a traversed dependency record is one `Dependency policy: <WI>, required by <dependent>, declares an invalid dependsOn entry at $.dependsOn[i]: <entry> ...` finding. Invalid root entries are left to the schema, as before."
+          objectiveRefs:
+            - WI-0142-20000000_OBJ-002
+            - WI-0142-20000000_OBJ-003
+            - WI-0142-20000000_OBJ-004
+          paths:
+            - src/core/work-item-dependencies.ts
+        - id: WI-0142-20000000_CHANGE-003
+          type: production-code
+          summary: "src/core/work-item-validation.ts: `workItemExcludedReferencePaths(workItemObject)` adds `$.dependsOn[<index>]` for every index of an array `dependsOn` to the existing `$.request.text` exclusion of the work-item.json reference discovery, so a global entry is listed once, by the dependency validation, and another repository's entry is not resolved by `resolveReference` as a failing target. Task-record discovery is unchanged."
+          objectiveRefs:
+            - WI-0142-20000000_OBJ-004
+          paths:
+            - src/core/work-item-validation.ts
+        - id: WI-0142-20000000_CHANGE-004
+          type: production-code
+          summary: "src/core/work-item-next.ts: `nextWorkItem` reads `repositoryIdentifier` once and classifies each non-complete record's entries; current-repository entries, bare or global, are evaluated by the bare ID's discovered status and reported in `blockedBy` by the bare ID; an item with an invalid or another-repository entry is never selected (new optional `isSelectable` parameter of `selectNextWorkItem`), is listed in `skipped` only when it also has a non-complete current-repository dependency (so `blockedBy` is never empty), and gets one finding `<WI> is not selected: its dependsOn has entries work-item next cannot evaluate: $.dependsOn[i] <JSON entry> (<reason>); ...`, after the discovery findings, in discovery order, which makes the CLI exit 1. The v2 response shape and src/cli/commands/work-item/next.command.ts are unchanged."
+          objectiveRefs:
+            - WI-0142-20000000_OBJ-002
+            - WI-0142-20000000_OBJ-004
+          paths:
+            - src/core/work-item-next.ts
+        - id: WI-0142-20000000_CHANGE-005
+          type: documentation
+          summary: "SKILL.md section 5 (`### Dependencies, references, and ordering`): a new paragraph after the dependsOn paragraph gives the global form with an example, the repository ID source, the rejection of other global forms, that v3 keeps bare IDs only, that a bare ID names the current repository, the (repository ID, work-item ID) identity with percent-decoding, and that another repository's work item is written in the global form; the validate list gains the identity-duplicate finding, current-repository resolution as the bare ID, the `pending` rule (not failing validation or the pre-commit hook) and the traversed invalid-entry finding; a new paragraph after the `work-item next` paragraph says a global current-repository entry is evaluated and blocks as its bare ID and that `next` does not select an item with an entry it cannot evaluate, reporting it in `findings` (exit 1). Every phrase and line break the WI-0055 and WI-0057 SKILL-GUIDANCE tests pin is kept."
+          objectiveRefs:
+            - WI-0142-20000000_OBJ-005
+          paths:
+            - SKILL.md
+        - id: WI-0142-20000000_CHANGE-006
+          type: test-code
+          summary: "tests/work-item-dependencies.test.ts: imports `repositoryIdentifier` (read only); new helpers OTHER_REPOSITORY, globalWorkItemReference, v4Repository and collectKeyword; a new describe block `work-item v4 global dependsOn entries` with ten marked tests; in WI-0085 TC-V4-CONTRACT only a `dependsOn` skip with a comment was added to the v3-to-v4 equality loop (no marker or title change). tests/work-item-next.test.ts: imports `repositoryIdentifier`; WI-0064 TC-DECLARED-EDGES re-pinned with the same title, row names and marker: each row gains an `invalid` list; `fromDeclared` is derived from the bare IDs of the current-repository entries of the new `declaredDependencies` return, the invalid entries are asserted, and the two malformed rows now expect exit 1, WI-0002 selected, only bare-ID blockers for WI-0001, and one finding naming WI-0001 and each malformed entry; the duplicated and string rows keep their old expectations. A new describe block `work-item next with global dependsOn entries` holds the two marked next tests."
+          objectiveRefs:
+            - WI-0142-20000000_OBJ-001
+            - WI-0142-20000000_OBJ-002
+            - WI-0142-20000000_OBJ-003
+            - WI-0142-20000000_OBJ-004
+            - WI-0142-20000000_OBJ-005
+            - WI-0142-20000000_OBJ-006
+          paths:
+            - tests/work-item-dependencies.test.ts
+            - tests/work-item-next.test.ts
+      testImplementations:
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-GLOBAL-FORMS-ACCEPTED
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-GLOBAL-FORMS-ACCEPTED accepts a bare ID and global work-item references to the current and another repository"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-GLOBAL-FORMS-ACCEPTED"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED rejects every other global reference form at its dependsOn location"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-SCHEMA-REFERENCES-DEFINITION
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-SCHEMA-REFERENCES-DEFINITION references the reference v1 definition in the v4 dependsOn item instead of copying its pattern"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-SCHEMA-REFERENCES-DEFINITION"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY reports an invalid entry of a traversed dependency record instead of dropping it"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY
+          path: tests/work-item-next.test.ts
+          selector: "WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY does not select an item whose dependency it cannot evaluate and reports it in findings"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-IDENTITY-DUPLICATES
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-IDENTITY-DUPLICATES detects duplicate dependencies by repository and work-item identity"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-IDENTITY-DUPLICATES"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-IDENTITY-SELF-AND-CYCLE
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-IDENTITY-SELF-AND-CYCLE detects self dependencies and cycles through global references to the current repository"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-IDENTITY-SELF-AND-CYCLE"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-CURRENT-REPOSITORY-RESOLUTION
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-CURRENT-REPOSITORY-RESOLUTION resolves a global reference to the current repository as its bare ID"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-CURRENT-REPOSITORY-RESOLUTION"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-FOREIGN-PENDING
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-FOREIGN-PENDING reports a global reference to another repository as one pending reference that does not fail validation"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-FOREIGN-PENDING"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY
+          path: tests/work-item-next.test.ts
+          selector: "WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY treats a global reference to the current repository as the bare ID"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-SKILL-GUIDANCE
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-SKILL-GUIDANCE documents global dependsOn entries in the SKILL.md dependency section"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-SKILL-GUIDANCE"
+        - testCaseRef: WI-0142-10000000#test-case/WI-0142-10000000_TC-V3-UNCHANGED
+          path: tests/work-item-dependencies.test.ts
+          selector: "WI-0142-10000000_TC-V3-UNCHANGED still rejects a global reference in a work-item v3 dependsOn"
+          traceMarker: "SDLC-TEST-CASE: WI-0142-10000000_TC-V3-UNCHANGED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0142-20000000_OBJ-001
+        - WI-0142-20000000_OBJ-002
+        - WI-0142-20000000_OBJ-003
+        - WI-0142-20000000_OBJ-004
+        - WI-0142-20000000_OBJ-005
+        - WI-0142-20000000_OBJ-006
+      tests:
+        - id: WI-0142-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-GLOBAL-FORMS-ACCEPTED
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-SCHEMA-REFERENCES-DEFINITION
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-IDENTITY-DUPLICATES
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-IDENTITY-SELF-AND-CYCLE
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-CURRENT-REPOSITORY-RESOLUTION
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-FOREIGN-PENDING
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-SKILL-GUIDANCE
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-V3-UNCHANGED
+          target: tests/work-item-dependencies.test.ts and tests/work-item-next.test.ts
+          command: npx vitest run tests/work-item-dependencies.test.ts tests/work-item-next.test.ts
+          status: passed
+          result: "With the change, both files pass: 49 tests, 0 failed (the twelve WI-0142 tests, the re-pinned TC-DECLARED-EDGES rows and every existing WI-0055, WI-0064, WI-0072, WI-0073 and WI-0085 test). Fail-without-change, from the same files: (1) tests only, with the v4 schema, src/ and SKILL.md as on master: 13 of 49 fail (exit 1; .claude/.scratch/WI-0142/implementer-before-change.json/.log): GLOBAL-FORMS-ACCEPTED, SCHEMA-REFERENCES-DEFINITION, TRAVERSAL-INVALID-ENTRY, IDENTITY-DUPLICATES, IDENTITY-SELF-AND-CYCLE, CURRENT-REPOSITORY-RESOLUTION, FOREIGN-PENDING, SKILL-GUIDANCE, NEXT-UNEVALUABLE-ENTRY, NEXT-CURRENT-REPOSITORY and three TC-DECLARED-EDGES rows. Passing either way: OTHER-GLOBAL-FORMS-REJECTED and V3-UNCHANGED, because the master v4 and v3 schemas accept bare IDs only and so reject every global form (they guard against accepting too much, not the new acceptance); TC-DECLARED-EDGES 'a string instead of an array', whose expectations are unchanged; and TC-V4-CONTRACT, whose only change is the `dependsOn` skip. (2) v4 schema changed, src/ and SKILL.md as on master: 11 fail (implementer-schema-only.json/.log); SCHEMA-REFERENCES-DEFINITION and CURRENT-REPOSITORY-RESOLUTION pass, the latter because the unchanged generic discovery resolved a current-repository global entry once while the old dependency validation skipped it; the others fail on the old code (a foreign entry is a failing `Global reference belongs to repository ...` target, no identity duplicate, self or cycle finding, the traversed invalid entry dropped, `next` selecting through dropped entries, SKILL.md without the form). (3) A mutation run with only the work-item-validation.ts exclusion reverted fails GLOBAL-FORMS-ACCEPTED, IDENTITY-DUPLICATES, IDENTITY-SELF-AND-CYCLE, CURRENT-REPOSITORY-RESOLUTION (entry listed twice) and FOREIGN-PENDING (implementer-no-exclusion.log)."
+        - id: WI-0142-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0142-10000000#test-case/WI-0142-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0142-global-depends-on worktree after the final edit
+          command: git diff --name-only master...HEAD (with the staged commit); yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0142 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Run after the final edit of code, tests and SKILL.md. The commit's paths are exactly schemas/work-item/v4/work-item.schema.json, src/core/work-item-dependencies.ts, src/core/work-item-validation.ts, src/core/work-item-next.ts, SKILL.md, tests/work-item-dependencies.test.ts, tests/work-item-next.test.ts and the two WI-0142 task records (implementation and test strategy); the branch's only other commit is the work-item start commit cbe838d, which changes .docs/work-items/WI-0142/work-item.json, so `git diff --name-only master...HEAD` lists nothing else. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 test files, 635 tests: 634 passed, 1 skipped (the pre-existing opt-in WI-0056 live-data guard), 0 failed (.claude/.scratch/WI-0142/implementer-suite-run-2.log). An earlier full run under a load average near 60 had two unrelated 5-second timeouts (tests/claude-entry-dispatch.test.ts scope requests, tests/git-hooks.test.ts installed hook wrappers; implementer-suite-run-1.log); both files passed when rerun (77 passed; implementer-timeout-rerun.log) and in run 2. The schema-tree gate of SKILL.md section 8 exit 0, 75 PASS lines including `PASS schemas/work-item/v4/work-item.schema.json`, and no finding for any schema; its other output is only the validator's `unknown format` notices for date-time and uri formats in other schemas (implementer-schema-gate-2.log). `node ./bin/cli.js work-item validate --work-item WI-0142 --json` exit 0, valid, no findings; `node ./bin/cli.js hook precommit testCase` on the staged commit exit 0 with no findings (twelve WI-0142 markers added, the other markers in the two files only moved)."
+    limitations:
+      - "The human output of `work-item next` (src/cli/commands/work-item/next.command.ts, outside ownedPaths) does not print `findings`: when the only candidate has an entry `next` cannot evaluate, it prints `No incomplete work item found.` and exits 1. The JSON response carries the finding. Reported, not changed."
+      - "The `findings` description of the closed `sdlc-cli-work-item-next/v2` contract still says `Non-fatal discovery findings`; this slice adds dependency findings without changing the contract (non-goal next-contract-and-dispatch; WI-0152 owns the new contract)."
+      - "Dispatch classification (src/core/work-item-dispatch.ts and .claude/scripts/sdlc-dispatch-preview.mjs) still treats a global entry as a missing dependency and classifies the item blocked (non-goal; WI-0152)."
+      - "A global entry in a traversed dependency record that is a work-item/v3 record is evaluated as a dependency by the traversal, although that record's own schema rejects it; the record's own validation reports it."
+      - "Another repository's entries are never read: a missing or request-only foreign work item, bare IDs inside foreign records and cross-repository cycles are WI-0151. Evidence is local (unit, integration and CLI audit in temporary repositories); nothing here proves behavior against a real second repository."
