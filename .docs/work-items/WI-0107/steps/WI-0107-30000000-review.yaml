@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0107
+taskUid: WI-0107-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0107-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the scratch-directory exclusion from test collection
+objective: Independently review the WI-0107 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0107/work-item.json
+  - .docs/work-items/WI-0107/steps/WI-0107-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0107/steps/WI-0107-20000000-implementation.yaml
+  - vitest.config.ts
+  - tests/live-work-items-guard.test.ts
+  informational:
+  - package.json
+  - tests/git-config-isolation.test.ts
+dependsOn:
+- WI-0107-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0107/steps/WI-0107-30000000-review.yaml
+  commitSubject: 'WI-0107: review(tests): inspect the scratch-directory exclusion'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0107
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the vitest.config.ts exclusion, the new collection test, the adapted guard-registration `exclude` check, the recorded operational runs, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0107-20000000
+      result:
+        ref: WI-0107-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: vitest.config.ts excludes `.claude/.scratch/` in addition to vitest's default excludes and sets no `include`, `dir` or `root`; the recorded launcher runs show no scratch file collected and every `tests/` file collected.
+      purpose: Verify the requested collection behavior.
+      required: true
+      evidenceRefs:
+      - WI-0107-20000000#result/implementation
+    - id: CRIT-002
+      statement: tests/vitest-collection.test.ts has exactly one marker for TC-SCRATCH-LEFT-OUT, uses only the system temporary directory, asserts both the absence of the scratch file and the presence of the `tests/` files, and the recorded run shows it fails without the exclusion.
+      purpose: Verify the proving test and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0107-20000000#result/implementation
+    - id: CRIT-003
+      statement: Only vitest.config.ts, the new test, and the `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION changed; the adapted check still rejects any other exclude list, the test's title, marker, and other checks are unchanged; `.gitignore`, agent definitions, scripts, and other tests are untouched; the gates pass.
+      purpose: Verify the scope limits and the guard-registration exception.
+      required: true
+      evidenceRefs:
+      - WI-0107-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0107-20000000#result/implementation
+      purpose: Inspect the configuration and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0107/steps/WI-0107-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null

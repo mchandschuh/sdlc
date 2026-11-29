@@ -1,0 +1,143 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0107",
+  "status": "planned",
+  "title": "Keep agent scratch directories out of test collection",
+  "type": "maintenance",
+  "priority": "medium",
+  "objective": "Make vitest collect no file under `.claude/.scratch/`, the agents' scratch directories, while it collects every test file under `tests/` as before, whether the suite is started with `yarn test`, `npm run test` or `npx vitest run [<filter>]` from the root of the repository or of a worktree. The exclusion lives in vitest.config.ts, and one new focused test proves that a `*.test.ts` file under a scratch directory is left out of the collected file list while the files under `tests/` stay in it, and fails when the exclusion is removed. Because WI-0056-10000000_TC-GUARD-REGISTRATION in tests/live-work-items-guard.test.ts forbids any `exclude` key in vitest.config.ts, its `exclude` check alone is adapted to accept exactly this exclusion; no other test, `.gitignore`, agent definition, script, or scratch location changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0107-scratch-test-exclusion",
+      "created": false,
+      "rationale": "Isolates the vitest configuration change, the new collection test, and the adapted guard-registration check from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nAgents keep their temporary files in `.claude/.scratch/<id>/` of the worktree they work in (SKILL.md section 4,\nsince 9d7eb9c). `vitest.config.ts` sets only `setupFiles`, so vitest's default include pattern applies and its\ndefault exclude list does not cover `.claude/`. Every `*.test.ts` file under a scratch directory is therefore\ncollected by `yarn test`, by `npm run test`, and by a filtered `npx vitest run <filter>` from the worktree root.\n\nThree occurrences in the sdlc repository on 2026-11-28 and 2026-11-29, found by the process reviews of\n2026-11-29:\n\n- WI-0068 implementer, 2026-11-29T00:56Z to 01:00Z. It added a worktree of its base commit at\n  `.claude/.scratch/WI-0068/base-worktree` to compare suite runs. Three full-suite runs in that period collected\n  53 files instead of 27; 26 of them were under the scratch directory. The results are\n  `implementer-isolated-normal-suite-6.json`, `-7.json` and `-8.json` in `.claude/.scratch/WI-0068/` of that\n  worktree: 913, 913 and 878 tests instead of 458, with 8, 41 and 42 failed tests, of which 6, 21 and 41 were in\n  the scratch copies.\n- WI-0060 review round 1, finding WI-0060-30000000_FIND-003, branch WI-0060-cli-help-standard. The reviewer\n  exported the base commit into `.claude/.scratch/WI-0060/reviewer-baseline-42944f4/`, as the work item's\n  baseline procedure requires. `npx vitest run tests/claude-entry-dispatch.test.ts` then ran two files, the\n  second one the scratch copy. The reviewer drafted this request and could not file it, because the permission\n  check refused the filing command; this request replaces that draft.\n- WI-0064 implementer, 2026-11-28 (watch item W19 of the first process review of 2026-11-29). A tree exported\n  under the scratch directory made the suite run 49 files until the implementer deleted the export.\n\nA copy of a base commit is expected to fail the tests that the work item fixes. A suite run with such a copy\npresent reports failures that are not in the branch and misleading counts, and every duplicated file adds to the\nrun's load.\n\n## Required behavior\n\n- `yarn test`, `npm run test` and `npx vitest run [<filter>]`, started from the root of the repository or of a\n  worktree, collect no file under `.claude/.scratch/`, and collect every test file under `tests/` exactly as\n  before.\n- A test proves both parts: with a `*.test.ts` file placed under a scratch directory, the collected file list\n  leaves it out and still holds the files under `tests/`. That test fails when the exclusion is removed.\n\n## Scope limits\n\n`vitest.config.ts` and one focused test. No change to any other test, to `.gitignore`, to the agent definitions\nor scripts, or to where agents keep their scratch files. WI-0068 also changes `vitest.config.ts`.",
+    "sha256": "1c0fa21ea69ad3673c264fe05d1bd0420dbf422763449807498223d429dbbe9f"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "scratch-exclusion",
+      "description": "In vitest.config.ts, add `.claude/.scratch/` to the files vitest excludes from collection, keeping vitest's default exclude entries and leaving `include`, `dir`, `root` and `setupFiles` as they are, so that every test file under `tests/` is still collected. `yarn test` and `npm run test` both run the package script `vitest run`, so the one configuration covers all three ways of starting the suite named in the request.",
+      "reason": "Request, \"Required behavior\", first bullet, and \"Scope limits\": \"`vitest.config.ts` and one focused test.\""
+    },
+    {
+      "name": "collection-test",
+      "description": "Add one new test file, tests/vitest-collection.test.ts, whose test places a `*.test.ts` file under a `.claude/.scratch/<id>/` directory of a temporary collection root and asserts, from the file list vitest collects with the repository's vitest.config.ts, that the scratch file is left out and the files under that root's `tests/` are in it.",
+      "reason": "Request, \"Required behavior\", second bullet, and \"Scope limits\": \"one focused test\"."
+    },
+    {
+      "name": "guard-registration-exclude-check",
+      "description": "WI-0056-10000000_TC-GUARD-REGISTRATION in tests/live-work-items-guard.test.ts asserts that vitest.config.ts contains no `include`, `exclude`, `dir` or `root` key, so any exclusion in vitest.config.ts fails it. Only its `exclude` check is changed, to accept an exclude list that is vitest's default list extended by the `.claude/.scratch/` exclusion and nothing else; its title, marker, setupFiles check, `include`, `dir` and `root` checks, and module-relative-root checks stay as they are.",
+      "reason": "Request, \"Required behavior\", first bullet, cannot be met in vitest.config.ts while that assertion forbids every `exclude` key; see the Decisions section of the planning commit for why this one change is made despite \"No change to any other test\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-other-files",
+      "description": "Do not change `.gitignore`, the agent definitions, the agent or repository scripts, SKILL.md, package.json, or production code, and do not change where agents keep their scratch files.",
+      "reason": "Request, \"Scope limits\": \"No change to any other test, to `.gitignore`, to the agent definitions or scripts, or to where agents keep their scratch files.\"",
+      "forbiddenFileWrites": [
+        ".gitignore",
+        ".claude/agents/",
+        ".claude/scripts/",
+        "scripts/",
+        "SKILL.md",
+        "package.json",
+        "src/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-other-test-changes",
+      "description": "Do not change any existing test other than the `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION, and nothing else in tests/live-work-items-guard.test.ts or tests/support/.",
+      "reason": "Request, \"Scope limits\": \"No change to any other test\".",
+      "forbiddenFileWrites": [
+        "tests/support/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0107_REQ_001",
+        "name": "scratch-excluded-from-collection",
+        "description": "`yarn test`, `npm run test` and `npx vitest run [<filter>]`, started from the root of the repository or of a worktree, must collect no file under `.claude/.scratch/` and must collect every test file under `tests/` exactly as before.",
+        "reason": "Request, \"Required behavior\": \"`yarn test`, `npm run test` and `npx vitest run [<filter>]`, started from the root of the repository or of a worktree, collect no file under `.claude/.scratch/`, and collect every test file under `tests/` exactly as before.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0107_REQ_001_AC_001",
+            "description": "Started from the root of the repository or of a worktree in which a `*.test.ts` file exists under `.claude/.scratch/`, `yarn test`, `npm run test`, `npx vitest run`, and `npx vitest run <filter>` with a filter that matches both a file under `tests/` and a file of the same name under `.claude/.scratch/` collect no file under `.claude/.scratch/`."
+          },
+          {
+            "id": "WI-0107_REQ_001_AC_002",
+            "description": "The same runs collect every test file under `tests/` that vitest's default include pattern matches, as before the change: vitest.config.ts sets no `include`, `dir` or `root`, and keeps every entry of vitest's default exclude list."
+          }
+        ]
+      },
+      {
+        "id": "WI-0107_REQ_002",
+        "name": "collection-test",
+        "description": "One focused test must prove both parts: with a `*.test.ts` file placed under a scratch directory, the collected file list leaves it out and still holds the files under `tests/`, and the test must fail when the exclusion is removed.",
+        "reason": "Request, \"Required behavior\": \"A test proves both parts: with a `*.test.ts` file placed under a scratch directory, the collected file list leaves it out and still holds the files under `tests/`. That test fails when the exclusion is removed.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0107_REQ_002_AC_001",
+            "description": "A test in the new file tests/vitest-collection.test.ts, with a `*.test.ts` file under a `.claude/.scratch/<id>/` directory of a temporary collection root, asserts that the file list vitest collects there with the repository's vitest.config.ts does not contain that file and contains every `*.test.ts` file under the root's `tests/`; it passes with the change."
+          },
+          {
+            "id": "WI-0107_REQ_002_AC_002",
+            "description": "With the `.claude/.scratch/` exclusion removed from vitest.config.ts and nothing else changed, that test fails."
+          }
+        ]
+      },
+      {
+        "id": "WI-0107_REQ_003",
+        "name": "scope-limited",
+        "description": "The change must be limited to vitest.config.ts, the one focused test, and the `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION, and existing behavior is otherwise unchanged.",
+        "reason": "Request, \"Scope limits\": \"`vitest.config.ts` and one focused test. No change to any other test, to `.gitignore`, to the agent definitions or scripts, or to where agents keep their scratch files.\" The guard-registration exception is the planning decision recorded in the planning commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0107_REQ_003_AC_001",
+            "description": "The diff of the context branch against master changes only vitest.config.ts, adds only tests/vitest-collection.test.ts under tests/, and in tests/live-work-items-guard.test.ts changes only the `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION, which then accepts vitest's default exclude list extended by the `.claude/.scratch/` exclusion and nothing else, and keeps the test's title, marker, setupFiles check, and `include`, `dir` and `root` checks."
+          },
+          {
+            "id": "WI-0107_REQ_003_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0107 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0107/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the test-runner configuration and tests change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
