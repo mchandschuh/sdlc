@@ -1,0 +1,198 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0141",
+  "status": "planned",
+  "title": "Agents in any repository file sdlc defects and missing features in the sdlc repository",
+  "type": "maintenance",
+  "objective": "Make every sdlc agent definition say where a bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent definitions, schemas, SKILL.md) is filed: in the sdlc repository, where the sdlc agents implement it. Today the implementer and integrator tell agents to file such a request \"in the sdlc repository\" with a bare `sdlc work-item new` after a bare `sdlc work-item list` duplicate check, which, run from another repository's worktree, files the request in that repository and searches its list; the steward and advisor wording has the same gap, and the other definitions say nothing. Agents whose guard role may run `sdlc work-item new` (planner, implementer, reviewer, integrator, and steward guard roles) resolve the sdlc root through the ~/.claude/agents symlink (`SDLC_REPO=\"$(cd \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../..\" && pwd -P)\"`) and run both the duplicate check and `sdlc work-item new` inside `(cd \"$SDLC_REPO\" && ...)`, passing the request file by absolute path; the same commands file in the sdlc repository when the orchestrator runs there. Agents whose guard role keeps them read-only (read-only, dispatcher, strategy-reviewer, and scope-request-reviewer guard roles) do not file; they put the complete request text in their report for the caller or the user to file, as sdlc-advisor already does, and the dispatcher passes such texts to the user in full; the agent guard is not changed. Problems in the target repository's own code are still filed in the target repository. A definition test pins that no definition instructs filing an sdlc defect with a bare `sdlc work-item new` run from the current repository. Only agent definitions and their test change: no CLI command or option, no script, and no guard change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0141-sdlc-defect-filing",
+      "created": false,
+      "rationale": "Isolates the agent-definition filing rule and its definition tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nThe sdlc agents run in other repositories too (for example ~/src/github/llm, launched with\n`node <sdlc>/scripts/launch.mjs`). sdlc-implementer and sdlc-integrator say to file a defective sdlc\ncommand or gate \"in the sdlc repository with `sdlc work-item new --title <title> --request <file>`\" after\nchecking `sdlc work-item list` for duplicates. Run from another repository's worktree, both commands act\non that repository, so the request lands in the wrong repository and the duplicate check searches the\nwrong list. sdlc-planner, sdlc-strategy-reviewer, sdlc-scope-request-reviewer, sdlc-reviewer and\nsdlc-claude-entry give no guidance at all for an sdlc defect or missing sdlc feature.\n\n## Approach (decided by the user)\n\nRun sdlc in the sdlc repository: change into the sdlc checkout, then run the duplicate check and\n`sdlc work-item new` there. No new CLI option and no dependency on WI-0138. Agents already locate the sdlc\ncheckout through the `~/.claude/agents` symlink (the `STATE` definition uses\n`$(cd \"$HOME/.claude/agents\" && pwd -P)/../scripts/...`), so the sdlc root is\n`$(cd \"$HOME/.claude/agents\" && pwd -P)/../..`; use that rather than a hard-coded path. Resolve the symlink\nfirst: a logical `cd \"$HOME/.claude/agents/../..\"` resolves `..` lexically and lands in `$HOME`. For example:\n\n    SDLC_REPO=\"$(cd \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../..\" && pwd -P)\"\n    (cd \"$SDLC_REPO\" && sdlc work-item list --json)            # duplicate check\n    (cd \"$SDLC_REPO\" && sdlc work-item new --title ... --request <file> --priority ... --json)\n\nThe request file stays in the agent's own scratch directory and is passed by absolute path.\n\n## Required behavior\n\n- Every sdlc agent definition tells the agent that a bug, defect, or missing feature in the sdlc tooling\n  (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent definitions, schemas, SKILL.md) is\n  filed in the sdlc repository, where the sdlc agents implement it, using the commands above for both\n  the duplicate check and `work-item new`.\n- The request has \"Observed need\", \"Required behavior\" and \"Scope limits\" sections, and cites the\n  repository and work item where the problem was observed, with the evidence.\n- Problems in the target repository's own code are still filed in the target repository, as now.\n- When the orchestrator runs in the sdlc repository itself, the same commands file there, unchanged.\n- Roles the agent guard keeps read-only (`sdlc work-item new` is a state change in\n  `.claude/hooks/sdlc-agent-guard.mjs`: read-only, strategy-reviewer, dispatcher, scope-request-reviewer)\n  cannot file. Decide and document one rule for them: either they put the complete request text in their\n  report for the caller or user to file, as sdlc-advisor already does, or the guard allows exactly\n  `sdlc work-item new` when its directory is the sdlc repository. Do not widen the guard otherwise.\n- The agent-definition tests pin that no definition instructs filing an sdlc defect with a bare\n  `sdlc work-item new` run from the current repository.\n\n## Scope limits\n\n- No new CLI command or option and no automatic filing by scripts; the agents file requests themselves.\n- No dependency on WI-0138; the `--repository` option, when it lands, may replace the `cd` form later.\n- The steward's process-review procedure is unchanged apart from this filing rule.\n",
+    "sha256": "8f13c02ffec986ed86fb491b7752624afec83fffdbc236d4d57ef263a0d18a7a"
+  },
+  "scope": [
+    {
+      "name": "filing-roles-rule",
+      "description": "In every agent definition whose guard role is planner, implementer, reviewer, integrator, or steward (today .claude/agents/sdlc-planner.md, sdlc-implementer.md, sdlc-reviewer.md, sdlc-integrator.md, sdlc-steward.md), state that a bug, defect, or missing feature in the sdlc tooling is filed in the sdlc repository, where the sdlc agents implement it: resolve the sdlc root with `SDLC_REPO=\"$(cd \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../..\" && pwd -P)\"`, run the duplicate check as `(cd \"$SDLC_REPO\" && sdlc work-item list ...)` and the filing as `(cd \"$SDLC_REPO\" && sdlc work-item new --title ... --request <file> ...)`, with the request file passed by absolute path, and write the request with \"Observed need\", \"Required behavior\" and \"Scope limits\" sections citing the repository and work item where the problem was observed, with the evidence. This replaces the bare-command wording in the implementer's \"When you cannot finish\", the integrator's \"Flagging and tool defects\", and the steward's \"File sdlc improvement requests\" sections.",
+      "reason": "Request: \"Every sdlc agent definition tells the agent that a bug, defect, or missing feature in the sdlc tooling (...) is filed in the sdlc repository, where the sdlc agents implement it, using the commands above for both the duplicate check and `work-item new`.\" and \"The request has \\\"Observed need\\\", \\\"Required behavior\\\" and \\\"Scope limits\\\" sections, and cites the repository and work item where the problem was observed, with the evidence.\" The commands are the ones in the request's Approach section."
+    },
+    {
+      "name": "read-only-roles-rule",
+      "description": "In every agent definition whose guard role is read-only, dispatcher, strategy-reviewer, or scope-request-reviewer (today .claude/agents/sdlc-advisor.md, sdlc-claude-entry.md, sdlc-strategy-reviewer.md, sdlc-scope-request-reviewer.md), state that the agent does not file and instead puts the complete request text for the sdlc repository in its report, for the caller or the user to file; the dispatcher definition passes every such text, its own or one an agent it started reported, to the user in full.",
+      "reason": "Request: \"Roles the agent guard keeps read-only (...) cannot file. Decide and document one rule for them: either they put the complete request text in their report for the caller or user to file, as sdlc-advisor already does, or the guard allows exactly `sdlc work-item new` when its directory is the sdlc repository. Do not widen the guard otherwise.\" This plan takes the report rule (see the Decisions section of the planning commit)."
+    },
+    {
+      "name": "definition-tests",
+      "description": "Extend tests/agent-definitions.test.ts with marked tests: the filing and read-only rules, read per definition by the guard role in its hook command; the request sections; the sdlc-root resolution run through a symlinked ~/.claude/agents in a temporary HOME; the target-repository filing kept; the guard still blocking `sdlc work-item new` for the read-only roles; and the pin that no definition instructs filing an sdlc defect with a bare `sdlc work-item new`.",
+      "reason": "Request: \"The agent-definition tests pin that no definition instructs filing an sdlc defect with a bare `sdlc work-item new` run from the current repository.\" The other tests prove the definition rules the way WI-0084 and WI-0153 pin definition wording."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "cli-guard-scripts",
+      "description": "Do not change the CLI (no new command or option), schemas, Git hooks, the agent guard, the orchestrator scripts, or scripts/; add no automatic filing by a script.",
+      "reason": "Scope limits: \"No new CLI command or option and no automatic filing by scripts; the agents file requests themselves.\" and \"Do not widen the guard otherwise\"; the read-only roles report the request text instead of a guard exception.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-wi-0138-dependency",
+      "description": "Do not use or wait for the WI-0138 `--repository` option; file with the `cd` form.",
+      "reason": "Scope limit: \"No dependency on WI-0138; the `--repository` option, when it lands, may replace the `cd` form later.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "steward-procedure",
+      "description": "Do not change the steward's process-review procedure (lock, evidence, agent-definition changes, record, report) apart from the filing rule in its \"File sdlc improvement requests\" section; the steward keeps writing its request file outside the repository.",
+      "reason": "Scope limit: \"The steward's process-review procedure is unchanged apart from this filing rule.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "target-repository-filing",
+      "description": "Do not change how the reviewer files a worthwhile lesser finding in the repository it reviews.",
+      "reason": "Request: \"Problems in the target repository's own code are still filed in the target repository, as now.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "skill-guide",
+      "description": "Do not change SKILL.md.",
+      "reason": "The request asks for agent definitions and their tests; SKILL.md is named only as part of the sdlc tooling a filed request may concern.",
+      "forbiddenFileWrites": [
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-items",
+      "description": "Do not edit other work items' records or branches.",
+      "reason": "Their records and branches belong to their own agents.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0141_REQ_001",
+        "name": "filing-roles-file-in-sdlc-repository",
+        "description": "Every agent definition whose guard role may run `sdlc work-item new` must tell the agent to file a bug, defect, or missing feature in the sdlc tooling in the sdlc repository, running both the duplicate check and `sdlc work-item new` there with the request's commands, in a request with the three sections that cites where the problem was observed; the same commands file there when the orchestrator runs in the sdlc repository itself.",
+        "reason": "Request, Required behavior: \"Every sdlc agent definition tells the agent that a bug, defect, or missing feature in the sdlc tooling (...) is filed in the sdlc repository, where the sdlc agents implement it, using the commands above for both the duplicate check and `work-item new`.\"; \"The request has \\\"Observed need\\\", \\\"Required behavior\\\" and \\\"Scope limits\\\" sections, and cites the repository and work item where the problem was observed, with the evidence.\"; \"When the orchestrator runs in the sdlc repository itself, the same commands file there, unchanged.\" The resolution and the absolute request path come from the Approach section.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0141_REQ_001_AC_001",
+            "description": "Every definition under .claude/agents/ whose hook command names the planner, implementer, reviewer, integrator, or steward guard role says that a bug, defect, or missing feature in the sdlc tooling, naming the sdlc CLI, hooks, gate handling, orchestrator scripts, agent definitions, schemas, and SKILL.md, is filed in the sdlc repository, where the sdlc agents implement it; gives the resolution `SDLC_REPO=\"$(cd \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../..\" && pwd -P)\"`; runs the duplicate check as `(cd \"$SDLC_REPO\" && sdlc work-item list` and the filing as `(cd \"$SDLC_REPO\" && sdlc work-item new`; and passes the request file by absolute path."
+          },
+          {
+            "id": "WI-0141_REQ_001_AC_002",
+            "description": "Every definition under .claude/agents/ says that a request for the sdlc repository has \"Observed need\", \"Required behavior\" and \"Scope limits\" sections and cites the repository and work item where the problem was observed, with the evidence."
+          },
+          {
+            "id": "WI-0141_REQ_001_AC_003",
+            "description": "Every filing-role definition contains the same `SDLC_REPO` assignment, and that assignment, run with HOME set so that `$HOME/.claude/agents` is a symlink to the `.claude/agents` directory of a checkout, prints that checkout's root both from a directory in another repository and from a linked worktree of that checkout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0141_REQ_002",
+        "name": "target-repository-problems-stay",
+        "description": "Problems in the target repository's own code must still be filed in the target repository, as now.",
+        "reason": "Request, Required behavior: \"Problems in the target repository's own code are still filed in the target repository, as now.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0141_REQ_002_AC_001",
+            "description": "The reviewer's \"Findings and priority\" section still files a worthwhile lesser finding in this repository with `sdlc work-item new --title <title> --request <file>` after checking for duplicates, with an \"Observed need\" section that cites the work item and the evidence."
+          }
+        ]
+      },
+      {
+        "id": "WI-0141_REQ_003",
+        "name": "read-only-roles-report-request-text",
+        "description": "Agents the guard keeps read-only must not file but put the complete request text in their report for the caller or user to file, the dispatcher must pass such texts to the user in full, and the guard must not be widened.",
+        "reason": "Request, Required behavior: \"Roles the agent guard keeps read-only (`sdlc work-item new` is a state change in `.claude/hooks/sdlc-agent-guard.mjs`: read-only, strategy-reviewer, dispatcher, scope-request-reviewer) cannot file. Decide and document one rule for them: either they put the complete request text in their report for the caller or user to file, as sdlc-advisor already does, or the guard allows exactly `sdlc work-item new` when its directory is the sdlc repository. Do not widen the guard otherwise.\" The dispatcher criterion follows from \"for the caller or user to file\": the strategy and scope-request reviewers report to the dispatcher, which cannot file either.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0141_REQ_003_AC_001",
+            "description": "Every definition under .claude/agents/ whose hook command names the read-only, dispatcher, strategy-reviewer, or scope-request-reviewer guard role says that the agent does not file and, for a bug, defect, or missing feature in the sdlc tooling, puts the complete request text (title, priority, and body) in its report for the caller or the user to file in the sdlc repository."
+          },
+          {
+            "id": "WI-0141_REQ_003_AC_002",
+            "description": "The dispatcher definition (.claude/agents/sdlc-claude-entry.md) says that it gives the user, in full, every request text for the sdlc repository that it has itself or that a report of an agent it started contains."
+          },
+          {
+            "id": "WI-0141_REQ_003_AC_003",
+            "description": "The agent guard still blocks `(cd <directory> && sdlc work-item new --title <title> --request <file>)` for the read-only, dispatcher, strategy-reviewer, and scope-request-reviewer roles, whatever the directory, including `\"$SDLC_REPO\"` and the sdlc repository root itself, and still allows it, and `(cd <directory> && sdlc work-item list --json)`, for the planner, implementer, reviewer, integrator, and steward roles."
+          }
+        ]
+      },
+      {
+        "id": "WI-0141_REQ_004",
+        "name": "no-bare-sdlc-filing-pin",
+        "description": "The agent-definition tests must pin that no definition instructs filing an sdlc defect with a bare `sdlc work-item new` run from the current repository.",
+        "reason": "Request, Required behavior: \"The agent-definition tests pin that no definition instructs filing an sdlc defect with a bare `sdlc work-item new` run from the current repository.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0141_REQ_004_AC_001",
+            "description": "tests/agent-definitions.test.ts has a test that fails when any definition under .claude/agents/ instructs filing a request about the sdlc tooling, or in the sdlc repository, with `sdlc work-item new` not run in the `(cd \"$SDLC_REPO\" && sdlc work-item new` form: it fails on the unchanged implementer, integrator, advisor, and steward definitions, and passes with the reviewer's sentence that files a lesser finding in this repository and the integrator's description of itself as the only agent that changes the primary branch apart from `sdlc work-item new`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0141_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from the filing rule and its tests, the CLI, schemas, hooks, agent guard, scripts, SKILL.md, and the steward's process-review procedure must stay as they are, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged. It covers the scope limits \"No new CLI command or option and no automatic filing by scripts\" and \"The steward's process-review procedure is unchanged apart from this filing rule.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0141_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only files under .claude/agents/, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0141/; the lines `git diff master...HEAD -- .claude/agents/sdlc-steward.md` changes lie in its \"File sdlc improvement requests\" section; and `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0141 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "priority": "high",
+  "stepsPath": ".docs/work-items/WI-0141/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only agent definitions and their test change; no command, schema, hook, guard, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
