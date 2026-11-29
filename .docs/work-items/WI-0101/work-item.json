@@ -1,0 +1,203 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0101",
+  "status": "planned",
+  "title": "Update work-item summary output",
+  "priority": "medium",
+  "type": "feature",
+  "objective": "Make `sdlc work-item summary` give quick information about what a work item is for and where it stands: after the `<id>: <title>` line, print the work item's status and its work-item.json objective (the record's description of the work), then a table of its tasks with each task's type, status, and title, and keep printing the request below. The `--json` form reports the same information in a new cli-work-item-summary/v2 response.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0101-summary-status-tasks",
+      "created": false,
+      "rationale": "Isolates the summary output change, its v2 response schema, and its tests from master until tests and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWe need sdlc work-item summary to provide summary information, such as status, a task listing, and\nwe can keep the work-item-request.md body as well, but the header information should include the\nfollowing:\n\nwork-item.json: title, description\ntask listing table w/ type & title & status\n\nThe intent is for this command to provide quick information about what the work item\nis for, its current status of the work item and the status of its tasks.\n\nEnsure this continues to work with --json as well",
+    "sha256": "f43226bb9cc544e3f76754cbadef0e94f34f6ef819a243985aab5d8c8b6bb270"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "status-and-objective-header",
+      "description": "In src/core/work-item-summary.ts, follow the `<id>: <title>` line with `Status: <status>` and, for a work item read from work-item.json, `Objective: <objective>`. A request-only work item has status `written`, the value `work-item list` reports for it, and no objective line. A work-item.json without a non-empty string `status`, `objective`, or `stepsPath` is rejected with the existing `Invalid work-item record: <path>` error.",
+      "reason": "Request: \"the header information should include the following: work-item.json: title, description\" and \"quick information about what the work item is for, its current status of the work item\". work-item/v3 has no description field; `objective` is the field that describes what the work item is for."
+    },
+    {
+      "name": "task-table",
+      "description": "In src/core/work-item-summary.ts, read the task records under the work item's stepsPath, in the order `sdlc task list` lists them, and print a table with the columns Type, Status, and Title (envelope `taskType`, `task.status`, and envelope `title`), or the line `Tasks: none` when there are no task records. A task record that cannot be read, or lacks a non-empty string `taskType`, `title`, or `task.status`, fails the command with `Invalid task record: <repository-relative path>`. src/core/discovery.ts is not changed, so `task list` output stays as it is.",
+      "reason": "Request: \"task listing table w/ type & title & status\" and \"the status of its tasks\"."
+    },
+    {
+      "name": "request-kept",
+      "description": "Keep printing the request, normalized and wrapped as today, after a blank line below the task table or `Tasks: none`; omit it, with its blank line, when the request is empty.",
+      "reason": "Request: \"we can keep the work-item-request.md body as well\"."
+    },
+    {
+      "name": "json-response-v2",
+      "description": "Emit `https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v2` from `--json`, persisted as the closed, fully described schema schemas/sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json (new): the v1 fields plus `status`, `objective` (null for a request-only work item), and `tasks` (entries with `taskType`, `title`, and `status`). Its `title` description names every title source the command reads: the work-item.json title, or the front-matter `title` or level-one heading of work-item-request.md. The v1 schema file stays as it is.",
+      "reason": "Request: \"Ensure this continues to work with --json as well\". v1 is closed (additionalProperties false), so new fields need a new version; WI-0064 versioned cli-work-item-next the same way and left v1 in place."
+    },
+    {
+      "name": "tests-and-guidance",
+      "description": "Extend tests/work-item-summary.test.ts (WI-0044, extended by WI-0072) with the WI-0101 cases, and update any expectation in that file that pins the old plain layout, the v1 JSON response, or work-item.json fixtures without `status`, `objective`, and `stepsPath`, keeping every marker. Update the `work-item summary` row of the SKILL.md command table and the command's describe text in src/cli/commands/work-item/summary.command.ts to name the new content; the usage line is unchanged.",
+      "reason": "The new output must be proven in temporary repositories, the WI-0044 tests pin the old layout, and agents read the command's behavior from SKILL.md."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-extra-summary-content",
+      "description": "Do not add other work-item or task fields to the summary (for example priority, type, requirements, scope, dependsOn, task identifiers, task paths, or processingStatus), new command options, or Markdown rendering of the request.",
+      "reason": "The request names the title, description, status, and a task table with type, title, and status; anything more is beyond it.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-unchanged",
+      "description": "Do not change `task list`, `work-item list`, or any other command, or task and work-item discovery; the summary reads task records itself.",
+      "reason": "`task list --json` spreads the discovery report into its output, so widening the discovery task summary would change another command's public output.",
+      "forbiddenFileWrites": [
+        "src/core/discovery.ts",
+        "src/cli/commands/task/list.command.ts",
+        "src/cli/commands/work-item/list.command.ts",
+        "src/cli/command-runner.ts",
+        "tests/cli.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "record-schemas-and-v1-response-unchanged",
+      "description": "Do not change the cli-work-item-summary/v1 schema, the work-item/v3 schema, the task-envelope schema, or any work-item-request.md or work-item.json record. The summary does not run schema validation.",
+      "reason": "The request changes the command's output, not the record contracts; v1 remains the published contract of the previous output, and validation belongs to `work-item validate`.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-summary/v1/",
+        "schemas/work-item/",
+        "schemas/sdlc-task-envelope/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository data changes with every work item and must not decide test results.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0101_REQ_001",
+        "name": "status-and-objective",
+        "description": "The summary must show the work item's status and, for a work item with work-item.json, its objective as the description, below the `<id>: <title>` line.",
+        "reason": "Request: \"the header information should include the following: work-item.json: title, description\" and \"The intent is for this command to provide quick information about what the work item is for, its current status of the work item\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0101_REQ_001_AC_001",
+            "description": "For a work item with work-item.json, the plain output starts with the lines `<id>: <title>`, `Status: <status>`, and `Objective: <objective>`, with the title, status, and objective of work-item.json; a line longer than 120 code points is wrapped as WI-0101_REQ_005_AC_001 states."
+          },
+          {
+            "id": "WI-0101_REQ_001_AC_002",
+            "description": "For a request-only work item (work-item-request.md without work-item.json), the plain output starts with exactly the lines `<id>: <title>` and `Status: written`, and no line before the first blank line starts with `Objective:`."
+          },
+          {
+            "id": "WI-0101_REQ_001_AC_003",
+            "description": "When work-item.json lacks a non-empty string `status`, `objective`, or `stepsPath`, the command exits 1, writes `Invalid work-item record: .docs/work-items/<id>/work-item.json` to stderr, and writes nothing to stdout, with and without `--json`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0101_REQ_002",
+        "name": "task-table",
+        "description": "The summary must list the work item's tasks in a table that gives each task's type, title, and status.",
+        "reason": "Request: \"task listing table w/ type & title & status\" and \"the status of its tasks\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0101_REQ_002_AC_001",
+            "description": "For a work item with task records under its stepsPath, the header lines are followed by one blank line and a table: a heading row with the column names `Type`, `Status`, and `Title`, then one row per task record in the order `sdlc task list` lists them, giving the envelope `taskType`, the `task.status`, and the envelope `title`. Each column but the last is left-aligned and padded with spaces to its widest cell, heading included, columns are separated by two spaces, the last column is not padded, so no line ends in whitespace, and a row longer than 120 code points is wrapped as WI-0101_REQ_005_AC_001 states."
+          },
+          {
+            "id": "WI-0101_REQ_002_AC_002",
+            "description": "When a work item has no task records (a request-only work item, or a work-item.json whose stepsPath directory is missing or empty), the line `Tasks: none` takes the place of the table."
+          },
+          {
+            "id": "WI-0101_REQ_002_AC_003",
+            "description": "When a task record under the stepsPath cannot be parsed, or lacks a non-empty string `taskType`, `title`, or `task.status`, the command exits 1, writes `Invalid task record: <repository-relative path of that record>` to stderr, and writes nothing to stdout, with and without `--json`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0101_REQ_003",
+        "name": "request-kept",
+        "description": "The summary must keep printing the work item's request below the header and the task listing.",
+        "reason": "Request: \"we can keep the work-item-request.md body as well, but the header information should include the following\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0101_REQ_003_AC_001",
+            "description": "After the table or the `Tasks: none` line, the plain output has one blank line and then the request, normalized and wrapped as before; when the request is empty or whitespace-only, the output ends with the table or the `Tasks: none` line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0101_REQ_004",
+        "name": "json-response-v2",
+        "description": "`--json` must report the same information in a cli-work-item-summary/v2 response.",
+        "reason": "Request: \"Ensure this continues to work with --json as well\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0101_REQ_004_AC_001",
+            "description": "The JSON response has `schema` equal to `https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v2`, keeps `workItemId`, `title`, `source`, `path`, and `request` with their v1 values, and adds `status`, `objective` (null for a request-only work item), and `tasks`, an array with one `{taskType, title, status}` entry per task record in table order (empty when there are none); it validates against schemas/sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json."
+          },
+          {
+            "id": "WI-0101_REQ_004_AC_002",
+            "description": "The v2 schema is closed at the top level and in each task entry, requires all nine response properties and all three task-entry properties, has examples that validate against it, and rejects a response with an unknown property, without `tasks`, or with a task entry carrying an unknown property."
+          }
+        ]
+      },
+      {
+        "id": "WI-0101_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing summary behavior is otherwise unchanged: every plain line, including the new ones, stays within the 120-code-point limit, and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; the 120-code-point line limit is the command's existing plain-output contract (WI-0044).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0101_REQ_005_AC_001",
+            "description": "When the objective or a table row is longer than 120 code points, every plain output line is at most 120 code points and the long line is wrapped by the existing summary wrapping rule, keeping its words in order."
+          },
+          {
+            "id": "WI-0101_REQ_005_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0101 --json` exit 0 after the final edit, and `schema-validate --root schemas` on schemas/sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json, run with HOME set to a directory that does not exist and SDLC_CONFIG unset, passes."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0101/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the status, objective, and task table to the output of `work-item summary` and versions its JSON response to cli-work-item-summary/v2 without removing a command.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
