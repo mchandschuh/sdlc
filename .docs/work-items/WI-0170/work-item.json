@@ -1,0 +1,195 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0170",
+  "status": "planned",
+  "title": "Move .docs/process-reviews/state.json to ~/.sdlc/steward/state.json",
+  "type": "bugfix",
+  "priority": "urgent",
+  "objective": "Move the sdlc repository's own steward state out of the sdlc repository: from the tracked .docs/process-reviews/state.json to `~/.sdlc/steward/state.json` in the user's home directory, so that the orchestrator scripts run for any repository, the sdlc repository included, write no steward state into the sdlc checkout. The request names scripts/install.mjs; planning inspected it and found that it writes nothing into the sdlc repository (it writes the target repository's hooks, ~/.sdlc/config.json, and the skill and ~/.claude/agents links). The write the request describes comes from scripts/launch.mjs, which runs `sdlc-orchestrator-state.mjs steward-baseline` on every launch; commit 4ec37f6 (\"tooling: llm repo added some state\") is the evidence: launching the llm repository added its entry to the tracked file. This work item builds on WI-0147 (context branch WI-0147-consumer-steward-state), which is reviewed but not yet on master: WI-0147 keeps a consumer repository's steward state in `<git-common-dir>/sdlc-orchestrator/steward.json`, adds `steward-reviewed`, and leaves the sdlc repository's own state, `{ reviewedAt, covered: [IDs] }`, in the tracked state.json. WI-0170 moves exactly that file: steward-baseline, the dispatch classifier and steward-reviewed use `~/.sdlc/steward/state.json` for the sdlc repository; steward-baseline carries the content over from the last committed version of the tracked file; steward-reviewed records `reviewedAt` there, because the steward cannot write outside the sdlc repository; the steward definition stops editing and committing the file; and the tracked file is removed. Consumer repositories keep their WI-0147 state.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0170-home-steward-state",
+      "created": false,
+      "rationale": "Isolates the move of the sdlc steward state file in the orchestrator scripts, the steward definition and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nThe purpose of this change is to fix the install.mjs issue when run in a new repository where we're updating sdlc repository\nstate. We should be able to run install.mjs in any repository without impacting the sdlc repository at all",
+    "sha256": "458fec9a0df02a4df261f9268fefc9aaab73383b1c3da4a9a59b2386ee3befcc"
+  },
+  "scope": [
+    {
+      "name": "home-steward-state",
+      "description": "For the sdlc repository (the repository sharing the Git common directory of the sdlc checkout whose scripts run, as WI-0147 defines it), .claude/scripts/sdlc-orchestrator-lib.mjs and .claude/scripts/sdlc-orchestrator-state.mjs read and write the steward state at `~/.sdlc/steward/state.json`, resolved from the home directory of the running process, instead of <sdlc checkout>/.docs/process-reviews/state.json. steward-baseline, the dispatch classifier and steward-reviewed all use it.",
+      "reason": "Request title: \"Move .docs/process-reviews/state.json to ~/.sdlc/steward/state.json\"."
+    },
+    {
+      "name": "carry-content-over",
+      "description": "When the home file does not exist, steward-baseline for the sdlc repository writes it from the most recent version of .docs/process-reviews/state.json committed in the history of the sdlc checkout's HEAD, and from the completed work items only when that history has none.",
+      "reason": "Request title: \"Move\". No agent may write under HOME, and the tracked file leaves the working tree when this work item lands, so its committed history is the only source of the content left."
+    },
+    {
+      "name": "review-recorded-by-script",
+      "description": "steward-reviewed sets `reviewedAt` in `~/.sdlc/steward/state.json` when that file exists, whichever repository it runs for. The Record section of .claude/agents/sdlc-steward.md stops telling the steward to set `reviewedAt` in, and commit, .docs/process-reviews/state.json; the Evidence section names `~/.sdlc/steward/state.json` as where the last review is recorded.",
+      "reason": "Request title: \"Move\". The steward definition edits and commits the file that moves, and the agent guard limits the steward's writes to paths in the sdlc repository, so the script records the review time."
+    },
+    {
+      "name": "tracked-file-removed",
+      "description": "Remove .docs/process-reviews/state.json from the sdlc repository. The dated process reviews in .docs/process-reviews/ stay.",
+      "reason": "Request title: \"Move\", and \"We should be able to run install.mjs in any repository without impacting the sdlc repository at all\"."
+    },
+    {
+      "name": "comments",
+      "description": "Update the comments that say where steward state lives: the runtime-state comment of .claude/scripts/sdlc-orchestrator-lib.mjs, the usage comment of .claude/scripts/sdlc-orchestrator-state.mjs, and the comment before the steward-baseline call in scripts/launch.mjs.",
+      "reason": "Those comments name the file that moves."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, whose WI-0147 cases run the state script and the classifier from a disposable sdlc checkout, with this work item's cases, every one with a temporary HOME; re-pin the WI-0147 tests that assert the old location; extend tests/agent-definitions.test.ts with a text pin of the steward definition.",
+      "reason": "Proves the requirements without touching the real HOME or the repository's own .docs data."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "consumer-state-unchanged",
+      "description": "Do not move or change the steward state of a consumer repository, `<git-common-dir>/sdlc-orchestrator/steward.json` (WI-0147), or the event log and locks in a repository's Git common directory. The steward lock stays in the sdlc repository's Git common directory, outside its working tree.",
+      "reason": "The request moves one file, .docs/process-reviews/state.json; WI-0147 already keeps consumer state out of the sdlc repository.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-installer-guard-hook-or-cli-change",
+      "description": "Do not change scripts/install.mjs, the agent guard, the Git hooks, the sdlc CLI, or any schema. The steward keeps its write boundary; it records reviews through the orchestrator state script, which it already runs.",
+      "reason": "install.mjs writes nothing into the sdlc repository (inspected during planning); WI-0148 and WI-0169 change it. Recording through the script needs no change to the guard.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs",
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs",
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "steward-cadence-and-review-content",
+      "description": "Do not change `stewardEvery`, the due rule, or what a process review contains, and do not rewrite existing process-review records. The steward still writes and commits its dated process reviews in .docs/process-reviews/ of the sdlc repository.",
+      "reason": "The request concerns where the steward state file lives, not the review.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        ".docs/process-reviews/2026-11-28.md",
+        ".docs/process-reviews/2026-11-29.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests do not read or write the real HOME, the repository's own .docs data, its live orchestrator state or event log, or the network; every steward-script and classifier case runs from a disposable sdlc checkout with a temporary HOME outside it. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0170_REQ_001",
+        "name": "sdlc-state-in-home",
+        "description": "For the sdlc repository, steward-baseline, the dispatch classifier and steward-reviewed must read and write the steward state, `{ reviewedAt, covered: [IDs] }`, at `~/.sdlc/steward/state.json` in the home directory of the running process (with `HOME=<dir>`: `<dir>/.sdlc/steward/state.json`), not at the sdlc checkout's .docs/process-reviews/state.json.",
+        "reason": "Request title: \"Move .docs/process-reviews/state.json to ~/.sdlc/steward/state.json\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0170_REQ_001_AC_001",
+            "description": "With `HOME=<temporary directory>` holding no steward state, and an sdlc checkout whose HEAD history never contained .docs/process-reviews/state.json, `steward-baseline --repository <sdlc checkout>` exits 0, prints `created: true` and the file `<HOME>/.sdlc/steward/state.json`, and that file holds `reviewedAt: null` and, as `covered`, the checkout's completed work items in sorted order; run again after another work item completed, it prints `created: false` and leaves the file byte-identical. No .docs/process-reviews/state.json and no `<git-common-dir>/sdlc-orchestrator/steward.json` is written for the sdlc checkout."
+          },
+          {
+            "id": "WI-0170_REQ_001_AC_002",
+            "description": "`classifyRepository` for the sdlc checkout takes the covered list from `<HOME>/.sdlc/steward/state.json` only: when that file is missing, `steward.baseline` is false with a `steward-baseline-missing` attention entry, even when the checkout holds a .docs/process-reviews/state.json with a covered list; when it exists, `steward.completedSinceReview` lists the completed work items missing from its `covered` list, not from a differing checkout file."
+          },
+          {
+            "id": "WI-0170_REQ_001_AC_003",
+            "description": "`steward-reviewed --repository <sdlc checkout> --work-item <ID> [--work-item <ID> ...]` exits 0 and adds each named work item once to the `covered` list of `<HOME>/.sdlc/steward/state.json`, keeping the entries already there; when that file does not exist it exits 1 and changes no file, even when the checkout holds a .docs/process-reviews/state.json."
+          }
+        ]
+      },
+      {
+        "id": "WI-0170_REQ_002",
+        "name": "sdlc-checkout-unchanged",
+        "description": "Running steward-baseline (which scripts/launch.mjs runs on every launch) or steward-reviewed (which the steward runs) for the sdlc repository must leave the sdlc checkout's working tree and index unchanged, as WI-0147 already ensures for consumer repositories.",
+        "reason": "Request: \"The purpose of this change is to fix the install.mjs issue when run in a new repository where we're updating sdlc repository state. We should be able to run install.mjs in any repository without impacting the sdlc repository at all\". install.mjs writes nothing into the sdlc repository; the steward-state commands are the scripts that do, so the requirement is stated for them.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0170_REQ_002_AC_001",
+            "description": "Around every steward-baseline and steward-reviewed run of the WI-0170_REQ_001, WI-0170_REQ_003 and WI-0170_REQ_004 criteria, the output of `git status --porcelain --untracked-files=all --ignored` and the index (`git ls-files --stage`) of the sdlc checkout whose scripts run are identical before and after."
+          }
+        ]
+      },
+      {
+        "id": "WI-0170_REQ_003",
+        "name": "review-recorded-in-home",
+        "description": "The steward must record a review in `~/.sdlc/steward/state.json` only through steward-reviewed, which sets `reviewedAt` there, and must commit only its process review, and no steward state file, in the sdlc repository.",
+        "reason": "Request title: \"Move\". The steward definition tells the steward to set `reviewedAt` in, and commit, the file that moves; the agent guard lets the steward write only under .claude/agents, .claude/hooks, .claude/scripts and .docs/process-reviews of the sdlc repository, so it cannot edit the home file itself.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0170_REQ_003_AC_001",
+            "description": "While `<HOME>/.sdlc/steward/state.json` exists, steward-reviewed run for the sdlc repository or for a consumer repository exits 0 and sets that file's `reviewedAt` to an ISO 8601 time no earlier than the start of the run; run for a consumer it leaves the home file's `covered` list unchanged and still updates the consumer's own steward state. While the home file does not exist, a run for a consumer repository creates nothing under `<HOME>/.sdlc/`."
+          },
+          {
+            "id": "WI-0170_REQ_003_AC_002",
+            "description": "In .claude/agents/sdlc-steward.md, the Evidence section names `~/.sdlc/steward/state.json` as where the last review is recorded; the Record section runs `STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID>` with the work items in the prompt, says that the script records `reviewedAt` in `~/.sdlc/steward/state.json` and that the steward never edits that file, and commits the process review in the sdlc repository; the definition no longer tells the steward to set `reviewedAt` in, or commit, .docs/process-reviews/state.json."
+          }
+        ]
+      },
+      {
+        "id": "WI-0170_REQ_004",
+        "name": "tracked-file-moved",
+        "description": ".docs/process-reviews/state.json must leave the sdlc repository and its content must move to `~/.sdlc/steward/state.json`: when the home file does not exist, steward-baseline for the sdlc repository writes it from the most recent version of .docs/process-reviews/state.json committed in the history of the sdlc checkout's HEAD.",
+        "reason": "Request title: \"Move .docs/process-reviews/state.json to ~/.sdlc/steward/state.json\". A move keeps the content; no agent may write under HOME, and the tracked file leaves the working tree when this work item lands, so the committed history is where the content is read from.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0170_REQ_004_AC_001",
+            "description": "On the context branch, `git ls-files .docs/process-reviews/state.json` prints nothing."
+          },
+          {
+            "id": "WI-0170_REQ_004_AC_002",
+            "description": "With `HOME=<temporary directory>` holding no steward state, and an sdlc checkout in which .docs/process-reviews/state.json was committed, changed on master, deleted on a branch, and that branch landed on master with a merge commit (`--no-ff`), steward-baseline for the sdlc checkout exits 0, prints `created: true`, and writes `<HOME>/.sdlc/steward/state.json` with the `reviewedAt` and `covered` of the last version committed before the deletion, not the checkout's completed work items; a second run prints `created: false` and leaves the home file byte-identical."
+          }
+        ]
+      },
+      {
+        "id": "WI-0170_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: consumer repositories keep their WI-0147 steward state, the steward cadence and review content and the agent guard stay as they are, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0170_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0170/; `stewardEvery` keeps its default; the existing tests keep their assertions except the re-pins the implementation task names (the WI-0147 tests TC-SDLC-OWN-STATE and TC-STEWARD-RECORD-DEFINITION, and the WI-0147 steward-script helper, which now always sets a temporary HOME); and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0170 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [
+    "WI-0147"
+  ],
+  "stepsPath": ".docs/work-items/WI-0170/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator scripts, the steward definition, the removed sdlc steward state file and their tests change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
