@@ -4,7 +4,7 @@ taskUid: WI-0068-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0068-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the test Git configuration isolation
 objective: Independently review the WI-0068 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,153 @@ task:
         ref: .docs/work-items/WI-0068/steps/WI-0068-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 05984d8 (WI-0068-test-git-config-isolation, merge base cd5446f). The setup module tests/support/git-config-isolation.ts, registered in vitest.config.ts after the live guard, points HOME and XDG_CONFIG_HOME at an empty directory under os.tmpdir() and sets GIT_CONFIG_NOSYSTEM=1 once per test file, which reaches Git started by tests, by simple-git in the code under test, and by spawned CLI and hook processes. The reviewer's own full `yarn test` passed with the invoking user's environment and with a hostile HOME (457 passed, 0 failed, 1 opt-in skip in both), the guard and its control behave as required, the trace is complete, and every changed path is inside the declared scope. No high finding. Five lesser findings: FIND-002 is filed as WI-0115; the others are not pursued, with reasons. Later suite runs in the session were dominated by host load (load average up to 62) and by /tmp running out of inodes (pre-existing test leaks, mostly sdlc-git-hooks-*); see FIND-001 and the limitations."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code. tests/support/git-config-isolation.ts sets HOME and XDG_CONFIG_HOME to a mkdtempSync directory under tmpdir() and its .config child, sets GIT_CONFIG_NOSYSTEM=1, deletes ambient GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM, and removes the directory in a top-level afterAll (vitest 2.1.9 runs after-hooks in stack order, so it runs after the test file's own afterAll). Git finds the global configuration through HOME and XDG_CONFIG_HOME, which simple-git does not strip, so Git started directly, through src/git/git.ts, and by spawned CLI and hook processes reads no global configuration. GIT_CONFIG_NOSYSTEM reaches only Git started with the suite's environment, which is what WI-0068_REQ_001 and AC_002 require; the simple-git limit is recorded in the implementation result and the work item's non-goal. vitest.config.ts registers the module for every test file next to the live guard, with no include/exclude/dir/root key. AC_001 reproduced: `yarn test` with the reviewer's environment and with HOME/XDG_CONFIG_HOME at a hostile fixture (commit.gpgsign with gpg.program=/bin/false, core.hooksPath with failing pre-commit and reference-transaction hooks, core.excludesFile ignoring `*`, in both ~/.gitconfig and ~/.config/git/config) both passed 457 of 458 with the same one opt-in skip and no failure (EVID-002, EVID-003). AC_002: TC-SYSTEM-CONFIG-SKIPPED passed, and it fails if the module does not set GIT_CONFIG_NOSYSTEM (implementer proof log, and by reasoning: without the variable Git honours GIT_CONFIG_SYSTEM). AC_003: one setup module, files only under os.tmpdir(); no sdlc-test-git-home-* or sdlc-git-config-isolation-* directory remained in /tmp after the reviewer's runs."
+        evidenceRefs:
+          - WI-0068-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0068-30000000_FIND-001"
+          - "#finding/WI-0068-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "hostileChildEnvironment copies process.env, deletes every GIT_CONFIG_ISOLATION_VARIABLES entry (HOME, XDG_CONFIG_HOME, GIT_CONFIG_NOSYSTEM), and sets HOME and XDG_CONFIG_HOME to FIX-HOSTILE-HOME; GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM were already removed in the parent. The test asserts that environment reads `commit.gpgsign=true` globally before the run. The guard child runs the repository vitest.config.ts over tests/work-item-request-text.test.ts and tests/work-item-dependencies.test.ts (fixture helpers), tests/git.test.ts and tests/work-item-new.test.ts (code under test through simple-git), and tests/foreign-repository-hooks.test.ts (spawned installer, hook wrappers, and dispatcher), with --testTimeout=60000, and asserts exit 0, exactly the five files, every assertion passed, and the WI-0054 TC-GLOBAL-IDENTITY and both TC-EMPTY-IDENTITY-FALLBACK tests passed (located by their markers, since their titles do not carry the ids). The control run uses a plain configuration that registers only the live guard and must exit non-zero with a hostile-configuration Git error. The two runs differ only by the setup module, so the guard cannot pass vacuously, and removing the registration or the module's assignments fails TC-HOSTILE-GUARD (implementer proof logs; reviewer reasoning). In the reviewer's under-load reproductions of the guard's exact child command, with the report kept, 2 of 3 runs passed all 88 tests before /tmp ran out of inodes; every later failure was ENOSPC (EVID-004)."
+        evidenceRefs:
+          - WI-0068-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0068-30000000_FIND-001"
+          - "#finding/WI-0068-30000000_FIND-002"
+          - "#finding/WI-0068-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-status master...HEAD`: vitest.config.ts, tests/support/git-config-isolation.ts (added), tests/git-config-isolation.test.ts (added), tests/live-work-items-guard.test.ts (one line), and three .docs/work-items/WI-0068 records. Nothing under src/, bin/, scripts/, schemas/, package.json, yarn.lock, or .env*; tests/git.test.ts, tests/work-item-new.test.ts, and tests/support/work-item-fixture-repository.ts are unchanged. The live-guard change replaces only the exact-text vitest.config.ts assertion of WI-0056-10000000_TC-GUARD-REGISTRATION with a regex that still requires 'tests/support/live-work-items-guard.ts' inside setupFiles; title and marker unchanged. Every changed source path is in the implementation task's ownedPaths; the strategy status change (defined to awaiting-review) and the start commit's work-item.json change are the lifecycle steps the agent process assigns. `git diff --check` is clean. No `git config --global` runs against the real HOME: the only --global call reads the hostile temporary HOME. Trace: `work-item trace` and `work-item merge-check` are not registered in this build, so the trace was joined by hand from `task test-case list`, `task coverage list`, `task test-implementation list`, `work-item acceptance-criterion list` for all four requirements, `git grep` of the committed tree, and the reviewer's JSON results (EVID-005). Every acceptance criterion maps through COV-001 to COV-004 to passing cases. Each of the three executable cases has exactly one testImplementations entry and exactly one marker directly above an `it(` whose title starts with the id and equals the recorded selector (lines 140/141, 170/171, 177/178), and all three passed; no WI-0068 marker is orphaned, duplicated, or undefined; every test the diff adds is marked, and the one modified existing test keeps its marker. The operational cases TC-HOSTILE-SUITE and TC-QUALITY-GATES and the inspection case TC-CHANGE-SCOPE have verification entries EXEC-003, EXEC-005, and EXEC-004, which the reviewer reproduced. No test case was added during implementation. Gates at 05984d8: yarn typecheck 0, yarn build 0, yarn test 0, `work-item validate --work-item WI-0068 --json` 0 (valid, 0 findings, 0 pending), `task validate` 0 for all three tasks."
+        evidenceRefs:
+          - WI-0068-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0068-30000000_FIND-004"
+    findings:
+      - id: WI-0068-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The guard's child run repeats five Git-heavy files while the parent suite runs, which adds load, and under heavy host load that load makes other tests with fixed timeouts expire more often. Reviewer interleaved runs (.claude/.scratch/WI-0068/reviewer-ab-runs.log, reviewer-ab-summary.txt; no ENOSPC in any of the six outputs), load average 16.8 rising to 62: the branch arm had 3, 9, and 8 failures and the arm without the guard file 1, 3, and 1. In every pair the arm without the guard started at an equal or higher load, yet failed fewer tests and ran the near-limit tests faster. The implementer's runs at load 26 to 48 point the same way (merge base 0 of 3 failing, branch 3 of 3). The direction is therefore attributable to this branch; its size is not measured. The failures are timeouts and their follow-on errors: in claude-entry-dispatch, cli, data-command, and git-hooks (WI-0104, WI-0106), plus, in the branch arm only, agent-definitions and planning-branch-commits, and git.test's temporary-index check (WI-0105), which the child's concurrent Git work also triggers. It stays lesser because: the effect appears only at load averages above about 17 on 18 CPUs, which WI-0108 (limit concurrent test-suite runs across agents) addresses at its cause; the reviewer's three ordinary-load branch runs, including the run after the record edits, passed; WI-0068_REQ_001_AC_001 itself tolerates timeout-only failures; WI-0068_REQ_003_AC_001 requires the child run; and the implementer already limits it (--no-file-parallelism, niceness 10). Filing a separate item for the two extra files would duplicate WI-0108, whose request says the same cause should not be filed one test file at a time."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0068-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0115. In reviewer A/B branch run 1 (load 16.8 to 22.7), TC-HOSTILE-GUARD failed after 30.4 s with only `JSON report written to /tmp/sdlc-git-config-isolation-yAHnBM/guard-report.json: expected 1 to be +0` (.claude/.scratch/WI-0068/reviewer-ab-branch-1-guard-failure.txt). With the JSON reporter the child's output holds nothing else, and afterAll deletes the report, so the failing child test and its cause cannot be found. ENOSPC is unlikely: /tmp ran out of inodes only about six minutes later, and none of the seven suite outputs in between mentions it. The likeliest cause is the WI-0105 race. The child runs tests/git.test.ts beside the parent suite, and in reviewer-load-suite-1.json the parent's git.test `cleans the temporary index when isolated client setup fails` failed on a foreign git-index-* directory while the child was running. Not established: with /tmp free again, the guard's exact child command passed 88 of 88 in each of three runs beside a full suite at load 15 to 54 (reviewer-guard-child-under-load-3.log, reviewer-load3-child-*.json). A hostile-configuration Git error never appeared in any child report. The test is correct when it passes and fails visibly; the gap is diagnosability, and the race is WI-0105's to fix."
+        requestedChange: "WI-0115: name every failed child test and its first failure line in the guard's failure message."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0068-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued, because the value is too small. tests/support/git-config-isolation.ts exports isolatedGitHome and GIT_CONFIG_REMOVED_VARIABLES, and no file imports either. They document the module's state, cost nothing, and removing them changes no behavior."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/support/git-config-isolation.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0068-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. (a) The branch's work-item.json was still `planned` at 05984d8: the branch predates WI-0067's implementer active-status rule. This review sets it to `complete`, so nothing remains. (b) TC-SYSTEM-CONFIG-SKIPPED's negative control removes only GIT_CONFIG_NOSYSTEM and keeps the isolated HOME, where the strategy step says `without the isolation's variables`. The deviation is recorded in EXEC-001 and is justified: removing HOME would read the user's real global configuration, which the strategy's non-goals forbid, and GIT_CONFIG_NOSYSTEM is the only isolation variable that governs the system file. (c) The fail-without-change logs cite assertion lines 140 and 173, while HEAD has them at 149 and 184, so the proof was taken on an earlier draft of the test file. The reviewer re-derived it by reasoning from the final code (CRIT-002) and did not re-run it."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0068/work-item.json
+          - .docs/work-items/WI-0068/steps/WI-0068-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0068-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued here. During the review, /tmp (tmpfs, 1048576 inodes) reached 100 % inode use with about 10048 leftover entries, mostly sdlc-git-hooks-* (2061) and sdlc-install-skill-* (805) directories from other test files, so every later test run failed with ENOSPC. WI-0068's own module and guard leave no directory behind (0 sdlc-test-git-home-* and 0 sdlc-git-config-isolation-* found). WI-0080 already covers the hook-test leak, which is the largest one."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0068-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 05984d8 (commits 41e60a6 and 05984d8; 7 files), the whole setup module, the guard test, vitest.config.ts, the changed live-guard assertion, the environment helpers of tests/git.test.ts and tests/work-item-new.test.ts, every task record, both strategy-review rounds, and the implementer's proof logs (.claude/.scratch/WI-0068/implementer-proof-module-disabled.log, implementer-proof-registration-removed.log). Master moved to c669e15 after the merge base: it changes tests/git.test.ts (WI-0061) and adds tests/work-item-start.test.ts, touches none of this branch's files, and `git merge-tree --write-tree master HEAD` exits 0."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0068/steps/WI-0068-20000000-implementation.yaml
+        claim: "STATE gates at 05984d8: `yarn typecheck` exit 0, `yarn build` exit 0, and `yarn test --reporter=json` exit 0 with 458 tests, 457 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), including all three WI-0068 tests, WI-0056-10000000_TC-GUARD-REGISTRATION, and every test of tests/git.test.ts and tests/work-item-new.test.ts. `node ./bin/cli.js work-item validate --work-item WI-0068 --json` exit 0 (valid, 0 findings, 0 pending); `task validate` exit 0 for WI-0068-10000000, -20000000, and -30000000. Outputs: .claude/.scratch/WI-0068/reviewer-typecheck.log, reviewer-build.log, reviewer-suite-normal-1.json/.log, reviewer-validate-1.json."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .docs/work-items/WI-0068/steps/WI-0068-20000000-implementation.yaml
+        claim: "TC-HOSTILE-SUITE reproduced: with HOME=.claude/.scratch/WI-0068/reviewer-hostile-home and XDG_CONFIG_HOME at its .config (verified with `git config --global --list`: commit.gpgsign=true, gpg.program=/bin/false, core.hookspath with failing pre-commit and reference-transaction hooks, core.excludesfile ignoring `*`), `yarn test --reporter=json` exited 0: 27 files, 458 tests, 457 passed, 0 failed, 1 skipped, the same result as the normal run. The failing sets are equal (both empty). Output: .claude/.scratch/WI-0068/reviewer-suite-hostile-1.json/.log."
+        tier: operational
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: tests/git-config-isolation.test.ts
+        claim: "Under-load runs. Interleaved full-suite runs, branch versus branch without the guard file (.claude/.scratch/WI-0068/reviewer-ab-runs.sh, reviewer-ab-runs.log, reviewer-ab-summary.cjs, reviewer-ab-summary.txt; load average 16.8 to 62): every run failed. Branch: 3, 9, and 8 failures, including TC-HOSTILE-GUARD once, with an unknown cause. Without the guard: 1, 3, and 1 failures, timeouts in the WI-0104 and WI-0106 files. The guard's exact child command was then run beside a full suite, keeping its report (reviewer-guard-child-under-load.sh and -2.sh with logs, reviewer-load-child-*.json, reviewer-load2-child-*.json). Runs 1 and 2 passed 88 of 88 at load 33 to 42. Run 3 and all four runs of the second batch failed with ENOSPC, because `df -i /tmp` showed 1048570 of 1048576 inodes used. In the first batch, the parent suite of run 1 also failed git.test `cleans the temporary index when isolated client setup fails` on a foreign git-index-* directory (WI-0105). After /tmp was freed, a third batch (reviewer-guard-child-under-load-3.sh, its log, and reviewer-load3-child-*.json and reviewer-load3-suite-*.json) passed the child 88 of 88 in all three runs at load 15 to 54. Its parent suites passed 454, 454, and 453 of their tests, the one failure a claude-entry-dispatch timeout (WI-0106). No child report contains a hostile-configuration Git error."
+        tier: integration
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0068/steps/WI-0068-10000000-test-strategy.yaml
+        claim: "Trace collections: .claude/.scratch/WI-0068/reviewer-trace-test-cases.json (6 cases: 3 executable, 2 operational, 1 inspection), reviewer-trace-coverage.json (COV-001 to COV-004 covering all 7 acceptance criteria), reviewer-trace-test-implementations.json (3 entries), reviewer-trace-ac-req1.json to -req4.json. `git grep 'SDLC-TEST-CASE: WI-0068' HEAD` finds exactly three source markers in tests/git-config-isolation.test.ts and the three traceMarker values in the implementation record."
+        tier: static
+        source: repository
+    limitations:
+      - "`work-item trace` and `work-item merge-check` are not registered in this build. The trace was joined by hand, and no merge-check result exists."
+      - "From about 01:37Z until about 01:40Z, /tmp had no free inodes (FIND-005), and every test run in that window failed for that reason. Something outside this review then freed /tmp (1 % inode use). After the record edits, `yarn test --reporter=json` exited 0 at load 7 to 24: 458 tests, 457 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0068/reviewer-suite-final.json/.log). `work-item validate` (valid, 0 findings, 0 pending; reviewer-validate-final.json) and `task validate` for all three tasks also exited 0."
+      - "The branch was reviewed on its merge base cd5446f. Master (c669e15) has since changed tests/git.test.ts and added tests/work-item-start.test.ts, both of which now run under the isolation. The merge is textually clean, but the reviewer did not run those files from a merged tree; the integrator's post-rebase gates cover that."
+      - "How much the guard's child run raises timeout failures elsewhere under heavy load is not measured, only its direction (FIND-001). The cause of the one TC-HOSTILE-GUARD failure in the A/B runs is not established; the likeliest is the WI-0105 race (FIND-002)."
+      - "Git started through simple-git still reads the system configuration file compiled into Git. That is out of scope by the production-git-behavior non-goal and was not tested."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0068-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T01:27:00Z
+      finishedAt: 2026-11-29T01:47:00Z
