@@ -1,0 +1,155 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0093",
+  "status": "planned",
+  "title": "Remove the 50 ms simple-git completion wait after silent git commands",
+  "type": "performance",
+  "objective": "Stop the extra 50 ms wait that simple-git adds after every git command that writes nothing to stdout or stderr when the command is run by the Git class in src/git/git.ts (WI-0062 root cause G-07), so that `Git.commitToBranch` and `work-item new` no longer idle after `read-tree`, `add`, and `update-ref`. Commits stay identical in tree, parent, message, and identity, failures are still reported, no existing test is deleted, skipped, or weakened, and the fix is verified against the request's baseline medians and its count of 45 to 70 ms gaps.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0093-silent-git-wait",
+      "created": false,
+      "rationale": "Isolates the change to how the Git class runs git commands, its tests, and the measurement report from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by WI-0062 (review of `npm run test` performance), root-cause grouping G-07. The grouping is documented in section \"G-07\" under \"Root-cause groupings\" of .docs/work-items/WI-0062/test-performance-report.md, with its evidence, member list, and estimates; the per-run timings are in .docs/work-items/WI-0062/test-timings.json (both on branch WI-0062-test-suite-performance-review until it is merged into master). The labels X-TRACE, X-UNIT, X-FIXTURE, X-CLI-STARTUP, and E1 to E3 below name the diagnostic experiments described in the report's \"Diagnostic experiments\" section. The suite was measured at master commit b59eac93104cd4e800e94a04074a919aabd0c4d6 with Node.js 24.21.0 and vitest 2.1.9 on 18 logical CPUs; the medians below are over three runs with no other vitest process running.\n\nRoot cause: simple-git waits an extra 50 ms after every git command that writes nothing to stdout or stderr.\n\nResponsible code: src/git/git.ts: the `Git` class runs its commands through simple-git (`simpleGit(repositoryPath)` in the constructor default and `clientFactory` for the isolated index in `commitToBranch`) with the default completion plugin. In node_modules/simple-git (dist/index.cjs, completion plugin with `onExit = 50`) a command that emitted no stdout or stderr data is followed by `await delay(50)` before its promise resolves. `commitToBranch` runs several silent commands (`read-tree`, `add`, `update-ref`, and `add` on the checked-out branch).\n\nHow the members reach it: Members call `Git.commitToBranch` directly (tests/git.test.ts) or through `work-item new` (src/core/work-item-new.ts `createWorkItemNew`; tests/work-item-new.test.ts and tests/cli-parse-failure.test.ts).\n\nEvidence:\n\n- Process trace (X-TRACE): idle gaps of 45 to 70 ms that directly follow a simple-git command: 32 in tests/git.test.ts (1678 ms), 23 in tests/work-item-new.test.ts (1210 ms), 4 in tests/cli-parse-failure.test.ts (217 ms). In the timeline below, every other gap between processes is 1 to 5 ms.\n- Timeline of `commits with the identity defined only in the global Git configuration`: 27 git processes of 0.8 to 2.4 ms each, and 7 gaps of 52 to 54 ms after `read-tree`, `add`, and `update-ref` (367 ms of the 445 ms isolated run).\n\nEstimated attributable time: 742.0 ms over the 3 member tests and 3105.0 ms over the 3 member files (sum of the measured 45 to 70 ms gaps after simple-git commands in the window; estimates from isolated runs, the suite medians also include parallel load).\n\nMembers (kind, baseline median ms, estimate for G-07 in ms, file, full test name). A test or file is a member when this cause accounts for at least 100 ms of it, or is its largest identified cause:\n\n```text\ntest\t949.2\t158.0\ttests/work-item-new.test.ts\twork-item new creates a titled inline request from the master allocation while preserving the active worktree\ntest\t761.7\t217.0\ttests/cli-parse-failure.test.ts\tmutating commands WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL mutates with the same invocations minus the invalid token\ntest\t501.3\t367.0\ttests/git.test.ts\tstandalone Git library commits with the identity defined only in the global Git configuration\nfile\t4312.1\t217.0\ttests/cli-parse-failure.test.ts\t-\nfile\t3446.3\t1210.0\ttests/work-item-new.test.ts\t-\nfile\t3121.3\t1678.0\ttests/git.test.ts\t-\n```\n\n## Required behavior\n\nRemove or reduce this root cause: simple-git waits an extra 50 ms after every git command that writes nothing to stdout or stderr. Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. Commits made by `commitToBranch` and `work-item new` must stay identical (tree, parent, message, identity), and failures must still be reported.\n\nBaseline medians in ms at b59eac93104cd4e800e94a04074a919aabd0c4d6 (kind, median, file, full test name):\n\n```text\ntest\t949.2\ttests/work-item-new.test.ts\twork-item new creates a titled inline request from the master allocation while preserving the active worktree\ntest\t761.7\ttests/cli-parse-failure.test.ts\tmutating commands WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL mutates with the same invocations minus the invalid token\ntest\t501.3\ttests/git.test.ts\tstandalone Git library commits with the identity defined only in the global Git configuration\nfile\t4312.1\ttests/cli-parse-failure.test.ts\t-\nfile\t3446.3\ttests/work-item-new.test.ts\t-\nfile\t3121.3\ttests/git.test.ts\t-\n```\n\nVerify the fix against these baseline medians. Measurement procedure, as in WI-0062: run the complete `npm run test` at least three times, one at a time, with no other vitest process running on the machine (check `ps -eo args=` for `node (vitest)` processes before, during, and after each run, and discard overlapped runs), with the vitest JSON reporter for per-test durations and a reporter that records each file's `setupDuration + collectDuration + result.duration` for per-file durations. Take the median per test and per file over the used runs and report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix. Timings from another machine are compared by their ratio to an unchanged file such as tests/data-path.test.ts, not by absolute value.\n\n## Scope limits\n\nFiles in scope (every member test file, the responsible file, and the helper files named above): src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts.\n\nOther work items that were non-complete on master when this request was filed and whose task ownedPaths include one of these files (a directory ownedPath includes every file below it; coordinate with them and do not edit their records):\n\n- WI-0001 (implemented), ownedPaths `src/`, `tests/`: src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0002 (implemented), ownedPaths `src/`, `tests/`: src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0003 (implemented), ownedPaths `src/`, `tests/`: src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0004 (implemented), ownedPaths `src/`, `tests/`: src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0005 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0006 (implemented), ownedPaths `tests/`: tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0007 (implemented), ownedPaths `src/`, `tests/`: src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0008 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0009 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0010 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0011 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0012 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0014 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0015 (implemented), ownedPaths `tests/`: tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0016 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0017 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0018 (implemented), ownedPaths `src/`, `src/core/`, `tests/`: src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0019 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0020 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0021 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0022 (implemented), ownedPaths `tests/`: tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0023 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0025 (implemented), ownedPaths `src/core/`, `tests/`: src/core/work-item-new.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts\n- WI-0050 (planned), ownedPaths `tests/cli-parse-failure.test.ts`: tests/cli-parse-failure.test.ts\n- WI-0051 (planned), ownedPaths `src/core/work-item-new.ts`, `src/git/git.ts`: src/core/work-item-new.ts, src/git/git.ts\n- WI-0060 (planned), ownedPaths `tests/cli-parse-failure.test.ts`, `tests/work-item-new.test.ts`: tests/cli-parse-failure.test.ts, tests/work-item-new.test.ts\n- WI-0061 (planned), ownedPaths `src/git/git.ts`, `tests/cli-parse-failure.test.ts`, `tests/git.test.ts`: src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts\n\nFix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules, and do not address the other WI-0062 groupings here; each has its own work item.",
+    "sha256": "7f0db3907f198db41f6fa92b606f7ea2e65353cb47343598edc6512383427d96"
+  },
+  "scope": [
+    {
+      "name": "silent-command-wait",
+      "description": "In src/git/git.ts, run the git commands of the Git class so that a command that writes nothing to stdout or stderr resolves without simple-git's 50 ms completion wait, keeping the commands' arguments, environment, results, and errors as they are today.",
+      "reason": "The request: remove or reduce this root cause: simple-git waits an extra 50 ms after every git command that writes nothing to stdout or stderr."
+    },
+    {
+      "name": "commit-and-failure-tests",
+      "description": "Add marked tests to tests/git.test.ts for the commit that commitToBranch creates and for a failing git command of commitToBranch, in temporary repositories.",
+      "reason": "The request: commits made by commitToBranch and work-item new must stay identical (tree, parent, message, identity), and failures must still be reported."
+    },
+    {
+      "name": "measurement",
+      "description": "Measure the complete suite as the request prescribes and commit .docs/work-items/WI-0093/measurement-report.md with every member's median beside its baseline and the gap count before and after.",
+      "reason": "The request: verify the fix against these baseline medians and report the count that the evidence names for this cause before and after the fix."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-wi-0062-groupings",
+      "description": "Do not address the other WI-0062 root causes (schema-validate processes, hook wrapper processes, CLI module loading, repository identity lookups, dispatch classification, guard processes, nested vitest runs), and do not change what any Git method or `work-item new` does apart from the wait.",
+      "reason": "The request: fix only this root cause, do not change unrelated behavior, and do not address the other WI-0062 groupings; each has its own work item.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "schemas/",
+        "bin/",
+        "src/cli/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies",
+      "description": "Do not edit dependencies under node_modules or the dependency manifests.",
+      "reason": "The request: do not edit dependencies under node_modules.",
+      "forbiddenFileWrites": [
+        "node_modules/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "tests-kept",
+      "description": "Do not delete, skip, or weaken any test, and do not remove or change any assertion of tests/git.test.ts, tests/work-item-new.test.ts, or tests/cli-parse-failure.test.ts.",
+      "reason": "The request: no member test may be deleted, skipped, or weakened, each must still make every assertion it makes today, and do not remove or weaken tests.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests use temporary repositories only; they never read the repository's own .docs/work-items data, the user's HOME or Git configuration, or the network.",
+      "reason": "Repository test policy; tests/git.test.ts already builds temporary repositories and a temporary HOME.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0093_REQ_001",
+        "name": "no-wait-after-silent-commands",
+        "description": "A git command that the Git class runs and that writes nothing to stdout or stderr must not be followed by simple-git's extra 50 ms wait, verified against the request's baseline medians and gap count.",
+        "reason": "The request: remove or reduce this root cause: simple-git waits an extra 50 ms after every git command that writes nothing to stdout or stderr; and verify the fix against these baseline medians, reporting the count that the evidence names for this cause before and after the fix.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0093_REQ_001_AC_001",
+            "description": "In a process trace of tests/git.test.ts, tests/work-item-new.test.ts, and tests/cli-parse-failure.test.ts made as WI-0062 X-TRACE was, no idle gap of 45 to 70 ms directly follows a git command run by the Git class; the count is reported beside the request's 32, 23, and 4."
+          },
+          {
+            "id": "WI-0093_REQ_001_AC_002",
+            "description": ".docs/work-items/WI-0093/measurement-report.md reports at least three complete `npm run test` runs made one at a time, with the `node (vitest)` process checks before, during, and after each run and any discarded run, and the median of each of the 3 member tests (vitest JSON reporter) and 3 member files (`setupDuration + collectDuration + result.duration`) beside the request's baseline median, with the ratio to tests/data-path.test.ts when the machine differs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0093_REQ_002",
+        "name": "commits-and-failures-unchanged",
+        "description": "Commits made by commitToBranch and work-item new must stay identical in tree, parent, message, and identity, and failures must still be reported.",
+        "reason": "The request: commits made by `commitToBranch` and `work-item new` must stay identical (tree, parent, message, identity), and failures must still be reported.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0093_REQ_002_AC_001",
+            "description": "In a temporary repository, commitToBranch to a branch that is not checked out and to the branch checked out in that repository creates a commit whose tree is the parent's tree with the given files, whose only parent is the branch's previous tip, whose message is exactly the given message, and whose author and committer are the identity from the environment; for the checked-out branch the files are also staged in that checkout's index. The existing commitToBranch, identity, index-isolation, and work-item new tests pass unchanged."
+          },
+          {
+            "id": "WI-0093_REQ_002_AC_002",
+            "description": "When a git command of commitToBranch fails (a listed file that exists neither in the worktree nor in the parent's tree), commitToBranch rejects with an error that contains git's message, and the branch still points at its previous tip."
+          }
+        ]
+      },
+      {
+        "id": "WI-0093_REQ_003",
+        "name": "tests-kept-and-behavior-unchanged",
+        "description": "No member test may be deleted, skipped, or weakened, each must still make every assertion it makes today, and existing behavior is otherwise unchanged.",
+        "reason": "The request: keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened; and the one permitted criterion that existing behavior is otherwise unchanged, from the scope limits: fix only this root cause, do not change unrelated behavior, do not remove or weaken tests, and do not edit dependencies under node_modules.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0093_REQ_003_AC_001",
+            "description": "Against the merge base with master, no line of tests/git.test.ts, tests/work-item-new.test.ts, or tests/cli-parse-failure.test.ts is removed or changed; no test gains `skip`, `todo`, or `only`, and the 3 member tests keep their full names."
+          },
+          {
+            "id": "WI-0093_REQ_003_AC_002",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only files of the request's scope (src/core/work-item-new.ts, src/git/git.ts, tests/cli-parse-failure.test.ts, tests/git.test.ts, tests/work-item-new.test.ts) and paths under .docs/work-items/WI-0093/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0093 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0093/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A performance fix: git commands of the Git class no longer wait 50 ms after finishing without output; no command, option, schema, commit, or error changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
