@@ -4,7 +4,7 @@ taskUid: WI-0135-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0135-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review abandoning a started work item
 objective: Independently review the WI-0135 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -63,7 +63,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -127,4 +127,162 @@ task:
       ref: .docs/work-items/WI-0135/steps/WI-0135-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 2 review of branch tip d7ddbc29 (WI-0135-abandon-work-item, merge base 6eb8e7c6; master is at db61dc6f, 12 commits ahead). There is no round-1 review commit: the first implementer run (145d0dc1) was flagged needs-user because the plan forbade the WI-0060 help fixtures, the user amended the plan (f7cbbb33), and the resumed implementer rebased and set the task implemented (d7ddbc29). The decision is accepted: no high finding. `abandoned` is added identically to the v3 and v4 status definitions (enum, oneOf, examples). `work-item abandon` reads the record from the merge-target tip, refuses a missing or request-only record and any status other than active, a checkout not on the merge target, a modified record, and a context worktree whose `git status --porcelain --untracked-files=all` is not empty (ignored files are not listed), then validates the abandoned record and commits only work-item.json with Git.commitToBranch and expectedParent set to the tip read, with the branch and its tip in the body; afterwards it runs `git worktree remove` without --force and `git update-ref -d` against the tip read, and never moves the merge target back. `work-item next` passes over complete and abandoned items while only complete satisfies a dependency; `abandoned` joins WORK_ITEM_LIST_STATUSES; the guard's sdlcAction reports `work-item abandon`; SKILL.md documents the command and the status. The reviewer reran every gate (typecheck, build, full suite with JSON results: 812 tests, 811 passed, 0 failed, 1 skipped, the opt-in WI-0056 guard), the schema-validate gate, work-item validate, STATE validate and the trace (31 rows, 0 gaps). Ten mutations in a git-archive copy, one per rule, are each caught by the WI-0135 test that names it, including TC-DISPATCH-OTHER, which passes on the unchanged code. Five lesser findings: one filed as WI-0227, four not pursued. `sdlc work-item merge-check` is not registered in this build."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "REQ_001: the diffs of schemas/work-item/v3 and v4 add only `abandoned` to the status enum and examples and a oneOf entry `const: abandoned` with a description (terminal, does not satisfy dependsOn); no other value changes and the two status definitions are identical. TC-STATUS-SCHEMA asserts the equality, the enum, example and oneOf entry, and that the WI-0055 record validates as active and abandoned and fails as `abandon` under both schemas; removing `abandoned` from the v4 enum (mutation m10) fails it."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "REQ_002: TC-ABANDON-COMMIT asserts one new commit whose parent is the old tip, the subject, a body naming the branch and its tip, a diff of only the record with the parsed record equal to the old one apart from status, the branch and worktree gone, the checkout on master at the new tip with an empty status, and work-item validate valid. The parsed comparison would not see a reformatting, but the record is rewritten with JSON.stringify(record, null, 2) as work-item start writes it, and all 38 active records on master are byte-identical to that form (reviewer-active-record-format.txt), so the committed diff is the status line only. TC-REPORT-AND-MESSAGE validates the --json report against the closed cli-work-item-abandon/v1 schema, checks every field and that an extra property is rejected, and checks the human message names the commit and the branch tip. TC-IGNORED-FILES-AND-MISSING-BRANCH covers a .claude/.scratch file removed with the worktree and an active item whose branch and worktree are gone (branchTip and worktreePath null). Mutations m2 (ignored files block), m5 (branch kept) are caught. The WI-0060 rows of `work-item abandon` run the built command in FIX-ABANDONABLE and pin its output and effects."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0135-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "REQ_003: TC-NOT-ACTIVE refuses request-only WI-0004, missing WI-0099, planned, complete and an already abandoned item with exit 1, empty stdout, the id and the status or record named, and an unchanged snapshot (refs, worktree list, status, branch, master tip, file digests of the checkout and of a live worktree). TC-PRECONDITIONS refuses a run from the context worktree, a modified record, a modified tracked file and an untracked file in the worktree, each with the cause named, an unchanged snapshot and no abandon commit. TC-CAS-MOVED-TIP moves master through the beforePrimaryCommit seam and asserts no abandon commit, master at the moved tip, the branch and worktree kept and the record restored. Mutations m1 (no expectedParent), m4 (no worktree check) and m6 (no status check) are each caught. A worktree whose rebase of the context branch stopped is not recognized as the context worktree (FIND-001, lesser, filed as WI-0227)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0135-30000000_FIND-001"
+          - "#finding/WI-0135-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "REQ_004 and REQ_005: CLOSED_STATUSES removes complete and abandoned items from the walk and from readSelectionFacts, while dependency satisfaction still requires complete, so TC-NEXT-PASSES-OVER selects the ready WI-0003 over a high-priority abandoned WI-0001, does not list WI-0001, and lists WI-0002 blocked by WI-0001 with status abandoned and reason incomplete (mutation m3 caught). TC-LIST-STATUS lists exactly the abandoned item and checks the accepted values of the unknown-status error (m7 caught). TC-DISPATCH-OTHER commits an abandoned record with an implemented branch commit and asserts stage other; the dispatch classifier is not changed and the test passes on the unchanged code, but treating abandoned as active in the classifier (m8) fails it, so it guards the rule. The next, list and dispatch response schemas type status as a free string, so abandoned values stay valid. TC-GUARD-ABANDON asserts exit 2 for both command forms for the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles and exit 0 for `sdlc work-item list`; removing `abandon` from sdlcAction (m9) fails it."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0135-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "Evaluated as amended by f7cbbb33; under its original text (only the two pinned command-module lists may change) the WI-0060 help additions would violate it, but the gates cannot pass without them (11 WI-0060 guard failures recorded by the first implementer run) and the amendment is recorded as FIND-002. SKILL.md has the `work-item abandon` row, the `work-item next` row sentence, and a section 4 description of the precondition, refusals, commit and subject, branch tip in the body, worktree removal and branch deletion, and the abandoned status (terminal, passed over by next, other in dispatch, not satisfying dependsOn), which the reviewer read against src/core/work-item-abandon.ts (EXEC-003 reproduced). `git diff --name-only master...HEAD` lists only implementation ownedPaths and WI-0135 records; nothing under a forbiddenFileWrites entry. Existing test files gain only the marked WI-0135 tests and the two pinned-list entries; under tests/fixtures/cli-help/ only the new work-item-abandon.txt and two lines of work-item.txt; cli-command-fixture.ts only adds rows, a snapshot entry, captured literals, the FIX-ABANDONABLE builder and its union and fixtureForRow cases, with no existing line removed. Each of the 11 executable cases has one testImplementations entry and one marker directly above the test whose title starts with its id; the operational and inspection cases have EXEC-002 and EXEC-003, reproduced. All three `STATE gates` commands, the schema-validate gate, work-item validate and STATE validate pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0135-30000000_FIND-002"
+          - "#finding/WI-0135-30000000_FIND-005"
+    findings:
+      - id: WI-0135-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0227 (low). abandon finds the context worktree by its `branch refs/heads/<branch>` line in `git worktree list --porcelain`. A worktree whose rebase of the context branch stopped on a conflict is listed as detached, so abandon skips its uncommitted-changes check (it had `UU a.txt`), commits, deletes the branch with update-ref, leaves the worktree, and reports worktreePath null and 'no worktree had <branch> checked out' (reviewer-rebase-edge.txt). Not high: REQ_002 and REQ_003 name the worktree that has the branch checked out, which this worktree is not in `git worktree list`; nothing is lost, since the worktree and its files stay and the commit and report name the branch tip; and the case needs the user to abandon an item while its rebase is stopped."
+        requestedChange: None in this work item; WI-0227 asks abandon to refuse a worktree that is rebasing or bisecting the context branch.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-abandon.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0135-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Commit f7cbbb33 on the context branch amended the plan after strategy-review round 2: it narrowed the forbiddenFileWrites entry tests/fixtures/ to tests/fixtures/work-items/, widened the tests scope, REQ_007_AC_001, TC-GATES and this review's CRIT-005, and added the three WI-0060 help paths to the implementation ownedPaths. Provenance from the orchestrator events: the implementer flagged needs-user at 20:32:49Z naming the 11 WI-0060 failures, the amendment was committed under the user's identity at 21:04:11Z, and needs-user was cleared at 21:10:42Z. On the merits it is the smallest change that lets the gates pass (SKILL.md section 2 requires a golden help file, group help line and characterization rows for every new command), and the resulting diff under tests/fixtures/ and in cli-command-fixture.ts is additions for `work-item abandon` only. No strategy reviewer re-reviewed the amended strategy; this review accepts it."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - .docs/work-items/WI-0135/work-item.json
+          - .docs/work-items/WI-0135/steps/WI-0135-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+      - id: WI-0135-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. `--work-item` is not checked against the canonical WI-#### form, as in `work-item start`, whose pattern abandon copies. For an argument containing `..`, the HEAD lookup fails and the readFile fallback can read a JSON file outside .docs/work-items, but the record must then also exist at that path on the merge-target tip, so nothing is committed or removed. A shared ID check for start and abandon is beyond this work item."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-abandon.ts
+          - src/cli/commands/work-item/abandon.command.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0135-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Wording nits outside the requirements: SKILL.md section 5 still says `work-item next` walks the non-complete work items (the section 2 row and section 4 state the pass-over), the descriptions of cli-work-item-next/v3 say non-complete, and the guard's planner and steward rule blocks only `work-item start`, not `work-item abandon`. REQ_005 and the guard scope limit the guard change to sdlcAction, and the orchestrator-and-agents non-goal leaves agent use of abandon undecided."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - SKILL.md
+          - schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0135-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA was skipped in the reviewer's full run, as in every run: it is an opt-in guard of WI-0056."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0135-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` at d7ddbc29 (24 paths): src/core/work-item-abandon.ts, abandon.command.ts, the next and list-filter changes, the guard, both work-item schemas, the response schema, SKILL.md, the new and changed tests and help fixtures, and the WI-0135 records, plus work-item-start.ts, Git.commitToBranch and the dispatch classifier for comparison. No changed path is under a forbiddenFileWrites entry."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/work-item-abandon.test.ts
+        claim: "yarn typecheck 0 (.claude/.scratch/WI-0135/reviewer-typecheck.txt), yarn build 0 (reviewer-build.txt), `yarn test --reporter=json` exit 0: 150 suites, 812 tests, 811 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); all 11 WI-0135 tests passed (reviewer-suite-run-1.json). These are the three commands `STATE gates` prints."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: src/core/work-item-abandon.ts
+        claim: "In a git-archive copy of d7ddbc29 under .claude/.scratch/WI-0135/ (removed afterwards), with the WI-0135 tests passing unmutated, each mutation fails the named tests (reviewer-mutations.txt and reviewer-mutation-m8..m10 JSON): m1 no expectedParent: TC-CAS-MOVED-TIP; m2 ignored files block: TC-IGNORED-FILES-AND-MISSING-BRANCH; m3 next skips only complete: TC-NEXT-PASSES-OVER; m4 no worktree check: TC-PRECONDITIONS; m5 branch kept: TC-ABANDON-COMMIT and TC-IGNORED-FILES-AND-MISSING-BRANCH; m6 no status check: TC-NOT-ACTIVE; m7 no abandoned list status: TC-LIST-STATUS; m8 dispatch treats abandoned as active: TC-DISPATCH-OTHER; m9 guard without abandon: TC-GUARD-ABANDON; m10 v4 enum without abandoned: TC-STATUS-SCHEMA."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0135/steps/WI-0135-20000000-implementation.yaml
+        claim: "Reproduced EXEC-002 and EXEC-003: schema-validate gate exit 0 (reviewer-schema-validate.txt); node ./bin/cli.js work-item validate --work-item WI-0135 --json exit 0, valid, 0 findings, 0 pending (reviewer-validate.json); STATE validate --work-item WI-0135 exit 0 (reviewer-state-validate.txt); work-item trace exit 0, 31 rows, 0 gaps, 0 unresolved (reviewer-trace.txt); SKILL.md read against REQ_006_AC_001; `sdlc work-item merge-check` is not registered (unknown arguments). Orchestrator events for WI-0135 give the needs-user flag, the amendment and the clear (FIND-002)."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: src/core/work-item-abandon.ts
+        claim: "reviewer-rebase-edge.mjs (output reviewer-rebase-edge.txt) builds a temporary repository under the scratch directory, starts WI-0001 with the built startWorkItem, stops a rebase of its context branch on a conflict, and calls the built abandonWorkItem: it succeeds with worktreePath null, deletes the branch and leaves the detached worktree with `UU a.txt`."
+        tier: integration
+        source: agent
+    limitations:
+      - "The review covers tip d7ddbc29 on merge base 6eb8e7c6. master (db61dc6f) is 12 commits ahead and changed tests/agent-definitions.test.ts (WI-0153), which this branch also changes; the integrator's rebase will need a re-review of that file."
+      - "A failure after the abandon commit (worktree removal or branch deletion) is not tested, as the implementation result states; the reviewer read the code path only."
+      - "The characterization literals of the abandon rows were generated from the implementation; the reviewer relied on the WI-0135 tests and mutations for behavior, not on those literals."
+      - "The authorization of the plan amendment f7cbbb33 is inferred from the orchestrator events and the commit identity; the reviewer did not see the user's instruction itself."
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0135-30000000_EXEC-REVIEW-R2
+      status: succeeded
