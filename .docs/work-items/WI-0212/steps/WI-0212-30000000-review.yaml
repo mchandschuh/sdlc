@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0212
+taskUid: WI-0212-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0212-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review scope requests that name forbidden paths and the rules that govern them
+objective: Independently review the WI-0212 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0212/work-item.json
+    - .docs/work-items/WI-0212/steps/WI-0212-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0212/steps/WI-0212-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-scope-request-reviewer.md
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-planner.md
+    - SKILL.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0135/work-item.json
+dependsOn:
+  - WI-0212-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0212/steps/WI-0212-30000000-review.yaml
+  commitSubject: "WI-0212: review(orchestrator): inspect scope requests for forbidden paths"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0212
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the forbidden list of scopeRequestCheck, scope-request and scope-check, the forbiddenFileReads refusal, the agent-definition and SKILL.md rules, the tests, the two re-pins, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0212-20000000
+      result:
+        ref: WI-0212-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: A path under forbiddenFileWrites is recorded in `forbidden` with its entry and non-goal instead of refused; a path under forbiddenFileReads and every other failing check still refuse the whole request with nothing recorded; a request without forbidden paths has no `forbidden` property and the reviewer prompt is unchanged.
+        purpose: Verify the state script.
+        required: true
+        evidenceRefs:
+          - WI-0212-20000000#result/implementation
+      - id: CRIT-002
+        statement: The scope-request reviewer judges forbidden paths against their non-goal and records each grant in the approval commit without editing work-item.json; the implementer, reviewer, planner and SKILL.md state the rules, and the grant covers exactly the granted path for that task.
+        purpose: Verify the agent definitions and SKILL.md.
+        required: true
+        evidenceRefs:
+          - WI-0212-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff leaves the agent guard, src/, bin/, schemas/, scripts/ and WI-0135's records alone, changes existing tests only in the WI-0091 snapshot's `refused` entry (markers and title kept) and the refusal test that became TC-FORBIDDEN-REFUSALS, uses temporary repositories only, and the gates pass.
+        purpose: Verify scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0212-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0212-20000000#result/implementation
+        purpose: Inspect the check, the definition changes, the tests, the re-pins, and the recorded fail-without-change runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0212/steps/WI-0212-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
