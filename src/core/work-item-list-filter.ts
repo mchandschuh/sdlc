@@ -138,7 +138,7 @@ async function directoryContains(directory: string, text: string): Promise<boole
  * or the front-matter `priority` of a request-only item's work-item-request.md. A record or request that
  * states none, or states a value that is not a request priority, and a `# Title` request, are `medium`.
  */
-async function workItemPriority(repositoryRoot: string, item: WorkItemSummary): Promise<RequestPriority> {
+export async function workItemPriority(repositoryRoot: string, item: Pick<WorkItemSummary, 'path'>): Promise<RequestPriority> {
   try {
     const source = await readFile(join(repositoryRoot, item.path), 'utf8');
     if (!item.path.endsWith('/work-item.json')) return parseRequestDocument(source)?.priority ?? DEFAULT_REQUEST_PRIORITY;
@@ -213,11 +213,16 @@ export function terminalWidth(stream: { readonly isTTY?: boolean; readonly colum
 }
 
 /**
- * One plain `work-item list` item line, `  <id>  <status padded to 12> <title>`, without the record
- * path. When `width` is given and the line is longer, only its first `width` characters are kept,
- * with no truncation marker, so the line fills the terminal without wrapping.
+ * One plain `work-item list` item line, `  <id>  <status padded to 12> <priority padded to 6> <title>`,
+ * without the record path; `priority` is the item's priority as {@link workItemPriority} reads it. When
+ * `width` is given and the line is longer, only its first `width` characters are kept, with no truncation
+ * marker, so the line fills the terminal without wrapping.
  */
-export function formatWorkItemListLine(item: Pick<WorkItemSummary, 'workItemId' | 'status' | 'title'>, width?: number): string {
-  const line = `  ${item.workItemId}  ${item.status.padEnd(12)} ${item.title}`;
+export function formatWorkItemListLine(
+  item: Pick<WorkItemSummary, 'workItemId' | 'status' | 'title'>,
+  priority: RequestPriority,
+  width?: number,
+): string {
+  const line = `  ${item.workItemId}  ${item.status.padEnd(12)} ${priority.padEnd(6)} ${item.title}`;
   return width !== undefined && line.length > width ? line.slice(0, width) : line;
 }
