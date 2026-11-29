@@ -4,7 +4,7 @@ taskUid: WI-0105-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0105-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the own-directory temporary-index cleanup test
 objective: Independently review the WI-0105 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,98 @@ task:
         ref: .docs/work-items/WI-0105/steps/WI-0105-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 96e3f7d (WI-0105-own-index-cleanup-test, one commit on merge base 8cac22c; master is at 6a2c0cc and, since the merge base, changed only orchestrator configuration and WI-0146, WI-0159, and WI-0160 records, none of the branch's paths). The test `cleans the temporary index when isolated client setup fails` in tests/git.test.ts is rewritten as WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED: the fakeGit isolated `.env()` mock, replaced for one call, records dirname(GIT_INDEX_FILE), the directory commitToBranch created with mkdtemp before its try block, checks that it exists, registers it for the file's afterEach cleanup, and throws; the test asserts the rejection with the setup error, that a directory was captured, that it existed during the call, that access() on it rejects with ENOENT, and that no isolated git command ran. The two readdir(tmpdir()) listings and the readdir import are gone, so no test reads the shared temp directory. src/git/git.ts is unchanged. The reviewer ran every gate: yarn typecheck 0, yarn build 0, yarn test 0 and `vitest run --reporter=json` 0 (34 files, 610 tests, 609 passed, 0 failed, 1 opt-in skip) at a host load average of about 80; work-item trace 0 (6 rows, 0 gaps, 0 unresolved); work-item validate valid; task validate 0 for all three tasks. A reviewer mutant (the finally block's rm removed, in a scratch copy) fails the test on the ENOENT assertion at tests/git.test.ts:263 and the unmutated copy passes, matching EXEC-003. `work-item merge-check` is not registered (exit 2). No high finding; one lesser finding, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "In src/git/git.ts commitToBranch creates the directory with mkdtemp(join(tmpdir(), 'git-index-')) before the try block, builds the isolated client with this.#clientFactory(...).env(isolatedIndexEnvironment(indexPath)) inside it, and removes the directory in the finally block. The rewritten test (tests/git.test.ts lines 247-265) makes the factory return fake.isolated and the isolated .env() throw once, so the setup fails after the directory exists; it learns the directory as dirname of the GIT_INDEX_FILE the call passes, records existsSync during the call (true), and after the rejection with 'isolated client failed' asserts access() rejects with ENOENT. The directory is pushed onto temporaryDirectories, so a failing run leaves nothing behind. This meets WI-0105_REQ_001_AC_001 in the code, not only by assertion: the captured path is the one the call itself created, and the test observes nothing else. Reproducing TC-NO-SHARED-TEMP-LISTING (EVID-003): on the branch no readdir, opendir, or listing of os.tmpdir() remains; every tmpdir() hit is an mkdtemp of the test's own fixture directory, and the only `git-index-` hit is the pre-existing assertion that GIT_INDEX_FILE contains `git-index-` (line 208); master has the readdir import and the two readdir(tmpdir()) listings at lines 248 and 254, so the inspection distinguishes the change. WI-0105_REQ_001_AC_002 is met."
+        evidenceRefs:
+          - WI-0105-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0105-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Reviewer mutant (EVID-004): in a copy of src/, tests/, schemas/, and the configuration under the scratch directory, the one line `await rm(temporaryDirectory, { recursive: true, force: true });` (src/git/git.ts:262) was replaced by a comment; `vitest run tests/git.test.ts -t TC-OWN-INDEX-DIRECTORY-REMOVED` exited 1 with `AssertionError: promise resolved \"undefined\" instead of rejecting` at tests/git.test.ts:263:50, the ENOENT assertion; with the original git.ts copied back it exited 0 (1 passed, 44 skipped). The copy was deleted afterwards, and the worktree's src/git/git.ts was never modified (git status clean). This matches the recorded fail-without-change proof EXEC-003 and meets WI-0105_REQ_002_AC_001."
+        evidenceRefs:
+          - WI-0105-20000000#result/implementation
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only tests/git.test.ts and the WI-0105 strategy and implementation records, each inside an ownedPaths list of a WI-0105 task (the strategy status change from defined to awaiting-review follows the implementer process, as in WI-0095); src/git/git.ts has no diff, so commitToBranch is unchanged, and none of the forbiddenFileWrites paths (tests/work-item-new.test.ts, tests/work-item-start.test.ts, .env, .env.*) nor tests/work-item-new-edit.test.ts is touched. The tests/git.test.ts diff has two hunks, the imports and the one rewritten test; no other test changes. The retry search over the diff of tests/git.test.ts, vitest.config.ts, and package.json finds no added retry, retries, or attempt (grep exit 1, reviewer-retry-search.txt). Trace (EVID-005): the one executable case has exactly one testImplementations entry and one marker at tests/git.test.ts:247, directly above the `it(` whose title equals the recorded selector and contains the id; the marker is not duplicated or orphaned; the inspection and operational cases have verification.tests entries EXEC-002, EXEC-003, and EXEC-004, which the reviewer reproduced (EVID-003, EVID-004, EVID-002). No test case was added during implementation. Gates: EVID-002."
+        evidenceRefs:
+          - WI-0105-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-005
+        findingRefs: []
+    findings:
+      - id: WI-0105-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The old test made the isolated client factory itself throw; the rewritten test makes the factory succeed and the isolated client's .env() throw, and no test in tests/git.test.ts now has the factory throw (every `new Git('/repository', fake.client, () => ...)` returns fake.isolated). The factory and .env() calls are in the same try block whose single finally removes the directory, so both failures take the same cleanup path, and the factory receives no index path, which is why the work item's non-goal commit-to-branch-behavior and the strategy plan capture the directory through .env(). The strategy review accepted that plan, and the implementation records it as a limitation. A separate factory-throw case would need a seam or module mock to learn the directory, which the request allows only if needed; the reviewer's decision is that it adds no protection beyond the shared finally and is not worth a work item."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/git.test.ts
+          - src/git/git.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0105-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 96e3f7d (one commit on merge base 8cac22c), commitToBranch in src/git/git.ts, the fakeGit helper and temporaryDirectories cleanup in tests/git.test.ts, the work item and request, all three task records, and strategy review round 1. `git diff --name-only 8cac22c master` lists no path the branch changes."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .claude/.scratch/WI-0105/reviewer-vitest.json
+        claim: "Every `STATE gates` command at 96e3f7d: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test exit 0 (reviewer-yarn-test.txt: 34 files, 609 passed, 1 skipped), and `npx vitest run --reporter=json` exit 0 (34 files, 610 tests, 609 passed, 0 failed, 1 pending: the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), with WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED passed; host load average about 80 during the runs. `node ./bin/cli.js work-item validate --work-item WI-0105 --json` exit 0, valid, no findings, 0 pending (reviewer-validate.json); `task validate` exit 0 for WI-0105-10000000, -20000000, and -30000000; task linearize exit 0. This reproduces EXEC-001 and EXEC-004."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0105/reviewer-inspection.txt
+        claim: "Reproduction of TC-NO-SHARED-TEMP-LISTING (EXEC-002): `grep -nE 'readdir|opendir|glob|git-index-|tmpdir\\(\\)' tests/git.test.ts` on the branch finds only mkdtemp calls for the tests' own prefixed directories, `global` identity text, and the existing GIT_INDEX_FILE assertion at line 208; the same search on master finds the readdir import and the two readdir(tmpdir()) listings filtered by `git-index-`. The scoped retry search is in reviewer-retry-search.txt (exit 1, no match)."
+        tier: inspection
+        source: repository
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0105/reviewer-mutation-fail.txt
+        claim: "Reviewer mutant in a scratch copy (cleanup rm in the finally block of commitToBranch replaced by a comment): the rewritten test fails with `AssertionError: promise resolved \"undefined\" instead of rejecting` at tests/git.test.ts:263:50, 1 failed, 44 skipped, exit 1; the control run with the original git.ts passes, 1 passed, 44 skipped, exit 0 (reviewer-mutation-control.txt). The copy was deleted after the runs."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0105/reviewer-trace.json
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0105 --json` exit 0: 6 rows, 0 gaps, 0 unresolved references; TC-OWN-INDEX-DIRECTORY-REMOVED with one implementation and one marker at tests/git.test.ts:247 and EXEC-001; TC-NO-SHARED-TEMP-LISTING with EXEC-002; TC-FAILS-WITHOUT-CLEANUP with EXEC-003; TC-SCOPE-AND-GATES with EXEC-004. `grep -rn 'SDLC-TEST-CASE: WI-0105'` over the TypeScript sources finds that one marker only."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build (exit 2, `Unknown arguments`, reviewer-merge-check.txt), so no merge-check result exists."
+      - "The rewritten test was not run under deliberate concurrent creation of git-index-* directories; its independence from them rests on the inspection that it reads no shared temp-directory listing (EVID-003). The full suite passed once at a load average of about 80 with other agents' suites running."
+      - "The mutation was spot-checked on the cleanup removal only; other mutations of commitToBranch were not tried."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0105-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T17:05:00Z
+      finishedAt: 2026-11-29T17:20:00Z
