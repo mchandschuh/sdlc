@@ -4,7 +4,7 @@ taskUid: WI-0081-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0081-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item status review and recommendation
 objective: Independently review the WI-0081 documents against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,123 @@ task:
         ref: .docs/work-items/WI-0081/steps/WI-0081-10000000-test-strategy.yaml
         purpose: Check each test case against the documents and the recorded evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 553c913 (WI-0081-work-item-statuses-review, merge base cb645de). The four new documents under .docs/work-item-statuses/ were read in full and checked statement by statement against schemas/work-item/v3/work-item.schema.json, all nine .claude/agents definitions, .claude/scripts/sdlc-dispatch-preview.mjs and the orchestrator library, and the src and hook readers they cite, on the context branch. Every current status value and the request-only state, their readers and setters, the dispatch check order, the 14 per-item stages, and the non-status facts agree with the code; the recommended set of 14 statuses has meanings, acting agents and 34 transitions whose targets are all defined; the selection rule uses WI-0072 priority first; every current value maps; every per-item stage is accounted for; four approaches, including a fixed enum and registry-defined dynamic values, are compared with pros, cons, simpler and more complex system cases, and a reasoned recommendation. The diff touches only .docs/work-item-statuses/ and .docs/work-items/WI-0081/, and the reviewer's own gates pass. No high finding. Four lesser findings, none filed: two documentation nits, and two pre-existing dispatch gaps already covered by WI-0111 and WI-0097."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-CURRENT-STATUS-REVIEW reproduced: current-statuses.md has a row for each of the eight enum values (planned, accepted, active, blocked, implemented, implemented-unproven, complete, deferred) and for the request-only state, each naming the agents that read and set it or `None`, and the dispatch stages it reaches. Checked against the sources: the schema descriptions (the two quoted phrases are verbatim); `grep -w` of every value in .claude/agents (planner line 53 `written` precondition, integrator line 90 request-only check, implementer lines 47-49 and 136-143, reviewer lines 105-110, scope-request reviewer line 72, integrator lines 111-113, planner line 109; `accepted`, `blocked` the stage, task `implemented` and `written` as a word are correctly excluded); classifyRepository lines 425-478, classifyBranch lines 166-208, classifyPlanning lines 211-263, the needsUser and stale-claim overlay lines 413-423 and isStale in the library; scopeRequestCheck lines 332 and 366; START_ORDER line 32 (the order the recommendation cites); src/core/discovery.ts line 185 (`written`), work-item-list-filter.ts, work-item-next.ts lines 44-47, work-item-validation.ts line 649 (tagRequired), scripts/git_hooks.mjs line 362 (release impact). The counts at cb645de (65 complete, 9 active, 8 planned, 36 request-only of 118) were recomputed and match. The status of WI-0070, WI-0072 (active) and WI-0073 (request-only) at cb645de matches what the documents say. TC-RECOMMENDED-STATUS-SET: 14 statuses each with meaning and acting agent or None; 34 transition rows, every target defined, every non-terminal status has an outgoing row, every status is reachable from `requested`, complete and withdrawn terminal; the selection rule orders by priority (urgent to nit, absent as medium), then the START_ORDER-equivalent closeness to done (verified against line 32), then numeric identifier; the mapping table has rows for request-only and all eight values. TC-DISPATCH-STAGE-COVERAGE: the `stage: '<name>'` literals of the script are the 14 per-item stages plus the non-item steward and info; each per-item stage has a row in both stage tables, and implement, rework and blocked name dependsOn, in-progress and resume the claim, needs-user the runtime overlays, each with its reason; steward and info are explained as non-item entries. TC-APPROACH-ANALYSIS: approaches A (derived), B (fixed enum in the schema), C (dynamic registry values) and D (fixed categories with dynamic values), each with Pros, Cons, Simpler system and More complex system; a comparison table; Recommendation of D in two steps with four reasons. The implementer's checker (.claude/.scratch/WI-0081/implementer-inspect.mjs) was re-run and printed NO PROBLEMS, and the reviewer's own grep of the stage literals against both stage tables found none missing (EVID-002)."
+        evidenceRefs:
+          - WI-0081-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0081-30000000_FIND-001"
+          - "#finding/WI-0081-30000000_FIND-002"
+          - "#finding/WI-0081-30000000_FIND-003"
+          - "#finding/WI-0081-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Trace: `work-item trace` and `work-item merge-check` are not registered in this build, so the trace was joined by hand from `task test-case list`, `task coverage list`, `task test-implementation list` and `work-item acceptance-criterion list` for all three requirements (EVID-004). The four acceptance criteria map through COV-001 to COV-003 to five required cases: four `inspection` and one `operational`. There is no executable case, so testImplementations is empty and no marker is expected; `git grep WI-0081-10000000_TC` outside the work item's records finds nothing, so no marker is orphaned, duplicated, or undefined; the diff adds or modifies no test. Each case has one verification.tests entry (EXEC-001 to EXEC-005) with the procedure, status passed, and result, and the reviewer reproduced each (CRIT-001 and EVID-003). No test case was added during implementation. Scope: `git diff --name-only master...HEAD` lists the four .docs/work-item-statuses/ documents and two .docs/work-items/WI-0081/steps records only; nothing under any forbiddenFileWrites path; the document paths are inside the implementation task's ownedPaths, and the test-strategy change is only its status, defined to awaiting-review, the lifecycle step the implementer definition assigns. `git diff --check master...HEAD` is clean, and `git merge-tree --write-tree master HEAD` exits 0 against master 9d0db87; master changed none of the described sources since cb645de except two lines of SKILL.md. Gates at 553c913, run by the reviewer: yarn typecheck 0, yarn build 0, yarn test 0 (72 files, 490 tests, 489 passed, 0 failed, 1 skipped: the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which is not a WI-0081 test), `work-item validate --work-item WI-0081 --json` 0 (valid, 0 findings, 0 pending), `task validate` 0 for all three tasks, `task linearize` valid (EVID-003)."
+        evidenceRefs:
+          - WI-0081-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0081-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. README.md's summary says `Claims and dependencies remain the only other facts that selection needs`, while recommended-statuses.md (candidate rule 2 and the needs-user stage row) also names the runtime overlays: a needsUser flag for a runtime condition, a stale claim, and an unreadable record. The detailed document, which the acceptance criterion checks, is correct; the summary is imprecise. Value is small and any work item adopting the recommendation will rewrite these documents, so a separate work item is not worth its cost."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-item-statuses/README.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0081-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. current-statuses.md says sdlc-claude-entry changes orchestrator state only through claims, `release`, `unlock`, `clear` and `flag`; the definition also writes `event` log entries (sdlc-claude-entry.md step 3b). It is not a status and does not affect any claim of the review; the value of a fix is negligible."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-item-statuses/current-statuses.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0081-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not filed as a duplicate. The documents' observation that an `active` work item whose context branch has no commits beyond the primary branch is `in-progress` whether or not an agent holds it (classifyRepository lines 470-472, a stage START_ORDER never starts) is accurate and is a real dispatch gap since `work-item start` moved to the primary branch. It is already filed as WI-0111 (`BUG: a started work item whose implementer stops before its first commit is never dispatched again`)."
+        requestedChange: "None in this work item; WI-0111 owns it."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0081-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not filed. Found while checking the needs-user rows: the integrator flags an item when the full suite fails on the primary branch after its merge (sdlc-integrator.md, Merge), but by then the item is `complete` on the primary branch, and classifyRepository skips complete items (lines 437-440) before the needsUser overlay is applied, so the flag never surfaces as a needs-user item. The documents describe this correctly (`a complete item on the primary branch is never pushed`), and the recommended set keeps `complete` terminal, consistent with that. The underlying need, a failing gate on the primary branch reported to the user once, is the subject of WI-0097, and the integrator also reports the failure immediately, so a separate work item would add little."
+        requestedChange: "None in this work item; WI-0097 covers the failing-primary-gate report."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+          - .claude/agents/sdlc-integrator.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0081-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 553c913 (one commit, 553c913; 6 files): README.md, current-statuses.md, recommended-statuses.md and approaches.md in full, the implementation and test-strategy record changes, every task record, and the work item; and read the sources the documents describe on the same branch: the work-item/v3 status property, all nine agent definitions, sdlc-dispatch-preview.mjs (classifyRepository, classifyBranch, classifyPlanning, scopeRequestCheck, planningOverlap, START_ORDER, ROLE_OF_STAGE), isStale and the configuration defaults of sdlc-orchestrator-lib.mjs, and the src and hook readers the documents cite."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0081/steps/WI-0081-20000000-implementation.yaml
+        claim: "Re-ran `node .claude/.scratch/WI-0081/implementer-inspect.mjs <worktree>`: enum values with rows, the 14 script stages, the 14 defined statuses, 34 transition rows, NO PROBLEMS. Independently: `grep -o \"stage: '...'\"` over the dispatch script gives the 14 per-item stages plus steward and info, and each per-item stage has a row in the stage table of current-statuses.md and of recommended-statuses.md; the status counts at cb645de recomputed from `git show cb645de:<record>` are 65 complete, 9 active, 8 planned, 36 request-only."
+        tier: inspection
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0081/steps/WI-0081-20000000-implementation.yaml
+        claim: "STATE gates at 553c913: `yarn typecheck` exit 0, `yarn build` exit 0, `yarn test --reporter=json` exit 0 with 72 files, 490 tests, 489 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in). `node ./bin/cli.js work-item validate --work-item WI-0081 --json` exit 0 (valid, 0 findings, 0 pending); `task validate` exit 0 for WI-0081-10000000, -20000000 and -30000000; `task linearize` valid. `git diff --name-only master...HEAD` lists only .docs/work-item-statuses/ and .docs/work-items/WI-0081/ paths. Outputs: .claude/.scratch/WI-0081/reviewer-typecheck.txt, reviewer-build.txt, reviewer-test.txt, reviewer-suite-run-1.json, reviewer-validate.json."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0081/steps/WI-0081-10000000-test-strategy.yaml
+        claim: "Trace collections: .claude/.scratch/WI-0081/reviewer-test-case.json (5 cases: 4 inspection, 1 operational), reviewer-coverage.json (COV-001 to COV-003 covering REQ-001 to REQ-003 and their four acceptance criteria), reviewer-test-implementation.json (empty, as expected with no executable case); `work-item acceptance-criterion list` for WI-0081_REQ_001 to _003 returns WI-0081_REQ_001_AC_001, WI-0081_REQ_002_AC_001, WI-0081_REQ_002_AC_002 and WI-0081_REQ_003_AC_001. `git grep WI-0081-10000000_TC` outside .docs/work-items/WI-0081 finds no marker."
+        tier: static
+        source: repository
+    limitations:
+      - "`work-item trace` and `work-item merge-check` are not registered in this build. The trace was joined by hand, and no merge-check result exists."
+      - "The documents and this review describe the sources at cb645de. Master is now 9d0db87; it changed none of the described sources (agents, dispatch and orchestrator scripts, work-item schema, the cited src readers, git hooks) except two lines of SKILL.md, and the merge is textually clean. WI-0070, WI-0072, WI-0085 and WI-0086 may change these sources later; the documents name WI-0070 and WI-0072 as pending."
+      - "Inspection proves that the documents are complete and agree with the code; it does not prove that the recommended status set or approach is the best design. Nothing is adopted."
+      - "There is no executable test case, so no fail-without-change proof applies; each inspection case was reproduced by reading and by the scripted cross-checks."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review does not adopt the recommendation or approve any schema, command, hook, agent or script change."
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0081-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T01:58:00Z
+      finishedAt: 2026-11-29T02:20:00Z
