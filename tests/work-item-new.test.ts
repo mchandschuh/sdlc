@@ -138,7 +138,8 @@ describe('work-item new', () => {
     await expect(access(join(repositoryRoot, '.docs', 'work-items', 'WI-0004'))).rejects.toThrow();
   });
 
-  it('formats file input below the title without changing request content', async () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-FILE-REQUEST
+  it('WI-0072-10000000_TC-NEW-FILE-REQUEST formats file input below the title without changing request content', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
     const source = join(repositoryRoot, 'request.md');
     const content = '12345678901234567890123456789012345678901234567890extra content\n';
@@ -159,7 +160,8 @@ describe('work-item new', () => {
     expect(await readFile(source, 'utf8')).toBe(content);
   });
 
-  it('accepts long multiline inline request content instead of treating it as a path', async () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+  it('WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST accepts long multiline inline request content instead of treating it as a path', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
     const title = 'Long inline request';
     const request = `## Details\n\n${'Detail content. '.repeat(400)}`;
@@ -279,7 +281,8 @@ describe('work-item new', () => {
     expect(await readFile(join(repositoryRoot, '.docs', 'work-items', 'WI-0002', 'work-item.json'), 'utf8')).toContain('WI-0002');
   });
 
-  it('creates a request with an optional request body', async () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
+  it('WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST creates a request with an optional request body', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
