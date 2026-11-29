@@ -4,7 +4,7 @@ taskUid: WI-0109-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0109-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the removal of the review reproducibility digests
 objective: Independently review the WI-0109 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,91 @@ task:
       ref: .docs/work-items/WI-0109/steps/WI-0109-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 7360812 (merge base 16b7d2d). No high finding; two lesser findings, neither pursued. The task-review/v1 review result no longer requires `reproducibility` (removed from /$defs/ReviewResult/required and from the requiredResultPaths of awaiting-decision, reviewed and complete); the property, /$defs/Reproducibility and every allowedResultPaths/forbiddenResultPaths entry stay, the three review-result examples no longer carry it, and the two descriptions say it is optional and omitted by new results. The reviewer definition's Decide and record section tells the reviewer not to write it. The reviewer ran the full suite (640 tests, 639 passed, 0 failed, 1 pre-existing env-gated skip), the trace (16 rows, 0 gaps), work-item validate, task validate, the schema gate, reproduced the fail-without-change proof, and killed all ten schema and definition mutants. This result itself omits `reproducibility`, as the change directs."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Code: the diff removes only the `reproducibility` entry from /$defs/ReviewResult/required and `/result/reproducibility` from the three requiredResultPaths lists; the property, /$defs/Reproducibility (its four required digest fields unchanged) and the allowed/forbidden lists are untouched. Tests: TC-RESULT-WITHOUT-REPRODUCIBILITY validates the stored WI-0082 fixture with its review in awaiting-decision, reviewed and complete without `reproducibility` (valid, no finding); TC-ZERO-DIGEST-RECORD-VALID asserts the fixture really holds the four all-zero digests and validates it; TC-OTHER-FIELD-STILL-REQUIRED rejects a complete result without executionReceipt with a finding naming it and none naming reproducibility; TC-REQUIRED-LISTS pins the exact ten-field lists. All pass in the reviewer's suite run, five of six fail against the merge-base schema and definition, and every mutant (re-adding the lifecycle requirement in all three or only complete, disallowing it in complete, dropping the property, dropping executionReceipt or summary from required, rejecting the all-zero digest) is killed (EVID-003)."
+        evidenceRefs:
+          - WI-0109-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The `reproducibility` object is removed from /examples/0/result, /properties/result/examples/0 and /$defs/ReviewResult/examples/0; the descriptions at /$defs/ReviewResult/properties/reproducibility and /$defs/Reproducibility say the property is optional, no sdlc command computes the digests, and new review results omit it; the root description no longer lists reproducibility data among what every result records. The Decide and record section of .claude/agents/sdlc-reviewer.md now says: Do not write `reproducibility` in the review result, even when earlier review records carry it. TC-SCHEMA-OMITS-REPRODUCIBILITY and TC-REVIEWER-OMITS-REPRODUCIBILITY pass, fail on the merge-base files, and kill the mutants that restore an example or weaken the sentence to 'The schema does not require `reproducibility`.' The root `$comment` still mentions host verification of policy and prompt digests (FIND-001, lesser)."
+        evidenceRefs:
+          - WI-0109-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0109-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only .claude/agents/sdlc-reviewer.md, the review schema, tests/task-review-schema.test.ts, tests/agent-definitions.test.ts, the four tests/fixtures/work-items/WI-0082/ files (byte-identical to the WI-0082 records on master and at 16b7d2d) and two WI-0109 records; every changed path is in the implementation's ownedPaths or the WI-0109 directory (the strategy status step is the implementer's lifecycle step). No forbiddenFileWrites path, no other schema, no existing .docs record, and none of src/, scripts/, .claude/hooks/, .claude/scripts/, other agent definitions or SKILL.md changed. No other review-result or intent field changed in the schema diff. The policy-review schema still names reproducibility, a planned non-goal (FIND-002, lesser)."
+        evidenceRefs:
+          - WI-0109-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0109-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`sdlc work-item trace --work-item WI-0109 --json` exits 0 with 16 rows, 0 gaps and 0 unresolved references: each of the six executable cases has one testImplementations entry and one committed marker (tests/task-review-schema.test.ts:84, 99, 111, 125, 148; tests/agent-definitions.test.ts:379), directly above an `it` whose title equals the recorded selector and contains the id; the operational TC-SCOPE-AND-GATES has the passed EXEC-002, which the reviewer reproduced. Both test additions are marked; no marker is orphaned or duplicated, and the fixture's YAML traceMarker strings are not `//` markers (WI-0082 trace still exits 0). Tests use mkdtemp repositories, the stored fixture and the package schema and definition files only; validateWorkItem isolates HOME and SDLC_CONFIG for schema-validate, and the fixture's repository.root is not dereferenced. The gates pass (EVID-002)."
+        evidenceRefs:
+          - WI-0109-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0109-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. The root `$comment` of schemas/sdlc-task-review/v1/sdlc-task-review.schema.json still says host validation must 'verify that policy and prompt digests are current'. It describes host duties no host implements (policy resolution and authorization included), not what a result records, and the property and /$defs/Reproducibility descriptions now say no sdlc command verifies the digests, so a reader of the field is not misled. Rewriting the aspirational host comment is a broader cleanup than this request; value low, risk of leaving low. The implementer recorded it as a limitation."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0109-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. schemas/sdlc-policy-review/v1/sdlc-policy-review.schema.json still offers `requireReproducibility` and lists `reproducibility` among required output fields in its examples. The work item makes that schema a non-goal, no policy document in the repository sets those options (review intents carry policyRef.sha256 null), and nothing evaluates a policy against a review result, so no review is rejected for omitting the field. Value low until a policy evaluator exists."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - schemas/sdlc-policy-review/v1/sdlc-policy-review.schema.json
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0109-20000000#result/implementation
+        claim: "Reviewer read `git diff master...HEAD` at 7360812 in full: schema, reviewer definition, both test files and the fixture; compared the four fixture files byte for byte with .docs/work-items/WI-0082/ on master and at 16b7d2d (identical); checked with git grep that the only remaining reproducibility mentions outside records are the review schema's kept property and lists and the policy-review schema; confirmed that marker and task-record scanning (src/core/test-case-correlation.ts, work-item-trace.ts) ignore the fixture's YAML strings and paths."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0109-20000000#result/implementation
+        claim: "At 7360812, files under .claude/.scratch/WI-0109/: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), `yarn test --reporter=json` exit 0 with 640 tests, 639 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, gated by SDLC_TEST_WITHOUT_LIVE_DATA), all six WI-0109 tests passed (reviewer-suite-run-1.json). `STATE gates` prints yarn typecheck, yarn build and yarn test, all passing. The schema gate of SKILL.md section 8 exit 0, 75 PASS, 0 FAIL (reviewer-schema-gate.txt). work-item validate --work-item WI-0109 --json exit 0, valid true, 0 findings, 0 pending (reviewer-validate.json); task validate true for all three tasks; task linearize valid. work-item trace exit 0, 16 rows, 0 gaps, 0 unresolved (reviewer-trace.json). `sdlc work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0109-20000000#result/implementation
+        claim: "In a git-archive copy of 7360812 outside the worktree, with the merge-base (16b7d2d) review schema and reviewer definition, the six WI-0109 tests ran: five failed and TC-ZERO-DIGEST-RECORD-VALID passed, matching the implementer's record (reviewer-fail-without-change.txt). Ten mutants of the branch's schema and definition were each killed by at least one WI-0109 test (reviewer-mutants.txt): lifecycle-required, complete-only-required, disallow-complete, drop-property, drop-execreceipt-required, drop-summary-required, zero-pattern, example-back, md:weak, md:positive. The copy was deleted afterwards."
+        tier: integration
+        source: host
+    limitations:
+      - "Reviewed tip 7360812 with merge base 16b7d2d. Master has since moved 43 commits (to a0dcae8) without touching any WI-0109 path, WI-0082's records or tests/agent-definitions.test.ts; the branch was not rebased by the reviewer, and the gates were not run on master's tip. The integrator's rebase and gate run cover that."
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The pre-commit hook of this worktree runs the main checkout's scripts/git_hooks.mjs and CLI, whose task-review/v1 schema still requires `reproducibility` until this branch merges; this record omits it, so its acceptance by the hook depends on how that CLI resolves schemas."
+      - "The reviewer-definition test proves the instruction exists, not that a model obeys it; reviewers launched from ~/.claude/agents follow the main checkout and see the instruction only after merge."
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    executionReceipt:
+      executionId: WI-0109-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T18:05:00Z
+      finishedAt: 2026-11-29T18:30:00Z
