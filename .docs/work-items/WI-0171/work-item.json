@@ -1,0 +1,229 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0171",
+  "status": "planned",
+  "title": "Maintain reverse dependency map",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Keep a reverse dependency map in `.docs/work-item-dependents.json`, a document of the new schema work-item-dependents/v1 that maps each work item to the work items whose `dependsOn` names it. A new command, `sdlc work-item update-dependents`, rebuilds the map from the `dependsOn` of every work-item.json in the checkout it runs in and writes it without committing, so an added dependency adds the dependent under its dependency and a removed one takes it away; entries that name another repository's work item are not recorded, because this repository cannot tell another repository. The integrator runs the command in stage `plan-integrate` after merging a planning branch, which is when a work item's `dependsOn` reaches the primary branch, and commits a changed map there. With the `dependsOn` of each record and this map, the dependency graph can be walked in both directions. The agent guard treats the command as a change to repository state, and SKILL.md documents the map, the command and the integrator step. Work-item records, their schemas and `work-item validate` do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0171-reverse-dependency-map",
+      "created": false,
+      "rationale": "Isolates the map schema, the update-dependents command, the integrator step, the guard change, the SKILL.md text and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWe need to maintain a map of work item => work items that depend on me\n\nEach time we update a work item to depend on another work item, we need to let the dependency\nknow that we're adding a dependent. This allows us to walk the dependency graph in both\ndirections",
+    "sha256": "d0533b07c510473336d464af9884e863ff2e57537f5e0d5269bcf4be141a2e89"
+  },
+  "dependsOn": [
+    "WI-0142"
+  ],
+  "scope": [
+    {
+      "name": "map-schema",
+      "description": "Add schemas/work-item-dependents/v1/work-item-dependents.schema.json (`https://schemas.handschuh.dev/sdlc/work-item-dependents/v1`), the closed schema of .docs/work-item-dependents.json.",
+      "reason": "Request: \"We need to maintain a map of work item => work items that depend on me\"."
+    },
+    {
+      "name": "update-dependents-command",
+      "description": "Add src/core/work-item-dependents.ts and the command module src/cli/commands/work-item/update-dependents.command.ts (`work-item update-dependents`, option `--repository-root`), which rebuild .docs/work-item-dependents.json from the current-repository `dependsOn` entries of every work-item.json, using the entry classification of src/core/work-item-dependencies.ts as WI-0142 leaves it, and write it without committing.",
+      "reason": "Request: \"Each time we update a work item to depend on another work item, we need to let the dependency know that we're adding a dependent.\""
+    },
+    {
+      "name": "integrator-step",
+      "description": "Add a `plan-integrate` step to .claude/agents/sdlc-integrator.md that runs the command after the planning merge validates and commits a changed map on the primary branch as `<ID>: chore(work-item): record dependents`, and name the map in the definition's statement of the file content the integrator changes.",
+      "reason": "Request: \"Each time we update a work item to depend on another work item\": planning reaches the primary branch only through the integrator's merge."
+    },
+    {
+      "name": "guard",
+      "description": "Make sdlcAction in .claude/hooks/sdlc-agent-guard.mjs report `work-item update-dependents`, so the roles that may not change repository state cannot run it.",
+      "reason": "The command writes a repository file; the guard invariant must hold for it, as it does for `work-item new`."
+    },
+    {
+      "name": "skill-guidance",
+      "description": "Add a `work-item update-dependents` row to the SKILL.md section 2 command table and describe the map, the command and the integrator step in the section 5 dependency text.",
+      "reason": "SKILL.md is updated in the work item that changes the process, and its command table lists every command."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/work-item-dependencies.test.ts (FIX-DEPENDENCY-REPO) with the command cases and tests/agent-definitions.test.ts with the integrator and guard cases; add the command module to the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts, the golden help file tests/fixtures/cli-help/work-item-update-dependents.txt, the new line of tests/fixtures/cli-help/work-item.txt, and the command's rows in tests/support/cli-command-fixture.ts.",
+      "reason": "Every acceptance criterion is proven by a test case; the help coverage guard and the pinned command lists name every command."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "foreign-repositories",
+      "description": "Do not read or write another repository: a `dependsOn` entry that names another repository's work item is not recorded, and no dependents are recorded in another repository.",
+      "reason": "Reading other repositories is WI-0151 and WI-0152; this repository has no way to write another one.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "records-schemas-and-validation",
+      "description": "Do not add a dependents property to any work-item schema or record, and do not change `work-item validate`, the dependsOn classification, or the dependency validation; validation does not check the map.",
+      "reason": "The work-item/v2 and v3 schemas are closed and hold most current dependency targets; a primary-branch write to an active dependency's work-item.json would meet the change its context branch makes to the same file and make the integrator ask for a re-review; and a validation finding would run in the pre-commit hook on planning branches, where the map cannot be updated. New checks ship as a command first.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "src/core/work-item-dependencies.ts",
+        "src/core/work-item-validation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hooks-and-other-consumers",
+      "description": "Do not change the Git hooks, the orchestrator scripts, `work-item next`, the dispatch classification, or any agent definition other than the integrator; nothing else reads the map yet.",
+      "reason": "The request asks for the map and for keeping it current; using it to walk the graph elsewhere is a later change, and new checks reach the hooks only after a soak period.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        ".claude/scripts/",
+        "src/core/work-item-next.ts",
+        "src/core/work-item-dispatch.ts",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-strategy-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "request-declarations",
+      "description": "Do not read dependency declarations of work-item-request.md documents; only `dependsOn` of work-item.json is recorded.",
+      "reason": "Request-level declarations are WI-0156 and WI-0163, which are only requests; planning copies a declaration into `dependsOn`, which the map then records.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-repository-data-changes",
+      "description": "The implementation does not run the command on this repository and does not write .docs/work-item-dependents.json or any other work item's records; the integrator's first run after this work item lands records the existing dependencies.",
+      "reason": "A work item changes only its owned paths; the map on the primary branch is kept by the integrator.",
+      "forbiddenFileWrites": [
+        ".docs/work-item-dependents.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy, or write the repository's own .docs data, the user's HOME or Git configuration, or the network.",
+      "reason": "Tests use temporary repositories only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0171_REQ_001",
+        "name": "map-document",
+        "description": "The repository must keep its reverse dependency map in `.docs/work-item-dependents.json`, a document of the new schema `schemas/work-item-dependents/v1/work-item-dependents.schema.json` (`https://schemas.handschuh.dev/sdlc/work-item-dependents/v1`): a closed object with `schema` and `dependents`, where `dependents` maps a work-item ID to the IDs of the work items that depend on it, each list non-empty and without repeats.",
+        "reason": "Request: \"We need to maintain a map of work item => work items that depend on me\". One document holds the whole map, so the map can be read, and the graph walked from a dependency to its dependents, without scanning every record (\"This allows us to walk the dependency graph in both directions\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0171_REQ_001_AC_001",
+            "description": "The map that `sdlc work-item update-dependents` writes is valid against the work-item-dependents/v1 schema, and the schema rejects the same document with an added root property and with a `dependents` value that is not an array of work-item IDs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0171_REQ_002",
+        "name": "update-dependents-command",
+        "description": "`sdlc work-item update-dependents` must rebuild the map from the `dependsOn` of every `.docs/work-items/<ID>/work-item.json` in the checkout it runs in, and write it to `.docs/work-item-dependents.json` without committing. For every entry that names a work item of this repository, a bare ID or a global reference to this repository as WI-0142 classifies them, the map lists the record's work item under the work item the entry names; the map has no other key, and its keys and lists are in work-item ID order. An entry that names another repository's work item, or that is not a valid entry, is not recorded. A dependency that is no longer declared disappears from the map. When the map already has the rebuilt content it stays byte-identical. The command prints one line that names the map and says whether its content changed, and changes no other file. When a work-item.json cannot be read or parsed as JSON, the command exits 1 with one line naming that file and leaves the map as it was, or absent when it was absent.",
+        "reason": "Request: \"Each time we update a work item to depend on another work item, we need to let the dependency know that we're adding a dependent.\" The map is rebuilt whole from the declared edges, so an added dependency adds the dependent under its dependency and a removed one takes it away, and the dependencies declared before this work item lands are recorded on its first run. A map built from a partial read would drop dependents without saying so, so an unreadable record stops the run.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0171_REQ_002_AC_001",
+            "description": "In a repository where WI-0001 depends on WI-0002, WI-0003 depends on WI-0002 and WI-0005, and WI-0005 declares `dependsOn: []`, the command exits 0 and writes `.docs/work-item-dependents.json` whose `dependents` is exactly `{\"WI-0002\": [\"WI-0001\", \"WI-0003\"], \"WI-0005\": [\"WI-0003\"]}`; no other file changes, and no commit is made."
+          },
+          {
+            "id": "WI-0171_REQ_002_AC_002",
+            "description": "A `dependsOn` entry that is a global reference to the repository's own identifier is recorded under its bare work-item ID, as a bare ID is; a global reference to another repository's work item adds no key and no dependent."
+          },
+          {
+            "id": "WI-0171_REQ_002_AC_003",
+            "description": "After a declared dependency is removed, the next run removes the dependent from that key, and the key when it was the last; when no record declares a dependency, `dependents` is `{}`; a run whose rebuilt map equals the file exits 0, leaves the file byte-identical, and says the content did not change."
+          },
+          {
+            "id": "WI-0171_REQ_002_AC_004",
+            "description": "When one work-item.json is not valid JSON, the command exits 1 with one line naming that file's path; an existing map is byte-identical afterwards, and a map that did not exist still does not exist."
+          }
+        ]
+      },
+      {
+        "id": "WI-0171_REQ_003",
+        "name": "integrator-records-dependents",
+        "description": "In stage `plan-integrate`, after the planning merge and a valid `sdlc work-item validate`, the integrator must run `sdlc work-item update-dependents` in the main checkout and, when `.docs/work-item-dependents.json` changed, commit only that file on the primary branch with the subject `<ID>: chore(work-item): record dependents`, before it cleans up. When the command or the commit fails, it puts the file back as the merge left it and handles the failure as it handles a failed validation in that stage. The integrator's statement of the file content it changes names the map.",
+        "reason": "Request: \"Each time we update a work item to depend on another work item, we need to let the dependency know that we're adding a dependent.\" A planner writes `dependsOn` on the planning branch, where commits may change only the work item's own directory, so the dependency can be told only when the integrator merges that planning into the primary branch.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0171_REQ_003_AC_001",
+            "description": "The `plan-integrate` section of .claude/agents/sdlc-integrator.md names `sdlc work-item update-dependents`, `.docs/work-item-dependents.json` and the subject `<ID>: chore(work-item): record dependents` in a step after the `sdlc work-item validate` step and before the cleanup step, says to commit only that file and only when it changed, and says what to do when the command or the commit fails; the definition's sentence on the file content the integrator changes names `.docs/work-item-dependents.json`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0171_REQ_004",
+        "name": "guard-treats-update-dependents-as-a-change",
+        "description": "The agent guard must treat `sdlc work-item update-dependents` as a command that changes repository state, as it treats `sdlc work-item new`.",
+        "reason": "The command writes a file in the repository (request: \"Each time we update a work item to depend on another work item, we need to let the dependency know that we're adding a dependent.\"). The guard keeps its read-only roles from changing repository state, and that invariant must hold for the new command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0171_REQ_004_AC_001",
+            "description": "The guard blocks (exit 2) `sdlc work-item update-dependents` and `node ./bin/cli.js work-item update-dependents` for the read-only, dispatcher, strategy-reviewer, and scope-request-reviewer roles, allows both for the integrator, and still allows `sdlc work-item list` for the four blocked roles."
+          }
+        ]
+      },
+      {
+        "id": "WI-0171_REQ_005",
+        "name": "skill-documents-dependents-map",
+        "description": "SKILL.md must document the reverse dependency map, `work-item update-dependents`, and the integrator step that records dependents.",
+        "reason": "SKILL.md is updated in the work item that changes the process, and its command table lists every command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0171_REQ_005_AC_001",
+            "description": "The SKILL.md section 2 command table has a `work-item update-dependents` row, and the section 5 dependency text states: the map's path and schema; that it lists, under each work item, the work items whose `dependsOn` names it, bare or as a global reference to this repository, and not entries for another repository; that the command rebuilds it from every work-item.json, so a removed dependency disappears, and commits nothing; that an unreadable work-item.json stops it with nothing written; and that the integrator runs it after merging a planning branch and commits a changed map with the subject `<ID>: chore(work-item): record dependents`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0171_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged, and the gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0171_REQ_006_AC_001",
+            "description": "The diff changes no path under a forbiddenFileWrites entry; every existing test passes with its assertions unchanged, apart from the command module added to the pinned lists of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts, the new command line of the work-item group help in tests/fixtures/cli-help/work-item.txt, and the new command's rows in tests/support/cli-command-fixture.ts; and `yarn typecheck`, `yarn build`, `yarn test`, the schema-validate gate over every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0171 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0171/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a backward-compatible command, a new document schema and an integrator step; existing commands, records and schemas are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}

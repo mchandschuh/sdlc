@@ -1,0 +1,105 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0171
+taskUid: WI-0171-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0171-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the reverse dependency map
+objective: Independently review the WI-0171 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0171/work-item.json
+    - .docs/work-items/WI-0171/steps/WI-0171-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0171/steps/WI-0171-20000000-implementation.yaml
+    - .claude/agents/sdlc-integrator.md
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - SKILL.md
+    - tests/work-item-dependencies.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - src/core/work-item-dependencies.ts
+    - src/core/global-reference.ts
+    - scripts/git_hooks.mjs
+dependsOn:
+  - WI-0171-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0171/steps/WI-0171-30000000-review.yaml
+  commitSubject: "WI-0171: review(work-item): inspect the reverse dependency map"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0171
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the map schema, the update-dependents command, the integrator step, the guard change, the SKILL.md text, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0171-20000000
+      result:
+        ref: WI-0171-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The command writes exactly the inverse of the current-repository dependsOn entries of every work-item.json to .docs/work-item-dependents.json, valid against the new schema, records a global reference to this repository as its bare ID and nothing for another repository, removes dependents that are no longer declared, keeps an unchanged map byte-identical, commits nothing, changes no other file, and stops with one line and no change on an unreadable record; it uses the WI-0142 classification rather than its own pattern.
+        purpose: Verify the requested behavior.
+        required: true
+        evidenceRefs:
+          - WI-0171-20000000#result/implementation
+      - id: CRIT-002
+        statement: The integrator step runs after the planning merge validates and before cleanup, commits only a changed map with the named subject, and handles a failure; the guard blocks the command for the read-only roles; SKILL.md documents it; no forbidden path changed; existing test assertions are unchanged apart from the pinned entries; every executable test case has exactly one marker; the new tests fail without the change as recorded; the tests use only temporary repositories; TC-SCOPE-AND-GATES has a verification entry; and the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0171-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0171-20000000#result/implementation
+        purpose: Inspect the schema, the command, the integrator step, the guard change, the tests, and the SKILL.md text.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0171/steps/WI-0171-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
