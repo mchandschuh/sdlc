@@ -1,0 +1,242 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0135",
+  "status": "planned",
+  "title": "Add capability to abandon a work item",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Add `sdlc work-item abandon`, which abandons a started work item: one whose status on its merge target is `active`, so that its context branch and worktree may exist. Run from a checkout on the merge target, the command commits `status: abandoned` to the merge target with a compare-and-swap on the tip it read, then removes the worktree that has the context branch checked out and deletes the context branch, and names the branch's tip commit in the abandon commit and in its report so the work can still be found. `abandoned` becomes a value of the work-item/v3 and work-item/v4 status enum, added in place: a terminal status that `work-item next` passes over as it does `complete`, that `work-item list --status` accepts, that dispatch already classifies as `other`, and that does not satisfy `dependsOn`. The agent guard treats the command as one that changes repository state, as it treats `work-item new` and `start`, and SKILL.md documents the command and the status. The request has no body: `request.text` is a prose restatement of its title, and the reading of \"abandon\" as stopping a started work item comes from the scope limit of WI-0143, which leaves abandoning an `active` work item with a context branch to WI-0135 and gives work items that have not started to its own `withdrawn` status.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0135-abandon-work-item",
+      "created": false,
+      "rationale": "Isolates the new abandon command, its response schema, the status value in the work-item schemas, the selection and guard changes, SKILL.md, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "Add a capability to abandon a work item.",
+    "sha256": "53a7640b0f1420634d48a9aeb677dc4d08beabb93b860eb751a02c39121c2bb1"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "abandoned-status",
+      "description": "Add `abandoned` to the `status` definition of schemas/work-item/v3/work-item.schema.json and schemas/work-item/v4/work-item.schema.json, identically in both: the `enum`, a `oneOf` entry `const: abandoned` whose description says the user stopped a started work item that will not be done, that the status is terminal and does not satisfy `dependsOn`, and the `examples`.",
+      "reason": "Request title: \"Add capability to abandon a work item\". Abandoning has to be recorded where the work item's status is kept; the 13 `active` records on master all use work-item/v3, and new records use v4, whose root definitions must stay identical to v3 (WI-0085)."
+    },
+    {
+      "name": "abandon-command",
+      "description": "Add src/core/work-item-abandon.ts and the command module src/cli/commands/work-item/abandon.command.ts for `sdlc work-item abandon --work-item <ID> [--repository-root <path>] [--json]`, and the closed response schema schemas/sdlc-cli-work-item-abandon/v1/sdlc-cli-work-item-abandon.schema.json (`https://schemas.handschuh.dev/sdlc/cli-work-item-abandon/v1`). For a work item whose status on its merge target is `active`, run from a checkout on the merge target, the command commits only the item's work-item.json with `status: abandoned` to the merge target as `<ID>: chore(work-item): abandon work item`, with an isolated index and a compare-and-swap on the tip it read, and a body naming the context branch and its tip commit; then it removes the worktree that has the context branch checked out and deletes the context branch. It refuses, with nothing changed, any other status, a checkout not on the merge target, a modified work-item.json in the checkout, a context worktree with a modified tracked file or an untracked file that is not ignored, and a merge target that moved.",
+      "reason": "Request title: \"Add capability to abandon a work item\". A started work item has a context branch and a worktree besides its status, so abandoning it has to deal with both (WI-0100's do-not-work.md, which WI-0143 implements, refuses started work items for that reason)."
+    },
+    {
+      "name": "not-selected-for-work",
+      "description": "In src/core/work-item-next.ts, `work-item next` passes over `abandoned` work items as it does `complete` ones, without listing them as skipped; a `dependsOn` entry naming an abandoned item still blocks. In src/core/work-item-list-filter.ts, `abandoned` joins `WORK_ITEM_LIST_STATUSES`, so `work-item list --status abandoned` is accepted. Both dispatch classifiers already give a status other than `planned`, `active` and `complete` stage `other` and are not changed.",
+      "reason": "Request title: \"Add capability to abandon a work item\". An abandoned item must stop being offered for work; today `work-item next` selects every item that is not `complete`."
+    },
+    {
+      "name": "guard",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, `sdlcAction` reports `work-item abandon`, so the rules that keep the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles from `work-item new` and `start` also keep them from `work-item abandon`. No other guard rule changes.",
+      "reason": "The new command commits to the primary branch and deletes a branch and a worktree; without this entry those roles, which the guard keeps from changing repository state, could do so through it."
+    },
+    {
+      "name": "skill-guidance",
+      "description": "Document `work-item abandon` and the `abandoned` status in SKILL.md: a row in the section 2 command table, a description in section 4 next to `work-item start`, and the `work-item next` row.",
+      "reason": "SKILL.md says that the guide is updated in the work item that changes the process, and its command table and section 4 describe every command that changes the merge target."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/work-item-abandon.test.ts, which builds temporary repositories from the stored WI-0055 fixture record (tests/support/work-item-fixture-repository.ts) and starts their items with `startWorkItem`; extend the v4 schema block of tests/work-item-dependencies.test.ts, tests/work-item-next.test.ts, tests/work-item-list-filter.test.ts, tests/work-item-dispatch.test.ts and the guard tests of tests/agent-definitions.test.ts; add the command module to the pinned lists of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts.",
+      "reason": "Each work-item command has its own test file (new, new edit, start, next, summary, trace), and the other changes are tested where their code is already tested."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "work-items-not-started",
+      "description": "Do not abandon, withdraw or otherwise change request-only (`written`) or `planned` work items, and do not add a `withdrawn` status or a request front-matter status.",
+      "reason": "WI-0143 requests `sdlc work-item withdraw` and a `withdrawn` status for work items that have not started, and its scope limit leaves only started work items to WI-0135.",
+      "forbiddenFileWrites": [
+        "schemas/work-item-request/",
+        "src/core/work-item-request.ts",
+        "src/core/work-item-new.ts",
+        "src/core/work-item-new-edit.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "orchestrator-and-agents",
+      "description": "The command neither reads nor clears orchestrator claims, flags, locks or other orchestrator state, and no agent definition, orchestrator script or dispatch classifier changes; whether an agent may abandon a work item is not decided here beyond the guard entry.",
+      "reason": "The request names a capability, not an orchestrator flow; both dispatch classifiers already give an `abandoned` record stage `other`, and the orchestrator state lives outside the CLI.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/core/work-item-dispatch.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-hooks-and-versions",
+      "description": "Do not change the behavior of `work-item start`, `new`, `new edit`, `validate`, `list` output, discovery, or the Git hooks, do not change work-item/v2, and do not migrate or rewrite any existing work-item record.",
+      "reason": "Abandoning needs only the new command, the status value and its selection; v2 has no record that is not complete.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "schemas/work-item/v2/",
+        "tests/fixtures/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "options-and-undo",
+      "description": "Do not add options beyond `--work-item`, `--repository-root` and `--json` (no reason, force or keep-branch option), and no command that restores an abandoned work item.",
+      "reason": "The request names only the capability to abandon; the abandon commit names the branch tip, so the user can still recreate the branch with Git.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests use temporary repositories and stored fixtures; they never read or write the repository's own .docs data, its branches or worktrees, the user's HOME configuration, or the network.",
+      "reason": "Planning rule: tests never use the repository's own `.docs` data, the user's HOME or configuration, or the network.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0135_REQ_001",
+        "name": "abandoned-status",
+        "description": "The work-item/v3 and work-item/v4 schemas must accept `abandoned` as a work-item status, with the same `status` definition in both.",
+        "reason": "Request title: \"Add capability to abandon a work item\". The abandoned state is recorded in the status of work-item.json; `active` records are v3 and new records v4.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0135_REQ_001_AC_001",
+            "description": "The `status` definitions of schemas/work-item/v3/work-item.schema.json and schemas/work-item/v4/work-item.schema.json are identical; their `enum` and `examples` contain `abandoned`, and their `oneOf` has an entry with `const: abandoned` and a description. A v3 record and a v4 record that validate with status `active` also validate with status `abandoned`, and both are rejected with status `abandon`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0135_REQ_002",
+        "name": "abandon-started-work-item",
+        "description": "`sdlc work-item abandon --work-item <ID> [--repository-root <path>] [--json]`, run from a checkout on the merge target for a work item whose status on the merge target is `active`, must commit `status: abandoned` to the merge target, then remove the worktree that has the context branch checked out and delete the context branch, and report what it did, including the branch's tip commit.",
+        "reason": "Request title: \"Add capability to abandon a work item\". WI-0143's scope limit: \"Abandoning a started work item, one that is `active` or has a context branch, is out of scope. WI-0135 ... may cover that.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0135_REQ_002_AC_001",
+            "description": "After abandoning a started work item whose context branch has a commit of its own, the merge-target tip is one new commit whose parent is the previous tip, whose subject is `<ID>: chore(work-item): abandon work item`, whose body names the context branch and its tip commit, and whose diff is only `.docs/work-items/<ID>/work-item.json` with `status` changed from `active` to `abandoned`. The context branch no longer exists, the worktree directory is gone and `git worktree list` no longer lists it, the invoking checkout is on the merge target at the new tip with an empty `git status --porcelain`, and `work-item validate --work-item <ID>` reports the record valid there."
+          },
+          {
+            "id": "WI-0135_REQ_002_AC_002",
+            "description": "With `--json` the command prints a report that validates against the closed schema `https://schemas.handschuh.dev/sdlc/cli-work-item-abandon/v1` and gives `workItemId`, `status` `abandoned`, `branch`, `branchTip` (the tip of the deleted branch), `primaryCommit` (the abandon commit), `worktreePath` (the removed worktree) and `message`; without `--json` it prints the message, which names the abandon commit and the branch tip."
+          },
+          {
+            "id": "WI-0135_REQ_002_AC_003",
+            "description": "Files the repository ignores, such as `.claude/.scratch/` in the worktree, do not block abandoning and are removed with the worktree. An `active` work item whose context branch and worktree no longer exist is abandoned by the commit alone, and its report gives `branchTip` and `worktreePath` as null."
+          }
+        ]
+      },
+      {
+        "id": "WI-0135_REQ_003",
+        "name": "refuse-without-change",
+        "description": "Abandon must refuse a work item it cannot abandon safely with exit status 1 and a message naming the cause, and change nothing: the merge-target tip, the context branch and its tip, the worktree list, and the files of the checkout and of the worktree stay as they were.",
+        "reason": "Request title: \"Add capability to abandon a work item\". The command deletes a branch and a worktree, so it must not run on a work item that is not started or on work that is not committed, and it commits to the primary branch, which other agents move.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0135_REQ_003_AC_001",
+            "description": "A work item without work-item.json on the merge target (request-only or missing), or whose status there is `planned`, `complete` or `abandoned`, is refused with a message naming its status or the missing record, and nothing changes."
+          },
+          {
+            "id": "WI-0135_REQ_003_AC_002",
+            "description": "Abandoning from a checkout that is not on the merge target, with the item's work-item.json modified in the checkout, or with a context worktree that has a modified tracked file or an untracked file that is not ignored, is refused before any commit with the cause named, and nothing changes."
+          },
+          {
+            "id": "WI-0135_REQ_003_AC_003",
+            "description": "If the merge-target tip moves after abandon reads it and before the commit, nothing is committed by abandon, the context branch and its worktree are kept, and the command fails naming the merge target that moved."
+          }
+        ]
+      },
+      {
+        "id": "WI-0135_REQ_004",
+        "name": "not-selected-for-work",
+        "description": "An abandoned work item must not be selected for work, must not satisfy `dependsOn`, and must be listable by its status.",
+        "reason": "Request title: \"Add capability to abandon a work item\". An abandoned item that `work-item next` or dispatch still offered would not be abandoned.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0135_REQ_004_AC_001",
+            "description": "With an abandoned work item of priority `high`, a planned work item that names it in `dependsOn`, and a ready planned work item, `work-item next` selects the ready planned item, does not list the abandoned item in `skipped`, and lists the dependent item as skipped with the blocker `{ workItemId: <the abandoned item>, status: abandoned }`."
+          },
+          {
+            "id": "WI-0135_REQ_004_AC_002",
+            "description": "`work-item list --status abandoned --json` exits 0 and lists exactly the abandoned work items, and the error for an unknown `--status` value names `abandoned` among the accepted values."
+          },
+          {
+            "id": "WI-0135_REQ_004_AC_003",
+            "description": "`work-item dispatch` classifies a work item whose status on the primary branch is `abandoned` with stage `other`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0135_REQ_005",
+        "name": "guard-treats-abandon-as-a-change",
+        "description": "The agent guard must treat `sdlc work-item abandon` as a command that changes repository state, as it treats `sdlc work-item new` and `sdlc work-item start`.",
+        "reason": "Request title: \"Add capability to abandon a work item\". The capability commits to the primary branch and deletes a branch and a worktree, which the guard keeps its read-only roles from doing with Git; the existing invariant must hold for the new command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0135_REQ_005_AC_001",
+            "description": "The guard blocks (exit 2) `sdlc work-item abandon --work-item WI-0001` and `node ./bin/cli.js work-item abandon --work-item WI-0001` for the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles, and still allows `sdlc work-item list` for them."
+          }
+        ]
+      },
+      {
+        "id": "WI-0135_REQ_006",
+        "name": "skill-documents-abandon",
+        "description": "SKILL.md must document `work-item abandon` and the `abandoned` status.",
+        "reason": "Request title: \"Add capability to abandon a work item\". SKILL.md is updated in the work item that changes the process, and its command table lists every command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0135_REQ_006_AC_001",
+            "description": "The SKILL.md section 2 command table has a `work-item abandon` row; section 4 describes its precondition (`active` on the merge target, run from a checkout on it), the commit and its subject, the removal of the worktree and the context branch with the branch tip named in the commit, and the refusals; it describes `abandoned` as a terminal status that `work-item next` and dispatch do not select and that does not satisfy `dependsOn`; and the `work-item next` row says that abandoned work items are passed over."
+          }
+        ]
+      },
+      {
+        "id": "WI-0135_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged, and the gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0135_REQ_007_AC_001",
+            "description": "The diff changes no path under a forbiddenFileWrites entry and no other status value of the work-item schemas; every existing test passes with its assertions unchanged, apart from the command module added to the pinned lists of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts; and `yarn typecheck`, `yarn build`, `yarn test`, the schema-validate gate over every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0135 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0135/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a command, a response schema, and a status value to the work-item schemas; existing records, commands and outputs keep their meaning.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
