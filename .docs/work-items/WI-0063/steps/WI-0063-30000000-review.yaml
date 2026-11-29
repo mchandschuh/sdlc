@@ -4,7 +4,7 @@ taskUid: WI-0063-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0063-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the shared dependency-satisfaction rule
 objective: Independently review the WI-0063 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,108 @@ task:
       ref: .docs/work-items/WI-0063/steps/WI-0063-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: Round 1 review of branch tip 9f190ac (merge base 35ef068). The WI-0063 implementation meets all four criteria and every acceptance criterion. src/core/task-lifecycle.ts maps only the exact anchored task schema URI form before any file access, reads with readFile only, checks `$id`, the lifecycle object, and non-empty `statuses`, validates the closed `dependencySatisfaction` declaration with the dependent-type key pattern and complete-including unique declared lists, and exposes the pure own-property rule (exact entry, then default, then complete only). The full suite, typecheck, build, and work-item validation pass; all 12 executable test cases have one marker and one passing test, and 18 reviewer mutants of the module were each killed by at least one of them. No high finding; three lesser findings are recorded and not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "loadTaskLifecyclePolicy type-checks the URI and matches `^https://schemas\\.handschuh\\.dev/sdlc/task-([a-z0-9][a-z0-9-]*)/v([1-9][0-9]*)$` before computing any path, rejecting everything else with `Unsupported task schema URI: <uri>`; the mapped path is `<schemasDirectory>/sdlc-task-<type>/v<N>/sdlc-task-<type>.schema.json`. The only file operation is readFile. Missing file (including the package-root form), invalid JSON, non-object document, `$id` mismatch, missing or non-object lifecycle, and missing, non-object, or empty `statuses` each reject with an Error naming the schema-relative path, the schemas directory, and a distinct cause. Other lifecycle keys (transitions, processingStatusMap, startable) are ignored. TC-LOAD-FIXTURE-POLICY, TC-LOAD-UNSUPPORTED-URI, TC-LOAD-UNUSABLE-SCHEMA, and TC-LOAD-SHIPPED-SCHEMAS pass; mutants with an unanchored start, a case-insensitive pattern, fragment/whitespace stripping, no `$id` check, accepted empty statuses, an invented status, and a loader that creates a directory were each killed (EVID-003)."
+        evidenceRefs:
+          - WI-0063-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0063-30000000_FIND-002"
+          - "#finding/WI-0063-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "readDependencySatisfaction rejects a non-object, an unknown property (named), a non-object byDependentTaskType, and a key not matching `^[a-z][a-z0-9-]*$` (named, JSON-quoted, so the empty key reads `\"\"`); readStatusList rejects a non-array, empty, non-string, duplicate, undeclared, or complete-less list and names `default` or `byDependentTaskType.<type>`. Valid forms, including `{}` and `{byDependentTaskType: {}}`, are returned with the same content and stay distinct from an absent declaration. TC-SATISFACTION-VALID-FORMS and TC-SATISFACTION-INVALID pass; mutants dropping the complete requirement, the duplicate check, the declared-status check, the closed-object check, using the URI type pattern for keys, and dropping an empty declaration were each killed."
+        evidenceRefs:
+          - WI-0063-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "isDependencySatisfied is the only decision function in the module; it performs no I/O, mutates nothing, uses Object.hasOwn for the dependent-type lookup, then falls back to `default`, then `[\"complete\"]`, and reads no other lifecycle key. TC-DEFAULT-COMPLETE-ONLY, TC-PROVIDER-DEFAULT-LIST, TC-DEPENDENT-TYPE-OVERRIDE, TC-STARTABLE-IGNORED, TC-PURE-DECISION (deep-frozen inputs, `__proto__`/`constructor`/`toString`), and TC-SHIPPED-SCHEMAS-COMPLETE-ONLY (all eleven pinned shipped schemas, every declared status, ten dependent types, equal to `status === 'complete'`) pass. Mutants using `in` instead of Object.hasOwn, union and intersection with default, and translating the v2 `startable` key were each killed. src/core/dependency-graph.ts is unchanged and still hard-codes the comparison, as the non-goal requires."
+        evidenceRefs:
+          - WI-0063-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only src/core/task-lifecycle.ts, tests/task-lifecycle.test.ts, and three .docs/work-items/WI-0063/ records (the strategy status move to awaiting-review is the implementer's sanctioned lifecycle step); `git grep -n \"task-lifecycle\\.js\" -- src` finds nothing (exit 1); no forbiddenFileWrites path is touched, and master's changes since the merge base touch none of these files or schemas. Each of the 12 executable minimum test cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker directly above an `it` whose title contains the id, at the recorded path and selector; no marker is orphaned or duplicated. TC-SCOPE-DIFF and TC-QUALITY-GATES are operational with verification entries EXEC-002 and EXEC-003, both reproduced. Tests use only mkdtemp directories (removed in afterEach) and read the package schemas/ directory; no .docs data, HOME, network, or ordering dependency. yarn typecheck, yarn build, yarn test (vitest JSON), npm run test, work-item validate, and task validate all pass."
+        evidenceRefs:
+          - WI-0063-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0063-30000000_FIND-001"
+    findings:
+      - id: WI-0063-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser. The implementer's EXEC-003 records one `npm run test` run that exited 1 with one failed test whose name was not captured, followed by four passing runs. The reviewer did not reproduce it: two full-suite runs (vitest JSON reporter and npm run test) and three runs of tests/task-lifecycle.test.ts all passed, and the 12 WI-0063 tests passed in every recorded run. Not pursued: without the failing test's name there is nothing specific to file, and nothing points at the new tests, which use unique mkdtemp directories."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0063/steps/WI-0063-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0063-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser. TC-LOAD-UNSUPPORTED-URI writes `sdlc-task-Fixture/` and `sdlc-task-fixture/` side by side; on a case-insensitive filesystem the canonical fixture overwrites the upper-case one, so the upper-case lax-mapping trap is weaker there, though the test still passes and the URI is still rejected by the pattern. The implementer records this limitation. Not pursued: the repository runs on Linux tmpfs/ext4, the test stays correct, and the remaining URIs keep the lax-mapping coverage."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/task-lifecycle.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0063-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Lesser. The unsupported-URI message uses `String(taskSchemaUri)`, so a non-primitive URI (an object or array) reads `[object Object]` or its joined elements rather than a JSON form. WI-0063_REQ_001_AC_002 lists only non-string primitives, which are named correctly (42, null). Not pursued: no caller passes objects, and later callers pass task envelope `taskSchema` strings."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/task-lifecycle.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0063-20000000#result/implementation
+        claim: "The diff master...9f190ac (merge base 35ef068) contains src/core/task-lifecycle.ts (161 lines), tests/task-lifecycle.test.ts (477 lines), the start commit's work-item.json change, the strategy status change to awaiting-review, and the implementation result, and nothing else; the reviewer read the module and every test in full."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0063-20000000#result/implementation
+        claim: "At 9f190ac the reviewer ran yarn typecheck (0), yarn build (0), npx vitest run with the JSON reporter (0; 421 tests, 420 passed, 1 skipped pre-existing WI-0056 case, 0 failed; all 12 WI-0063 tests passed), npm run test (0; 24 files, 420 passed, 1 skipped), tests/task-lifecycle.test.ts three more times (12/12 each), work-item validate --work-item WI-0063 --json (valid, 0 findings), task validate for all three tasks (valid), and task linearize (valid). `sdlc work-item trace` and `sdlc work-item merge-check` are not registered in this build; the trace was joined by hand from the records, the committed markers, and the JSON test results."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0063-20000000#result/implementation
+        claim: "Mutation spot-check: 18 mutants of src/core/task-lifecycle.ts, each run against a copy of the test file in the reviewer's scratch directory (source tree untouched); the identity copy passed 12/12 and every mutant was killed by at least one test (unanchored URI start, fragment and whitespace stripping, case-insensitive URI, `in` instead of Object.hasOwn, no complete requirement, URI type pattern for dependent keys, union and intersection with default, no `$id` check, empty statuses accepted, silent dedupe, dropped empty declaration, startable translated into default, loader creating a directory, open declaration object, undeclared statuses accepted, invented status). This also confirms the implementer's recorded six-of-twelve stub failure is consistent with the tests' design."
+        tier: unit
+        source: host
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - Absence of I/O in isDependencySatisfied is shown by inspection and in-memory frozen policies, not traced at the system-call level.
+      - The module is not used by `task next` or any production code; its effect on task selection is unproven until a later work item adopts it.
+      - The schema-validate gate over schemas/ was not run; it fails on master before this work item (WI-0071, WI-0075) and this work item changes no schema.
+      - The one unidentified npm run test failure recorded by the implementer was not reproduced (FIND-001).
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - This review does not evaluate task next or task linearize behavior, which this work item does not change.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0063-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-28T23:50:00Z
+      finishedAt: 2026-11-29T00:13:43Z
