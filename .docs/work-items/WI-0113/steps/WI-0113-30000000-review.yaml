@@ -4,7 +4,7 @@ taskUid: WI-0113-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0113-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the LLM modularization document
 objective: Independently review the WI-0113 document against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,106 @@ task:
         ref: .docs/work-items/WI-0113/steps/WI-0113-10000000-test-strategy.yaml
         purpose: Check each test case against the document and the recorded evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 2c33258 (WI-0113-llm-modularization-docs, one commit on merge base 0af0971). Master has moved since the merge base (tip 2ba51ac) but changed none of the branch's files. The branch adds .docs/llm-modularization.md and changes only the WI-0113 strategy and implementation records. The document describes the workflow from request intake to merge, and the process review after it, as 13 portions (P1 to P13). Each portion names its agent, or that none performs it, the scripts and sdlc commands it runs, and whether it works, with a reason. The reviewer checked each statement against .claude/agents, .claude/scripts, scripts/launch.mjs, the agent guard, the CLI help, and the cited process-review numbers, and found no contradiction. A per-portion table gives each portion a proposal tied to the goals T, D and C, or a reason to stay. It names what runs each inference step moved off a Claude agent: a proposed `llm req` bundle through the ~/src/github/llm harness, whose cited features the reviewer confirmed in that repository's README.md and SKILL.md. A table of 16 components gives each its single task, kind, and cheaper-model note. It includes `sdlc work-item plan --work-item <ID>` (alternative name `work-item expand`), which replaces sdlc-planner and starts in the background after `sdlc work-item new`, and `sdlc work-item scope`, which performs complexity analysis and scoping and commits the result. Every command not registered is marked proposed or unregistered. Only the document and WI-0113 records changed, and every gate passed in the reviewer's own run. No high finding; three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: design-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "WI-0113_REQ_001_AC_001: the reviewer read section 1 (P1 to P13 and the hooks-and-guard paragraph) against the sources. All agrees with the code. Agent models: sonnet for all but the steward (fable), and the planner's upgrade model is opus in DEFAULT_CONFIG. Every definition loads the sdlc skill and runs sdlc-agent-guard.mjs <role>. launch.mjs takes the entry lock, writes sdlc-orchestrator/config.json, runs `claude --agent sdlc-claude-entry`, passes `--advisor`, and warns that sdlc-advisor.md is still present. `work-item new` commits through Git.commitToBranch with `commit-tree` and a compare-and-swap `update-ref` (src/git/git.ts 251-252). The preview script reads work-item facts only from committed objects. The entry copies each start prompt verbatim and uses claim, release, event, flag, clear and unlock. `sdlc work-item dispatch` exists, with fewer stages than the preview script. The planner's `1. Scope first` and the `STATE planning` drafting and upgrade-requested calls are as stated. Strategy-review checklist items 4 and 7 are groundedness and identity-and-references. The implementer definition gives the main-checkout lock reason that the `work-item start` help contradicts. The reviewer and integrator name `work-item merge-check`, which the CLI does not register. The guard comment calls its merge rules temporary until a deterministic `sdlc work-item merge`. The steward runs every `stewardEvery` (5) completions, reads events.jsonl with grep and jq, and runs `STATE steward-reviewed`. Every cited number in .docs/process-reviews/2026-11-29.md matches the record: 47 % and 45 of 127 (ninth review), W38, 13 of 20, 71 %, 1,420 to 3,585, 42,144, 270,857 against 58,670, 112,502 for 29 integrator runs, 1,319,006 and 200,878,553 cache-read tokens, 282,263, 21 and 81 seconds, 2 seconds, and P18 new in the eighth review. WI-0113_REQ_002_AC_001: each of the 13 portions has a row in the section 3 table. Every proposal names goals among T, D and C. P12 stays, with its reason, and P8 and P13 keep a Claude agent for judgment, with their reasons. Every inference step moved off a Claude agent names its runner: a proposed `llm req` bundle through the harness, whose cited features (`llm req`, requestsDirectory and requestDirectories, completeRequest, outputSchema as --json-schema, the claude provider with sonnet, `--tools \"\"` and --safe-mode, openrouter, the 10-minute timeout, toolOptions.tools with maxRounds and maxCalls, and --format=full) appear in ~/src/github/llm README.md and SKILL.md. WI-0113_REQ_002_AC_002: section 4 lists C1 to C16, each with its single task, kind, cheaper-model note, and what it replaces. C1 is `sdlc work-item plan --work-item <ID>` (proposed; alternative name `sdlc work-item expand`), replacing sdlc-planner and invoked automatically in the background after `sdlc work-item new`. C2 is `sdlc work-item scope --work-item <ID>` (proposed), which performs complexity analysis and scoping and commits the result to the planning branch. Every name the CLI help or the state script's usage does not list is marked (proposed) or, for merge-check, as not registered: plan, scope, expand, context, gates, merge, record-review, similar, `sdlc dispatch run`, `STATE metrics`, the extended `STATE scope-resolve`, `.llm/requests/`, and every `llm req` bundle. Only precision nits remain (FIND-001)."
+      evidenceRefs:
+      - WI-0113-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0113-30000000_FIND-001"
+      - "#finding/WI-0113-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Trace: `work-item trace --work-item WI-0113` exit 0, 6 rows, 0 gaps, 0 unresolved references. All four test cases are non-executable (three inspection, one operational), so they need no testImplementations entry and no marker. `git grep 'SDLC-TEST-CASE: WI-0113'` outside the records finds none, and the diff adds or modifies no test. Each case has exactly one verification.tests entry with command, status passed, and result: EXEC-001 to EXEC-003 (inspections) and EXEC-004 (TC-SCOPE-AND-GATES). The reviewer reproduced each. The inspections were redone by reading the document against the sources (CRIT-001). The gate run was repeated: yarn typecheck 0, yarn build 0, and the full vitest run with the JSON reporter exit 0, with 114 files, 666 tests, 665 passed, 0 failed, and 1 skipped. The skipped test is the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (it.runIf on SDLC_TEST_WITHOUT_LIVE_DATA), unchanged since WI-0094 and run by its parent guard test, which passed. `work-item validate --work-item WI-0113 --json` exit 0, valid, with 0 findings. No test case was added during implementation. Scope: `git diff --name-only master...HEAD` lists exactly .docs/llm-modularization.md and the WI-0113 strategy and implementation records. The document is in the implementation task's ownedPaths. The strategy status change from defined to awaiting-review is the one the implementer definition prescribes. No forbiddenFileWrites path (src/, schemas/, scripts/, tests/, bin/, .claude/, .cline/, SKILL.md, README.md, package.json, .env) changed, no other work item was filed or edited, and ~/src/github/llm has no change from this work item. The implementer's scratch checker missed one mutation (FIND-003). That checker is an aid to the inspection, not its evidence, and the reviewer's own reading found no unmarked name."
+      evidenceRefs:
+      - WI-0113-20000000#result/implementation
+      - EVID-002
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0113-30000000_FIND-003"
+    findings:
+    - id: WI-0113-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. Precision nits in the document. Line 14 defines STATE as `node .claude/scripts/sdlc-orchestrator-state.mjs in the sdlc repository, as in the agent definitions`, but the definitions resolve the same script through the ~/.claude/agents symlink. Line 218 says advisor consultations are bounded `once per stage for the integrator`, while sdlc-integrator.md line 124 allows one consultation during conflict resolution. Line 81 lists `sdlc-status.mjs` under the dispatcher's Runs, although the entry definition never runs it. The sentence itself describes the script correctly. None of these contradicts what an agent, script, or command does. Not pursued: the document is a design note, the nits do not change any conclusion, and a separate work item would cost more than the precision it adds."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .docs/llm-modularization.md
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0113-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates the work item; not pursued. The document records four existing inconsistencies that it does not fix. The entry definition names only the preview script although `sdlc work-item dispatch` exists with fewer stages. The implementer definition says `work-item start` switches the main checkout, which its help denies. sdlc-advisor.md is still present although launch.mjs warns that it was replaced. The reviewer and integrator definitions name the unregistered `work-item merge-check`. The reviewer confirmed each. Not pursued as new requests: three are agent-definition defects that the steward owns and fixes directly, and launch.mjs already warns about sdlc-advisor.md. Master already has requests on the dispatch command's relation to the preview script (for example WI-0070 and WI-0086) and on merge-check (WI-0108). The work item's non-goal no-follow-up-filing-or-other-work-items also keeps follow-up filing out of this work item. The document itself makes them visible to the steward."
+      requestedChange: "None in this work item."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .claude/agents/sdlc-claude-entry.md
+      - .claude/agents/sdlc-implementer.md
+      - .claude/agents/sdlc-advisor.md
+      - .claude/agents/sdlc-reviewer.md
+      - .claude/agents/sdlc-integrator.md
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0113-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The implementer's uncommitted scratch checker (.claude/.scratch/WI-0113/implementer-inspect.mjs), cited in EXEC-001 to EXEC-003, accepts a command as marked when the next line contains `does not`. Reviewer mutation M2 removed `(proposed)` after `sdlc work-item merge` on line 206, and the checker still reported no problems, because line 207 contains `does not change`. Mutations M1 (P5 Working line removed), M3 (P9 proposal row removed) and M4 (P4 goals emptied) were caught. The committed document is correct: the reviewer's own read and a grep of every backticked `sdlc`, `STATE` and `llm` name found each unregistered name marked. Not pursued: the checker is scratch tooling outside the repository, and the inspection cases are proven by reading, not by that script."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/.scratch/WI-0113/implementer-inspect.mjs
+      evidenceRefs:
+      - EVID-003
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0113-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 2c33258: the new .docs/llm-modularization.md (364 lines) in full, and the two WI-0113 record changes. The reviewer also read work-item.json, all three task records, and the strategy-review round. Every statement was checked against .claude/agents/*.md (frontmatter, Scope first, the checklist, the start, merge, filing and advisor sections), .claude/scripts (the state-script usage, DEFAULT_CONFIG, the preview header, stewardEvery, sdlc-status.mjs), scripts/launch.mjs, .claude/hooks/sdlc-agent-guard.mjs (the merge-rule comment), src/git/git.ts, src/core/work-item-dispatch.ts, and the help of sdlc, work-item, work-item dispatch, and work-item start. It was also checked against .docs/process-reviews/2026-11-29.md for every cited number, and against ~/src/github/llm README.md and SKILL.md at 79ca7af, read only."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0113/reviewer-test.json
+      claim: "Every `STATE gates` command at 2c33258, run by the reviewer: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), and `yarn test --reporter=json` exit 0 (reviewer-test.json: success true, 114 suites, 666 tests, 665 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). Exit codes are in reviewer-gates.txt. `work-item trace --work-item WI-0113` exit 0: 6 rows, 0 gaps, 0 unresolved references (reviewer-trace.txt). `work-item validate --work-item WI-0113 --json` exit 0, valid, 0 findings (reviewer-validate.json). `task validate` was valid for WI-0113-10000000 and WI-0113-20000000. `git diff --name-only master...HEAD` lists only the document and the two WI-0113 step records. `sdlc work-item merge-check` is not registered (`Unknown arguments`). All files are under .claude/.scratch/WI-0113/ in the WI-0113 worktree."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0113/reviewer-mutations.txt
+      claim: "Mutation spot-check of the inspection aid, on a copy of the document in a temporary directory under .claude/.scratch/WI-0113/, deleted afterwards. The worktree was unchanged. The implementer's checker reported no problems for the unmutated document. It caught M1 (P5 Working line removed), M3 (P9 proposal row removed) and M4 (P4 goals cell emptied), and missed M2 (`(proposed)` removed after `sdlc work-item merge`; FIND-003). A grep of every backticked `sdlc`, `STATE` and `llm` name without an adjacent status mark returned only registered commands, names whose mark is on the wrapped next line or covers a pair, and merge-check, which is stated as not registered."
+      tier: inspection
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The review checks the document against the agent definitions, scripts, and CLI at 2c33258 (base 0af0971). Master has moved since then without changing the branch's files. Open work items (for example WI-0089, WI-0098, WI-0110) may change what the document describes before or after it lands."
+    - "The review judges accuracy and completeness, not the merit or feasibility of the proposals. The ~/src/github/llm harness was read, not run, and no token or tool-call saving was measured."
+    - "At 18:48Z, during the review, ~/.sdlc/config.json gained a `repositories` property, written by another repository's installer. The branch's CLI predates WI-0138, so it rejects the property: `task validate` and `work-item trace` failed with `Unsupported sdlc config property: repositories`. The final `task validate` for all three tasks, `work-item trace` (6 rows, 0 gaps), and `work-item validate` (valid) were therefore run with HOME set to an empty scratch directory (.claude/.scratch/WI-0113/reviewer-home; reviewer-trace-final.txt, reviewer-validate-final.json). This is an environment condition, not a WI-0113 defect. The branch's CLI gains support for the property when it is rebased onto master."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not adopt any proposal or approve any command, schema, or agent change, and it does not approve deployment or publication; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0113-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:30:00Z
+      finishedAt: 2026-11-29T18:55:00Z
