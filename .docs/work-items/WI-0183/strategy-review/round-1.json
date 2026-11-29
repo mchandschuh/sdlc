@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0183",
+  "round": 1,
+  "commit": "576de96d9fe7f82e38326b1fbf55ff715ef53b25",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0183-10000000_TC-SCOPE-AND-GATES",
+      "problem": "Making `--title` conditional removes `demandOption` from the `work-item new` title option, so the parser snapshot row in tests/support/cli-command-fixture.ts (line 935, `\"demanded\":[\"title\"]`) must become `\"demanded\":[]` for WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED to keep matching parserConfiguration. But the same test, in tests/cli-command-behavior.test.ts line 138, also asserts `expect(PARSER_SNAPSHOT['work-item new']?.demanded).toContain('title')`, which then fails. tests/cli-command-behavior.test.ts is not an owned path of WI-0183-20000000 (it is only an informational reference), so TC-SCOPE-AND-GATES cannot hold both `yarn test` exits 0 and `git diff --name-only master...HEAD` lists only owned paths; WI-0183_REQ_004_AC_002 likewise omits the file from the tests allowed to change.",
+      "fix": "Add tests/cli-command-behavior.test.ts to governance.ownedPaths and intent.ownedPaths of WI-0183-20000000; add it to the list of existing tests in WI-0183_REQ_004_AC_002, REQ-004-AC-002, and the first step of TC-SCOPE-AND-GATES that may change only in the `work-item new` pins; and add to implementation step 5 that line 138 is updated for the conditional title (for example to assert that `demanded` no longer contains `title` and that `keys` contains `file`), keeping its WI-0060 marker."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0183-10000000_TC-SCOPE-AND-GATES",
+      "problem": "tests/work-item-new-edit.test.ts line 16 pins `NEW_USAGE = 'Usage: sdlc work-item new --title <title> [--request <request | file path>]'` and asserts it at line 237 against `work-item new --help`. src/cli/help.ts line 134 brackets every option that is neither `required` nor `demandOption`, so once `--title` uses `requiredWhen` the usage reads `[--title <title>]` and this test fails. The planning commit's Decisions acknowledge the bracketed usage, but the file is not an owned path of WI-0183-20000000 and is not among the tests WI-0183_REQ_004_AC_002 lets change, so the gates and the owned-path check of TC-SCOPE-AND-GATES cannot both pass.",
+      "fix": "Add tests/work-item-new-edit.test.ts to governance.ownedPaths and intent.ownedPaths of WI-0183-20000000, to the list of existing tests in WI-0183_REQ_004_AC_002, REQ-004-AC-002, and the first step of TC-SCOPE-AND-GATES, and to implementation step 5 as a pinned `work-item new` usage line to update (only the NEW_USAGE constant). It does not conflict with the non-goal other-commands-unchanged, which forbids only src/core/work-item-new-edit.ts and src/cli/commands/work-item/new-edit.command.ts."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0183-20000000",
+      "problem": "Moving the title check from yargs into the handler also changes the characterization row `control : work-item new --bogus` in tests/support/cli-command-fixture.ts line 1148. It now pins two stderr lines (`Missing required argument: title`, `Unknown option: --bogus`), but the handler never runs after the unknown-option failure, so only `Unknown option: --bogus` remains. Step 5 says only \"any changed stderr\", and the implementation reviewer could read the dropped line as a WI-0183_REQ_004 regression.",
+      "fix": "Name that row in implementation step 5 as one expected to change, and keep the `missing : work-item new --request Fixture request body.` row (line 1035) unchanged as the proof that the missing-title message survives."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0183-10000000_TC-FILE-OPTION-ERRORS",
+      "problem": "Against the unchanged code, every run of this case already exits 1 with empty stdout and non-empty stderr (`Unknown option: --file`), so it passes before the implementation. Coverage still holds because TC-FILE-CREATE requires `--file` to be accepted. Still, implementation step 2 ('run them against the unchanged code and record which fail') should not expect this case to fail first.",
+      "fix": "Optionally say in the case's limitations or in the implementation step that TC-FILE-OPTION-ERRORS guards against regressions and is not expected to fail first. Add no cases."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0183_REQ_003",
+      "problem": "The reason says `work-item new` refuses \"a `--request` path that is not a regular file\". requestContent in src/core/work-item-new.ts refuses only an existing path that is not a file; a missing `--request` path is taken as inline text. The requirement itself, that a missing `--file` path is refused, is sound.",
+      "fix": "Reword the reason to \"an existing `--request` path that is not a regular file\" if the record is revised anyway."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": ["SR-3"],
+    "4": ["SR-1", "SR-2", "SR-5"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "No test, typecheck, or build was run. SR-1 and SR-2 are inferred from the source of src/cli/help.ts (registerDocumentedOptions, synopsis bracketing) and the pinned assertions, not from a failing run.",
+    "Did not confirm by running it that `work-item new edit --file <path>` prints exactly `Unknown option: --file`. Expected from the command-runner normalization (src/cli/command-runner.ts lines 116-119) and the analogous non-global `--priority` case in tests/work-item-new-edit.test.ts line 267.",
+    "work-item validate WI-0183 against the planning worktree: valid, 0 findings, 4 pending references (.claude/.scratch/WI-0183/strategy-reviewer-validate.json)."
+  ]
+}
