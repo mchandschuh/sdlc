@@ -1065,3 +1065,44 @@ describe('work-item complexity validation', { timeout: 60_000 }, () => {
     }
   });
 });
+
+/** Set or remove `authoredBy` and `fromRepository` on a fixture work-item record. */
+async function setOrigin(root: string, workItemId: string, origin: Readonly<Record<'authoredBy' | 'fromRepository', unknown>>): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(origin)) {
+    if (value === undefined) delete record[key];
+    else record[key] = value;
+  }
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+describe('work-item v4 request origin', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-WORK-ITEM-ORIGIN
+  it('WI-0150-10000000_TC-WORK-ITEM-ORIGIN accepts the optional origin properties on v4 records and rejects invalid values at their path', async () => {
+    const root = await createDependencyRepository();
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, undefined);
+    for (const origin of [
+      { authoredBy: 'sdlc-steward', fromRepository: 'other-repository' },
+      { authoredBy: undefined, fromRepository: undefined },
+    ]) {
+      await setOrigin(root, 'WI-0001', origin);
+      const report = await validate(root);
+      const label = JSON.stringify(origin);
+      expect(report.findings, label).toEqual([]);
+      expect(report.valid, label).toBe(true);
+      expect(workItemObject(report).schemaFindings ?? [], label).toEqual([]);
+    }
+    for (const key of ['authoredBy', 'fromRepository'] as const) {
+      for (const value of ['', 7]) {
+        await setOrigin(root, 'WI-0001', { authoredBy: 'sdlc-steward', fromRepository: 'other-repository', [key]: value });
+        const report = await validate(root);
+        const schemaFindings = workItemObject(report).schemaFindings ?? [];
+        const label = `${key}=${JSON.stringify(value)}\n${schemaFindings.join('\n')}`;
+        expect(report.valid, label).toBe(false);
+        expect(schemaFindings.some((finding) => new RegExp(`/${key}\\b`, 'u').test(finding)), label).toBe(true);
+        expect(schemaFindings.some((finding) => /additional/iu.test(finding)), label).toBe(false);
+      }
+    }
+  });
+});

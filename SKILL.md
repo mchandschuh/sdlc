@@ -103,7 +103,8 @@ To run a command on another registered repository from anywhere, put
 `--repository <name>` immediately after `sdlc`, before the command:
 
 ```bash
-sdlc --repository sdlc work-item new --title "<title>" --request ./bug.md --priority high --json
+sdlc --repository sdlc work-item new --title "<title>" --authored-by "<author>" \
+  --from-repository "<repository>" --request ./bug.md --priority high --json
 ```
 
 - `<name>` is a key of the `repositories` map in `~/.sdlc/config.json`, which
@@ -263,6 +264,8 @@ work item and does not create tasks:
 ```bash
 node ./bin/cli.js work-item new \
   --title "<title>" \
+  --authored-by "<author>" \
+  --from-repository "<repository>" \
   [--request "<inline request text | path to request file>"] \
   [--priority urgent|high|medium|low|nit] \
   [--depends-on <work-item-id> ...] \
@@ -278,17 +281,32 @@ using `WI-####: request: <title>`. It uses an isolated Git index and refuses
 unsafe target-worktree conditions. Request intake is separate from
 qualification and task materialization.
 
+`--authored-by <author>` and `--from-repository <repository>` record where the
+request came from: who wrote it (an agent files with its own name, for example
+`sdlc-steward`) and the repository it was filed from (an agent gives the
+directory name of the repository named in its prompt). Both are required unless
+`--file` is given; each value is trimmed, as `--title` is, and must be a
+non-empty single line, and it is not checked against any registry or identifier
+format. A missing, empty, multi-line, or repeated value exits 1 with one line
+naming the option before anything is written. The command writes them into the
+front matter as `authoredBy` and `fromRepository`; the commit subject and the
+report do not change.
+
 `--file <file-path>` takes a complete request document instead of `--title`,
-`--request`, `--priority`, and `--depends-on`, and cannot be combined with any of
-them. The
-file must be an existing regular file that is a front-matter document meeting
-the rule below in full; a legacy `# Title` document, or any other file, is
-refused with exit 1 and a message naming the file before anything is written.
+`--authored-by`, `--from-repository`, `--request`, `--priority`, and
+`--depends-on`, and cannot be combined with any of them. The file must be an
+existing regular file that is a front-matter document meeting the rule below in
+full and stating its origin: it must hold `authoredBy` and `fromRepository`,
+because the file is committed unchanged. A legacy `# Title` document, a document
+without either origin key, or any other file, is refused with exit 1 and a
+message naming the file before anything is written.
 A conforming file is committed unchanged, byte for byte, with its front-matter
 `title` in the `WI-####: request: <title>` subject; the report is the same as
 for every other invocation. A repeated or empty `--file`, or a path that is not
-a regular file, is refused like the other options. `--title` is required only
-when `--file` is not given; `work-item new edit` has no `--file`.
+a regular file, is refused like the other options. `--title`, `--authored-by`,
+and `--from-repository` are required only when `--file` is not given;
+`work-item new edit` has none of `--file`, `--authored-by`, and
+`--from-repository`.
 
 A `work-item-request.md` is a front-matter document:
 
@@ -296,24 +314,33 @@ A `work-item-request.md` is a front-matter document:
 ---
 title: "BUG: work-item list: titles with # characters"
 priority: medium
+authoredBy: sdlc-steward
+fromRepository: sdlc
 ---
 
 The request, in Markdown.
 ```
 
-- The first line is `---`; a YAML mapping with the keys `title` and `priority`,
-  and optionally `dependsOn`, and no other key, follows, and a closing `---` line
-  ends it. The Markdown body below the closing line is the request.
+- The first line is `---`; a YAML mapping with the required keys `title` and
+  `priority`, the optional keys `authoredBy`, `fromRepository` and `dependsOn`,
+  and no other key follows, and a closing `---` line ends it. The Markdown body
+  below the closing line is the request.
 - `title` is a non-empty, single-line string. Quote it in YAML when it contains
   `: ` or ` #`; `work-item new` quotes it as needed and keeps it on one line.
 - `priority` is one of `urgent`, `high`, `medium`, `low`, and `nit`, from highest
   to lowest. `work-item new` writes `medium` unless `--priority` names another
   value; any other value, or a repeated `--priority`, exits 1 before anything is
   written.
+- `authoredBy` and `fromRepository` record the request's origin, each a
+  non-empty, single-line string, written one line each after `priority` from
+  `--authored-by` and `--from-repository`. They are optional in the rule, so a
+  request written before they existed, with only `title` and `priority`, stays
+  valid; an empty or non-string value breaks the rule. `work-item new edit`
+  keeps both values.
 - `dependsOn`, when present, is a YAML sequence of distinct bare work-item
   identifiers (`^[A-Z]{1,10}-[0-9]+$`): the work items the request depends on, in
   declaration order. A global reference or a work item of another repository is
-  not accepted. `work-item new` writes it, after `priority`, from the repeatable
+  not accepted. `work-item new` writes it last, after `fromRepository`, from the repeatable
   `--depends-on <work-item-id>` option in the given order, and leaves it out when
   the option is not given; a value that is not a work-item identifier, or an
   identifier given twice, exits 1 with one line naming `--depends-on` before
@@ -339,8 +366,10 @@ The request, in Markdown.
   migrated.
 
 Planning copies the priority into the optional `priority` of `work-item.json`
-(work-item/v4), `medium` when the request states none, and copies the body below
-the front matter, or below the `# Title` line, into `request.text`. The planner
+(work-item/v4), `medium` when the request states none, copies `authoredBy` and
+`fromRepository` into the optional properties of the same names, omitting each
+one the request does not state, and copies the body below the front matter, or
+below the `# Title` line, into `request.text`. The planner
 owns the accuracy and completeness of `dependsOn` in `work-item.json`: it treats
 the front-matter `dependsOn` as the requester's hint, input to confirm, extend or
 correct, not as authoritative, and the strategy reviewer checks `dependsOn`. When

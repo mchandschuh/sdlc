@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 import { formatRequestDocument } from '../src/core/work-item-request.js';
@@ -13,7 +14,9 @@ const execFileAsync = promisify(execFile);
 const temporaryDirectories: string[] = [];
 const EDIT_SCHEMA = 'sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json';
 const EDIT_USAGE = 'Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]\n       [--repository-root <path>] [--json]';
-const NEW_USAGE = 'Usage: sdlc work-item new [--title <title>] [--request <request | file path>]';
+const NEW_USAGE = 'Usage: sdlc work-item new (--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>)';
+/** The origin options `work-item new` requires (WI-0150). */
+const ORIGIN = ['--authored-by', 'work-item-new-edit-tests', '--from-repository', 'fixture-repository'] as const;
 const REQUEST_WI_0001 = '.docs/work-items/WI-0001/work-item-request.md';
 const FRONT_MATTER_WI_0010 = '---\ntitle: Old title\npriority: high\n---\n\nBody line\n';
 const FRONT_MATTER_WI_0011 = "---\npriority: urgent # set at intake\ntitle: 'Quoted: old'\n---\n\nKept body\n";
@@ -251,7 +254,7 @@ describe('work-item new edit', () => {
     expect(missingTitle.stderr.join('\n')).toMatch(/title|Usage/u);
     expect(await masterSha(repositoryRoot)).toBe(before);
 
-    const created = await run(['work-item', 'new', '--title', 'Created', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
+    const created = await run(['work-item', 'new', '--title', 'Created', ...ORIGIN, '--repository-root', repositoryRoot, '--json'], repositoryRoot);
     expect(created.code).toBe(0);
     expect(await masterRequest(repositoryRoot, 'WI-0005')).toMatch(/^---\ntitle: Created\n/u);
   });
@@ -697,11 +700,11 @@ describe('work-item new edit', () => {
     expect(ordered.code).toBe(0);
     expect(await masterRequest(repositoryRoot, 'WI-0011')).toBe('---\npriority: urgent # set at intake\ntitle: New title\n---\n\nKept body\n');
 
-    const created = await run(['work-item', 'new', '--title', 'Made', '--priority', 'high', '--request', 'Made body', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
+    const created = await run(['work-item', 'new', '--title', 'Made', ...ORIGIN, '--priority', 'high', '--request', 'Made body', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
     expect(created.code).toBe(0);
     const createdId = (JSON.parse(created.stdout.join('\n')) as { readonly workItemId: string }).workItemId;
     expect((await edit(repositoryRoot, ['--work-item', createdId, '--title', 'Made again'])).code).toBe(0);
-    expect(await masterRequest(repositoryRoot, createdId)).toBe(formatRequestDocument('Made again', 'high', 'Made body'));
+    expect(await masterRequest(repositoryRoot, createdId)).toBe(formatRequestDocument('Made again', 'high', 'Made body', { authoredBy: 'work-item-new-edit-tests', fromRepository: 'fixture-repository' }));
     const summary = await run(['work-item', 'summary', '--work-item', createdId, '--json'], repositoryRoot);
     expect(summary.code).toBe(0);
     expect(summary.stdout.join('\n')).toContain('Made again');
@@ -752,5 +755,44 @@ describe('work-item new edit', () => {
       expect(await pathBytes(requestPath)).toBe(requestBefore);
       expect(await masterRequest(repositoryRoot)).toBe('# Old title\n\nBody line\n');
     }
+  });
+});
+
+/** The parsed front matter of a request document and the text after its closing `---` line. */
+function frontMatterOf(document: string): { readonly frontMatter: Record<string, unknown>; readonly rest: string } {
+  expect(document.startsWith('---\n')).toBe(true);
+  const close = document.indexOf('\n---\n', 3);
+  expect(close).toBeGreaterThan(0);
+  return { frontMatter: YAML.parse(document.slice(4, close + 1)) as Record<string, unknown>, rest: document.slice(close + 5) };
+}
+
+describe('work-item new edit request origin', () => {
+  // SDLC-TEST-CASE: WI-0150-10000000_TC-EDIT-KEEPS-ORIGIN
+  it('WI-0150-10000000_TC-EDIT-KEEPS-ORIGIN edits without the origin options and keeps both values', async () => {
+    const repositoryRoot = await createEditFixture();
+    const authoredBy = 'sdlc-reviewer: # 3';
+    const fromRepository = 'other-repository';
+    const created = await run([
+      'work-item', 'new', '--title', 'Made', '--authored-by', authoredBy, '--from-repository', fromRepository,
+      '--request', 'Made body', '--repository-root', repositoryRoot, '--json',
+    ], repositoryRoot);
+    expect(created.code, created.stderr.join('\n')).toBe(0);
+    const createdId = (JSON.parse(created.stdout.join('\n')) as { readonly workItemId: string }).workItemId;
+
+    const retitled = await edit(repositoryRoot, ['--work-item', createdId, '--title', 'Made again: # retitled', '--json']);
+    expect(retitled.code, retitled.stderr.join('\n')).toBe(0);
+    expect((JSON.parse(retitled.stdout.join('\n')) as EditReport).changed).toBe(true);
+    let document = frontMatterOf(await masterRequest(repositoryRoot, createdId));
+    expect(Object.keys(document.frontMatter)).toEqual(['title', 'priority', 'authoredBy', 'fromRepository']);
+    expect(document.frontMatter).toEqual({ title: 'Made again: # retitled', priority: 'medium', authoredBy, fromRepository });
+    expect(document.rest).toBe('\nMade body');
+
+    const rebodied = await edit(repositoryRoot, ['--work-item', createdId, '--request', 'New body', '--json']);
+    expect(rebodied.code, rebodied.stderr.join('\n')).toBe(0);
+    expect((JSON.parse(rebodied.stdout.join('\n')) as EditReport).changed).toBe(true);
+    document = frontMatterOf(await masterRequest(repositoryRoot, createdId));
+    expect(Object.keys(document.frontMatter)).toEqual(['title', 'priority', 'authoredBy', 'fromRepository']);
+    expect(document.frontMatter).toEqual({ title: 'Made again: # retitled', priority: 'medium', authoredBy, fromRepository });
+    expect(document.rest).toBe('\nNew body');
   });
 });

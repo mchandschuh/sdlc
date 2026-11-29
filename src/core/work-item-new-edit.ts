@@ -55,7 +55,7 @@ const LINE_BREAK_END = /\r?\n$/u;
 
 function invalidRequestDocument(requestPath: string): DiscoveryError {
   return new DiscoveryError(
-    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title and a priority, or a legacy "# <title>" heading document, can be edited.`,
+    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, and optionally single-line authoredBy and fromRepository values, or a legacy "# <title>" heading document, can be edited.`,
   );
 }
 
@@ -76,7 +76,7 @@ function readRequestDocument(current: Buffer, requestPath: string): { readonly d
   return { document, head, body: current.subarray(headBytes.length) };
 }
 
-/** Replace the `title` value of a front-matter block, keeping the other key, the key order, and comments. */
+/** Replace the `title` value of a front-matter block, keeping the other keys, the key order, and comments. */
 function frontMatterWithTitle(frontMatter: string, title: string): string {
   const yaml = YAML.parseDocument(frontMatter, { uniqueKeys: true });
   // A new node is stringified, and quoted where YAML needs it, as formatRequestDocument writes it.
@@ -86,11 +86,11 @@ function frontMatterWithTitle(frontMatter: string, title: string): string {
 
 /**
  * Build the edited request from master's bytes. In a front-matter document `--title` replaces
- * the `title` value and keeps the `priority`, the key order, and every byte from the closing
+ * the `title` value and keeps the `priority`, the origin keys, the key order, and every byte from the closing
  * `---` line on; in a legacy heading document it replaces the heading line with `# <title>` and
  * keeps every byte from its line break on. `--request` keeps the head (or the retitled head) and
  * replaces everything below it with a blank line and the content. The result is checked against
- * the request document rule and against the intended title, priority, and body before it is used.
+ * the request document rule and against the intended title, priority, origin, and body before it is used.
  */
 function editedRequest(current: Buffer, requestPath: string, title: string | undefined, content: string | undefined): { readonly bytes: Buffer; readonly title: string } {
   const { document, head, body } = readRequestDocument(current, requestPath);
@@ -113,8 +113,14 @@ function editedRequest(current: Buffer, requestPath: string, title: string | und
   if (result === undefined) {
     throw new DiscoveryError(`The edited ${requestPath} would not be a valid work-item request document, so nothing was written or committed; choose a title that fits the request's ${document.priority === undefined ? '"# <title>" heading line' : 'front matter'}.`);
   }
-  if (result.title !== expectedTitle || result.priority !== document.priority || result.body !== expectedBody) {
-    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, and the body, so nothing was written or committed.`);
+  if (
+    result.title !== expectedTitle
+    || result.priority !== document.priority
+    || result.authoredBy !== document.authoredBy
+    || result.fromRepository !== document.fromRepository
+    || result.body !== expectedBody
+  ) {
+    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, and the body, so nothing was written or committed.`);
   }
   return { bytes, title: expectedTitle };
 }
