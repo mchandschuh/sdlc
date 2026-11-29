@@ -1,0 +1,148 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0094",
+  "status": "planned",
+  "title": "Prove the live work-item guard without nested vitest runs per case",
+  "type": "maintenance",
+  "objective": "Stop the guard test WI-0056-10000000_TC-GUARD-FAILS-SUITE in tests/live-work-items-guard.test.ts from starting one complete child `vitest run` process per scratch test file (WI-0062 grouping G-08): the test starts fewer child vitest processes than its four scratch test files, while it still proves that a child vitest run fails for an awaited, a swallowed, and a module-load read of the live work items and passes for a test that reads its own fixture, with every assertion it makes today. The fix is verified by the request's measurement procedure against its baseline median and its count of 4 child vitest processes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0094-guard-single-child-vitest",
+      "created": false,
+      "rationale": "Isolates the change to the guard test and the performance report from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by WI-0062 (review of `npm run test` performance), root-cause grouping G-08. The grouping is documented in section \"G-08\" under \"Root-cause groupings\" of .docs/work-items/WI-0062/test-performance-report.md, with its evidence, member list, and estimates; the per-run timings are in .docs/work-items/WI-0062/test-timings.json (both on branch WI-0062-test-suite-performance-review until it is merged into master). The labels X-TRACE, X-UNIT, X-FIXTURE, X-CLI-STARTUP, and E1 to E3 below name the diagnostic experiments described in the report's \"Diagnostic experiments\" section. The suite was measured at master commit b59eac93104cd4e800e94a04074a919aabd0c4d6 with Node.js 24.21.0 and vitest 2.1.9 on 18 logical CPUs; the medians below are over three runs with no other vitest process running.\n\nRoot cause: One guard test starts complete child `vitest run` processes.\n\nResponsible code: tests/live-work-items-guard.test.ts, test WI-0056-10000000_TC-GUARD-FAILS-SUITE, runs one child `node node_modules/vitest/vitest.mjs run ...` process per scratch test file (four, concurrently); each child loads vitest, the repository configuration, and the setup file before running one small file.\n\nHow the members reach it: The member is that test itself.\n\nEvidence:\n\n- Process trace (X-TRACE): the test started 4 child vitest processes; their wall times cover 748 ms of the 762 ms isolated run (they run concurrently).\n\nEstimated attributable time: 748.3 ms over the 1 member tests and 0.0 ms over the 0 member files (union of the child vitest processes' wall times in the window; estimates from isolated runs, the suite medians also include parallel load).\n\nMembers (kind, baseline median ms, estimate for G-08 in ms, file, full test name). A test or file is a member when this cause accounts for at least 100 ms of it, or is its largest identified cause:\n\n```text\ntest\t1086.5\t748.3\ttests/live-work-items-guard.test.ts\tlive work-item data guard WI-0056-10000000_TC-GUARD-FAILS-SUITE fails a child vitest run for every way a test can read the live work items\n```\n\n## Required behavior\n\nRemove or reduce this root cause: one guard test starts complete child `vitest run` processes. Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. The test must still prove that a child vitest run fails for every way a test can read the live work items (awaited, swallowed, and module-load reads) and passes for a test that reads its own fixture.\n\nBaseline medians in ms at b59eac93104cd4e800e94a04074a919aabd0c4d6 (kind, median, file, full test name):\n\n```text\ntest\t1086.5\ttests/live-work-items-guard.test.ts\tlive work-item data guard WI-0056-10000000_TC-GUARD-FAILS-SUITE fails a child vitest run for every way a test can read the live work items\n```\n\nVerify the fix against these baseline medians. Measurement procedure, as in WI-0062: run the complete `npm run test` at least three times, one at a time, with no other vitest process running on the machine (check `ps -eo args=` for `node (vitest)` processes before, during, and after each run, and discard overlapped runs), with the vitest JSON reporter for per-test durations and a reporter that records each file's `setupDuration + collectDuration + result.duration` for per-file durations. Take the median per test and per file over the used runs and report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix. Timings from another machine are compared by their ratio to an unchanged file such as tests/data-path.test.ts, not by absolute value.\n\n## Scope limits\n\nFiles in scope (every member test file, the responsible file, and the helper files named above): tests/live-work-items-guard.test.ts.\n\nOther work items that were non-complete on master when this request was filed and whose task ownedPaths include one of these files (a directory ownedPath includes every file below it; coordinate with them and do not edit their records):\n\n- WI-0001 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0002 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0003 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0004 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0005 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0006 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0007 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0008 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0009 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0010 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0011 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0012 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0014 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0015 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0016 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0017 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0018 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0019 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0020 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0021 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0022 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0023 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n- WI-0025 (implemented), ownedPaths `tests/`: tests/live-work-items-guard.test.ts\n\nFix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules, and do not address the other WI-0062 groupings here; each has its own work item.",
+    "sha256": "8d9e1e8813ea6737bd78863efb5d8cd704e1aa2f2d8ed57764949c938d6a0d2e"
+  },
+  "scope": [
+    {
+      "name": "guard-suite-test",
+      "description": "Change how WI-0056-10000000_TC-GUARD-FAILS-SUITE in tests/live-work-items-guard.test.ts runs its four scratch test files (awaited, swallowed, module-load, and own-fixture), so that it no longer starts one child `vitest run` process per file, while it keeps every verdict and output assertion it makes today.",
+      "reason": "The request's required behavior: remove or reduce the root cause that one guard test starts complete child `vitest run` processes; tests/live-work-items-guard.test.ts is the only file in the request's Files in scope."
+    },
+    {
+      "name": "performance-report",
+      "description": "Measure the complete `npm run test` with the request's procedure after the change and report the member's median beside its baseline, and the count of child vitest processes the member test starts before and after, in .docs/work-items/WI-0094/performance-report.md.",
+      "reason": "The request: verify the fix against the baseline median and report it with the count before and after the fix."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-groupings-and-behavior",
+      "description": "Do not address the other WI-0062 groupings, and do not change the live work-item guard (tests/support/live-work-items-guard.ts), the vitest configuration, production code, schemas, scripts, or any other test in tests/live-work-items-guard.test.ts.",
+      "reason": "The request's scope limits: fix only this root cause, do not change unrelated behavior, and do not address the other WI-0062 groupings; the only file in scope is tests/live-work-items-guard.test.ts.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/",
+        "tests/support/",
+        "vitest.config.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-configuration",
+      "description": "Do not edit anything under node_modules, package.json, yarn.lock, or tsconfig.json.",
+      "reason": "The request's scope limits: do not edit dependencies under node_modules.",
+      "forbiddenFileWrites": [
+        "node_modules/",
+        "package.json",
+        "yarn.lock",
+        "tsconfig.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "member-test",
+      "description": "Do not delete, skip, or weaken WI-0056-10000000_TC-GUARD-FAILS-SUITE, and do not remove any assertion it makes; keep its title and its SDLC-TEST-CASE marker.",
+      "reason": "The request: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-item-records",
+      "description": "Do not edit other work items' records, including WI-0056, WI-0062, and the work items named in the request's Scope limits.",
+      "reason": "The request's scope limits: coordinate with the overlapping work items and do not edit their records.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0056/",
+        ".docs/work-items/WI-0062/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0094_REQ_001",
+        "name": "fewer-child-vitest-runs",
+        "description": "WI-0056-10000000_TC-GUARD-FAILS-SUITE must not start one complete child `vitest run` process per scratch test file: it starts fewer child vitest processes than its four scratch test files, and at least one, since it must still prove a child vitest run.",
+        "reason": "The request: \"Remove or reduce this root cause: one guard test starts complete child `vitest run` processes.\" and \"The test must still prove that a child vitest run fails ...\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0094_REQ_001_AC_001",
+            "description": "Run alone under the WI-0062 X-TRACE process trace, WI-0056-10000000_TC-GUARD-FAILS-SUITE starts at least one and fewer than four child `node .../vitest/vitest.mjs run` processes, and passes. The request counts four before the fix."
+          }
+        ]
+      },
+      {
+        "id": "WI-0094_REQ_002",
+        "name": "guard-verdicts-kept",
+        "description": "WI-0056-10000000_TC-GUARD-FAILS-SUITE must keep its assertions and coverage: it still proves that a child vitest run fails for every way a test can read the live work items (awaited, swallowed, and module-load reads) and passes for a test that reads its own fixture, and it still makes every assertion it makes today. Nothing else changes.",
+        "reason": "The request: \"Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. The test must still prove that a child vitest run fails for every way a test can read the live work items (awaited, swallowed, and module-load reads) and passes for a test that reads its own fixture.\" The last criterion is the one permitted otherwise-unchanged criterion, from the scope limits: \"Fix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0094_REQ_002_AC_001",
+            "description": "WI-0056-10000000_TC-GUARD-FAILS-SUITE keeps its title and its marker and is not skipped, and for each scratch test file it asserts that file's own outcome in the child vitest run: the awaited, swallowed, and module-load files each fail, with output that contains the live path and, respectively, the test name `reads live data`, the test name `swallows the refusal`, and the file name `module-load.test.ts`; the own-fixture file passes; and a child run that holds a failing file exits non-zero. Changing any one scratch file so that its outcome flips (a live-reading file no longer reads the live work items, or the own-fixture file reads them) makes WI-0056-10000000_TC-GUARD-FAILS-SUITE fail."
+          },
+          {
+            "id": "WI-0094_REQ_002_AC_002",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only tests/live-work-items-guard.test.ts and paths under .docs/work-items/WI-0094/; in that test file only the body of WI-0056-10000000_TC-GUARD-FAILS-SUITE and code used only by it change; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0094 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0094_REQ_003",
+        "name": "measured-against-baseline",
+        "description": "The fix must be verified against the request's baseline median with the request's measurement procedure, reporting the member's median beside its baseline and the child vitest process count before and after the fix.",
+        "reason": "The request: \"Verify the fix against these baseline medians.\" and the measurement procedure that follows it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0094_REQ_003_AC_001",
+            "description": ".docs/work-items/WI-0094/performance-report.md reports at least three used complete `npm run test` runs made one at a time, with the `node (vitest)` process checks before, during, and after each run and any discarded overlapped run; the per-test median of WI-0056-10000000_TC-GUARD-FAILS-SUITE from the vitest JSON reporter beside its baseline of 1086.5 ms (and, when measured on another machine than the baseline, both as ratios to tests/data-path.test.ts, using per-file medians of `setupDuration + collectDuration + result.duration`); and the member test's child vitest process count before the fix (4, from the request) and after it, counted with the WI-0062 X-TRACE method. The member test passes in every used run."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0094/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A test-only performance change; no command, option, schema, hook, or report changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
