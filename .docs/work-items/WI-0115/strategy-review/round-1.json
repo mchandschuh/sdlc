@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0115",
+  "round": 1,
+  "commit": "ce4f1f08bc5703a8e8202b116654ce217bb6dfa3",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0115-10000000_TC-FAILURE-SUMMARY",
+      "problem": "TC-FAILURE-SUMMARY and FIX-FAKE-CHILD-REPORT describe the report as built in memory, while implementation step 2 describes one function that builds the message 'from the child run and the report file', and TC-REPORT-UNREADABLE calls 'the same message-building function' with report paths. As written, the function's input (a parsed report or a path) is ambiguous between the two cases.",
+      "fix": "Either have TC-FAILURE-SUMMARY write its in-memory report to a temporary file and pass the path, or split the function into a report reader (path to parsed report or undefined) and a message builder (child run plus parsed report) and state which one each case calls. Both stay within the owned file."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0115-10000000_TC-FAILURE-SUMMARY",
+      "problem": "vitest 2.1.9's JSON reporter writes failureMessages as `e.stack || e.message` (node_modules/vitest/dist/chunks/index.DsZFoqi9.js:4364), so a real entry starts with `<ErrorClass>: <first message line>` followed by further message lines and `    at ...` stack frames; the file `message` is `file.result?.errors?.[0]?.message ?? ''` (line 4380). A fixture with a plain two-line string would not show that the summary also drops stack frames.",
+      "fix": "In the TC-FAILURE-SUMMARY fixture, make the failed test's first failureMessages entry stack-shaped (for example `AssertionError: first line\\nsecond line\\n    at ...`) and keep the pass criteria as written; TC-INDUCED-CHILD-FAILURE already covers a real report."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0115-10000000_TC-INDUCED-CHILD-FAILURE",
+      "problem": "The case induces the failure with a temporary, uncommitted edit to a GUARDED_FILES test file, which is outside task WI-0115-20000000's ownedPaths, and the non-goal child-run-and-setup-unchanged says not to change 'the guard child's files (GUARDED_FILES)'. The agent guard does not block the edit and the case restores it and checks `git status --porcelain`, so it is executable, but an implementer or reviewer may read it as a scope violation.",
+      "fix": "State in the implementation step (or the case's limitations) that the edit is evidence-only, is never staged or committed, and is not a change under the non-goal or ownedPaths; the reviewer confirms the guarded file is absent from `git diff --name-only master...HEAD`."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": ["SR-3"],
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-1"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The real parent failure output of TC-HOSTILE-GUARD with an induced child failure was not produced; the claim that vitest prints the custom assertion message with the first line of the child failure rests on reading the test file and the vitest 2.1.9 reporter source.",
+    "The request digest in work-item.json was not recomputed; `work-item validate --repository-root <planning worktree> --json` reported valid true."
+  ]
+}
