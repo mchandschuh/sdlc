@@ -1,0 +1,201 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0133",
+  "status": "planned",
+  "title": "BUG: the agent guard lets an agent replace a commit that is on the primary branch",
+  "priority": "medium",
+  "type": "bug",
+  "objective": "Make the agent guard, .claude/hooks/sdlc-agent-guard.mjs, block for every sdlc agent role a Git command after which a primary branch (`main` or `master`) of the shared repository would no longer contain the commit it pointed to before: `git commit --amend` with a primary branch checked out in the command's directory, `git update-ref`, `git branch -f` and `git reset` that move a primary branch to a commit that does not have its current tip among its ancestors, and `git update-ref -d` and `git branch -D` of a primary branch. Reproduced on master with a fixture repository: the integrator holding the integrator lock is allowed `git commit --amend -m fixed` in the main checkout, `git update-ref refs/heads/master <beside> <tip>`, `git reset --hard HEAD~1`, `git branch -f master <beside>`, `git branch -D master` and `git update-ref -d refs/heads/master`, and the implementer is allowed `cd <main checkout> && git reset --hard HEAD~1` (.claude/.scratch/WI-0133/planner-repro-master-guard.txt in the planning worktree). The shared repository is the one Git would use for the command, resolved as WI-0126 resolves it and compared by Git common directory, so repositories an agent created for itself stay writable, and context and planning branches keep amending and resetting. The integrator's `git merge --no-ff` under the integrator lock stays allowed, a block names its reason and is written to the orchestrator event log like every other guard block, and nothing else in the guard changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0133-primary-commit-replacement-guard",
+      "created": false,
+      "rationale": "Isolates the agent-guard rule and its guard tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc, 2026-11-29 (all times UTC). Sources: the orchestrator event log, the integrator runs of\nWI-0078 and WI-0083 in the dispatcher session that started at 00:31:47, and watch item W18 of the process\nreviews (`.docs/process-reviews/2026-11-29.md`).\n\nTwice an integrator replaced the merge commit it had just made on `master`, each time to correct the commit\nmessage:\n\n- WI-0078, 02:58:05: the merge commit bd4fc7c had a wrong trailer line. Four seconds after the merge the\n  integrator replaced it with `git commit --amend` in the main checkout.\n- WI-0083, 03:29:46: the merge commit e58601e had no trailer. Eight seconds after the merge the integrator\n  built a commit with the same tree and parents with `git commit-tree` and moved the branch to it with\n  `git update-ref refs/heads/master <new> <old>`. The commit on `master` is now dd06319.\n\nThe agent guard (`.claude/hooks/sdlc-agent-guard.mjs`) recorded no block. For the integrator it checks\n`merge`, `rebase`, `cherry-pick` and `commit` on a primary branch only for the integrator lock, which both\nruns held. No rule looks at `--amend`, at `commit-tree`, or at where `update-ref` moves a branch.\n\nNo harm followed: the tree did not change, and the second run compared the old value of the branch. The\nprimary branch is shared, though, and both forms can go wrong there:\n\n- `sdlc work-item new` and `sdlc work-item start` commit to the primary branch at any time, without the\n  integrator lock. Six such commits landed between 03:03 and 03:26. `git commit --amend` in the main checkout\n  rewrites whichever commit is at the tip when it runs.\n- Implementers and integrators rebase context branches onto the tip of the primary branch all the time. A\n  branch rebased onto a commit that is replaced afterwards has a base that is no longer on the primary\n  branch.\n\nTwo of 21 merges between 02:12 and 03:30 were replaced this way.\n\n## Required behavior\n\nFor every sdlc agent role, the guard blocks a Git command after which a primary branch (`main` or `master`)\nof the shared repository would no longer contain the commit it pointed to before:\n\n- `git commit --amend` when the branch checked out in the command's directory is a primary branch;\n- `git update-ref`, `git branch -f` and `git reset` when they move a primary branch to a commit that does\n  not have the branch's current tip among its ancestors, and `git update-ref -d` and `git branch -D` of a\n  primary branch.\n\nMoving a primary branch forward stays allowed where the role may do it today: the integrator's\n`git merge --no-ff` under the integrator lock. The commits the sdlc CLI makes itself (`work-item new`,\n`work-item start`, including the rollback of a failed start) are not tool calls of an agent and are not\naffected.\n\nThe repository is the one Git would use for the command, as in WI-0126. A repository an agent created for\nitself under a scratch directory or the system temporary directory is not the shared repository and stays\nwritable: tests and reproductions need that.\n\nA block names the reason and is written to the event log like every other guard block. Tests cover a blocked\namend in the main checkout by an integrator that holds the integrator lock, a blocked `update-ref` that moves\na primary branch to a commit beside its tip, an allowed merge under the lock, an allowed amend on a context\nbranch in its worktree, and an allowed amend in a self-made repository.\n\n## Scope limits\n\nThe guard only. Not included: the commit trailer itself (WI-0112); the integrator's merge message, which is\nthe integrator definition's to state; which roles may commit on a primary branch at all; context and planning\nbranches, where amending a commit is part of normal work; the Git configuration writes of WI-0126; and the\nheredoc false positives of WI-0102.",
+    "sha256": "bbd0f30b8b4288c8f0722bca25526452bd602a901689a4e19f2fd41f8f8cfa57"
+  },
+  "dependsOn": [
+    "WI-0126"
+  ],
+  "scope": [
+    {
+      "name": "primary-branch-replacement-rule",
+      "description": "Add to .claude/hooks/sdlc-agent-guard.mjs a rule that holds for every role, including calls the hook receives from another agent: in the shared repository, it blocks `git commit --amend` when the branch checked out in the command's directory is `main` or `master`; `git update-ref`, `git branch -f` and `git reset` when they move such a branch to a commit that does not have the branch's current tip among its ancestors; and `git update-ref -d` and `git branch -D` of such a branch. The shared repository and the command's repository are resolved as WI-0126 resolves them for configuration writes.",
+      "reason": "The request's Required behavior, first paragraph and its two bullets, and its third paragraph (the repository is the one Git would use, as in WI-0126)."
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its fixtureRepository helper and its helpers for the guard's decision on a role and hook input, with the marked tests of the test strategy.",
+      "reason": "The request's Required behavior, last paragraph: tests cover a blocked amend in the main checkout by an integrator that holds the integrator lock, a blocked `update-ref` that moves a primary branch to a commit beside its tip, an allowed merge under the lock, an allowed amend on a context branch in its worktree, and an allowed amend in a self-made repository."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change the commit trailer (WI-0112), the integrator's merge message (the integrator definition's to state), which roles may commit on a primary branch at all, the guard's handling of context and planning branches (where amending and resetting a commit is part of normal work), the Git configuration rule of WI-0126, or the heredoc handling of WI-0102.",
+      "reason": "The request's Scope limits name these literally.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-only",
+      "description": "Change only the agent guard and its tests: not SKILL.md, the orchestrator scripts, the CLI (whose own commits in `work-item new` and `work-item start`, including the rollback of a failed start, are not agent tool calls), schemas, or Git hooks; do not change any other guard rule, including the integrator-lock rule, or the guard's block logging. Forms the request does not name are not covered: `git branch -d`, `-m`/`-M` onto a primary branch, `git checkout -B`, `git switch -C`, `git rebase` or `git pull` on a primary branch, `git update-ref --stdin`, and `git commit-tree` on its own, which moves no branch.",
+      "reason": "The request's Scope limits (the guard only) and its list of forms in the Required behavior.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0133_REQ_001",
+        "name": "amend-on-primary-blocked",
+        "description": "The guard must block `git commit --amend` when the branch checked out in the command's directory is a primary branch (`main` or `master`) of the shared repository.",
+        "reason": "The request's Required behavior, first bullet, and its test \"a blocked amend in the main checkout by an integrator that holds the integrator lock\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_001_AC_001",
+            "description": "For the integrator, with the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory): with the hook's working directory in the main checkout on master, the guard blocks `git commit --amend -m fixed` and `git commit --amend --no-edit`; with it in the linked worktree, the guard blocks `cd <main checkout> && git commit --amend -m fixed` and `git -C <main checkout> commit --amend -m fixed`; each exits 2 with a reason that contains both `master` and `never amended or replaced`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0133_REQ_002",
+        "name": "primary-branch-moves-blocked",
+        "description": "The guard must block `git update-ref`, `git branch -f` and `git reset` when they move a primary branch of the shared repository to a commit that does not have the branch's current tip among its ancestors, and `git update-ref -d` and `git branch -D` of a primary branch; a target the guard cannot resolve to a commit before the command runs counts as one that does not have the tip among its ancestors.",
+        "reason": "The request's Required behavior, second bullet, and its test \"a blocked `update-ref` that moves a primary branch to a commit beside its tip\"; the unresolvable target follows from the first sentence (the guard blocks a command after which the branch would no longer contain its commit) and from the WI-0083 incident, where the new commit was made by `git commit-tree` in the same command line.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_002_AC_001",
+            "description": "For the integrator, with the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory), where `<beside>` is a commit of the shared repository with the tip's tree whose parent is the tip's parent, as `git commit-tree` makes it and `<tip>` is master's tip: with the hook's working directory in the main checkout, the guard blocks `git update-ref refs/heads/master <beside> <tip>`, `git update-ref HEAD <beside>`, `git reset --hard HEAD~1` and `git reset --soft <beside>`; with it in the linked worktree, the guard blocks `git update-ref refs/heads/master <beside>`, `git branch -f master <beside>`, `git update-ref -d refs/heads/master` and `git branch -D master`; each exits 2 with a reason that contains both `master` and `never amended or replaced`."
+          },
+          {
+            "id": "WI-0133_REQ_002_AC_002",
+            "description": "For the integrator, with the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory) and the hook's working directory in the main checkout, the guard blocks `NEW=$(git commit-tree HEAD^{tree} -p HEAD~1 -m fixed) && git update-ref refs/heads/master \"$NEW\" <tip>`, `git reset --hard \"$OLD\"` and the unquoted `git reset --hard HEAD@{1}`, whose targets it cannot resolve to a commit; each exits 2 with a reason that contains both `master` and `never amended or replaced`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0133_REQ_003",
+        "name": "every-role-blocked",
+        "description": "The rule must hold for every sdlc agent role, including calls the hook receives from an agent other than the one that declared it.",
+        "reason": "The request's Required behavior, first sentence: \"For every sdlc agent role\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_003_AC_001",
+            "description": "For every role in the guard's exported ROLES, with the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory) and the hook's working directory in the main checkout, the guard blocks `git commit --amend -m fixed` and `git update-ref refs/heads/master <beside> <tip>` with a reason that contains `never amended or replaced`; it also blocks both, with that reason, when the hook input names a calling agent other than the one given to the guard with `--agent`, the case in which the guard applies only the rules that hold for every agent."
+          }
+        ]
+      },
+      {
+        "id": "WI-0133_REQ_004",
+        "name": "forward-moves-allowed",
+        "description": "Moving a primary branch forward must stay allowed where the role may do it today: the integrator's `git merge --no-ff` under the integrator lock; the rule blocks only moves after which the branch would no longer contain its tip, and the commands of the sdlc CLI that commit to the primary branch are not affected.",
+        "reason": "The request's Required behavior, second paragraph, and its tests \"an allowed merge under the lock\"; the forward moves are the boundary of the second bullet's \"when they move a primary branch to a commit that does not have the branch's current tip among its ancestors\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_004_AC_001",
+            "description": "For the integrator, with the hook's working directory in the main checkout on master, the guard allows `git merge --no-ff WI-0001-feature` with the integrator lock held, and blocks it without the lock with a reason that contains `take the integrator lock`, as it does today."
+          },
+          {
+            "id": "WI-0133_REQ_004_AC_002",
+            "description": "For the integrator, with the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory) and the hook's working directory in the main checkout, where `<child>` is a commit of the shared repository whose parent is the tip and `<tip>` is master's tip, the guard allows `git update-ref refs/heads/master <child> <tip>`, `git reset --hard` and `git reset -- README.md`; for the implementer with the hook's working directory in the main checkout, the guard allows `sdlc work-item start --work-item WI-0001 --json`, and for the integrator `sdlc work-item new --title x --request y.md`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0133_REQ_005",
+        "name": "other-branches-and-self-made-repositories-writable",
+        "description": "Amending and resetting on context and planning branches must stay allowed, and a repository an agent created for itself under a scratch directory or the system temporary directory is not the shared repository and must stay writable, also on its own `master`.",
+        "reason": "The request's Required behavior, third paragraph (\"A repository an agent created for itself ... stays writable\"), its tests \"an allowed amend on a context branch in its worktree\" and \"an allowed amend in a self-made repository\", and its Scope limits (context and planning branches, where amending a commit is part of normal work).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_005_AC_001",
+            "description": "For the implementer, with the hook's working directory in the linked worktree on WI-0001-feature, the guard allows `git commit --amend -m x` and `git reset --hard HEAD~1`, and with it in the main checkout `git -C <linked worktree> commit --amend -m x`; for the planner, with it in a planning worktree on WI-0002-planning, the guard allows `git commit --amend -m x` and `git reset --soft \"$(git merge-base HEAD master)\"`."
+          },
+          {
+            "id": "WI-0133_REQ_005_AC_002",
+            "description": "For the implementer, with the hook's working directory in the linked worktree, and given two repositories with their own Git directory, each on its own branch `master` with at least two commits, one under `.claude/.scratch/WI-0001/` of the worktree and one in its own directory under the system temporary directory, both existing when the guard decides, the guard allows `git -C <scratch repository> commit --amend -m x`, `cd <temporary repository> && git commit --amend -m x` and `cd <temporary repository> && git reset --hard HEAD~1`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0133_REQ_006",
+        "name": "repository-resolved-as-in-wi-0126",
+        "description": "The repository a command changes must be the one Git would use for it, resolved as WI-0126 resolves it (from the working directory, `-C`, `--git-dir` and `GIT_DIR`) and compared with the shared repository by Git common directory.",
+        "reason": "The request's Required behavior, third paragraph, first sentence: \"The repository is the one Git would use for the command, as in WI-0126.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_006_AC_001",
+            "description": "For the integrator, with the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory), the hook's working directory in the linked worktree, and a repository `own` with its own Git directory under `.claude/.scratch/WI-0001/` of the worktree, the guard blocks `git --git-dir=<main checkout>/.git commit --amend -m fixed` and `cd <own> && GIT_DIR=<main checkout>/.git git update-ref refs/heads/master <beside>`; each exits 2 with a reason that contains both `master` and `never amended or replaced`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0133_REQ_007",
+        "name": "block-named-and-logged",
+        "description": "A block must name the reason and be written to the event log like every other guard block.",
+        "reason": "The request's Required behavior, last paragraph, first sentence.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_007_AC_001",
+            "description": "Started as a process for the integrator role with a hook input that has `session_id` and `hook_event_name`, its working directory in the main checkout on master, the integrator lock held (`sdlc-integrator.lock` in the fixture repository's Git common directory), and the command `git commit --amend -m fixed`, the guard exits 2, its stderr names the reason, which contains both `master` and `never amended or replaced`, and the event log `sdlc-orchestrator/events.jsonl` in the fixture repository's Git common directory gains exactly one `guard-block` event, with role `integrator`, tool `Bash`, and that reason."
+          }
+        ]
+      },
+      {
+        "id": "WI-0133_REQ_008",
+        "name": "existing-behavior-unchanged",
+        "description": "Only the agent guard and its tests may change; every other guard decision must stay as it is, and the gates must pass.",
+        "reason": "The request's Scope limits (the guard only), and the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0133_REQ_008_AC_001",
+            "description": "Every test that the `sdlc agent guard` describe block of tests/agent-definitions.test.ts had before this work item passes with its assertions unchanged; `git diff --name-only master...HEAD` on the context branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0133/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0133 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0133/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: Git commands that would remove a commit from a primary branch of the shared repository are blocked for every role; no command, option, schema, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
