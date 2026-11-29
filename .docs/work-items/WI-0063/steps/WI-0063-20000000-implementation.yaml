@@ -4,7 +4,7 @@ taskUid: WI-0063-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add the lifecycle policy loader and dependency-satisfaction rule
 objective: Add src/core/task-lifecycle.ts with loadTaskLifecyclePolicy and the pure isDependencySatisfied rule over the provider-side dependencySatisfaction metadata, and tests/task-lifecycle.test.ts with the strategy's unit tests, changing nothing else.
 references:
@@ -68,7 +68,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -160,4 +160,117 @@ task:
     - 'Create tests/task-lifecycle.test.ts with one test per executable test case of WI-0063-10000000, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0063-10000000_TC-* id and with that id in the test title; fixtures go in mkdtemp directories under os.tmpdir() that are removed afterwards; implement the FIX-SCHEMA-DIR snapshot helper (every entry, recursively, with relative path, kind, and file bytes) once and use it in every no-write check; the shipped-schema cases use the eleven URIs pinned in FIX-SHIPPED-SCHEMAS, resolve the package schemas/ directory from the test file location, and only read it.'
     - Run the new tests against a stub module that returns `status === 'complete'` and loads without validation, and record which cases fail (fail-without-change evidence); then run them against the implementation.
     - 'Run the gates after the final edit and record verification.tests entries for TC-SCOPE-DIFF (the `git diff --name-only master...HEAD` and `git grep -n "task-lifecycle\.js" -- src` outputs) and TC-QUALITY-GATES (yarn typecheck, yarn build, npm run test, and work-item validate for WI-0063).'
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: New module src/core/task-lifecycle.ts exports loadTaskLifecyclePolicy, a read-only loader that maps only exact task schema URIs to `<schemasDirectory>/sdlc-task-<type>/v<N>/sdlc-task-<type>.schema.json`, checks `$id`, the `x-sdlc-task-lifecycle` object, and its non-empty `statuses`, and validates the new provider-side `dependencySatisfaction` declaration, and isDependencySatisfied, the pure rule (exact `byDependentTaskType` entry, otherwise `default`, otherwise complete only). New tests/task-lifecycle.test.ts implements every executable WI-0063 test case. No other source, schema, command, hook, or guidance file changes, and no production module imports the new module.
+      changes:
+        - id: WI-0063-20000000_CHANGE-001
+          type: production-code
+          summary: "Added src/core/task-lifecycle.ts. It exports the TaskLifecyclePolicy type (status names in declaration order and an optional dependencySatisfaction with optional default and byDependentTaskType, returned with the declared content, so `{}` and `{byDependentTaskType: {}}` stay distinct from an absent declaration), loadTaskLifecyclePolicy(schemasDirectory, taskSchemaUri), and isDependencySatisfied(dependencyPolicy, dependencyStatus, dependentTaskType). The loader type-checks the URI and matches the anchored pattern `^https://schemas\\.handschuh\\.dev/sdlc/task-([a-z0-9][a-z0-9-]*)/v([1-9][0-9]*)$` before any file access and rejects any other value with `Unsupported task schema URI: <String(uri)>`, which names no path or directory. It then reads the mapped file with readFile only and rejects with an Error naming the schema-relative path, the schemas directory, and a distinct cause for a missing file, invalid JSON, a non-object document, a `$id` not equal to the URI, a missing or non-object `x-sdlc-task-lifecycle`, and missing, non-object, or empty `statuses`. An own `dependencySatisfaction` property is validated as a closed object (unknown property named), `byDependentTaskType` as an object whose keys match `^[a-z][a-z0-9-]*$` (invalid key named), and every list (named `default` or `byDependentTaskType.<type>`) as a non-empty array of unique strings declared in `statuses` that includes `complete`. Every other lifecycle key, including `startable`, is ignored. The result is a fresh object with fresh arrays. isDependencySatisfied uses Object.hasOwn for the dependent-type lookup, so `__proto__`, `constructor`, and `toString` fall back to `default` or complete only; it does no I/O and mutates nothing. The module doc comment documents the metadata key, the precedence, the complete-only default, and that `task next` adopts the rule in a later work item."
+          objectiveRefs: [WI-0063-20000000_OBJ-001, WI-0063-20000000_OBJ-002, WI-0063-20000000_OBJ-003]
+          paths: [src/core/task-lifecycle.ts]
+        - id: WI-0063-20000000_CHANGE-002
+          type: test-code
+          summary: Added tests/task-lifecycle.test.ts with one SDLC-TEST-CASE-marked test per executable WI-0063-10000000 test case (12 tests). Fixtures (FIX-SCHEMA-DIR) are written to mkdtemp directories under os.tmpdir() and removed after each test; one snapshot helper (lstat, readdir, readFile, readlink; every entry with relative path, kind, and bytes or link target) backs every no-write check. The shipped-schema cases pin the eleven URIs of FIX-SHIPPED-SCHEMAS and resolve the package schemas/ directory from import.meta.url, reading it only. FIX-IN-MEMORY-POLICY objects are deeply frozen and compared with structured clones. No test reads .docs/work-items, HOME, configuration, or the network.
+          objectiveRefs: [WI-0063-20000000_OBJ-001, WI-0063-20000000_OBJ-002, WI-0063-20000000_OBJ-003]
+          paths: [tests/task-lifecycle.test.ts]
+        - id: WI-0063-20000000_CHANGE-003
+          type: documentation
+          summary: Moved the test strategy WI-0063-10000000 from defined to awaiting-review now that every executable test case has its test and marker; its test cases and coverage are unchanged.
+          objectiveRefs: [WI-0063-20000000_OBJ-004]
+          paths: [.docs/work-items/WI-0063/steps/WI-0063-10000000-test-strategy.yaml]
+      testImplementations:
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-FIXTURE-POLICY
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-LOAD-FIXTURE-POLICY loads a fixture lifecycle policy read-only"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-LOAD-FIXTURE-POLICY"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-UNSUPPORTED-URI
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-LOAD-UNSUPPORTED-URI rejects unsupported task schema URIs without reading files"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-LOAD-UNSUPPORTED-URI"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-UNUSABLE-SCHEMA
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-LOAD-UNUSABLE-SCHEMA rejects missing, malformed, mismatched, and metadata-less schemas"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-LOAD-UNUSABLE-SCHEMA"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-SHIPPED-SCHEMAS
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-LOAD-SHIPPED-SCHEMAS loads every shipped task schema"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-LOAD-SHIPPED-SCHEMAS"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-SATISFACTION-VALID-FORMS
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-SATISFACTION-VALID-FORMS accepts every valid dependencySatisfaction form"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-SATISFACTION-VALID-FORMS"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-SATISFACTION-INVALID
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-SATISFACTION-INVALID rejects every malformed dependencySatisfaction declaration"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-SATISFACTION-INVALID"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-DEFAULT-COMPLETE-ONLY
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-DEFAULT-COMPLETE-ONLY lets only complete satisfy when nothing is declared"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-DEFAULT-COMPLETE-ONLY"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-PROVIDER-DEFAULT-LIST
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-PROVIDER-DEFAULT-LIST uses a declared default list as the satisfying set"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-PROVIDER-DEFAULT-LIST"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-DEPENDENT-TYPE-OVERRIDE
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-DEPENDENT-TYPE-OVERRIDE lets an exact dependent-type entry replace the default"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-DEPENDENT-TYPE-OVERRIDE"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-STARTABLE-IGNORED
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-STARTABLE-IGNORED ignores the prototype startable key"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-STARTABLE-IGNORED"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-PURE-DECISION
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-PURE-DECISION decides purely and totally on frozen in-memory policies"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-PURE-DECISION"
+        - testCaseRef: WI-0063-10000000#test-case/WI-0063-10000000_TC-SHIPPED-SCHEMAS-COMPLETE-ONLY
+          path: tests/task-lifecycle.test.ts
+          selector: "WI-0063-10000000_TC-SHIPPED-SCHEMAS-COMPLETE-ONLY keeps the complete-only rule for the shipped schemas"
+          traceMarker: "SDLC-TEST-CASE: WI-0063-10000000_TC-SHIPPED-SCHEMAS-COMPLETE-ONLY"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0063-20000000_OBJ-001, WI-0063-20000000_OBJ-002, WI-0063-20000000_OBJ-003, WI-0063-20000000_OBJ-004, WI-0063-20000000_OBJ-005]
+      tests:
+        - id: WI-0063-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-FIXTURE-POLICY
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-UNSUPPORTED-URI
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-UNUSABLE-SCHEMA
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-LOAD-SHIPPED-SCHEMAS
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-SATISFACTION-VALID-FORMS
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-SATISFACTION-INVALID
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-DEFAULT-COMPLETE-ONLY
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-PROVIDER-DEFAULT-LIST
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-DEPENDENT-TYPE-OVERRIDE
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-STARTABLE-IGNORED
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-PURE-DECISION
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-SHIPPED-SCHEMAS-COMPLETE-ONLY
+          target: tests/task-lifecycle.test.ts against a stub src/core/task-lifecycle.ts (lax `task-(.+)/v(.+)$` mapping, reads and returns lifecycle statuses and dependencySatisfaction without any validation, isDependencySatisfied returns `status === 'complete'`), then against the implementation
+          command: copy the stub over src/core/task-lifecycle.ts (real module kept outside the worktree), npx vitest run tests/task-lifecycle.test.ts, restore the real module (byte-identical, checked with cmp), npx vitest run tests/task-lifecycle.test.ts
+          status: passed
+          result: "Fail-without-change check: against the stub, 6 of 12 tests failed (exit 1). TC-LOAD-UNSUPPORTED-URI failed because a lax mapping resolved to a policy; TC-LOAD-UNUSABLE-SCHEMA failed on the raw ENOENT message without the named cause; TC-SATISFACTION-INVALID failed because a malformed declaration loaded; TC-PROVIDER-DEFAULT-LIST failed on `defined for implementation` (default list ignored); TC-DEPENDENT-TYPE-OVERRIDE failed on `first: defined for validation` (wider entry ignored); TC-PURE-DECISION failed on `declared: defined for __proto__` (default list not applied). Six passed either way, by design: TC-LOAD-FIXTURE-POLICY, TC-LOAD-SHIPPED-SCHEMAS, and TC-SATISFACTION-VALID-FORMS are positive loader cases that any loader returning the declared statuses and declaration passes; TC-DEFAULT-COMPLETE-ONLY, TC-STARTABLE-IGNORED, and TC-SHIPPED-SCHEMAS-COMPLETE-ONLY pin the unchanged complete-only default, which the stub's `status === 'complete'` equals. The stub run was repeated after the final test edit (TC-SATISFACTION-INVALID now asserts the quoted keys \"Review\", \"*\", and \"1review\") with the same six failures. Against the implementation all 12 passed."
+        - id: WI-0063-20000000_EXEC-002
+          type: static
+          testCaseRefs:
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-SCOPE-DIFF
+          target: The WI-0063 context branch, with the implementation commit staged
+          command: git diff --cached --name-only $(git merge-base master HEAD) before the commit, then git diff --name-only master...HEAD and git grep -n "task-lifecycle\.js" -- src after it
+          status: passed
+          result: "With the commit staged, git diff --cached --name-only against the merge base 35ef068 listed exactly five paths: .docs/work-items/WI-0063/steps/WI-0063-10000000-test-strategy.yaml, .docs/work-items/WI-0063/steps/WI-0063-20000000-implementation.yaml, .docs/work-items/WI-0063/work-item.json (the start commit), src/core/task-lifecycle.ts, and tests/task-lifecycle.test.ts. git grep -n \"task-lifecycle\\.js\" -- src printed nothing and exited 1 (working tree and index). After the commit, git diff --name-only master...HEAD listed the same five paths and git grep -n \"task-lifecycle\\.js\" -- src again printed nothing and exited 1. No schema, src/cli, src/core/dependency-graph.ts, src/core/work-item-validation.ts, src/core/reference-resolution.ts, scripts, SKILL.md, .cline, or .claude path changed."
+        - id: WI-0063-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0063-10000000#test-case/WI-0063-10000000_TC-QUALITY-GATES
+          target: Repository gates in the WI-0063 worktree after the final edit
+          command: yarn typecheck; yarn build; yarn test; npm run test; node ./bin/cli.js work-item validate --work-item WI-0063 --json; node ./bin/cli.js task validate --task WI-0063-20000000 --json; node ./bin/cli.js hook precommit testCase with the commit staged
+          status: passed
+          result: "Run at the branch tip after the final source and test edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (24 files, 420 passed, 1 skipped; baseline before this work item 23 files, 408 passed, 1 skipped, so 12 new tests); npm run test exited 1 once with 1 failed, 419 passed, 1 skipped, in a test whose name was not captured, then exited 0 in four consecutive reruns with 24 files, 420 passed, 1 skipped, and tests/task-lifecycle.test.ts passed 12 of 12 in every run; node ./bin/cli.js work-item validate --work-item WI-0063 --json exit 0 with valid true, 4 objects, 0 invalid, 0 unresolved and 0 pending references, and no findings; node ./bin/cli.js task validate --task WI-0063-20000000 --json valid true; node ./bin/cli.js hook precommit testCase exit 0 with no findings, after listing the 12 added markers (one per executable test case) when the commit was first staged; sdlc task test-implementation list --task WI-0063-20000000 lists 12 entries, one per executable test case."
+    limitations:
+      - Absence of I/O in isDependencySatisfied is shown by evaluating deeply frozen in-memory policies with no schema directory; it is not traced at the system-call level.
+      - The new module is not used by `task next` or any production code in this work item; its effect on task selection is unproven until a later work item switches `task next` to it.
+      - The loader checks only what dependency satisfaction needs (`$id`, the lifecycle object, non-empty `statuses`, and `dependencySatisfaction`); transition, initial-status, enum, and result-path checks stay in src/core/work-item-validation.ts, as the loader-consolidation non-goal requires.
+      - The fixture filesystem cases rely on a case-sensitive temporary directory (`sdlc-task-Fixture` and `sdlc-task-fixture` side by side); on a case-insensitive filesystem the upper-case fixture would overwrite the canonical one.
+      - The schema-validate gate over schemas/ is not run; it fails on master before this work item (WI-0071, WI-0075), and this work item changes no schema.
