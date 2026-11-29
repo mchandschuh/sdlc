@@ -4,7 +4,7 @@ taskUid: WI-0117-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0117-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review TMPDIR handling in work-item validation
 objective: Independently review the WI-0117 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,110 @@ task:
         ref: .docs/work-items/WI-0117/steps/WI-0117-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 8107792 (WI-0117-validation-honors-tmpdir, one commit on merge base 76ac5e9). Master has moved 28 commits since the merge base (to 7cff455) but changed none of the branch's files. validateWorkItem in src/core/work-item-validation.ts now creates its `sdlc-work-item-validation-` directory with `mkdtemp(join(tmpdir(), ...))` instead of the literal '/tmp'; tmpdir was already imported from node:os, the `finally` removal is unchanged, and no literal /tmp remains in src/ or scripts/. The work-item validate and task validate commands and work-item start all reach this one call, and the pre-commit hook starts `work-item validate` with spawnSync options `cwd` and `encoding` only, so its child inherits TMPDIR. Two marked tests observe the directory through a pass-through vi.mock of node:fs/promises that records each mkdtemp result, as strategy review SR-1 proposed, and assert its parent, its removal, and an empty D for a passing (WI-0003) and a failing (WI-0004, schema-invalid) run. Both pass in the reviewer's full suite run and both failed under two reviewer mutations (parent reverted to /tmp; finally removal deleted). A fresh-process CLI run confirms the built CLI uses TMPDIR. No high finding; two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff and the file at 8107792: line 695 is `const temporaryDirectory = await mkdtemp(join(tmpdir(), 'sdlc-work-item-validation-'));`, the same form validateAgainstSchema uses at line 457, and the `finally` block at line 815 still runs `await rm(temporaryDirectory, { recursive: true, force: true })`. `grep` for '/tmp' literals in src/ and scripts/ finds none. Callers: src/cli/commands/work-item/validate.command.ts, src/cli/commands/task/validate.command.ts and src/core/work-item-start.ts all call validateWorkItem, so every validation path uses tmpdir(). TC-VALIDATE-UNDER-TMPDIR (WI-0117_REQ_001_AC_001) asserts exit 0, `valid: true`, exactly one recorded `sdlc-work-item-validation-` path, its dirname equal to D, the path gone, and no such entry in D. TC-FAILED-VALIDATE-CLEANS-TMPDIR (WI-0117_REQ_001_AC_002) asserts the same for a non-zero, `valid: false` run on WI-0004, whose work-item.json lacks `objective` so the schema check fails after the directory exists. Reviewer mutation M1 (parent reverted to '/tmp') fails both tests with `Expected: \"/tmp/sdlc-validate-tmpdir-<random>\" Received: \"/tmp\"`; M2 (finally removal deleted) fails both (EVID-003), confirming the implementer's fail-without-change proof. A fresh `node ./bin/cli.js work-item validate --work-item WI-0117 --json` with TMPDIR set to a missing directory fails with ENOENT on `<that directory>/sdlc-work-item-validation-<random>`, and with TMPDIR set to an empty directory exits 0 and leaves it empty (EVID-004)."
+      evidenceRefs:
+      - WI-0117-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0117-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "`git diff --name-only master...HEAD` lists src/core/work-item-validation.ts, tests/work-item-validate-request-only.test.ts and the WI-0117 strategy and implementation records, all inside the implementation task's ownedPaths or the work item's own records (the strategy change is only task.status defined to awaiting-review, the normal implementer step). The source diff is the one mkdtemp line; no import changed. `git diff master...HEAD` on scripts/, schemas/, package.json, yarn.lock, tests/git-hooks.test.ts, tests/cli.test.ts, tests/install-skill.test.ts and tests/support/ is empty, so no forbiddenFileWrites path changed and the WI-0080 cleanup is untouched. scripts/git_hooks.mjs lines 138-141 spawn `work-item validate` with `cwd` and `encoding` only, no `env`. Validation results: findings, valid flags, counts and exit codes are unchanged; the only visible difference is that a schema finding names its temporary copy (`FAIL <tmp>/work-item.json`) under TMPDIR rather than /tmp, which is the required change itself, the path already varied by mkdtemp's random suffix, and the text is the same as before when TMPDIR is unset (FIND-001). The three existing WI-0049 tests of the test file keep their titles, markers and assertions; the only removed lines are the two import lines widened to add readdir, existsSync, basename and dirname. The file-level vi.mock only wraps mkdtemp and passes every call through, and the WI-0049 tests pass with it and under both mutants."
+      evidenceRefs:
+      - WI-0117-20000000#result/implementation
+      - EVID-001
+      - EVID-005
+      findingRefs:
+      - "#finding/WI-0117-30000000_FIND-001"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "`work-item trace --work-item WI-0117 --json` exit 0: 3 rows, 0 gaps, 0 unresolved references. Each executable case has exactly one testImplementations entry (path tests/work-item-validate-request-only.test.ts, selector equal to describe plus test title) and exactly one marker directly above the `it(` whose title starts with the id (lines 210 and 220); `git grep 'SDLC-TEST-CASE: WI-0117' HEAD` outside .docs finds only those two. No test case was added during implementation. The operational TC-SCOPE-AND-GATES has verification entry WI-0117-20000000_EXEC-002, which the reviewer reproduced (scope diff, hook spawn read, gates). The tests restore TMPDIR in a `finally` (or delete it when it was unset) and assert the restored value; D is created under the current tmpdir() and registered in the file's temporaryDirectories cleanup; the fixture repositories are built inline by createValidateRepository; no .docs data, HOME, network or provider is used, and no listing of the shared system temporary directory is compared. Vitest 2.1.9 runs files in forked processes by default and these tests are not concurrent, so the in-process TMPDIR change cannot leak into another file. Gates (EVID-002): yarn typecheck 0, yarn build 0, full vitest run with the JSON reporter exit 0 (37 files, 698 tests, 697 passed, 0 failed, 1 skipped: the opt-in runIf WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, unrelated to this work item); `work-item validate --work-item WI-0117 --json` exit 0, valid."
+      evidenceRefs:
+      - WI-0117-20000000#result/implementation
+      - EVID-002
+      - EVID-005
+      findingRefs: []
+    findings:
+    - id: WI-0117-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. Schema findings embed the path of the temporary copy of the validated document (for example `FAIL <temporary directory>/work-item.json`), so with TMPDIR set their text names the TMPDIR directory instead of /tmp. The implementation records this as a limitation. It does not break the non-goal validation-results-and-hook-unchanged: findings, valid flags, counts and exit codes are unchanged, the path already differed on every run by mkdtemp's random suffix, and with TMPDIR unset the text is as before on Linux. Not pursued: hiding the temporary path in findings would change validation output, which the request's scope limits forbid."
+      requestedChange: None.
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - src/core/work-item-validation.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0117-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. With TMPDIR naming a directory that does not exist, `work-item validate` now exits 1 with the raw message `ENOENT: no such file or directory, mkdtemp '<TMPDIR>/sdlc-work-item-validation-<random>'` and no remediation line (EVID-004). Honoring TMPDIR implies this; the schema-document helper at line 457 already behaved the same, and an unusable /tmp failed the same way before the change. Not pursued: a misconfigured TMPDIR breaks most tools in the same way, the message names the path, and a friendlier error is beyond this request."
+      requestedChange: None.
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - src/core/work-item-validation.ts
+      evidenceRefs:
+      - EVID-004
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0117-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 8107792: src/core/work-item-validation.ts (+1/-1), tests/work-item-validate-request-only.test.ts (+83/-2), and the strategy and implementation records. It also read the work item, all three task records, strategy review round 1, the validateWorkItem callers, and the `work-item validate` spawn in scripts/git_hooks.mjs."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0117/reviewer-suite-run-1.json
+      claim: "Every `STATE gates` command at 8107792: yarn typecheck exit 0 (.claude/.scratch/WI-0117/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=json` exit 0, success true, 37 files, 698 tests, 697 passed, 0 failed, 1 skipped (the opt-in WI-0056 live-data case). Both WI-0117 tests and the three WI-0049 tests of the file passed (reviewer-suite-run-1.json, reviewer-suite-run-1.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0117/reviewer-mutations.txt
+      claim: "Mutation spot-check on a copy of the tracked files at 8107792 outside the worktree, deleted afterwards, running tests/work-item-validate-request-only.test.ts per mutant. M1 (mkdtemp parent reverted to '/tmp') and M2 (the finally-block rm of the validation directory removed) each fail both WI-0117 tests while the three WI-0049 tests pass."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0117/reviewer-smoke.txt
+      claim: "Fresh-process runs of the built CLI in the worktree: `work-item validate --work-item WI-0117 --json` with TMPDIR set to a missing directory exits 1 with ENOENT on `<that directory>/sdlc-work-item-validation-<random>`; with TMPDIR set to an empty directory it exits 0 and the directory is empty afterwards. `git status --short` was clean afterwards."
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0117/reviewer-trace.json
+      claim: "`work-item trace --work-item WI-0117 --json` exit 0, 3 rows, 0 gaps, 0 unresolved references. `work-item validate --work-item WI-0117 --json` exit 0, valid (reviewer-validate.json). `task validate` exit 0 for WI-0117-10000000, WI-0117-20000000 and WI-0117-30000000. `git diff --name-only master...HEAD` matches TC-SCOPE-AND-GATES, and `git log <merge base>..master` on the two changed files and .docs/work-items/WI-0117 is empty."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The branch is behind master (merge base 76ac5e9, 28 commits, master at 7cff455), but master changed none of its files. The implementation steps name WI-0085 as another owner of src/core/work-item-validation.ts; if it lands before integration, a rebase and re-review are expected."
+    - "The hook path is proven by reading its unchanged spawn options and by the fresh-process CLI run, not by an end-to-end pre-commit run with TMPDIR set. Behavior on a file system out of inodes is not tested."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0117-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:58:00Z
+      finishedAt: 2026-11-29T19:10:00Z
