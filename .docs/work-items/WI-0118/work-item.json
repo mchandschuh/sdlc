@@ -1,0 +1,161 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0118",
+  "status": "planned",
+  "title": "Reduce git hook noise",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Make the sdlc Git hook handlers in scripts/git_hooks.mjs write nothing when a hook succeeds, and only the findings that block the operation when it fails. A passing pre-commit no longer prints the request-only notice or the work-item validate response, and the post-merge hook no longer prints its reminder. A blocked pre-commit prints the findings of the failed work-item validation, in place of the complete JSON validation report, and only the finding lines of a failed test-case trace check, without the per-marker listing. Which commits and pushes are blocked, the exit codes, the wording of the existing block messages, the installed wrapper forms, and the output of the CLI commands the hooks run stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0118-quiet-git-hooks",
+      "created": false,
+      "rationale": "Isolates the hook output change, its hook tests, and the guide updates from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nThe response from all git hooks should only include required findings and no other information.\n\nWe want to greatly minimize the response size of our git hooks on success. The agent\ndoesn't need all the additional information currently provided via our commit related hooks",
+    "sha256": "c128a053b7369d4d2b0d4a625624c461fccbd0ef4e4aa76b3120bbaaac66c955"
+  },
+  "scope": [
+    {
+      "name": "silent-success",
+      "description": "In scripts/git_hooks.mjs, a hook that succeeds writes nothing to stdout or stderr: preCommit drops the request-only notice and does not forward the stdout or stderr of a passing `work-item validate` or a passing `hook precommit testCase`, and postMerge no longer prints the post-merge reminder.",
+      "reason": "The request: \"The response from all git hooks should only include required findings and no other information.\" and \"We want to greatly minimize the response size of our git hooks on success.\" During planning a passing `work-item validate --json` printed 61225 bytes for WI-0088 in this repository, which the pre-commit hook forwards on every commit that stages a work item."
+    },
+    {
+      "name": "findings-only-failure",
+      "description": "In scripts/git_hooks.mjs, a blocked pre-commit prints only the findings: for a failed work-item validation, the entries of the report's `findings` array and the validator's stderr in place of the complete JSON report, followed by the existing block line; for a failed test-case trace check, the `finding ...` lines and the check's stderr in place of the complete listing, followed by the existing block line.",
+      "reason": "The request: \"The response from all git hooks should only include required findings and no other information.\" During planning a staged work item that failed only on two findings (406 bytes) produced 22842 bytes of pre-commit output, almost all of it the JSON report (.claude/.scratch/WI-0118/planner-repro-invalid2.txt in the planning worktree)."
+    },
+    {
+      "name": "tests-and-guide",
+      "description": "Add the WI-0118 hook tests to tests/git-hooks.test.ts and tests/precommit-trace-enforcement.test.ts, change the assertions of the existing hook tests that pin the removed output, and update the pre-commit and post-merge descriptions in SKILL.md section 7 and the hook summary in .cline/README.md.",
+      "reason": "The requested behavior needs tests, and the existing tests and the repository guide describe the output this work item removes."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "blocking-and-messages-unchanged",
+      "description": "Do not change which commits or pushes are blocked, the exit codes, the wording of any existing block or error message (including \"Work-item validation failed for <id>. Commit blocked.\" and \"Test-case trace check failed. ...\"), the classification and branch checks of pre-commit, or the pre-push release checks.",
+      "reason": "The request is about the response of the hooks, not about what they enforce.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-command-output-unchanged",
+      "description": "Do not change the output of `sdlc work-item validate` or `sdlc hook precommit testCase`, in plain or --json mode, or any other CLI command, schema, or response contract; the dispatcher selects what it forwards.",
+      "reason": "The request concerns the Git hooks. The CLI commands are also run directly, and their reports are consumed as documented contracts.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "wrapper-forms-unchanged",
+      "description": "Do not change scripts/install.mjs, the installed wrapper forms, or DISPATCHING_GIT_HOOKS; post-merge keeps its dispatching wrapper, with a handler that now prints nothing. Dropping post-merge from the dispatching hooks is a possible follow-up, not part of this work item.",
+      "reason": "The request asks for less output, not for a different hook installation; the WI-0088 wrapper contract and its tests stay as they are.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-definitions-and-guard",
+      "description": "Do not change the sdlc agent definitions, the agent guard, the orchestrator scripts, or the Claude Code hooks under .claude/, including the agent instruction to ignore hook reminders to push or tag.",
+      "reason": "The request concerns the Git hooks only.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or Git configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy; the existing hook test fixtures already build temporary repositories.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0118_REQ_001",
+        "name": "silent-on-success",
+        "description": "A Git hook that succeeds writes nothing to stdout or stderr from the sdlc hook handlers.",
+        "reason": "The request: \"We want to greatly minimize the response size of our git hooks on success. The agent doesn't need all the additional information currently provided via our commit related hooks\", and \"The response from all git hooks should only include required findings and no other information.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0118_REQ_001_AC_001",
+            "description": "In a temporary repository with the hooks installed, the installed wrapper of every hook in ALL_GIT_HOOKS, run with an argument and stdin so that it exits 0, writes nothing to stdout or stderr; in particular the post-merge wrapper no longer prints the post-merge reminder."
+          },
+          {
+            "id": "WI-0118_REQ_001_AC_002",
+            "description": "A `git commit --quiet` through the installed hooks that stages a qualified work item's work-item.json, a task record under it, and a request-only work item's work-item-request.md, with a validator and a trace check that pass while writing to stdout and stderr, succeeds with empty combined output: the request-only notice, the validation response, and the trace check's output are not printed, and `work-item validate` and the trace check still ran."
+          }
+        ]
+      },
+      {
+        "id": "WI-0118_REQ_002",
+        "name": "findings-only-on-failure",
+        "description": "A blocked pre-commit prints only the findings that block it, not the rest of the reports of the commands it runs.",
+        "reason": "The request: \"The response from all git hooks should only include required findings and no other information.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0118_REQ_002_AC_001",
+            "description": "When the real `work-item validate --json` fails for a staged work item and writes its JSON report, the commit is blocked with a non-zero exit and nothing committed or unstaged, and the hook output contains every entry of that report's `findings` array (read with a separate `work-item validate --json` run in the same state, and compared with the random suffix of the `sdlc-work-item-validation-<suffix>` temporary directory that schema findings name masked on both sides, because it differs between runs) and the line `Work-item validation failed for <id>. Commit blocked.`, and does not contain the JSON report: neither its schema id `https://schemas.handschuh.dev/sdlc/work-item-validation/v2` nor its `\"objects\"`, `\"references\"`, `\"branch\"`, or `\"delivery\"` properties."
+          },
+          {
+            "id": "WI-0118_REQ_002_AC_002",
+            "description": "When the test-case trace check fails for a commit that adds a marker for a defined test case and a marker for an undefined one, the commit is blocked and the hook output contains the `finding TEST_CASE_UNDEFINED ...` line with its remediation and the `Test-case trace check failed` line, and contains no per-marker listing line (no `added <test-case-id> <path>:<line>` line for either marker)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0118_REQ_003",
+        "name": "behavior-otherwise-unchanged",
+        "description": "Besides the output, the hooks behave as before, the existing hook tests keep their assertions except where they pinned the removed output, the guide describes the new output, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged: the request changes what the hooks print, not what they enforce. SKILL.md and .cline/README.md describe the request-only notice and the post-merge reminder this work item removes, and the repository guide must change with the process it describes.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0118_REQ_003_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only scripts/git_hooks.mjs, tests/git-hooks.test.ts, tests/precommit-trace-enforcement.test.ts, tests/foreign-repository-hooks.test.ts, SKILL.md, .cline/README.md, and paths under .docs/work-items/WI-0118/. Existing hook tests change only where they asserted the removed output: the request-only notice count in WI-0049-10000000_TC-VALIDATION-SKIPPED and WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED, the post-merge reminder in `installs the post-merge reminder and pre-push release behavior through dispatch` and WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC, and the complete JSON response in `prints the complete validation response, blocks the commit, and leaves staged files unchanged`; no existing test is deleted or skipped, and no existing block message changes. SKILL.md section 7 and .cline/README.md no longer state that pre-commit prints a request-only notice or that post-merge prints a reminder. `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8, and `node ./bin/cli.js work-item validate --work-item WI-0118 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0118/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes the documented output of the installed Git hooks (the request-only notice, the post-merge reminder, and the failure output of pre-commit); no command, option, schema, exit code, or blocking rule changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
