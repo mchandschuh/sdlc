@@ -4,7 +4,7 @@ taskUid: WI-0105-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Assert the cleanup of the temporary index directory the failing call created
 objective: Rewrite the tests/git.test.ts test `cleans the temporary index when isolated client setup fails` so it captures the temporary index directory of its own failing commitToBranch call and asserts that exactly that directory is gone, instead of comparing the git-index entries of the shared temp directory, and prove that it fails when the cleanup is removed.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -122,4 +122,73 @@ task:
       - "Rewrite the test `cleans the temporary index when isolated client setup fails` in the `standalone Git library` describe block of tests/git.test.ts, using its fakeGit helper: capture the directory as above, assert the rejection with the setup error, that the directory existed during the call, and that it does not exist after the rejection. Remove its two `readdir(tmpdir())` listings, and drop the `readdir` import if nothing else uses it. Register the captured directory with the file's temporaryDirectories cleanup so a failing run leaves nothing behind. Put the canonical id WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED in the test title and add exactly one `// SDLC-TEST-CASE: WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED` line above it."
       - "Make the mutation run of TC-FAILS-WITHOUT-CLEANUP: take the rm of the temporary directory out of the finally block of commitToBranch in the working tree, run the rewritten test alone, restore src/git/git.ts, run it again, and confirm `git diff -- src/git/git.ts` is empty. Never stage src/git/git.ts."
       - "Run the gates after the final edit. Record verification.tests entries for TC-OWN-INDEX-DIRECTORY-REMOVED (unit), TC-NO-SHARED-TEMP-LISTING (inspection), and TC-FAILS-WITHOUT-CLEANUP and TC-SCOPE-AND-GATES (operational), citing the output files under .claude/.scratch/WI-0105/."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The tests/git.test.ts test `cleans the temporary index when isolated client setup fails` is rewritten as WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED. Its failing isolated client setup is the fakeGit helper's isolated `.env()` mock, replaced for one call by an implementation that records dirname(GIT_INDEX_FILE), the temporary index directory this commitToBranch call created, checks that it exists, and throws. The test asserts the rejection with the setup error, that a directory was captured, that it existed during the call, that access() on it rejects with ENOENT after the rejection, and that no isolated git command ran. The two readdir(tmpdir()) listings of `git-index-*` entries are gone, so a directory that another process creates or removes in the shared temp directory cannot change the result. src/git/git.ts is unchanged: no test seam was needed."
+      changes:
+        - id: WI-0105-20000000_CHANGE-001
+          type: test-code
+          summary: "tests/git.test.ts: the one test `cleans the temporary index when isolated client setup fails` in the `standalone Git library` describe block is rewritten as above, with the title prefix WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED and one `// SDLC-TEST-CASE: WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED` marker above it; the captured directory is pushed onto the file's temporaryDirectories list, so the existing afterEach removes it even when a run fails with the cleanup missing. Imports: `readdir` dropped from node:fs/promises (no other use), `existsSync` from node:fs and `dirname` from node:path added. No other test, helper, or line of the file changed; no retry was added."
+          objectiveRefs:
+            - WI-0105-20000000_OBJ-001
+            - WI-0105-20000000_OBJ-002
+          paths:
+            - tests/git.test.ts
+        - id: WI-0105-20000000_CHANGE-002
+          type: documentation
+          summary: "Records: test strategy WI-0105-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit acaab83 and is unchanged."
+          objectiveRefs:
+            - WI-0105-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0105/steps/WI-0105-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0105/steps/WI-0105-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0105-10000000#test-case/WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED
+          path: tests/git.test.ts
+          selector: WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED cleans the temporary index when isolated client setup fails
+          traceMarker: "SDLC-TEST-CASE: WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0105-20000000_OBJ-001
+        - WI-0105-20000000_OBJ-002
+        - WI-0105-20000000_OBJ-003
+      tests:
+        - id: WI-0105-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0105-10000000#test-case/WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED
+          target: tests/git.test.ts, the rewritten test, against the unchanged src/git/git.ts
+          command: "npx vitest run tests/git.test.ts -t 'TC-OWN-INDEX-DIRECTORY-REMOVED'"
+          status: passed
+          result: "After the rebase onto master 8cac22c: exit 0, 1 passed, 44 skipped (45); before the rebase it also passed (1 passed, 42 skipped). It also passes inside the full yarn test run of WI-0105-20000000_EXEC-004. Output: .claude/.scratch/WI-0105/implementer-mutation-run-restored-2.txt (the restored run of EXEC-003) and implementer-own-test-pass-1.txt (before the rebase)."
+        - id: WI-0105-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0105-10000000#test-case/WI-0105-10000000_TC-NO-SHARED-TEMP-LISTING
+          target: tests/git.test.ts on the branch rebased onto master 8cac22c, compared with master
+          command: "grep -nE 'readdir|opendir|glob|git-index-' tests/git.test.ts; git show master:tests/git.test.ts | grep -nE 'readdir|opendir|glob|git-index-'"
+          status: passed
+          result: "Branch: no readdir or opendir hit; every `glob` hit is the word `global` (GLOBAL_IDENTITY, temporaryHome's globalIdentity option, global Git configuration test titles and comments, including the temporaryHome calls of the WI-0093 tests at lines 471 and 522); the only `git-index-` hit is the existing assertion at line 208 that the isolated `.env()` receives a GIT_INDEX_FILE containing `git-index-`. No test lists or compares the entries of os.tmpdir(). Master: the same hits plus the readdir import (line 2) and the two `readdir(tmpdir())` listings filtered by `git-index-` (lines 248 and 254) of the old test, so the case fails without the change. Output: .claude/.scratch/WI-0105/implementer-inspection-shared-temp-2.txt (after the rebase; implementer-inspection-shared-temp.txt before it, same findings)."
+        - id: WI-0105-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0105-10000000#test-case/WI-0105-10000000_TC-FAILS-WITHOUT-CLEANUP
+          target: the rewritten test, on the branch rebased onto master 8cac22c (src/git/git.ts as WI-0093 left it), against a working copy of src/git/git.ts whose commitToBranch finally block no longer removes the temporary directory
+          command: "sed -i 's|^      await rm(temporaryDirectory, { recursive: true, force: true });$|      // mutation: cleanup removed|' src/git/git.ts; npx vitest run tests/git.test.ts -t 'TC-OWN-INDEX-DIRECTORY-REMOVED'; git checkout -- src/git/git.ts; git diff -- src/git/git.ts; npx vitest run tests/git.test.ts -t 'TC-OWN-INDEX-DIRECTORY-REMOVED'"
+          status: passed
+          result: "Run after the rebase. Mutation (the one `await rm(temporaryDirectory, ...)` line, line 262, in the finally block replaced by a comment; the 13-line diff is in implementer-mutation-diff-2.txt): exit 1, `FAIL tests/git.test.ts > standalone Git library > WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED cleans the temporary index when isolated client setup fails` with `AssertionError: promise resolved \"undefined\" instead of rejecting` at tests/git.test.ts:263:50, the access(indexDirectory) ENOENT assertion that the directory is gone; the assertions before it (rejection, captured, existed during the call) passed. Restored with git checkout: `git diff -- src/git/git.ts` empty; rerun exit 0, 1 passed, 44 skipped. src/git/git.ts was never staged. The directory the mutated run leaves behind is registered in the file's temporaryDirectories list for its existing afterEach cleanup; its removal was not observed separately. The same run before the rebase gave the same failure at the same line. Output: .claude/.scratch/WI-0105/implementer-mutation-run-fail-2.txt, implementer-mutation-run-restored-2.txt (before the rebase: implementer-mutation-run-fail.txt, implementer-mutation-run-restored.txt)."
+        - id: WI-0105-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0105-10000000#test-case/WI-0105-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0105 context-branch worktree, rebased onto master 8cac22c, after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/git.test.ts; git diff master...HEAD -- tests/git.test.ts vitest.config.* package.json | grep -nEi '^\\+.*(retry|retries|attempt)'; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0105 --json; node ./bin/cli.js hook precommit testCase (with the final records and test staged)"
+          status: passed
+          result: "git diff --name-only master...HEAD lists only .docs/work-items/WI-0105/steps/WI-0105-10000000-test-strategy.yaml, .docs/work-items/WI-0105/steps/WI-0105-20000000-implementation.yaml, and tests/git.test.ts; src/git/git.ts is not in the diff. The tests/git.test.ts diff has two hunks: the imports (readdir dropped, existsSync and dirname added) and the body, title, and marker of the one rewritten test; every other test keeps its assertions. The retry search over the test, vitest.config.*, and package.json diff finds no added retry, retries, or attempt (grep exit 1). yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (34 files passed, 609 tests passed, 1 skipped: the existing opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); node ./bin/cli.js work-item validate --work-item WI-0105 --json exit 0 (valid, no invalid objects); node ./bin/cli.js hook precommit testCase exit 0 with no findings: before the rebase, with the test and records staged, it reported the added WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED marker at tests/git.test.ts:247 and only line moves of other markers (implementer-gates-2.txt); in the final run, with only this record staged for the amended commit, `No staged test-case marker changes.` No path outside ownedPaths was needed. Output: .claude/.scratch/WI-0105/implementer-gates-4.txt (all commands in one run after the rebase and the final record edit, with the records and test staged) and implementer-scope-3.txt (after the amended commit); implementer-gates-2.txt and implementer-gates-3.txt are the runs before the rebase (601 passed) and right after it (609 passed)."
+    limitations:
+      - "The test proves the cleanup on the isolated client setup failure path only, as the request asks; the failure is raised by the isolated client's .env() call, which runs inside the same try block as the factory call, because the factory itself receives no index path."
+      - "The rewritten test was not run under concurrent load; it no longer reads the shared temp directory, so other processes' git-index directories cannot reach its assertions (WI-0105-20000000_EXEC-002)."
+      - "master moved after the start commit acaab83: WI-0093 (22ba151; src/git/git.ts wraps the default simple-git factory to drop the silent-command wait, commitToBranch and the injected-factory path unchanged; tests added further down tests/git.test.ts) and WI-0095 (8cac22c) merged. As step 1 of this task foresees, the branch was rebased onto master 8cac22c without conflicts (old tip 1052b30), and the mutation run, the inspection, and every gate were run again afterwards."
+      - Local checks do not establish remote publication, deployment, or production readiness.
