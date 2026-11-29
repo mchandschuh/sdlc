@@ -1,0 +1,117 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0199
+taskUid: WI-0199-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Do not read quoted words as redirections when the guard classifies a Git call
+objective: Make the agent guard treat a word as a redirection only when its redirection characters were not quoted, so that a shared Git configuration write whose value was quoted, entirely or in its leading `<` or `>`, is blocked, while unquoted redirection words are still recognised; and add the WI-0199 guard test.
+references:
+  required:
+    - .docs/work-items/WI-0199/work-item.json
+    - .docs/work-items/WI-0199/steps/WI-0199-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0126/work-item.json
+    - .docs/work-items/WI-0102/work-item.json
+    - .docs/work-items/WI-0196/work-item-request.md
+    - .docs/work-items/WI-0198/work-item-request.md
+dependsOn:
+  - WI-0199-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0199/steps/WI-0199-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0199: fix(agents): do not read quoted words as redirections"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0199
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Give the redirection-word recognition of the Git-call classification (WI-0126's `isConfigWrite`) what it needs to tell a quoted `<` or `>` from an unquoted one, skip only unquoted redirection words, and add one marked test to the `sdlc agent guard` describe block.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0199-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0199#work-item.json#requirement/WI-0199_REQ_001
+        purpose: When the guard classifies a Git call's arguments, a word that was quoted, entirely or in its leading `<` or `>`, must never be treated as a redirection.
+        required: true
+      - id: WI-0199-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0199#work-item.json#requirement/WI-0199_REQ_002
+        purpose: Unquoted redirection words must still be recognised, and every other decision of the guard is unchanged.
+        required: true
+    objectives:
+      - id: WI-0199-20000000_OBJ-001
+        statement: A shared Git configuration write whose value was quoted, entirely or in its leading `<` or `>`, is blocked with the shared configuration reason, and the redirected reads of WI-0126 stay allowed.
+        inputRefs:
+          - WI-0199-20000000_INPUT-REQ-001
+          - WI-0199-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0199-10000000#test-case/WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS
+      - id: WI-0199-20000000_OBJ-002
+        statement: Every existing guard test keeps its commands and expected values and passes, only owned paths change, and the gates pass.
+        inputRefs:
+          - WI-0199-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0199-10000000#test-case/WI-0199-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change where the splitter ends words or simple commands (WI-0196, WI-0198), heredoc handling or heredoc redirections (WI-0102), or any other guard rule, reason, or block logging.
+      - Do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, Git hooks, or the permission settings.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Before starting, confirm that WI-0126 is complete on master, so that `isConfigWrite`, `REDIRECTION`, `checkSharedConfig`, the shared configuration reason and the WI-0126 guard tests with the expectSharedConfigReason helper are on master; if not, stop and report: this work item depends on them. Rebase the context branch onto master if master has moved (never merge master into it)."
+      - "Ordering: WI-0102 (active) also changes `simpleCommands`; whichever of the two lands second keeps both changes. WI-0110, WI-0114 and WI-0165 (active) and WI-0131, WI-0133, WI-0135, WI-0143 and WI-0171 (planned) also own .claude/hooks/sdlc-agent-guard.mjs, and many work items own tests/agent-definitions.test.ts; WI-0196 and WI-0198 (in planning) will change the splitter, and WI-0196 and WI-0197 (in planning) also plan to own tests/agent-definitions.test.ts. Touch only the quoting the classification needs and the redirection check, and add the test at the end of the `sdlc agent guard` describe block, to keep conflicts small."
+      - "In .claude/hooks/sdlc-agent-guard.mjs, make the redirection-word check of the Git-call argument classification (today `REDIRECTION` and `REDIRECTION_OPERATOR` in `isConfigWrite`) skip a word only when its leading redirection characters (an optional file-descriptor number or `&`, then `<` or `>`) were not quoted by single quotes, double quotes or a backslash. How the splitter conveys that is the implementer's choice; the words the rules see, and where commands and words split, stay as they are. Update the comment at the check to say that quoted words are never redirections."
+      - "Add one test for WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS at the end of the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, using its fixtureRepository, runGuard and expectSharedConfigReason helpers, with exactly one `// SDLC-TEST-CASE: WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS` line directly above it and the id in its title. Change no existing test."
+      - Record fail-before evidence that the five write rows of WI-0199-10000000_TC-QUOTED-WORDS-NOT-REDIRECTIONS are allowed by the guard before the change, and that the whole test passes after it.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0199-10000000_TC-SCOPE-AND-GATES.
+  result: null
