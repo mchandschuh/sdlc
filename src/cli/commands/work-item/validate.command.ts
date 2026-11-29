@@ -1,4 +1,5 @@
-import type { SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
+import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
+import { registerDocumentedOptions, renderUsage } from '../../help.js';
 import { DiscoveryError } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { validateWorkItem, type WorkItemValidationReport } from '../../../core/work-item-validation.js';
@@ -16,18 +17,40 @@ function printReport(report: WorkItemValidationReport, json: boolean): void {
   }
 }
 
+export const HELP: CommandHelp = {
+  kind: 'command',
+  path: 'work-item validate',
+  summary: 'Validate one complete work item, its task records, references, and dependencies.',
+  description: [
+    'Validates work-item.json and every task record of the work item against their schemas, resolves their references, and checks the work-item dependsOn graph; without --json, every finding is printed on stderr. A request-only work item cannot be validated.',
+  ],
+  options: [
+    { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },
+    { name: 'repository-root', type: 'string', placeholder: 'path', description: 'Use an explicit repository root instead of the current directory.' },
+    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-work-item-validation/v2 JSON report.' },
+  ],
+  examples: [
+    'sdlc work-item validate --work-item WI-0001',
+    'sdlc work-item validate --work-item WI-0001 --repository-root /path/to/repository --json',
+  ],
+  exitStatuses: [
+    { code: 0, description: 'The work item is valid.' },
+    {
+      code: 1,
+      description: 'The work item is invalid, request-only, or not found, --work-item is missing or given twice, or an option or argument is not recognized.',
+    },
+  ],
+};
+
 export default function createWorkItemValidateCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
     command: 'work-item validate',
-    describe: 'Validate one complete work item',
-    builder: (argv) => argv
-      .usage('Usage: sdlc work-item validate --work-item <work-item> [--repository-root <path>] [--json]')
-      .option('work-item', { type: 'string', describe: 'Work-item ID' })
-      .option('repository-root', { type: 'string', describe: 'Use an explicit repository root' })
-      .option('json', { type: 'boolean', default: false, describe: 'Emit JSON output' }),
+    describe: HELP.summary,
+    help: HELP,
+    builder: (argv) => registerDocumentedOptions(argv, HELP.options),
     handler: async (argv) => {
       if (Array.isArray(argv.workItem)) throw new DiscoveryError('Duplicate --work-item option.');
-      if (typeof argv.workItem !== 'string' || argv.workItem.length === 0) throw new DiscoveryError('Usage: sdlc work-item validate --work-item <work-item> [--repository-root <path>] [--json]');
+      if (typeof argv.workItem !== 'string' || argv.workItem.length === 0) throw new DiscoveryError(renderUsage(HELP));
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
       const report = await validateWorkItem(context.repositoryRoot, argv.workItem, undefined, context.schemaRegistryRoot);
       printReport(report, argv.json === true);
