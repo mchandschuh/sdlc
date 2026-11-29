@@ -1,0 +1,157 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0096
+taskUid: WI-0096-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Report agent run usage from the dispatcher's transcripts
+objective: Add the read-only `usage` command to .claude/scripts/sdlc-orchestrator-state.mjs, backed by the new .claude/scripts/sdlc-run-usage.mjs, which builds one record per dispatcher-started run from its Claude Code transcript and sums the records per agent, stage and work item with the planning tier from the event log; add the WI-0096 tests.
+references:
+  required:
+  - .docs/work-items/WI-0096/work-item.json
+  - .docs/work-items/WI-0096/steps/WI-0096-10000000-test-strategy.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - .claude/agents/sdlc-claude-entry.md
+  - scripts/launch.mjs
+dependsOn:
+- WI-0096-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0096/steps/WI-0096-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-run-usage.mjs
+  - tests/claude-entry-dispatch.test.ts
+  commitSubject: 'WI-0096: feat(orchestrator): report agent run usage'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0096
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Read the subagent transcripts of the repository's Claude Code project directory, keep those of the seven dispatched agents whose prompt names this repository, build one record per transcript from its prompt header, meta file, timestamps and distinct model turns, and print them with sums per agent, stage and work item and the event-log tier; write nothing; add eight executable tests.
+    changeTypes:
+    - production-code
+    - test-code
+    changeIntent: feature
+    inputs:
+    - id: WI-0096-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0096#work-item.json#requirement/WI-0096_REQ_001
+      purpose: Build one record per dispatcher-started run from its transcript.
+      required: true
+    - id: WI-0096-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0096#work-item.json#requirement/WI-0096_REQ_002
+      purpose: Record a cut-off run as unfinished with its usage so far.
+      required: true
+    - id: WI-0096-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0096#work-item.json#requirement/WI-0096_REQ_003
+      purpose: Report the records and their sums with the planning tier from a read-only command.
+      required: true
+    - id: WI-0096-20000000_INPUT-REQ-004
+      kind: requirement
+      ref: WI-0096#work-item.json#requirement/WI-0096_REQ_004
+      purpose: Print no transcript content beyond the record values.
+      required: true
+    - id: WI-0096-20000000_INPUT-REQ-005
+      kind: requirement
+      ref: WI-0096#work-item.json#requirement/WI-0096_REQ_005
+      purpose: Leave dispatch, models, claims, releases and locks unchanged; gates pass.
+      required: true
+    objectives:
+    - id: WI-0096-20000000_OBJ-001
+      statement: Each transcript whose meta agentType is a dispatched agent and whose prompt header names the repository's main working tree yields exactly one record with the fields and sources of WI-0096_REQ_001_AC_001, counting each distinct message id once and no `<synthetic>` entry; other transcripts yield none.
+      inputRefs:
+      - WI-0096-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-RUN-RECORD
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-NOT-DISPATCHED
+    - id: WI-0096-20000000_OBJ-002
+      statement: A transcript whose meta file lacks `finished` true is recorded with `finished` false and the usage and end time of the entries it has.
+      inputRefs:
+      - WI-0096-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-CUT-OFF
+    - id: WI-0096-20000000_OBJ-003
+      statement: '`usage [--transcripts <dir>]` prints `repository`, `runs`, `byAgent`, `byStage` and `byWorkItem` with the tier of the last `planning` event, defaults to the main working tree''s Claude Code project directory from any worktree, writes nothing, and exits 1 with an error on stderr and nothing on stdout when the directory is missing.'
+      inputRefs:
+      - WI-0096-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-SUMS-AND-TIER
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-READ-ONLY
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-DEFAULT-LOCATION
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-MISSING-DIR
+    - id: WI-0096-20000000_OBJ-004
+      statement: No transcript content other than the record values reaches stdout or stderr, including in error messages.
+      inputRefs:
+      - WI-0096-20000000_INPUT-REQ-004
+      testCaseRefs:
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-NO-CONTENT
+    - id: WI-0096-20000000_OBJ-005
+      statement: The existing tests pass with their assertions unchanged, the diff stays within ownedPaths, and the gates pass.
+      inputRefs:
+      - WI-0096-20000000_INPUT-REQ-005
+      testCaseRefs:
+      - WI-0096-10000000#test-case/WI-0096-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-run-usage.mjs
+    - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+    - Do not add cost in currency, a budget, or a limit, and do not change the dispatch classification, its prompts, the dispatcher or agent definitions, the launcher, or the orchestrator configuration.
+    - Do not change claim, release, lock or unlock, the orchestrator library, the agent guard, or the other orchestrator scripts.
+    - Do not copy, store or print other transcript content, and do not persist run records.
+    - Do not add an sdlc CLI command or a schema.
+    - Do not change the assertions of existing tests, and do not read real transcripts, the real HOME, the repository's .docs data, its live orchestrator state, or the network in tests.
+    steps:
+    - WI-0073 (planned) and WI-0086 (active) also change tests/claude-entry-dispatch.test.ts; if either has landed on master, rebase the context branch onto master first (never merge master into it) and keep both changes.
+    - 'Add .claude/scripts/sdlc-run-usage.mjs (new): find `<transcripts>/<session>/subagents/agent-<id>.jsonl` with their `agent-<id>.meta.json`; keep those whose `agentType` is one of the seven agents the dispatcher starts and whose first user entry has the header line `Repository: <main working tree>`; build each record from the header lines `Work item:`, `Stage:`, `Round:` and `Task:`, the meta `agentType` and `finished`, the first and last entry timestamps, and the `message.model` and `message.usage` of the distinct assistant message ids, skipping `<synthetic>` entries. Read no other field into the output, and never put transcript text into an error message.'
+    - 'In .claude/scripts/sdlc-orchestrator-state.mjs, add `usage [--transcripts <dir>]` to the commands and to the usage comment: resolve the main working tree (also from a linked worktree), default `--transcripts` to `~/.claude/projects/<that path with every character other than an ASCII letter or digit replaced by "-">`, read the tier of each work item''s last `planning` event from the event log, sum the records into `byAgent`, `byStage` and `byWorkItem`, and print the JSON object. Do not call `logEvent` or write any file. Exit 1 with an error naming the directory when it does not exist.'
+    - 'Add one test per executable test case of WI-0096-10000000 to tests/claude-entry-dispatch.test.ts, in a new `describe` block, using its `state()` helper or an equivalent child-process run that also captures stderr, with fixture transcripts written to a temporary directory and HOME set to a temporary directory in TC-DEFAULT-LOCATION. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0096-10000000_TC-* id, and put that id in the test title.'
+    - Run TC-RUN-RECORD and TC-SUMS-AND-TIER before the command exists and record that they fail (fail-without-change evidence); then run them after the change.
+    - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0096).
+  result: null
