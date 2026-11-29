@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0111
+taskUid: WI-0111-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0111-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the dispatch of started work items that have no branch commits
+objective: Independently review the WI-0111 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0111/work-item.json
+  - .docs/work-items/WI-0111/steps/WI-0111-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0111/steps/WI-0111-20000000-implementation.yaml
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/agents/sdlc-implementer.md
+dependsOn:
+- WI-0111-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0111/steps/WI-0111-30000000-review.yaml
+  commitSubject: 'WI-0111: review(orchestrator): inspect the dispatch of started work items'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0111
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the classification change for `active` work items without branch commits, the new dispatch tests, the unchanged `planned` path and existing tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0111-20000000
+      result:
+        ref: WI-0111-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: An `active` work item whose context branch exists with no commit beyond the primary branch is `resume`, with its branch and an `sdlc-implementer` start entry, when nobody holds its claim, and `in-progress` with no start entry while a claim is held.
+      purpose: Verify WI-0111_REQ_001 and WI-0111_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0111-20000000#result/implementation
+    - id: CRIT-002
+      statement: An `active` work item whose context branch does not exist is `needs-user` with a reason naming the branch, and is not started.
+      purpose: Verify WI-0111_REQ_003.
+      required: true
+      evidenceRefs:
+      - WI-0111-20000000#result/implementation
+    - id: CRIT-003
+      statement: '`planned` work items are classified as before; the diff changes only .claude/scripts/sdlc-dispatch-preview.mjs, tests/claude-entry-dispatch.test.ts, and .docs/work-items/WI-0111/; no existing test is removed or has an assertion changed; the file has exactly one marker per executable WI-0111 test case; the gates pass.'
+      purpose: Verify WI-0111_REQ_004, the non-goals, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0111-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0111-20000000#result/implementation
+      purpose: Inspect the classification and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0111/steps/WI-0111-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
