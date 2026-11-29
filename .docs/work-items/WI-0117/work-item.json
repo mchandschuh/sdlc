@@ -1,0 +1,126 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0117",
+  "status": "planned",
+  "title": "BUG: work-item validation ignores TMPDIR and always writes to /tmp",
+  "type": "bug",
+  "priority": "medium",
+  "objective": "Make validateWorkItem in src/core/work-item-validation.ts create its temporary directory under `os.tmpdir()` instead of the hardcoded `/tmp`, so `sdlc work-item validate`, `sdlc task validate`, and the pre-commit hook (which runs `work-item validate` as a child process with its own environment) honor TMPDIR, and keep removing the directory afterwards as today. A test in a temporary repository shows that a validation run with TMPDIR set creates its temporary directory under that directory. Validation results, the hook, and the test-fixture cleanup of WI-0080 do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0117-validation-honors-tmpdir",
+      "created": false,
+      "rationale": "Isolates the temporary-directory fix and its test from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound while implementing WI-0077. `validateWorkItem` in src/core/work-item-validation.ts creates its\ntemporary directory with `mkdtemp(join('/tmp', 'sdlc-work-item-validation-'))`, a hardcoded path, while\nthe schema-document helper in the same file uses `tmpdir()`. The pre-commit hook runs this validation and\ncopies the schema registry (about 146 entries) into that directory once per task. When /tmp ran out of\ninodes (1,048,576 used, mostly directories leaked by test runs; see WI-0080), every commit that touched a\nwork item failed with ENOSPC, and setting TMPDIR to a directory on another file system did not help,\nbecause the validator ignores it.\n\n## Required behavior\n\nWork-item validation, in the CLI and in the pre-commit hook, creates its temporary files under\n`os.tmpdir()`, so TMPDIR is honored, and removes them afterwards as it does today. A test shows that a\nvalidation run with TMPDIR set creates its temporary directory under that directory.\n\n## Scope limits\n\nOnly the temporary-directory choice in work-item validation and its test. Do not change validation\nresults, the hook's behavior otherwise, or the test-fixture cleanup that WI-0080 covers.",
+    "sha256": "6e6c5ddebcc14cb24159c64d497f25986cabe58493b1b545a1d60569c71493d9"
+  },
+  "scope": [
+    {
+      "name": "validation-temporary-directory",
+      "description": "In validateWorkItem (src/core/work-item-validation.ts), create the `sdlc-work-item-validation-` temporary directory under `tmpdir()` from node:os, as validateAgainstSchema in the same file already does, instead of under the literal `/tmp`. The existing removal in the `finally` block stays.",
+      "reason": "The request: work-item validation, in the CLI and in the pre-commit hook, creates its temporary files under `os.tmpdir()`, so TMPDIR is honored, and removes them afterwards as it does today."
+    },
+    {
+      "name": "tmpdir-test",
+      "description": "Add tests to tests/work-item-validate-request-only.test.ts, using its createValidateRepository fixture and in-process run helper, that run work-item validation with TMPDIR set to a temporary directory and assert where the validation temporary directory is created and that it is gone afterwards.",
+      "reason": "The request: a test shows that a validation run with TMPDIR set creates its temporary directory under that directory."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "validation-results-and-hook-unchanged",
+      "description": "Do not change validation results (findings, reports, exit codes) or the pre-commit hook: scripts/git_hooks.mjs, scripts/install.mjs, schemas, and every other part of src/core/work-item-validation.ts stay as they are.",
+      "reason": "The request's scope limits: only the temporary-directory choice in work-item validation and its test; do not change validation results or the hook's behavior otherwise.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/install.mjs",
+        "schemas/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "wi-0080-fixture-cleanup",
+      "description": "Do not change the test-fixture cleanup that WI-0080 covers, in tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts, or how the suite removes the temporary directories its tests create.",
+      "reason": "The request's scope limits: do not change the test-fixture cleanup that WI-0080 covers.",
+      "forbiddenFileWrites": [
+        "tests/git-hooks.test.ts",
+        "tests/cli.test.ts",
+        "tests/install-skill.test.ts",
+        "tests/support/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or Git configuration, or the network; they use temporary repositories and restore TMPDIR afterwards.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0117_REQ_001",
+        "name": "validation-honors-tmpdir",
+        "description": "Work-item validation must create its temporary directory under `os.tmpdir()`, so TMPDIR is honored by `work-item validate`, `task validate`, and the pre-commit hook that runs `work-item validate`, and must remove the directory afterwards as it does today.",
+        "reason": "validateWorkItem creates the directory with `mkdtemp(join('/tmp', 'sdlc-work-item-validation-'))`; reproduced while planning: a validation run with TMPDIR set to another directory created its `sdlc-work-item-validation-` directory under /tmp. When /tmp ran out of inodes, every commit that touched a work item failed and setting TMPDIR did not help.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0117_REQ_001_AC_001",
+            "description": "In a temporary repository holding a qualified work item, a `work-item validate --json` run with TMPDIR set to an empty temporary directory D exits 0 with `valid: true`; the `sdlc-work-item-validation-` directory the run creates has D as its parent directory, not /tmp; and after the run D holds no `sdlc-work-item-validation-` entry."
+          },
+          {
+            "id": "WI-0117_REQ_001_AC_002",
+            "description": "A `work-item validate` run with TMPDIR set to an empty temporary directory D on a work item whose validation fails after the temporary directory was created exits non-zero, the directory it created had D as its parent, and after the run D holds no `sdlc-work-item-validation-` entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0117_REQ_002",
+        "name": "only-the-directory-choice-changes",
+        "description": "Only the temporary-directory choice in work-item validation and its test may change: validation results, the hook, and the test-fixture cleanup of WI-0080 stay as they are.",
+        "reason": "The request's scope limits: only the temporary-directory choice in work-item validation and its test; do not change validation results, the hook's behavior otherwise, or the test-fixture cleanup that WI-0080 covers.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0117_REQ_002_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only src/core/work-item-validation.ts, tests/work-item-validate-request-only.test.ts, and paths under .docs/work-items/WI-0117/; the src/core/work-item-validation.ts diff changes only the parent directory given to the `sdlc-work-item-validation-` mkdtemp call (and, if needed, its import); scripts/git_hooks.mjs still starts `work-item validate` without overriding the child's environment, so the hook's validation inherits TMPDIR; the existing tests of tests/work-item-validate-request-only.test.ts keep their assertions; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0117 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0117/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix to where validation puts its temporary directory; no command, option, output, schema, exit code, or hook rule changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
