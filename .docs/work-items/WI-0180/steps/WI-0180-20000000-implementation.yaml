@@ -1,0 +1,139 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0180
+taskUid: WI-0180-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Stop requiring and writing review receipt timestamps
+objective: Make `startedAt` and `finishedAt` optional in the task-review/v1 execution receipt, remove them from the schema's receipt examples and describe them as omitted by new results, tell the reviewer not to write them, and add the WI-0180 tests.
+references:
+  required:
+    - .docs/work-items/WI-0180/work-item.json
+    - .docs/work-items/WI-0180/steps/WI-0180-10000000-test-strategy.yaml
+    - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+    - .claude/agents/sdlc-reviewer.md
+    - tests/agent-definitions.test.ts
+    - tests/support/work-item-fixture-repository.ts
+  informational:
+    - .docs/work-items/WI-0109/work-item.json
+    - src/core/work-item-validation.ts
+dependsOn:
+  - WI-0180-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0180/steps/WI-0180-20000000-implementation.yaml
+    - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+    - .claude/agents/sdlc-reviewer.md
+    - tests/task-review-schema.test.ts
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0180: fix(schema): stop requiring review receipt timestamps"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0180
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: In schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, drop `startedAt` and `finishedAt` from /$defs/ExecutionReceipt/required, remove them from the five receipt examples, and describe them as optional and omitted by new results; in .claude/agents/sdlc-reviewer.md, tell the reviewer not to write them; add five cases to tests/task-review-schema.test.ts and one to tests/agent-definitions.test.ts.
+    changeTypes:
+      - schema
+      - documentation
+      - test-code
+    changeIntent: maintenance
+    inputs:
+      - id: WI-0180-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0180#work-item.json#requirement/WI-0180_REQ_001
+        purpose: A review receipt is valid without the timestamps.
+        required: true
+      - id: WI-0180-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0180#work-item.json#requirement/WI-0180_REQ_002
+        purpose: No work-item or task schema requires or shows them, and the reviewer does not write them.
+        required: true
+      - id: WI-0180-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0180#work-item.json#requirement/WI-0180_REQ_003
+        purpose: Existing records stay valid and unedited, the rest of the receipt stays required, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0180-20000000_OBJ-001
+        statement: A review receipt without the timestamps validates, and the receipt requires only `executionId` and `status`.
+        inputRefs:
+          - WI-0180-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-RECEIPT-WITHOUT-TIMESTAMPS
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-RECEIPT-SCHEMA
+      - id: WI-0180-20000000_OBJ-002
+        statement: The schemas neither require nor show the timestamps, their descriptions say new results omit them, and the reviewer definition has them left out.
+        inputRefs:
+          - WI-0180-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-SCHEMAS-WITHOUT-TIMESTAMPS
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-RECEIPT-SCHEMA
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-REVIEWER-OMITS-TIMESTAMPS
+      - id: WI-0180-20000000_OBJ-003
+        statement: A receipt with the timestamps stays valid, a receipt without `executionId` is still rejected, the diff stays in scope, and the gates pass.
+        inputRefs:
+          - WI-0180-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-TIMESTAMPED-RECEIPT-VALID
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-RECEIPT-ID-STILL-REQUIRED
+          - WI-0180-10000000#test-case/WI-0180-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+      - .claude/agents/sdlc-reviewer.md
+      - tests/task-review-schema.test.ts
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - "Do not change any other part of the review schema: `executionReceipt` stays required, the other receipt fields, the review intent, the other result fields (including `reproducibility`) and the lifecycle metadata are unchanged, and the two timestamp property definitions stay (only their descriptions change)."
+      - Do not change any other schema and add no new schema version.
+      - Do not edit any existing record or file under .docs/work-items/ outside .docs/work-items/WI-0180/, and do not edit the stored fixture tests/fixtures/work-items/WI-0082/; tests never read the repository's own .docs data.
+      - Add no hook, guard or validation rule that rejects the timestamps; do not change src/, scripts/, .claude/hooks/, .claude/scripts/, other agent definitions, or SKILL.md.
+    steps:
+      - "Start only after WI-0109 is complete on master: it creates tests/task-review-schema.test.ts and the stored fixture tests/fixtures/work-items/WI-0082/ that these tests extend, and changes the same schema examples. Rebase the context branch onto master first if master has moved (never merge master into it). WI-0099, WI-0108, WI-0121, WI-0122, WI-0150 and WI-0160 also own .claude/agents/sdlc-reviewer.md, and many active and planned work items own tests/agent-definitions.test.ts; keep their changes when they have landed."
+      - In schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, remove `startedAt` and `finishedAt` from /$defs/ExecutionReceipt/required. Leave both property definitions, `executionReceipt` in /$defs/ReviewResult/required, and every `x-sdlc-task-lifecycle` list as they are.
+      - Remove `startedAt` and `finishedAt` from the five receipt examples (/examples/0/result/executionReceipt, /properties/result/examples/0/executionReceipt, /$defs/ReviewResult/properties/executionReceipt/examples/0, /$defs/ReviewResult/examples/0/executionReceipt and /$defs/ExecutionReceipt/examples/0); keep `executionId` and `status` in each. Update the descriptions at /$defs/ExecutionReceipt/properties/startedAt and /$defs/ExecutionReceipt/properties/finishedAt to say the property is optional, that it is kept only so review records written before WI-0180 stay valid, and that new review results omit it; adjust any other description of the schema that presents the timestamps as recorded by every receipt. Keep the schema gate of SKILL.md section 8 clean.
+      - In the "Decide and record" section of .claude/agents/sdlc-reviewer.md, tell the reviewer not to write `startedAt` or `finishedAt` in the review result's `executionReceipt`, even when earlier review records carry them.
+      - "Add one test per executable test case of WI-0180-10000000: TC-RECEIPT-WITHOUT-TIMESTAMPS, TC-TIMESTAMPED-RECEIPT-VALID, TC-RECEIPT-ID-STILL-REQUIRED, TC-RECEIPT-SCHEMA and TC-SCHEMAS-WITHOUT-TIMESTAMPS in a new describe block of tests/task-review-schema.test.ts, reusing its FIX-REVIEW-REPO helpers; TC-REVIEWER-OMITS-TIMESTAMPS in the `sdlc agent definitions` block of tests/agent-definitions.test.ts. Precede each with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0180-10000000_TC-* id, and put that id in the test title. Do not change the WI-0109 tests or their markers."
+      - Run TC-RECEIPT-WITHOUT-TIMESTAMPS, TC-RECEIPT-SCHEMA, TC-SCHEMAS-WITHOUT-TIMESTAMPS and TC-REVIEWER-OMITS-TIMESTAMPS against the unchanged schema and definition and record that they fail (fail-without-change evidence); then run them after the change.
+      - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (the branch diff, yarn typecheck, yarn build, yarn test, the schema gate, and work-item validate for WI-0180).
+  result: null
