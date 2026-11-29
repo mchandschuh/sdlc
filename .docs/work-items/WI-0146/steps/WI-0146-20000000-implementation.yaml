@@ -4,7 +4,7 @@ taskUid: WI-0146-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Make the primary-branch pre-push release check work in consumer repositories
 objective: Change prePush in scripts/git_hooks.mjs so that a missing package.json skips the release version check in one line, the baseline comes from package.json in the base commit when no annotated SemVer tag is reachable, an unparsable package.json is refused in one line, and `git config --local sdlc.releasePolicy false` skips the primary-branch release checks; add the marked tests to tests/git-hooks.test.ts and document the rules in SKILL.md.
 references:
@@ -64,7 +64,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -154,4 +154,110 @@ task:
       - Extend the pre-push bullet of SKILL.md section 7 with the statements of WI-0146_REQ_005_AC_001.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0146-10000000_TC-* id, with the id in the test title."
       - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES and the inspected SKILL.md lines for TC-SKILL-DOCUMENTATION.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "prePush in scripts/git_hooks.mjs now handles consumer repositories on main or master. Right after the unchanged non-primary branch handling it reads sdlc.releasePolicy from the repository's local Git configuration only (`git config --local --type=bool --get sdlc.releasePolicy`), and when the value is false it prints one line naming the setting and returns 0, skipping every primary-branch release check. package.json at the tip is no longer read before the early return for pushes that complete no work item and do not change package.json; after that return, a missing package.json prints one line saying the release version check is skipped and applies only the tag-deletion refusal (validatePrimaryTagUpdates with no expected version), and a package.json that cannot be read or parsed refuses the push with one line naming it. The baseline is the highest annotated SemVer tag reachable from the base of the pushed range, as before; without one it is the X.Y.Z version of package.json in the base commit (`git show <base>:package.json`), and 0.0.0 when that file is missing, unparsable, or has no X.Y.Z version. Lightweight tags are never the baseline. validatePrimaryTagUpdates, highestAnnotatedSemverTag, changedCompletedWorkItems, the impact combination, the mismatch line, and the non-primary branch are unchanged. Six marked tests in a new describe block of tests/git-hooks.test.ts cover the cases, and the pre-push bullet of SKILL.md section 7 documents the three rules."
+      changes:
+        - id: WI-0146-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/git_hooks.mjs prePush: (1) after the non-primary branch block, `if (releasePolicyDisabled(root))` prints 'sdlc.releasePolicy is false in the local Git configuration of this clone; the primary-branch release checks are skipped.' and returns 0. (2) The unconditional `JSON.parse(readFileSync(resolve(root, 'package.json')))` before the early return is removed; after the early return, a missing package.json prints 'package.json does not exist in this repository; the primary-branch release version check is skipped.' and returns validatePrimaryTagUpdates(..., null), and one try/catch around the read and parse prints 'package.json cannot be read or parsed as JSON; the primary-branch release version check cannot run. Fix package.json and push again.' and returns 1. (3) The baseline comes from the new releaseBaseline(root, baseSha) and is computed only when a work item is completed. Three new functions after prePush: releasePolicyDisabled (spawnSync, true only for exit 0 and stdout `false`), releaseBaseline (highestAnnotatedSemverTag, else packageVersionAt, else 0.0.0), and packageVersionAt (spawnSync `git show <sha>:package.json`, X.Y.Z string version or null, parse errors caught). Both git reads use spawnSync so their normal non-zero exits print nothing. No other function changes."
+          objectiveRefs:
+            - WI-0146-20000000_OBJ-001
+            - WI-0146-20000000_OBJ-002
+            - WI-0146-20000000_OBJ-003
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0146-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/git-hooks.test.ts: a new describe block 'pre-push release check in consumer repositories' after 'unified Git hook dispatcher', with six tests, each with one marker and its id in the title: TC-NO-PACKAGE-JSON, TC-LIGHTWEIGHT-TAGS, TC-NO-TAGS, TC-UNPARSABLE-PACKAGE-JSON, TC-RELEASE-POLICY-OPT-OUT, TC-ANNOTATED-TAG-PRECEDENCE. New file-level helpers before the block: createPrePushRepository (a temporary repository on main with a copy of the dispatcher and, unless null, package.json in the base commit, as the existing 'rejects a primary push when package.json is ahead of calculated impact' builds it), commitFiles, runPrePush (runDispatcher with ref-update lines on stdin), mainUpdate, outputLines, expectNoStackTrace (reuses the file's existing STACK_FRAME constant), releaseState (package.json bytes, `git for-each-ref refs/tags` names and objects, HEAD), and expectPackageJsonBaseline (the two pushes shared by TC-LIGHTWEIGHT-TAGS and TC-NO-TAGS with before and after release states). The lightweight tags are created with `git update-ref` and asserted to be of type commit. No existing test, helper, assertion, or marker is changed."
+          objectiveRefs:
+            - WI-0146-20000000_OBJ-001
+            - WI-0146-20000000_OBJ-002
+            - WI-0146-20000000_OBJ-003
+            - WI-0146-20000000_OBJ-004
+          paths:
+            - tests/git-hooks.test.ts
+        - id: WI-0146-20000000_CHANGE-003
+          type: documentation
+          summary: "SKILL.md section 7: three sub-bullets under the pre-push bullet (lines 881 to 900): when the release version check runs and the baseline rule (highest annotated SemVer tag reachable from the base, else the X.Y.Z version of package.json in the base commit, else 0.0.0; lightweight tags never; a release still needs its annotated tag at the tip, included in the push); the one-line skip without package.json, with the tag-deletion refusal kept, and the one-line refusal of an unreadable package.json at the tip; and the opt-out `git config --local sdlc.releasePolicy false` (per clone in .git/config, not committed, only the local value and only false, skips every primary-branch check including the tag-deletion refusal with one line, other branches unchanged)."
+          objectiveRefs:
+            - WI-0146-20000000_OBJ-004
+          paths:
+            - SKILL.md
+        - id: WI-0146-20000000_CHANGE-004
+          type: documentation
+          summary: "Records: test strategy WI-0146-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0146-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0146/steps/WI-0146-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0146/steps/WI-0146-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0146-10000000#test-case/WI-0146-10000000_TC-NO-PACKAGE-JSON
+          path: tests/git-hooks.test.ts
+          selector: pre-push release check in consumer repositories WI-0146-10000000_TC-NO-PACKAGE-JSON skips the release version check in one line without package.json
+          traceMarker: "SDLC-TEST-CASE: WI-0146-10000000_TC-NO-PACKAGE-JSON"
+        - testCaseRef: WI-0146-10000000#test-case/WI-0146-10000000_TC-LIGHTWEIGHT-TAGS
+          path: tests/git-hooks.test.ts
+          selector: pre-push release check in consumer repositories WI-0146-10000000_TC-LIGHTWEIGHT-TAGS takes the baseline from package.json in the base commit when the SemVer tags are lightweight
+          traceMarker: "SDLC-TEST-CASE: WI-0146-10000000_TC-LIGHTWEIGHT-TAGS"
+        - testCaseRef: WI-0146-10000000#test-case/WI-0146-10000000_TC-NO-TAGS
+          path: tests/git-hooks.test.ts
+          selector: pre-push release check in consumer repositories WI-0146-10000000_TC-NO-TAGS takes the baseline from package.json in the base commit when there is no tag
+          traceMarker: "SDLC-TEST-CASE: WI-0146-10000000_TC-NO-TAGS"
+        - testCaseRef: WI-0146-10000000#test-case/WI-0146-10000000_TC-UNPARSABLE-PACKAGE-JSON
+          path: tests/git-hooks.test.ts
+          selector: pre-push release check in consumer repositories WI-0146-10000000_TC-UNPARSABLE-PACKAGE-JSON refuses an unparsable package.json in one line, never a stack trace
+          traceMarker: "SDLC-TEST-CASE: WI-0146-10000000_TC-UNPARSABLE-PACKAGE-JSON"
+        - testCaseRef: WI-0146-10000000#test-case/WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT
+          path: tests/git-hooks.test.ts
+          selector: pre-push release check in consumer repositories WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT skips the primary-branch release checks with sdlc.releasePolicy false and leaves other branches alone
+          traceMarker: "SDLC-TEST-CASE: WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT"
+        - testCaseRef: WI-0146-10000000#test-case/WI-0146-10000000_TC-ANNOTATED-TAG-PRECEDENCE
+          path: tests/git-hooks.test.ts
+          selector: pre-push release check in consumer repositories WI-0146-10000000_TC-ANNOTATED-TAG-PRECEDENCE keeps an annotated tag reachable from the base ahead of package.json
+          traceMarker: "SDLC-TEST-CASE: WI-0146-10000000_TC-ANNOTATED-TAG-PRECEDENCE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0146-20000000_OBJ-001
+        - WI-0146-20000000_OBJ-002
+        - WI-0146-20000000_OBJ-003
+        - WI-0146-20000000_OBJ-004
+      tests:
+        - id: WI-0146-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-NO-PACKAGE-JSON
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-LIGHTWEIGHT-TAGS
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-NO-TAGS
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-UNPARSABLE-PACKAGE-JSON
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-ANNOTATED-TAG-PRECEDENCE
+          target: tests/git-hooks.test.ts and tests/foreign-repository-hooks.test.ts in the WI-0146 worktree
+          command: node node_modules/vitest/vitest.mjs run tests/git-hooks.test.ts tests/foreign-repository-hooks.test.ts (with the change); node node_modules/vitest/vitest.mjs run tests/git-hooks.test.ts -t WI-0146 (with the new tests and scripts/git_hooks.mjs as at the start commit)
+          status: passed
+          result: "With the change: 2 files, 43 tests passed (.claude/.scratch/WI-0146/implementer-owned-tests-with-change.txt). Fail-without-change proof: with the six new tests in place and scripts/git_hooks.mjs unchanged from the start commit b1a5dc5, the -t WI-0146 run exited 1 with 5 failed and 1 passed (.claude/.scratch/WI-0146/implementer-new-tests-without-change.txt). Failed: TC-NO-PACKAGE-JSON (the first run ended in an `ENOENT` stack trace from node:fs), TC-LIGHTWEIGHT-TAGS and TC-NO-TAGS (both refused with 'completed work items require 0.1.0, but package.json contains 0.3.1', the 0.0.0 baseline the request reports), TC-UNPARSABLE-PACKAGE-JSON (its second run printed a 13-line SyntaxError stack trace; its first run, requiring 0.1.0 from an unparsable base package.json, passes either way because the old baseline was also 0.0.0), and TC-RELEASE-POLICY-OPT-OUT (the opted-out push was refused with the mismatch line; its first run without the setting and its last non-primary run pass either way, as they pin unchanged behavior). TC-ANNOTATED-TAG-PRECEDENCE passes either way: it pins that an annotated tag reachable from the base keeps precedence over package.json in the base commit (require 0.8.0, not 0.10.0), which the change must not break."
+        - id: WI-0146-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-SKILL-DOCUMENTATION
+          target: the pre-push bullet of SKILL.md section 7, lines 877 to 900 on the context branch, against scripts/git_hooks.mjs prePush
+          command: Read SKILL.md lines 877 to 900 and compare each clause of WI-0146_REQ_005_AC_001 with them and with prePush, releasePolicyDisabled, releaseBaseline, and packageVersionAt.
+          status: passed
+          result: "Each clause is present and matches the code. Without package.json the release version check is skipped with one line and deleting a SemVer tag is still refused (lines 889 to 891; prePush returns validatePrimaryTagUpdates with no expected version after its line). The baseline is the highest annotated SemVer tag reachable from the pushed range's base, otherwise the X.Y.Z version of package.json in that base commit, else 0.0.0, and lightweight tags are never used (lines 883 to 887; releaseBaseline and packageVersionAt, highestAnnotatedSemverTag unchanged). A release still needs its annotated tag at the tip, included in the push (lines 887 to 888; validatePrimaryTagUpdates unchanged). `git config --local sdlc.releasePolicy false` is per clone in .git/config, not committed, skips every primary-branch release check including the tag-deletion refusal with one line on every push from main or master, and leaves other branches unchanged (lines 894 to 900; releasePolicyDisabled reads only --local and only false, and the check runs after the unchanged non-primary block). The one-line refusal of an unreadable package.json at the tip is also stated (lines 891 to 893)."
+        - id: WI-0146-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0146-10000000#test-case/WI-0146-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0146 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- scripts/git_hooks.mjs tests/git-hooks.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0146 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final edit (these records): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (34 files, 615 passed, 1 skipped: the pre-existing conditional skip); node ./bin/cli.js work-item validate --work-item WI-0146 --json exit 0; node ./bin/cli.js hook precommit testCase exit 0 with no findings (.claude/.scratch/WI-0146/implementer-gates-final.txt). git diff --name-only master...HEAD lists only SKILL.md, scripts/git_hooks.mjs, tests/git-hooks.test.ts, and the two WI-0146 task records. The code diff has hunks only in prePush after the non-primary block and three new functions after prePush; changedCompletedWorkItems, highestAnnotatedSemverTag, validatePrimaryTagUpdates, and the non-primary block have no hunk. The test diff adds lines only (no removed line), so no existing assertion of tests/git-hooks.test.ts changes, and tests/foreign-repository-hooks.test.ts is not changed."
+    limitations:
+      - "The handler is run with ref-update lines on stdin; no real push, remote, or hosted enforcement is tested."
+      - "The opt-out is read with `git config --local`; in a linked worktree that is the shared repository configuration, so it applies to every worktree of the clone."
+      - "A repository whose package.json exists but whose version is not X.Y.Z in the base commit falls back to 0.0.0, as before; the hook does not try other sources."
+      - "Overlap noted at planning: WI-0118 (planned) owns scripts/git_hooks.mjs, tests/git-hooks.test.ts, and SKILL.md and makes passing hooks silent; this work item's two skip lines are output the request asks for. WI-0104 and others also own tests/git-hooks.test.ts or SKILL.md. Master did not change these files since the start, so the branch was not rebased."
+      - Local checks do not establish remote publication, deployment, or production readiness.
