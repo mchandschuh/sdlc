@@ -120,24 +120,22 @@ task:
     status: complete
     decision: accepted
     summary: >-
-      Round 2 review of branch tip 8fdf25f (WI-0099-live-config-reload, merge base b1c0163, not rebased).
-      The decision is accepted: no high finding remains. The rework commit 8fdf25f changes only
-      tests/claude-entry-dispatch.test.ts and the implementation record; no production code changed since
-      round 1 (e4d1e39). It resolves FIND-001. TC-INVALID-JSON-KEEPS-LAST-VALID now records the launch
-      option caps.implementer 4 and a valid edit with reviewer 2 and stewardEvery 6. TC-INVALID-VALUES-THEN-VALID
-      records the launch option stewardEvery 7 over the fixture file, whose implementer cap is 1. Both
-      differ from DEFAULT_CONFIG (implementer 2, reviewer 1, stewardEvery 5), and both tests assert the
-      whole caps and steward.every on every invalid classification. The reviewer's own mutations on a copy
-      outside the worktree confirm it. With the invalid branch of reloadConfig returning DEFAULT_CONFIG
-      (M1), or the recorded launch options over the defaults (M2), exactly these two tests fail and the
-      other six pass; unmutated, all eight pass. The rest of the diff was read again in full and still meets
-      every requirement. The trace has 24 rows, 0 gaps and 0 unresolved references. Each of the nine
-      executable cases has exactly one marker directly above its test, and work-item validate is valid. The
-      full suite passed in run 6 (594 tests: 593 passed, 1 skipped, exit 0). Runs 1 to 5, under load averages
-      of about 27 to 94, failed only on 5000 ms timeouts in tests WI-0099 does not mark or modify, and every
-      WI-0099 test passed in all six runs. FIND-002 to FIND-004 stay
-      lesser and not pursued, and no work item is filed. The test strategy, implementation and review tasks
-      and the work item are set complete.
+      Re-review in round 2 of the rebased branch tip e942316d (WI-0099-live-config-reload, merge base af14b02
+      on master, master tip 4eaa0fe reviewed against). The integrator rebased the accepted branch (old tip
+      842298a, old base b1c0163) onto master and committed e942316d to resolve the dispatch tests. The
+      decision stays accepted: no high finding. For each of the ten files the integrator named, the reviewer
+      established which master work items changed it since b1c0163 and compared the WI-0099 hunks before and
+      after the rebase. The hunks of the lib, the state script, launch.mjs, the entry definition and
+      tests/agent-definitions.test.ts are byte-identical as change lines. The implementer, integrator and
+      reviewer definitions now combine WI-0197's `STATE validate --work-item <ID>` with WI-0099's
+      `STATE gates --work-item <ID>`. The preview's import list combines WI-0097's readPrimaryGates with
+      reloadConfig. In the dispatch tests, e942316d closes the WI-0197 describe block before the WI-0099
+      tests and adapts WI-0091's TC-STATE-RECORDS to the claim's pinned configuration. Both work items'
+      demands are served. Gates at e942316d: yarn typecheck, yarn build and yarn test pass, the test run
+      in one attempt (807 tests, 806 passed, 1 skipped). Trace: 24 rows, 0 gaps. work-item validate and
+      STATE validate are valid. Mutations on the rebased code still fail the WI-0099 tests. Three new lesser
+      findings (FIND-005 to FIND-007) are not pursued; FIND-003 no longer applies after WI-0170. No work
+      item is filed. The test strategy, implementation and review tasks and the work item stay complete.
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -146,58 +144,53 @@ task:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
         summary: >-
-          Production code is unchanged since round 1 and was read again. classifyRepository calls
-          reloadConfig(root) only when options.config is absent. With a session.json, reloadConfig resolves
-          DEFAULT_CONFIG, then the file, then the recorded overrides, and validates the result with
-          validateConfig. When the result differs from the stored config.json (isDeepStrictEqual), it writes
-          config.json and logs one config-changed event carrying the new configuration. An unparsable file, a
-          file that is not an object, or one that fails validateConfig returns the stored configuration with
-          invalid = { file, problems } and writes nothing. The classification then adds exactly one
-          config-invalid attention entry with stage needs-user, whose reason names the file and the problems.
-          Caps, both round limits, the steward interval and the gates all come from the reloaded
-          configuration. The invalid-file half is now proven by tests that can fail (FIND-001 resolved). In
-          the reviewer's M1 and M2, TC-INVALID-JSON-KEEPS-LAST-VALID fails at 'classification 1: last valid
-          caps' and TC-INVALID-VALUES-THEN-VALID at 'the last valid caps'. The round-1 mutations still apply
-          to unchanged code: a swapped precedence fails TC-LAUNCH-OPTIONS-PRECEDENCE, and an event logged on
-          every classification fails TC-CHANGE-EVENT.
+          Read again on the rebased tree. classify in sdlc-dispatch-preview.mjs calls reloadConfig(root)
+          unless options.config is given, and uses its config for the caps, round limits, planner upgrade
+          and steward interval. WI-0097's holdIntegrationsWhilePrimaryFails, WI-0152's foreign-dependency
+          reads and WI-0091's CommittedObjects and common-directory memo are untouched by the WI-0099 hunk.
+          reloadConfig runs inside withCommonDirectoryMemo, so stateDirectory is memoized as WI-0091
+          requires. WI-0095's pinRoundLimits writes a fixture config.json without a session.json. That
+          takes reloadConfig's no-session path, which returns loadConfig(root) unchanged, so WI-0095's
+          pinned round limits still apply. All 8 WI-0099 dispatch tests pass at e942316d. Mutation M1
+          (reloadConfig always returns loadConfig(root)) fails 7 of them; only
+          TC-LEGACY-SESSION-KEEPS-CONFIG passes, as it should (EVID-003).
         evidenceRefs:
           - WI-0099-20000000#result/implementation
         findingRefs:
           - "#finding/WI-0099-30000000_FIND-001"
+          - "#finding/WI-0099-30000000_FIND-006"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
         summary: >-
-          Unchanged since round 1 and read again. The claim command records config: loadConfig(root) in the
-          claim file. The claim output, the heldBy and release output, the claim event and the
-          classification's claims leave it out, so isStale receives the same fields as before. config and
-          gates take --work-item and read loadConfig(root, id): the claim's pinned configuration over
-          DEFAULT_CONFIG, or the current configuration when there is no pin. Neither command reloads.
-          TC-RUNNING-AGENT-KEEPS-VALUES passed in all six suite runs. In it, the first work item reads the
-          old gates and reviewRounds, the second the new ones, and the first claim is unchanged after the
-          reload; implementer mutation (b) shows it fails without the pin. sdlc-implementer.md and
-          sdlc-integrator.md run `STATE gates --work-item <ID>`. sdlc-reviewer.md checks
-          `STATE gates --work-item <ID>` and reads `STATE config --work-item <ID> --key reviewRounds`.
-          TC-DEFINITIONS-NAME-WORK-ITEM passes, and it would fail if any of these reads lost the work item.
+          claim still records config: loadConfig(root). config and gates with --work-item read the claim's
+          pinned configuration. The implementer, reviewer and integrator definitions at e942316d read
+          `STATE gates --work-item <ID>`, and the reviewer reads `STATE config --work-item <ID> --key
+          reviewRounds`. Each sits next to WI-0197's `STATE validate --work-item <ID>`, with both
+          instructions intact. No other agent reads gates or reviewRounds, by grep over .claude/agents.
+          WI-0091's TC-STATE-RECORDS (added on master after b1c0163) compares `status` with a fixed
+          expected result. WI-0099 makes `status` show the claim file with its pinned configuration.
+          e942316d removes `config` from the compared claims and asserts that it equals what
+          `config --work-item WI-0002` prints; every other field of the WI-0091 characterization is still
+          compared. Mutation M2 (claim pins no configuration) fails TC-RUNNING-AGENT-KEEPS-VALUES and
+          TC-STATE-RECORDS (EVID-003). TC-DEFINITIONS-NAME-WORK-ITEM passes.
         evidenceRefs:
           - WI-0099-20000000#result/implementation
-        findingRefs: []
+        findingRefs:
+          - "#finding/WI-0099-30000000_FIND-005"
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
         summary: >-
-          The write sites in the lib, launch.mjs and the state script were listed by grep. They write
-          session.json, config.json, the lock owner files, claims, the item state, handoff briefs and the event
-          log in the Git common directory, the shared info/exclude entry for the scratch directory, and the
-          steward state through the state script's existing steward-baseline command. None writes the configuration
-          file, and .claude/sdlc-orchestrator.json is not in the diff. Three tests assert that
-          the fixture file's bytes are unchanged (TC-RELOAD-CLASSIFICATION, TC-RELOAD-STATE-SCRIPT,
-          TC-INVALID-JSON-KEEPS-LAST-VALID); the strategy maps WI-0099_REQ_006_AC_001 to them. The other five
-          scenarios use the same read-only code paths. launch.mjs still passes `--advisor config.advisor` from
-          the configuration it resolved at launch. isStale, the stale-claim attention entries and release
-          are unchanged, except that release's printed claim omits the pinned configuration. The diff touches
-          no src/, schemas/ or .claude/hooks/ path and none of the planner, strategy-reviewer,
-          scope-request-reviewer or steward definitions. A caller-supplied configuration is used as given,
-          because options.config short-circuits reloadConfig. All 13 changed paths are inside the tasks'
-          ownedPaths, and none is under a forbiddenFileWrites entry.
+          .claude/sdlc-orchestrator.json is not in `git diff master...HEAD`, and no changed code writes it.
+          The new write sites are config.json, session.json and the event log in the Git common directory.
+          launch.mjs at e942316d keeps WI-0148's preflight(root, config) and the
+          `--advisor config.advisor` argument from the configuration resolved at launch. It also keeps
+          WI-0170/WI-0147's steward-baseline call. recordSession replaces only the former config.json write,
+          after the entry lock, and releases the lock when it fails. isStale, the stale-claim entries and
+          release are unchanged apart from release printing the claim without its configuration. The diff
+          touches no src/, schemas/ or .claude/hooks/ path, and none of the planner, strategy-reviewer,
+          scope-request-reviewer or steward definitions. All 14 changed paths are inside the tasks'
+          ownedPaths, and none falls under a forbiddenFileWrites entry. A caller-supplied configuration
+          still short-circuits reloadConfig.
         evidenceRefs:
           - WI-0099-20000000#result/implementation
         findingRefs:
@@ -206,68 +199,48 @@ task:
         status: satisfied
         summary: >-
           `node ./bin/cli.js work-item trace --work-item WI-0099 --json` exits 0 with 24 rows, 0 gaps and 0
-          unresolved references. `git grep` at HEAD finds exactly one `SDLC-TEST-CASE: WI-0099-10000000_TC-*`
-          marker per executable case: 8 in tests/claude-entry-dispatch.test.ts and 1 in
-          tests/agent-definitions.test.ts. Each sits directly above an it() whose title is the recorded
-          selector and contains the id. There are no orphaned, duplicated or undefined markers, and the
-          rework kept every marker, title and selector. TC-QUALITY-GATES (operational) has a passed
-          verification entry (EXEC-004), and the reviewer reproduced it at 8fdf25f (EVID-002). No test case
-          was added in rework; TC-LEGACY-SESSION-KEEPS-CONFIG, added in round 1, stays justified and covered.
-          No existing test was modified. The tests use mkdtemp repositories and configuration directories,
-          isolated Git configuration, and the state script with --repository on the fixture; FIND-003 notes
-          a pre-existing read of the committed steward state. STATE gates prints yarn typecheck, yarn build
-          and yarn test, and all three pass at 8fdf25f.
+          unresolved references. `git grep` at e942316d finds exactly one marker for each of the nine
+          executable cases, directly above an it() whose title is the recorded selector: 8 in
+          tests/claude-entry-dispatch.test.ts and 1 in tests/agent-definitions.test.ts. No marker is
+          orphaned, duplicated or undefined. TC-QUALITY-GATES (operational) was reproduced at e942316d
+          (EVID-002). The only test the rebase modified outside the WI-0099 block is WI-0091's
+          TC-STATE-RECORDS, which keeps its WI-0091 marker and title. That change is required by WI-0099's
+          change to the `status` output, sits in an owned path, and keeps the WI-0091 comparison for every
+          other field. The tests use mkdtemp repositories and configuration directories with isolated Git
+          configuration. With the copy's own .claude/sdlc-orchestrator.json made invalid JSON, all 9 WI-0099
+          and TC-STATE-RECORDS tests still pass, so none reads the live configuration file (EVID-003).
+          After WI-0170, a fixture's steward state is its own common directory's steward.json, not a
+          committed sdlc file (FIND-003).
         evidenceRefs:
           - WI-0099-20000000#result/implementation
         findingRefs:
           - "#finding/WI-0099-30000000_FIND-002"
           - "#finding/WI-0099-30000000_FIND-003"
+          - "#finding/WI-0099-30000000_FIND-005"
+          - "#finding/WI-0099-30000000_FIND-007"
     findings:
       - id: WI-0099-30000000_FIND-001
         severity: required
         status: resolved
         message: >-
           Round 1 (high): TC-INVALID-JSON-KEEPS-LAST-VALID and TC-INVALID-VALUES-THEN-VALID could not detect a
-          classification that, for an invalid file, used the built-in defaults instead of the last valid
-          effective configuration. Their last valid values equalled DEFAULT_CONFIG, so a mutation returning
-          DEFAULT_CONFIG passed all eight reload tests. Resolved in round 2 by 8fdf25f (CHANGE-008). The last
-          valid configuration of both tests now differs from DEFAULT_CONFIG in a recorded launch option and in
-          a file value outside the options, and both tests assert those values on every invalid
-          classification. The reviewer reproduced the proof on a copy outside the worktree (EVID-003): M1
-          (DEFAULT_CONFIG) and M2 (recorded options over the defaults) each fail exactly these two tests,
-          6 of 8 pass, and the unmutated copy passes 8 of 8.
-        requestedChange: >-
-          None remaining. Round 1 asked that the last valid configuration of both tests differ from
-          DEFAULT_CONFIG in reported values, that those be asserted on every invalid classification, and that
-          the mutation proof be recorded; 8fdf25f does all three.
+          fallback to the built-in defaults for an invalid file. Resolved in round 2 by the rework commit
+          (8fdf25f before the rebase, a14f7b32 after it). The rebase did not change these tests. At e942316d,
+          M1 still fails both through the missing config-invalid entry (EVID-003).
+        requestedChange: None remaining.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - tests/claude-entry-dispatch.test.ts
-          - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID
-          - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID
         evidenceRefs:
           - EVID-003
       - id: WI-0099-30000000_FIND-002
         severity: informational
         status: waived
         message: >-
-          Lesser, predates WI-0099. Under concurrent agent load, tests in files this work item does not touch
-          and the existing scope-request tests of tests/claude-entry-dispatch.test.ts time out at the 5000 ms
-          default. Round 2: run 1 (load average about 94) failed 12 tests, 11 timeouts and one ENOENT cascade
-          after a timed-out fixture, in the agent guard, scope-request, CLI interface, discovery and Git hook
-          tests. Run 2 (load average about 52) failed 3 timeouts: two scope-request tests and one CLI
-          interface test. Runs 3 and 4 (load about 27 to 45) each failed only the scope-request refusal test
-          ('refuses the whole request when any path fails a deterministic check, and records nothing'), the
-          same test as in round 1. Run 5 (load about 40 to 51) failed 4 timeouts. Run 6 passed. None of these
-          tests is marked or modified by WI-0099, and every WI-0099 test passed in every run. The scope-request
-          tests go through reloadConfig; without a session.json that adds one file read to the loadConfig
-          path they already took. The reviewer's own A/B check ran the refusal test alone, three times each,
-          on a copy with the branch scripts and on a copy with the merge-base scripts, alternating, at load
-          26 to 33: branch 2771, 3912 and 3377 ms; merge base 2816, 3068 and 3314 ms, all passing
-          (.claude/.scratch/WI-0099/reviewer-r2-scope-ab.txt). That is no measurable regression. Not
-          pursued: WI-0106 ('BUG: cli and claude-entry-dispatch tests time out under concurrent agent load')
-          already owns it.
+          Lesser, predates WI-0099. Under concurrent agent load, tests WI-0099 does not mark time out at the
+          5000 ms default (round 2: five suite runs failed on such timeouts before one passed). At e942316d,
+          the full suite passed in the first run at load averages 10 to 37. Not pursued: WI-0106 owns it.
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
@@ -276,18 +249,13 @@ task:
           - EVID-002
       - id: WI-0099-30000000_FIND-003
         severity: advisory
-        status: waived
+        status: not-applicable
         message: >-
-          Lesser, predates WI-0099, unchanged from round 1. A classification without a caller-supplied
-          configuration reads the steward state through readStewardState. STEWARD_STATE_FILE is fixed to the
-          sdlc checkout's .docs/process-reviews/state.json, so the WI-0099 tests, like every existing dispatch
-          test, read that committed file of the worktree. The tests assert only steward.every, which comes
-          from the configuration, and nothing is written there. The reviewer confirmed in round 2 that no
-          WI-0099 outcome depends on the file. STEWARD_STATE_FILE is built from SDLC_ROOT, and the diff does
-          not change readStewardState. The reviewer's mutation copy has no .docs directory, and all 8 reload
-          tests pass there unmutated (EVID-003). Not pursued: no asserted outcome depends on it. Making the
-          path injectable is a production change outside this request, and WI-0091's records describe the
-          fixed path as intended.
+          Round 2 noted that a classification read the sdlc checkout's committed
+          .docs/process-reviews/state.json as steward state. Master's WI-0147 and WI-0170, now under the
+          branch, moved that state. stewardStateFile(root) gives ~/.sdlc/steward/state.json only for the
+          sdlc repository and otherwise <git-common-dir>/sdlc-orchestrator/steward.json. The fixture
+          repositories therefore read their own steward state, and the finding no longer applies.
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
@@ -298,91 +266,148 @@ task:
         severity: advisory
         status: waived
         message: >-
-          Lesser, unchanged from round 1. After a reload, config.json, and so `STATE config --key advisor`,
-          carries the file's advisor value, while the running session keeps the advisor model it was launched
-          with. That model is out of scope by request, and the entry definition says the advisor model is
-          excepted from the reload. Not pursued: no agent or script reads that key during a session, so the
-          only risk is that a human misreads it.
+          Lesser, unchanged. After a reload, config.json, and so `STATE config --key advisor`, carries the
+          file's advisor value, while the running session keeps the advisor model it was launched with. Not
+          pursued: the advisor model is out of scope by request, the entry definition states the exception,
+          and no agent or script reads that key during a session.
         criterionRefs:
           - "#criterion/CRIT-003"
         affectedRefs:
           - .claude/scripts/sdlc-orchestrator-lib.mjs
         evidenceRefs:
           - EVID-001
+      - id: WI-0099-30000000_FIND-005
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, documentation. The comment e942316d adds to WI-0091's TC-STATE-RECORDS says the claim's
+          pinned configuration "is read from the live configuration file". It is not. fixture() writes the
+          fixture's own config.json through WI-0095's pinRoundLimits, so claim's loadConfig(root) reads that
+          file merged over DEFAULT_CONFIG. The test passes on a copy whose .claude/sdlc-orchestrator.json is
+          invalid JSON (EVID-003). Not pursued: only the comment is wrong. The assertion depends on no live
+          value, and the live-state non-goal holds. A work item for one comment line costs more than the
+          possible misreading it prevents.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0099-30000000_FIND-006
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser, an interaction with master's WI-0097 and outside WI-0099's requirements. The primary-gates
+          result is cached per primary tip (`primary-gates` reuses a result recorded for the same commit),
+          and holdIntegrationsWhilePrimaryFails reads only that record. A gate list changed by a reload
+          therefore neither re-runs nor releases a failing result recorded under the old list until the
+          primary tip moves. In the sdlc repository a committed configuration edit moves the tip. In a
+          consumer repository the file lives in the sdlc checkout, so it does not. WI-0099's criteria (the
+          classification and `STATE gates` use the new list) are met. Not pursued: WI-0144 ('Rerun the
+          primary-branch gates on an unchanged tip when the user asks') already covers re-running on an
+          unchanged tip.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0099-30000000_FIND-007
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, records. The implementation result does not list e942316d's change to WI-0091's
+          TC-STATE-RECORDS. The integrator made that change while resolving the rebase, after the
+          implementation record was final. Not pursued: this re-review records the change, its reason and
+          its proof (CRIT-002, CRIT-004, EVID-003, EVID-004), and the commit body states it.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0099/steps/WI-0099-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-004
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0099-20000000#result/implementation
         claim: >-
-          The reviewer read `git diff master...HEAD` at 8fdf25f (merge base b1c0163) in full: the lib,
-          dispatch-preview, state script, launch.mjs, the four agent definitions, both test files and the
-          three task records. It also read the rework commit 8fdf25f on its own, which changes only the two
-          invalid-file tests and the implementation record (CHANGE-008, EXEC-005, EXEC-004). It checked
-          DEFAULT_CONFIG (implementer 2, reviewer 1, stewardEvery 5) against the values the reworked tests
-          assert. It checked the strategy's pass criteria for both invalid-file cases against the reworked
-          assertions: they agree, and the strategy names no fixture value the rework changed. All 13 changed
-          paths are inside the tasks' ownedPaths, and none is under a forbiddenFileWrites entry.
+          The reviewer read `git diff master...HEAD` at e942316d (merge base af14b02) in full. For each
+          re-review file it listed the master commits since the old base b1c0163 with
+          `git log b1c01638..af14b029 -- <file>` and read the merged regions. Those commits are:
+          entry definition WI-0141. Implementer and integrator definitions WI-0197 and WI-0141. Reviewer
+          definition WI-0197, WI-0180, WI-0109 and WI-0141. Preview WI-0152, WI-0097, WI-0147, WI-0091 and
+          WI-0073. Lib WI-0097, WI-0170, WI-0147 and WI-0091. State script WI-0197, WI-0097, WI-0170,
+          WI-0147, WI-0096 and WI-0091. launch.mjs WI-0170, WI-0148 and WI-0147. agent-definitions test
+          WI-0197, WI-0098, WI-0165, WI-0180, WI-0109, WI-0170, WI-0141, WI-0147 and WI-0092. Dispatch test
+          WI-0197, WI-0152, WI-0097, WI-0170, WI-0147, WI-0096, WI-0095, WI-0091 and WI-0073. The reviewer
+          also checked the other consumers of claims and attention entries: sdlc-status.mjs and
+          sdlc-dispatch-watch.mjs, which classify and so reload, as at the old base, and sdlc-run-usage.mjs,
+          which reads no claim configuration. Master moved past af14b02 only in .docs records of WI-0159,
+          WI-0213 and WI-0214, which no WI-0099 path overlaps.
         tier: inspection
         source: repository
       - id: EVID-002
         kind: validation
         ref: WI-0099-20000000#result/implementation
         claim: >-
-          Gates at 8fdf25f in the WI-0099 worktree. STATE gates prints yarn typecheck, yarn build and yarn
-          test. yarn typecheck and yarn build exited 0. Full suite, `yarn test --reporter=json`: run 1 exited 1
-          (594 tests: 581 passed, 12 failed, 1 skipped). Run 2 exited 1 (590 passed, 3 failed). Runs 3 and 4
-          exited 1 (592 passed, 1 failed). Run 5 exited 1 (589 passed, 4 failed). Every failure was a 5000 ms
-          load timeout or its cascade (FIND-002). Run 6 exited 0: 34 files, 594 tests, 593 passed, 0 failed,
-          1 skipped, at load average about 51. The one skipped test is
-          WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, outside WI-0099. All 9 WI-0099 tests passed in every
-          run. `node ./bin/cli.js work-item validate --work-item WI-0099 --json` is valid with 0 findings.
-          `node ./bin/cli.js work-item trace --work-item WI-0099 --json` exits 0 with 24 rows and 0 gaps.
-          `sdlc work-item merge-check` is not registered in this build: `node ./bin/cli.js work-item
-          merge-check --work-item WI-0099` prints 'Unknown arguments: work-item, workItem, merge-check'. The
-          outputs are in .claude/.scratch/WI-0099/reviewer-r2-*, which is deleted with the worktree.
+          Gates at e942316d in the WI-0099 worktree. STATE gates prints yarn typecheck, yarn build and yarn
+          test. yarn typecheck and yarn build exited 0. `yarn test --reporter=json` exited 0 in its first run:
+          807 tests, 806 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, outside
+          WI-0099). All 9 WI-0099 tests and WI-0091's TC-STATE-RECORDS passed. `node ./bin/cli.js work-item
+          validate --work-item WI-0099 --json` is valid with 0 findings and 0 pending references.
+          `STATE validate --work-item WI-0099` exits 0. `node ./bin/cli.js work-item trace --work-item
+          WI-0099 --json` exits 0 with 24 rows and 0 gaps. `sdlc work-item merge-check` is not registered in
+          this build: `node ./bin/cli.js work-item merge-check --work-item WI-0099` exits 2 with 'Unknown
+          arguments: work-item, workItem, merge-check'. Outputs: .claude/.scratch/WI-0099/reviewer-r3-*,
+          deleted with the worktree.
         tier: cli-audit
         source: host
       - id: EVID-003
         kind: test
         ref: WI-0099-20000000#result/implementation
         claim: >-
-          Mutation spot checks on a copy outside the worktree, in the session scratchpad: .claude/scripts,
-          the dispatch test file, tests/support, the vitest configuration, package.json and a node_modules
-          link. Each run was `npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0099`. Unmutated: 8
-          passed. M1, with reloadConfig's invalid branch returning structuredClone(DEFAULT_CONFIG): 2 failed and
-          6 passed; TC-INVALID-JSON-KEEPS-LAST-VALID failed at 'classification 1: last valid caps' and
-          TC-INVALID-VALUES-THEN-VALID at 'the last valid caps'. M2, with kept = the recorded overrides only:
-          the same 2 failed at the same assertions, and 6 passed. The copy's library was restored byte for
-          byte after each run, and the worktree was never mutated. Outputs:
-          .claude/.scratch/WI-0099/reviewer-r2-mutation-unmutated.txt, reviewer-r2-mutation-invalid-defaults.txt
-          and reviewer-r2-mutation-invalid-overrides.txt.
+          Mutation checks on a copy of the rebased tree outside the worktree, in the session scratchpad. The
+          copy holds .claude/scripts, .claude/sdlc-orchestrator.json, the dispatch test file, tests/support,
+          the vitest configuration, package.json and a node_modules link. Each run was
+          `npx vitest run tests/claude-entry-dispatch.test.ts -t 'WI-0099|TC-STATE-RECORDS'`. Unmutated: 9
+          passed. M1, with reloadConfig returning { config: loadConfig(root) } at once: 7 failed and 2
+          passed (TC-LEGACY-SESSION-KEEPS-CONFIG and TC-STATE-RECORDS). M2, with claim recording no
+          configuration: TC-RUNNING-AGENT-KEEPS-VALUES and TC-STATE-RECORDS failed and 7 passed. With the
+          copy's .claude/sdlc-orchestrator.json replaced by invalid JSON and no code mutated: 9 passed. Each
+          file was restored and compared byte for byte with the worktree, and the worktree was never
+          mutated. Outputs: .claude/.scratch/WI-0099/reviewer-r3-mutation-unmutated.txt,
+          reviewer-r3-mutation-no-reload.txt, reviewer-r3-mutation-no-claim-pin.txt and
+          reviewer-r3-invalid-live-config-copy.txt.
         tier: integration
         source: agent
+      - id: EVID-004
+        kind: diff
+        ref: WI-0099-20000000#result/implementation
+        claim: >-
+          For each re-review file, the reviewer compared the sorted change lines of
+          `git diff -U0 b1c01638 842298a9` (the accepted branch before the rebase) with those of
+          `git diff -U0 master...HEAD`. They are identical for the entry definition, the lib, the state
+          script, launch.mjs and tests/agent-definitions.test.ts. The implementer, integrator and reviewer
+          definitions differ only in the context text master's WI-0197 changed: `sdlc work-item validate`
+          became `STATE validate --work-item <ID>`. The preview differs only in master's import list. The
+          dispatch test differs by e942316d: the closing of the WI-0197 describe block and the
+          TC-STATE-RECORDS adaptation.
+        tier: inspection
+        source: repository
     limitations:
       - The reviewer is an agent working in a separate pass, not an independent human review.
       - >-
-        The tests and the reviewer call the classification and the state script directly on temporary
-        repositories. Neither ran scripts/launch.mjs, a dispatcher session, the dispatch watch or a live
-        agent, so the session recording in launch.mjs is verified by reading the code and through
-        recordSession, which the tests call.
-      - >-
-        Integration risk, not a finding against the branch as it is: the branch is not rebased. master
-        (88e88c5) has moved past the merge base b1c0163 and changed five files WI-0099 also changes:
-        .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs and
-        .claude/scripts/sdlc-orchestrator-state.mjs (among others WI-0091, 7c038d1),
-        tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts. The integrator's rebase will
-        need the gates re-run and a re-review of those files.
+        Neither the tests nor the reviewer ran scripts/launch.mjs, a dispatcher session, the dispatch watch
+        or a live agent. The session recording in launch.mjs, including its merge with WI-0148's preflight,
+        is verified by reading the code and through recordSession, which the tests call.
       - Concurrent classifications racing on one change, which the strategy excludes, were not examined beyond reading the code.
-      - The full suite passed only in run 6, after five runs that failed on load timeouts in tests WI-0099 does not mark or modify (FIND-002).
+      - >-
+        The branch is three commits behind master (4eaa0fe), which changed only other work items' .docs
+        records. That is no overlap, but the integrator merges onto that tip, not onto af14b02.
     nonClaims:
       - This review does not approve deployment, remote publication, or production readiness.
-    reproducibility:
-      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0099-30000000_EXEC-REVIEW-2
+      executionId: WI-0099-30000000_EXEC-REVIEW-2-REREVIEW
       status: succeeded
-      startedAt: "2026-11-29T16:48:00Z"
-      finishedAt: "2026-11-29T17:01:00Z"
