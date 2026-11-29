@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0114
+taskUid: WI-0114-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Take the agent guard's branch from a rebase in progress
+objective: Make the agent guard take the branch of a linked worktree from the head-name of a rebase in progress there, and add the marked guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0114/work-item.json
+    - .docs/work-items/WI-0114/steps/WI-0114-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational: []
+dependsOn:
+  - WI-0114-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0114/steps/WI-0114-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0114: fix(agents): take the guard's branch from a rebase in progress"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0114
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The guard's branch detection reads the head-name of a rebase in progress in a linked worktree, and three marked tests in the existing `sdlc agent guard` describe block prove the allowed and blocked writes during the rebase and the refused detached HEAD.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0114-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0114#work-item.json#requirement/WI-0114_REQ_001
+        purpose: The branch is taken from the rebase's head-name, and the branch's write rules apply.
+        required: true
+      - id: WI-0114-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0114#work-item.json#requirement/WI-0114_REQ_002
+        purpose: A detached HEAD with no rebase in progress stays refused.
+        required: true
+      - id: WI-0114-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0114#work-item.json#requirement/WI-0114_REQ_003
+        purpose: Only the branch detection and its tests change; existing behavior is otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0114-20000000_OBJ-001
+        statement: In a linked worktree whose Git directory has `rebase-merge/head-name` or `rebase-apply/head-name`, the guard's branch is the branch that head-name names, so every write is allowed or blocked as on that branch.
+        inputRefs:
+          - WI-0114-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0114-10000000#test-case/WI-0114-10000000_TC-REBASE-WRITES-ALLOWED
+          - WI-0114-10000000#test-case/WI-0114-10000000_TC-REBASE-SAME-BLOCKS
+      - id: WI-0114-20000000_OBJ-002
+        statement: A detached HEAD with no rebase in progress still yields no branch, and the implementer's edit there is refused.
+        inputRefs:
+          - WI-0114-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0114-10000000#test-case/WI-0114-10000000_TC-DETACHED-WITHOUT-REBASE-REFUSED
+      - id: WI-0114-20000000_OBJ-003
+        statement: With no rebase in progress the branch is determined as today; the existing guard tests pass unchanged, only the guard and its test file change, and the gates pass.
+        inputRefs:
+          - WI-0114-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0114-10000000#test-case/WI-0114-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change any guard rule itself, the guard's block logging, or its Bash command-line parsing; do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.
+      - Do not change, remove, or skip any existing assertion of the `sdlc agent guard` describe block.
+      - Do not edit other work items' records.
+    steps:
+      - "Ordering: WI-0102 (planned) also owns .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts; WI-0092 (active) rewrites how the guard tests decide their cases; WI-0098 and WI-0099 (planned) also own tests/agent-definitions.test.ts; the requests WI-0126 and WI-0133 concern the same guard. If any has landed on master first, rebase the context branch onto master (never merge master into it), keep both changes, and use the guard helpers of the describe block as they are then."
+      - Add the three executable tests to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, building their repositories from fixtureRepository, run them against the unchanged guard, and record which assertions fail.
+      - Change the branch detection of .claude/hooks/sdlc-agent-guard.mjs so that, in a linked worktree, a `rebase-merge/head-name` or `rebase-apply/head-name` in that worktree's Git directory supplies the branch; leave every rule that reads the branch unchanged.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0114-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
+  result: null
