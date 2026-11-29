@@ -4,7 +4,7 @@ taskUid: WI-0078-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0078-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item list title width change
 objective: Independently review the WI-0078 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,108 @@ task:
       ref: .docs/work-items/WI-0078/steps/WI-0078-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip f293584 (merge base 474ab61). The WI-0078 implementation meets all three criteria and every acceptance criterion. Plain `work-item list` item lines are built by formatWorkItemListLine in src/core/work-item-list-filter.ts as `  <id>  <status padded to 12> <title>` with no record path; terminalWidth returns the column count only when standard output's isTTY is exactly true and columns is a positive integer, and a line longer than that width is cut to its first width characters with no marker. The JSON branch is untouched. Typecheck, build, the full suite (vitest JSON reporter, 477 passed, 1 skipped, 0 failed), and work-item validate pass; all five executable test cases have one marker and one passing test, and four reviewer mutants of the module were run, three killed and one surviving for an unrealistic stream state. No high finding; three lesser findings are recorded and not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "list.command.ts computes `terminalWidth(process.stdout)` once in the plain branch and prints each item with formatWorkItemListLine(item, width); the old ` (${item.path})` template is gone. formatWorkItemListLine returns the full line when width is undefined or the line is at most width long, otherwise `line.slice(0, width)`, so a fitting line (including one exactly W long) keeps its full title and a longer line is exactly W characters with its 24-character prefix intact. terminalWidth returns undefined unless isTTY === true, so a non-terminal prints full titles; no default length exists. TC-PATH-DROPPED (both record kinds, off a terminal and at 200 columns, exact lines), TC-WIDTH-FITS (lines of 45, 43, and exactly 60 characters at W=60), TC-WIDTH-SHORTENS (61-character and 135-character lines cut to 60, one line per item), and TC-NOT-TERMINAL-FULL (exact full lines including the 111-character title) pass. A real pty smoke run at 60 columns printed 118 lines with a maximum length of 60; a piped run printed full lines up to 126 characters with no `(.docs` suffix (EVID-004)."
+        evidenceRefs:
+          - WI-0078-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0078-30000000_FIND-001"
+          - "#finding/WI-0078-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only src/cli/commands/work-item/list.command.ts, src/core/work-item-list-filter.ts, tests/work-item-list-filter.test.ts, and the strategy and implementation records of WI-0078; all are inside the implementation task's ownedPaths or are its records (the strategy status move to awaiting-review is the implementer's sanctioned lifecycle step). src/core/configuration.ts, schemas/, src/core/discovery.ts, src/cli/command-runner.ts, and tests/cli.test.ts are unchanged; no configuration property, default length, or option was added. The JSON branch is byte-identical, and TC-JSON-UNCHANGED validates the --json report at a 60-column terminal against cli-work-item-list/v1 with every full title and path. The header, `  none`, and `Finding:` lines are unchanged. Master's changes since the merge base (WI-0064 next, tests/cli.test.ts) touch none of these files, and WI-0060, which also owns list.command.ts, has not landed."
+        evidenceRefs:
+          - WI-0078-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Each of the five executable minimum test cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker in the committed tree, directly above an `it` whose title begins with the id and equals the recorded selector, at tests/work-item-list-filter.test.ts; no WI-0078 marker is orphaned or duplicated, and every test the diff adds is marked (the two WI-0042 tests it modifies keep their markers). TC-QUALITY-GATES is operational with verification entry EXEC-002, reproduced by the reviewer. The WI-0042 edits are limited to the two TC-STATUS-SELECTION expected lines and the PLAIN_LINE pattern. The tests use a createWorkItemFixtureRepository fixture removed in afterAll, set isTTY and columns on process.stdout for each run and restore the saved descriptors in finally, and read no .docs data, HOME, configuration, or network. yarn typecheck, yarn build, the full suite with the JSON reporter, and work-item validate pass; three `yarn test` runs at load average 21 to 41 each failed only on 5000 ms timeouts in unchanged files (FIND-003), and those files pass in isolation."
+        evidenceRefs:
+          - WI-0078-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0078-30000000_FIND-003"
+    findings:
+      - id: WI-0078-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser. The mutant that drops the isTTY check from terminalWidth (using columns whenever it is a positive integer) survives all 20 tests, because the not-a-terminal state the tests present always has columns undefined. The implementation does check isTTY, and the acceptance criteria are met. Not pursued: in Node a non-terminal standard output stream has no columns property, so the surviving mutant differs only in a state Node does not produce."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/work-item-list-filter.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0078-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser. Shortening counts UTF-16 code units, so a title with wide or combining characters can still wrap or end early, and a cut can split a surrogate pair. The implementer records this limitation; the work item's fixtures and acceptance criteria are ASCII. Not pursued: the repository's titles are ASCII English, and column-width handling was not requested."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-list-filter.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0078-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Lesser, predates this work item. Three reviewer `yarn test` runs at one-minute load average 21 to 41 each exited 1 on `Test timed out in 5000ms` in files this work item does not change: tests/cli.test.ts (two tests in run 1, two in run 2), tests/claude-entry-dispatch.test.ts and tests/data-command.test.ts (run 2), and tests/data-command.test.ts WI-0045-10000000_TC-JSON-LOSSLESS (run 3). The full suite with the JSON reporter passed (477 passed, 1 skipped, 0 failed), and the four affected files run alone passed 157 of 157. Not filed: WI-0106 (written) already tracks this load-timeout pattern for tests/cli.test.ts and tests/claude-entry-dispatch.test.ts, and WI-0104 for tests/git-hooks.test.ts; tests/data-command.test.ts is the same pattern and belongs in WI-0106's scope when it is planned."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/data-command.test.ts
+          - tests/cli.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0078-20000000#result/implementation
+        claim: "The diff master...f293584 (merge base 474ab61) contains the two production changes (5 lines in list.command.ts, 20 in work-item-list-filter.ts), the test file changes (2 WI-0042 edits, one new describe block with five tests), and the strategy and implementation records, and nothing else; the reviewer read the changed code and every new test in full."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0078-20000000#result/implementation
+        claim: "At f293584 the reviewer ran yarn typecheck (0), yarn build (0), npx vitest run with the JSON reporter (0; 478 tests, 477 passed, 1 skipped pre-existing, 0 failed; all five WI-0078 tests and the WI-0042 TC-STATUS-SELECTION and TC-JSON-CONTRACT tests passed), yarn test three times (exit 1 each, only 5000 ms timeouts in unchanged files, FIND-003), the four affected files alone (157 passed), work-item validate --work-item WI-0078 --json (valid, 0 invalid objects, 0 pending references), task validate for all three tasks (valid), and task linearize (valid). `sdlc work-item trace` and `sdlc work-item merge-check` are not registered in this build; the trace was joined by hand from the strategy, testImplementations, the committed markers, and the JSON results. Output: .claude/.scratch/WI-0078/reviewer-suite.json and reviewer-yarn-test*.txt (not committed)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0078-20000000#result/implementation
+        claim: "Mutation spot-check: four mutants of src/core/work-item-list-filter.ts, each substituted for the module through a vitest alias config in the reviewer's scratch directory (source tree untouched), run against tests/work-item-list-filter.test.ts. Reserving one column (cut at width - 1) was killed by TC-WIDTH-FITS and TC-WIDTH-SHORTENS; never shortening was killed by TC-WIDTH-FITS and TC-WIDTH-SHORTENS; a 74-character default length off a terminal was killed by TC-NOT-TERMINAL-FULL; dropping the isTTY check survived (FIND-001). The implementer's recorded fail-without-change run (5 failed with src unchanged) is consistent with the tests' design."
+        tier: unit
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: WI-0078-20000000#result/implementation
+        claim: "Smoke runs of the built CLI in the worktree: under `script` with `stty cols 60`, `work-item list` printed 118 lines with a maximum length of 60; piped, it printed 118 lines up to 126 characters with no `(.docs` suffix; `--json` listed 117 items, each with a title and path."
+        tier: cli-audit
+        source: host
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - The tests and the smoke run do not prove how a particular terminal renders a line of exactly its width; some terminals defer the wrap of a full-width line.
+      - "`yarn test` did not exit 0 in any of three reviewer runs because of load-induced timeouts in unchanged files (FIND-003); the passing full-suite evidence is the JSON-reporter run of the same `vitest run` command."
+      - The schema-validate gate over schemas/ was not run; this work item changes no schema.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - This review does not evaluate other commands' output or the WI-0060 help text change to the same command file, which has not landed.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0078-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T01:55:00Z
+      finishedAt: 2026-11-29T02:10:00Z
