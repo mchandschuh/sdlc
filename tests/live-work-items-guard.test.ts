@@ -152,7 +152,7 @@ describe('live work-item data guard', () => {
   // SDLC-TEST-CASE: WI-0056-10000000_TC-GUARD-REGISTRATION
   it('WI-0056-10000000_TC-GUARD-REGISTRATION registers the guard for every test file with a module-relative root', async () => {
     const config = await readFile(join(root, 'vitest.config.ts'), 'utf8');
-    expect(config).toContain("setupFiles: ['tests/support/live-work-items-guard.ts']");
+    expect(config).toMatch(/setupFiles:\s*\[[^\]]*'tests\/support\/live-work-items-guard\.ts'[^\]]*\]/u);
     for (const override of ['include', 'exclude', 'dir', 'root']) expect(config, override).not.toMatch(new RegExp(`\\b${override}\\s*:`, 'u'));
 
     const guard = await readFile(join(root, 'tests/support/live-work-items-guard.ts'), 'utf8');
