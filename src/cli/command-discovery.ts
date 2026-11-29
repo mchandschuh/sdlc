@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Argv, ArgumentsCamelCase } from 'yargs';
 import type { SdlcCommandArguments, SdlcCommandContext, SdlcCommandModule } from './command-types.js';
@@ -58,8 +59,52 @@ function validDescriptor(value: unknown): value is SdlcCommandModule {
   );
 }
 
+interface CommandSelection {
+  readonly moduleUrl: string;
+  readonly args: readonly string[];
+}
+
+const commandSelection = new AsyncLocalStorage<CommandSelection>();
+
+/**
+ * Run `operation` with the arguments of one CLI start, so that `discoverCommands` for `moduleUrl` imports only the
+ * command modules those arguments can select instead of every `*.command` module. Outside such a run, and for any
+ * other module URL, `discoverCommands` keeps importing every command module.
+ */
+export function withCommandSelection<T>(moduleUrl: string, args: readonly string[], operation: () => Promise<T>): Promise<T> {
+  return commandSelection.run({ moduleUrl, args: [...args] }, operation);
+}
+
+/**
+ * The command files of the top-level command named by `first`: `<first>.command.<ext>` and every file below
+ * `<first>/`. Every file when `first` is absent or an option (root help, version, or an option before the command),
+ * or when no file matches it (an unknown command, whose failure and help list the whole command set).
+ */
+function selectedCommandFiles(files: readonly string[], root: string, suffix: string, first: string | undefined): readonly string[] {
+  if (first === undefined || first.length === 0 || first.startsWith('-')) return files;
+  const selected = files.filter((file) => {
+    const segments = relative(root, file).split(sep);
+    return segments.length > 1 ? segments[0] === first : segments[0] === `${first}${suffix}`;
+  });
+  return selected.length > 0 ? selected : files;
+}
+
+function firstToken(command: SdlcCommandModule): string {
+  return command.command.trim().split(/\s+/u)[0]!;
+}
+
 export async function discoverCommands(moduleUrl: string, context: SdlcCommandContext): Promise<readonly SdlcCommandModule[]> {
   const files = await enumerateCommandFiles(moduleUrl);
+  const selection = commandSelection.getStore();
+  const first = selection?.moduleUrl === moduleUrl ? selection.args[0] : undefined;
+  const selected = selectedCommandFiles(files, commandRoot(moduleUrl), commandSuffix(moduleUrl), first);
+  if (selected === files) return loadCommands(files, context);
+  const commands = await loadCommands(selected, context);
+  // No selected module declares a command named `first` (a file or directory named unlike its commands): load every module.
+  return commands.some((command) => firstToken(command) === first) ? commands : loadCommands(files, context);
+}
+
+async function loadCommands(files: readonly string[], context: SdlcCommandContext): Promise<readonly SdlcCommandModule[]> {
   const commands: SdlcCommandModule[] = [];
   const seen = new Set<string>();
   for (const file of files) {
