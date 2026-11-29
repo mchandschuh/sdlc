@@ -150,7 +150,11 @@ you are resuming. Do all further work in the planning worktree.
    estimate used to limit overlap between concurrent work items: list individual files, and use a
    directory only for new files whose names are not yet known. Include every test that pins what the
    change touches: a work item that adds or removes a CLI command also owns
-   `tests/command-discovery.test.ts` and `tests/agent-definitions.test.ts`. In the commit's Decisions section, name the
+   `tests/command-discovery.test.ts` and `tests/agent-definitions.test.ts`. Find these tests by searching
+   the test directory for the function, list, command name or message the change touches; the files named
+   here are examples, not the full set. An existing test that asserts the behavior the plan changes is
+   part of the plan: put its file in ownedPaths and say how its assertion changes. In the commit's
+   Decisions section, name the
    other non-complete work items whose ownedPaths overlap these. Its objectives cite test cases as
    `<ID>-10000000#test-case/<id>`. Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.
    An entry added to or removed from a pinned list gets no marker: the work item owns that test file for
