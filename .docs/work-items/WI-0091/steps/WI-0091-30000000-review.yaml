@@ -4,7 +4,7 @@ taskUid: WI-0091-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0091-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review reading dispatch classification data with fewer git processes
 objective: Independently review the WI-0091 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,202 @@ task:
       ref: .docs/work-items/WI-0091/steps/WI-0091-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1, re-review after rebase. The integrator rebased the branch from old base 51c321c (old tip 3e88541) onto master 1e9144b; the reviewed tip is 4fc910f. Since 51c321c, master changed three files this branch also changes. .claude/scripts/sdlc-dispatch-preview.mjs changed in WI-0086 50f459f, which holds integrations during a re-review (REQ_001 to REQ_004), and in WI-0073 c23362d, which orders the start list by priority (REQ_003). tests/claude-entry-dispatch.test.ts gained the tests of both. .claude/scripts/sdlc-orchestrator-state.mjs changed in the tooling commit 6c1c637, which prints a string `config` value without JSON quotes and has no work item. The rebase changed only how the implementation commits apply. The WI-0073 request-priority read now goes through the per-call CommittedObjects reader. holdIntegrationsDuringReReview and the `config` command are master's code. The test file diff against 1e9144b still only adds lines. There is no competing demand. With master's scripts at 1e9144b, the rebased test file passes 34 of 34, so the characterization values still describe the unchanged scripts. On the branch, every WI-0086 and WI-0073 test passes. Mutating either merged path in a copy fails those tests. The trace gate and the criteria were run again on 4fc910f: typecheck, build and the full suite pass (598 tests, 597 passed, 0 failed, 1 pre-existing skip). `work-item validate`, `task validate` and `work-item trace` (28 rows, 0 gaps) pass. For all six existing member tests, the master and branch scripts were compared with a git shim, and each starts fewer classification git processes on the branch (741 to 78, 192 to 55, 351 to 54, 379 to 63, 273 to 57, 250 to 73). A read-only classification of the sdlc repository gives byte-identical reports twice, with 548 and 91 git processes. Decision stays accepted with no high finding. FIND-005 is a new lesser finding, not pursued. Round 1 review of branch tip cd2ae11 (WI-0091-fewer-dispatch-git-processes, four commits on merge base 51c321c). Classification and the state commands now read committed records, task lists and branch existence through a per-call CommittedObjects reader that batches `git cat-file --batch` and answers exactly as `git show`, `git ls-tree --name-only`, `git rev-parse --verify --quiet` and `git cat-file -e` did, falling back to the single command whenever the batch cannot answer. Other history queries run once per argument list within a call, the common directory is remembered only inside withCommonDirectoryMemo, and overlap, scope-request and scope-check take the primary branch from fallbackPrimaryBranch instead of a full classification. The reviewer reproduced the X-TRACE counts for two member tests exactly (734 to 77, 189 to 52). A read-only classification of the sdlc repository itself gave byte-identical reports from the merge-base and branch scripts with 453 and 47 git processes. The seven characterization tests pass against the merge-base scripts (21 of 21) and on the branch, and three mutations each make them fail. The gates pass: typecheck, build, a full `yarn test` (536 passed, 0 failed, 1 skipped, the pre-existing opt-in WI-0056 case), `work-item validate`, and `work-item trace` (28 rows, 0 gaps). No high finding. Four lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff. CommittedObjects.prefetch sends many `<rev>:<path>` and `<ref>^{commit}` names to one `git cat-file --batch` process. classify reads with three prefetch batches: records on the primary branch; dependencies, context and planning branches; task files and the newest strategy-review findings. The separate `rev-list --count` is replaced by the length of the `rev-list --reverse` list that classifyBranch reads anyway. A failure still counts as ahead, as `undefined !== '0'` did before. Repeated history queries are answered by `run` within one call. commonDirectory is memoized per root inside withCommonDirectoryMemo, which wraps classifyRepository and each state command. Reproduced: with a git shim on PATH (reviewer-git-shim.sh), `refuses the whole request when any path fails` started 734 classification git processes with the merge-base scripts and 77 with the branch scripts (117 and 8 `rev-parse --git-common-dir`). `keeps a request whose tip left the branch` started 189 and 52 (EVID-004). Both match the measurement report and WI-0062's 734 and 189. The report gives before and after counts beside WI-0062's for every member test and the file: 4236 to 789, 47 state-script processes, 44.7/123 to 4.8/10 git processes each, 873 to 109 `--git-common-dir`. It also shows that the 13 shared tests reproduce WI-0062's 2688/1335/1353/23. The absent member (removed by 42944f4) is reported as absent. The report lists nine suite runs with their process checks: runs 2, 7 and 9 are used and the six overlapped runs are excluded. It gives every member's median beside its baseline with the tests/data-path.test.ts ratio 1.318. The run-7 and run-9 file durations agree to 0.1 ms (11472.4414 and 11472.3597). The reviewer checked that this is a coincidence: their setup, collect and result durations differ, and all 32 files differ between the two runs. Re-review at 4fc910f: master's scripts at 1e9144b, which include the WI-0086 and WI-0073 additions, are the new before. With a git shim, every one of the six existing member tests starts fewer classification git processes on the branch: 741 to 78, 192 to 55, 351 to 54, 379 to 63, 273 to 57 and 250 to 73. `--git-common-dir` falls from 117/49/65/77/64/58 to 8/8/6/9/8/9 (EVID-009). A read-only classification of the sdlc repository started 548 git processes with master's scripts and 91 with the branch scripts (EVID-010). The measurement report's numbers predate the rebase and were not re-measured (limitations)."
+      evidenceRefs:
+      - WI-0091-20000000#result/implementation
+      - EVID-001
+      - EVID-004
+      - EVID-006
+      - EVID-009
+      - EVID-010
+      findingRefs:
+      - "#finding/WI-0091-30000000_FIND-005"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Equivalence by inspection. show() decodes the same blob bytes with the same UTF-8 decoder. `git show` streams a blob without textconv unless --textconv is given. treeNames reproduces `ls-tree --name-only` tree order and returns undefined for any name ls-tree may quote. Missing objects map to undefined, [] and false as before. Ambiguous names, other object types, gitlinks, unexpected headers and failed batches fall through to the original single command. planningOverlap and scopeRequestCheck keep their iteration order and conditions; the other work item's ownedPaths are computed once instead of once per own path, which gives the same result. fallbackPrimaryBranch returns exactly the old `refExists(master) ? 'master' : 'main'`, and the state commands still call loadConfig first. classifyRepository and its read helpers write nothing, so skipping it in the three commands changes no state. Nothing outlives an exported call: a CommittedObjects is created per call, and the memo is cleared in `finally`. Tests: the seven characterization tests pass against the merge-base scripts in a `git archive` copy (21 of 21, reviewer-before-scripts-run.txt) and on the branch (EVID-002, EVID-003). The pinned values in WI0091_EXPECTED match each case's expected outcome in the strategy. The re-reviews are `review` with reReview and src/shared.ts. Planning gives plan, strategy-review 1, plan-revise 2 and plan-integrate 1. The unreadable records give needs-user, blocked, implement and needs-user. The state-command statuses are 3, 3, 0, 0, 3, 0 and 1. WI-0010 is review 2, then needs-user 2. Mutations: fallbackPrimaryBranch always `main` fails TC-STATE-COMMITTED-READS. treeNames dropping its last entry fails six of the seven cases. Requiring more than one branch commit fails CONTEXT-BRANCHES, REREVIEW and FRESH-RESULTS. The implementer's mutation of a shared reader fails TC-FRESH-RESULTS (EVID-003). TC-STEWARD-BASELINE-INSPECTION, performed: `git diff master...HEAD` leaves the steward-baseline handler unchanged. It still records `[...classifyRepository(root).completed].sort()` and prints the same fields, and `completed` is filled by the unchanged `record.status === 'complete'` branch and asserted by TC-REPORT-CONTEXT-BRANCHES. One divergence exists only for hand-corrupted state (FIND-001). Re-review at 4fc910f: the rebased test file was run in a `git archive HEAD` copy with the three scripts restored from master 1e9144b, and it passes 34 of 34, the seven WI-0091 cases included. So the pinned values still equal what the unchanged scripts produce now that WI-0086 and WI-0073 are on master. On the branch, the same 34 pass. A read-only classification of the sdlc repository (57 items, 86 completed, 20 written) was byte-identical between master's and the branch scripts in two alternating runs. Two mutations of the merged code in a copy were checked. Removing the holdIntegrationsDuringReReview call fails 8 tests. Dropping the request-only priority read through CommittedObjects fails WI-0073 TC-DISPATCH-PRIORITY-START. So the merged content keeps WI-0086 and WI-0073 working and guarded (EVID-008)."
+      evidenceRefs:
+      - WI-0091-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      - EVID-005
+      - EVID-008
+      - EVID-010
+      findingRefs:
+      - "#finding/WI-0091-30000000_FIND-001"
+      - "#finding/WI-0091-30000000_FIND-002"
+      - "#finding/WI-0091-30000000_FIND-004"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "`git diff --name-only master...HEAD` lists the three scripts, tests/claude-entry-dispatch.test.ts, the measurement report, and the WI-0091 strategy and implementation records. The strategy status change from defined to awaiting-review follows the established implementer practice (WI-0080, WI-0084, WI-0087). No forbiddenFileWrites path changed. `git diff --unified=0` of the test file against the merge base has two hunks, both pure additions (+2 import lines, +1003 lines after the last existing test), and no removed line. The file contains no `.skip`, `.todo`, `.only`, skipIf or runIf. All six member tests that exist passed under their full names in the reviewer's run; the seventh was removed by 42944f4 before planning. Trace: `work-item trace --work-item WI-0091 --json` exit 0, valid, 28 rows, 0 gaps, 0 unresolved references. Each of the seven executable cases has one testImplementations entry and one marker (lines 521, 545, 582, 602, 617, 655, 686), each directly above an `it(` whose title equals the recorded selector, and no other WI-0091 marker exists. Every test the diff adds is marked. The inspection and operational cases have verification entries EXEC-003 to EXEC-006, and the reviewer reproduced EXEC-003, EXEC-004 and EXEC-006 and part of EXEC-005. No test case was added during implementation. Tests build mkdtemp repositories, keep orchestrator state in the fixture's .git, and pass the configuration explicitly to classifyRepository. They strip the steward data the scripts read from the sdlc repository, and they never run steward-baseline or take the steward lock. Exports: every export of the three scripts keeps its name and declared parameter count (preview 7, lib 32), and only fallbackPrimaryBranch and withCommonDirectoryMemo were added (reviewer-exports.txt). The importers in scripts/launch.mjs, sdlc-dispatch-watch.mjs, sdlc-status.mjs and tests/agent-definitions.test.ts therefore resolve unchanged. The gates (`STATE gates`): yarn typecheck 0, yarn build 0, yarn test 0. `work-item validate --work-item WI-0091 --json` exited 0 (EVID-002). Re-review at 4fc910f over merge base 1e9144b. `git diff --name-only master...HEAD` lists the three scripts, the test file and paths under .docs/work-items/WI-0091/ only. `git diff --unified=0` of the test file has two pure-addition hunks: +2 after line 6 and +1003 after the WI-0073 describe block. The file has no `.skip`, `.todo`, `.only`, skipIf or runIf. The seven markers are now at lines 836, 860, 897, 917, 932, 970 and 1001. Each sits directly above the `it` whose title equals its selector, and the file holds no other WI-0091 marker. `work-item trace` exit 0: 28 rows, 0 gaps, 0 unresolved. Exports compared with master's scripts: dispatch-preview has 7 and lib has 32, none changed or removed, and the only additions are fallbackPrimaryBranch and withCommonDirectoryMemo. Gates: yarn typecheck 0, yarn build 0, and yarn test 0 with 34 files, 598 tests, 597 passed, 0 failed and 1 skipped, the opt-in WI-0056 case. `work-item validate` exit 0 (valid, 0 unresolved, 0 pending). `task validate` exit 0 for all three tasks. All six existing member tests passed under their full names (EVID-008)."
+      evidenceRefs:
+      - WI-0091-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-007
+      - EVID-008
+      findingRefs:
+      - "#finding/WI-0091-30000000_FIND-003"
+    findings:
+    - id: WI-0091-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. overlap, scope-request and scope-check no longer raise errors that only a full classification raised. Reproduced on a temporary repository in which another work item has an open scope request without `paths`: with the merge-base scripts, `overlap --work-item WI-0001` exits 1 with `Cannot read properties of undefined (reading 'map')` from buildPrompt. With the branch scripts it prints the command's own `no merge base` result and exits 1 (reviewer-corrupt-state-overlap.txt). In the same state, scope-request and scope-check for an unrelated work item would now succeed instead of failing. Severity reasoning: the work item's scope names this technique (giving the state commands the primary branch without classifying the whole repository), and only putting the classification back would remove the difference. No supported writer produces such state: scope-request refuses an empty --path list and records check.paths, and launch.mjs validates the configuration before writing it. The dispatch preview still fails on that state, so the corruption is still surfaced. The implementer recorded this in the result's limitations."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs:
+      - EVID-005
+    - id: WI-0091-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. Given a subdirectory instead of the repository root, the batch would list the whole tree where `git ls-tree` limits its listing to the subdirectory prefix. Every caller (the preview's own entry point, sdlc-dispatch-watch.mjs, sdlc-status.mjs and the state script) passes the root from `git rev-parse --show-toplevel`. Even with the old code a subdirectory gave no useful report, because `.docs/work-items` is root-relative. The implementer recorded this limitation."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0091-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The test file gains a second `node:fs/promises` import line after the vitest import instead of extending the existing one. The work item requires that existing lines of the file stay unchanged (REQ_003_AC_001), so this style is the cost of that rule."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0091-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. No test reaches the single-command fallbacks of CommittedObjects: ambiguous names, names starting with `-` or spanning lines, tree entries with quoted names, non-blob or non-tree objects, gitlinks (newer git prints `<oid> submodule`, which stops parsing and so falls back), and a failed batch. Each fallback runs the exact command the old code ran, so the risk of leaving them untested is low. Fixtures for these cases (non-ASCII work-item directory names, ambiguous refs) are worth little for paths that no sdlc repository uses. Verified by inspection only."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0091-30000000_FIND-005
+      severity: informational
+      status: waived
+      message: "Priority lesser. Found in the re-review and not pursued. Two reads that master added since 51c321c are not batched, so they keep master's process count for their path; neither is a regression.
+        (1) WI-0073 reads the request-priority of each request-only item with `show(objects, fallbackPrimary, <base>/work-item-request.md)`. prefetchRecords does not name that file, so each request-only item starts its own single-name `git cat-file --batch`, as master starts one `git show`.
+        (2) WI-0086 holdIntegrationsDuringReReview runs `git diff --name-only` through the library `git`, not CommittedObjects.run. It already remembers each diff within the call.
+        In the read-only classification of the sdlc repository, master started 22 request `git show` and 7 `diff` processes. The branch started 26 cat-file batches in all, three of them the planned record batches, and the same 7 diffs: 548 processes in total on master, 91 on the branch (EVID-010).
+        Not pursued: adding the request file to the first prefetch batch would save about 20 processes, roughly 30 ms per live classification. This interim script is planned for retirement by WI-0119 (switch sdlc-claude-entry to `sdlc work-item dispatch`), and REQ_001 asks for fewer processes than before, which holds."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      evidenceRefs:
+      - EVID-010
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0091-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at cd2ae11 against merge base 51c321c. Script changes: sdlc-dispatch-preview.mjs +289/-68, sdlc-orchestrator-lib.mjs +24/-2, sdlc-orchestrator-state.mjs +17/-6. The test file gains 1005 lines and loses none. The reviewer also read the measurement report, every task record and the work item, and the unchanged helpers in sdlc-orchestrator-lib.mjs (loadConfig, readItemState, listClaims, lockOwner, entryOwner) that the classification calls."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-suite-run-1.json
+      claim: "Every `STATE gates` command at cd2ae11. yarn typecheck exit 0 (.claude/.scratch/WI-0091/reviewer-typecheck.txt) and yarn build exit 0 (reviewer-build.txt). yarn test with the JSON reporter exit 0: 32 files, 537 tests, 536 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA. The seven WI-0091 tests and the six existing member tests passed. `node ./bin/cli.js work-item validate --work-item WI-0091 --json` exit 0 (reviewer-validate.json)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0091/reviewer-mutations.txt
+      claim: "On `git archive HEAD` copies outside the worktree, the branch's test file with the three scripts restored from 51c321c passed 21 of 21 (reviewer-before-scripts-run.txt). Mutations of the branch scripts, with the WI-0091 tests only: M1 fallbackPrimaryBranch returns `main` (1 failed); M2 treeNames drops the last entry (6 failed); M3 a branch counts as ahead only with more than one commit (3 failed)."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-trace-spotcheck.txt
+      claim: "With a git shim on PATH that logs every git process (reviewer-git-shim.sh), running a single member test with -t in the merge-base copy and in the branch copy, and excluding the fixture's commands (`user.name=dispatch tests`): `refuses the whole request when any path fails` 734 to 77 classification git processes (`--git-common-dir` 117 to 8, fixture 22 in both); `keeps a request whose tip left the branch` 189 to 52 (49 to 8, fixture 26). All four runs exited 0."
+      tier: integration
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-corrupt-state-overlap.txt
+      claim: "In a temporary repository whose WI-0002 item state holds an open scope request without paths, `sdlc-orchestrator-state.mjs overlap --work-item WI-0001` exits 1 with buildPrompt's TypeError under the merge-base scripts. Under the branch scripts it exits 1 with the command's own `no merge base` JSON. The branch's `sdlc-dispatch-preview.mjs` still exits 1 on that repository."
+      tier: cli-audit
+      source: host
+    - id: EVID-006
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-live-compare.txt
+      claim: "Read-only classifyRepository of /home/michael/src/github/sdlc (53 items, 82 completed) with DEFAULT_CONFIG and the steward data removed (reviewer-classify-live.mjs). The merge-base scripts started 453 git processes and the branch scripts 47, and the reports were byte-identical."
+      tier: integration
+      source: host
+    - id: EVID-007
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-trace.json
+      claim: "`node ./bin/cli.js work-item trace --work-item WI-0091 --json` exit 0: valid, 28 rows, 0 gaps, 0 unresolved references. Markers are at tests/claude-entry-dispatch.test.ts lines 521, 545, 582, 602, 617, 655 and 686, and the operational and inspection cases have executions EXEC-003 to EXEC-006. `work-item merge-check` is not registered in this build (`Unknown arguments`, reviewer-merge-check.json)."
+      tier: cli-audit
+      source: host
+    - id: EVID-008
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-rereview-suite.json
+      claim: "Re-review at 4fc910f over merge base 1e9144b.
+        History: the branch reflog shows the integrator's rebase of old tip 3e88541. `git range-diff 51c321c..3e88541 master..4fc910f` (reviewer-rereview-range-diff.txt) shows the third and fourth implementation commits and the round 1 review commit unchanged. The first two implementation commits differ only in the hunk contexts next to WI-0086's and WI-0073's additions and in the WI-0073 request-priority lines, which now read through `objects`.
+        Gates: yarn typecheck exit 0 (reviewer-rereview-typecheck.txt) and yarn build exit 0 (reviewer-rereview-build.txt). yarn test with the JSON reporter exit 0: 34 files, 598 tests, 597 passed, 0 failed, 1 skipped (the opt-in WI-0056 TC-SUITE-WITHOUT-LIVE-DATA). All 34 tests of tests/claude-entry-dispatch.test.ts passed: the seven WI-0091 cases, the six existing member tests, the ten WI-0086 cases and the three WI-0073 cases.
+        Unchanged scripts as before: in a `git archive HEAD` copy with the three scripts taken from master 1e9144b, the test file passes 34 of 34 (reviewer-rereview-master-scripts-run.txt).
+        Mutations in a branch copy, run on the test file: without the holdIntegrationsDuringReReview call, 8 tests fail (reviewer-rereview-mutation-hold.txt); without the request-only priority read, WI-0073 TC-DISPATCH-PRIORITY-START fails (reviewer-rereview-mutation-priority.txt).
+        Records and exports: `work-item validate` exit 0 and `task validate` exit 0 for all three tasks (reviewer-rereview-validate.json, reviewer-rereview-task-validate-*.json). `work-item trace` exit 0 with 28 rows, 0 gaps, 0 unresolved (reviewer-rereview-trace.json). `work-item merge-check` is still not registered (exit 2, reviewer-rereview-merge-check.json). The exports compared with master's scripts are unchanged apart from the two additions (reviewer-rereview-exports.txt)."
+      tier: integration
+      source: host
+    - id: EVID-009
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-rereview-trace-spotcheck.txt
+      claim: "The git shim from round 1 logged every git process (reviewer-rereview-shim/git, driven by reviewer-rereview-spotcheck.sh). Each existing member test was run alone with -t, once in a copy with master's 1e9144b scripts and once in a copy of 4fc910f; the fixture's own commands (`user.name=dispatch tests`) were excluded. Classification git processes, master to branch:
+        refuses the whole request: 741 to 78
+        keeps a request whose tip left the branch: 192 to 55
+        records every requested path: 351 to 54
+        returns an approved request: 379 to 63
+        returns an approved rework item: 273 to 57
+        sends a rebased, completed work item back to review: 250 to 73
+        `--git-common-dir` fell from 117/49/65/77/64/58 to 8/8/6/9/8/9. All twelve runs exited 0."
+      tier: integration
+      source: host
+    - id: EVID-010
+      kind: command
+      ref: .claude/.scratch/WI-0091/reviewer-rereview-live-compare.txt
+      claim: "With the git shim, a read-only classifyRepository of /home/michael/src/github/sdlc (reviewer-classify-live.mjs, DEFAULT_CONFIG, steward data removed) was run in the order master, branch, master, branch, with the scripts of the two copies. Master's scripts started 548 git processes each time, 22 of them `git show` of a work-item-request.md and 7 `diff`. The branch scripts started 91 each time: 26 `cat-file --batch` and the same 7 `diff`. Both report pairs were byte-identical (57 items, 86 completed)."
+      tier: integration
+      source: host
+    limitations:
+    - "This build does not register `work-item merge-check`, so no merge-check result exists."
+    - "Re-review: the measurement report's counts and suite medians were made before the rebase onto 1e9144b and were not re-measured. The re-review instead compared master's and the branch scripts at the rebased tip with a git shim for all six existing member tests and for a live classification (EVID-009, EVID-010). Suite timings were not re-measured because other agents' vitest processes were running on the host (load average 10 to 35)."
+    - "The suite timings were not re-measured: other vitest processes were running on the host during this review. The X-TRACE counts were reproduced for two of the six member tests, and the rest of the report was checked against the implementer's raw run files (run 7 against run 9)."
+    - "The review covers cd2ae11 on merge base 51c321c. Since then master has changed .claude/scripts/sdlc-dispatch-preview.mjs and .claude/scripts/sdlc-orchestrator-state.mjs (50f459f WI-0086, 6c1c637). Those changes were not reviewed together with this branch; after the integrator rebases, a re-review of the shared files is expected. Done: the re-review covers rebased tip 4fc910f on 1e9144b, including c23362d (WI-0073), which also changed both shared files. For the unchanged parts of CommittedObjects and the state script, it relies on the range-diff and the round 1 reading; it did not reread them line by line."
+    - "The fallbacks of CommittedObjects to single git commands were verified by inspection only (FIND-004)."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not approve deployment or publication, and does not claim the same speed-up on another machine; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0091-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T03:40:00Z
+      finishedAt: 2026-11-29T16:40:00Z

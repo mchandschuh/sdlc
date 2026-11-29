@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 
 const execFileAsync = promisify(execFile);
 const scripts = resolve(import.meta.dirname, '..', '.claude', 'scripts');
@@ -707,3 +709,1006 @@ describe('sdlc-claude-entry start order by priority (WI-0073)', () => {
     expect(result.startOf('WI-0002')).toMatchObject({ workItemId: 'WI-0002', stage: 'implement', agent: 'sdlc-implementer' });
   }, PRIORITY_TIMEOUT);
 });
+
+// WI-0091 characterization: the complete classification report and the complete state-command results,
+// compared with the values the scripts produced before WI-0091 changed how they read Git
+// (WI0091_EXPECTED below). The fixture's temporary root, commit ids and timestamps are replaced by
+// placeholders, so the fixture's own values are compared, not values that differ from run to run.
+
+interface StateResult {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Like `state`, but keeps standard output as text and standard error. */
+async function stateResult(repository: string, args: readonly string[]): Promise<StateResult> {
+  try {
+    const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', repository], { encoding: 'utf8', env: gitEnvironment });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string; stderr?: string };
+    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+}
+
+type Report = Record<string, unknown> & {
+  readonly locks: Record<string, unknown>;
+  readonly attention: ReadonlyArray<Record<string, unknown>>;
+  readonly items: ReadonlyArray<Record<string, unknown>>;
+  readonly start: ReadonlyArray<Record<string, unknown>>;
+};
+
+interface WI0091Preview {
+  classifyRepository(root: string, options: { readonly config: unknown; readonly primary?: string }): Report;
+}
+
+async function wi0091Config(change: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  const { DEFAULT_CONFIG } = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as { DEFAULT_CONFIG: Record<string, unknown> };
+  return { ...structuredClone(DEFAULT_CONFIG), ...change };
+}
+
+async function wi0091Classify(root: string, config: unknown): Promise<Report> {
+  const { classifyRepository } = await preview() as unknown as WI0091Preview;
+  return classifyRepository(root, { config });
+}
+
+const TIMESTAMP = /[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z/gu;
+
+/**
+ * Replaces the temporary root, every branch commit id (by its subject) and every timestamp (numbered in
+ * order of first appearance, so equal timestamps stay equal) with a placeholder.
+ */
+async function fixtureValues(root: string, value: unknown): Promise<unknown> {
+  let text = JSON.stringify(value);
+  const real = await realpath(root);
+  for (const path of [real, root].sort((left, right) => right.length - left.length)) text = text.split(path).join('<root>');
+  for (const line of (await git(root, ['log', '--branches', '--format=%H %s'])).split('\n').filter(Boolean)) {
+    text = text.split(line.slice(0, 40)).join(`<commit ${line.slice(41)}>`);
+  }
+  const timestamps: string[] = [];
+  const numbered = (time: string): string => {
+    if (!timestamps.includes(time)) timestamps.push(time);
+    return `<timestamp ${timestamps.indexOf(time) + 1}>`;
+  };
+  return JSON.parse(text.replace(TIMESTAMP, numbered)) as unknown;
+}
+
+/** The report without what the scripts read from the sdlc repository itself (the steward state and lock). */
+function withoutSteward(report: Report): Record<string, unknown> {
+  const { steward: _steward, locks, attention, start, ...rest } = report;
+  const { steward: _lock, ...ownLocks } = locks;
+  return {
+    ...rest,
+    locks: ownLocks,
+    attention: attention.filter((entry) => !String(entry.kind).startsWith('steward') && entry.lock !== 'steward'),
+    start: start.filter((entry) => entry.stage !== 'steward'),
+  };
+}
+
+/** The items and start entries of `ids`. */
+function entriesOf(report: Report, ids: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(ids.map((id) => [id, {
+    item: report.items.find((entry) => entry.workItemId === id) ?? null,
+    start: report.start.find((entry) => entry.workItemId === id) ?? null,
+  }]));
+}
+
+/** A state command's exit status, printed JSON and standard error, with the fixture's values replaced. */
+async function stateValues(root: string, result: StateResult): Promise<unknown> {
+  const output = result.stdout.trim() ? JSON.parse(result.stdout) as Record<string, unknown> : null;
+  if (output && typeof output.locks === 'object' && output.locks !== null) delete (output.locks as Record<string, unknown>).steward;
+  return fixtureValues(root, { status: result.status, output, stderr: result.stderr });
+}
+
+function expectSame(label: string, actual: unknown): void {
+  expect(actual, label).toEqual(WI0091_EXPECTED[label]);
+}
+
+async function itemStateFile(root: string, id: string): Promise<string | null> {
+  try {
+    return await readFile(join(root, '.git', 'sdlc-orchestrator', 'items', `${id}.json`), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Commits `files` on `branch` (created from `from` when given), then returns to master. */
+async function commitOn(root: string, branch: string, files: Record<string, string>, message: string, from?: string): Promise<void> {
+  await git(root, from === undefined ? ['switch', '--quiet', branch] : ['switch', '--quiet', '-c', branch, from]);
+  for (const [path, content] of Object.entries(files)) await write(root, path, content);
+  await commitAll(root, message);
+  await git(root, ['switch', '--quiet', 'master']);
+}
+
+const WI0091_TIMEOUT = 60_000;
+
+describe('WI-0091 unchanged dispatch results', () => {
+  // SDLC-TEST-CASE: WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES
+  it('WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES reports work items on the primary and context branches as before', async () => {
+    const root = await fixture();
+    expect((await state(root, ['claim', '--work-item', 'WI-0002', '--stage', 'implement', '--agent', 'sdlc-implementer'])).status).toBe(0);
+    expect((await state(root, ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0007'])).status).toBe(0);
+    expect((await state(root, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer', '--work-item', 'WI-0002'])).status).toBe(0);
+    expectSame('context-branches/base', await fixtureValues(root, withoutSteward(await wi0091Classify(root, await wi0091Config()))));
+
+    // WI-0010: implementation, review (changes requested), implementation, review (changes requested).
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    const steps = `${ITEMS}/WI-0010/steps`;
+    await write(root, `${ITEMS}/WI-0010/work-item.json`, workItem('WI-0010', 'planned'));
+    await write(root, `${steps}/WI-0010-20000000-implementation.yaml`, task('implementation', 'planned'));
+    await write(root, `${steps}/WI-0010-30000000-review.yaml`, task('review', 'planned'));
+    await commitAll(root, 'WI-0010 planned');
+    await commitOn(root, 'WI-0010-branch', { [`${steps}/WI-0010-20000000-implementation.yaml`]: task('implementation', 'implemented') }, 'WI-0010 implemented', 'master');
+    await commitOn(root, 'WI-0010-branch', { [`${steps}/WI-0010-30000000-review.yaml`]: task('review', 'reviewed', { decision: 'changes_requested' }) }, 'WI-0010 review round 1');
+    await commitOn(root, 'WI-0010-branch', { [`${steps}/WI-0010-20000000-implementation.yaml`]: task('implementation', 'implemented', null, 'round 2') }, 'WI-0010 implemented again');
+    const config = await wi0091Config({ reviewRounds: 2 });
+    expectSame('context-branches/round-2-review', await fixtureValues(root, entriesOf(await wi0091Classify(root, config), ['WI-0010'])));
+    await commitOn(root, 'WI-0010-branch', { [`${steps}/WI-0010-30000000-review.yaml`]: task('review', 'reviewed', { decision: 'Changes Requested' }) }, 'WI-0010 review round 2');
+    expectSame('context-branches/round-2-needs-user', await fixtureValues(root, entriesOf(await wi0091Classify(root, config), ['WI-0010'])));
+  }, WI0091_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0091-10000000_TC-REPORT-REREVIEW
+  it('WI-0091-10000000_TC-REPORT-REREVIEW classifies re-reviews from a request and from a merge of the primary branch as before', async () => {
+    const root = await fixture();
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    const tip = await git(root, ['rev-parse', 'WI-0007-branch']);
+    expect((await state(root, ['rereview', '--work-item', 'WI-0007', '--tip', tip, '--by', 'sdlc-integrator', '--file', 'src/shared.ts', '--file', 'README.md'])).status).toBe(0);
+
+    // WI-0011: reviewed and complete on its branch, then a merge of a primary-branch commit that changed
+    // another part of a file the branch also changed.
+    const steps = `${ITEMS}/WI-0011/steps`;
+    const lines = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`);
+    await write(root, 'src/shared.ts', `${lines.join('\n')}\n`);
+    await write(root, 'src/master-only.ts', 'master\n');
+    await write(root, `${ITEMS}/WI-0011/work-item.json`, workItem('WI-0011', 'planned'));
+    await write(root, `${steps}/WI-0011-20000000-implementation.yaml`, task('implementation', 'planned'));
+    await write(root, `${steps}/WI-0011-30000000-review.yaml`, task('review', 'planned'));
+    await commitAll(root, 'WI-0011 planned');
+    await commitOn(root, 'WI-0011-branch', {
+      'src/shared.ts': `${['branch', ...lines.slice(1)].join('\n')}\n`,
+      'src/branch-only.ts': 'branch\n',
+      [`${steps}/WI-0011-20000000-implementation.yaml`]: task('implementation', 'implemented'),
+    }, 'WI-0011 implemented', 'master');
+    await commitOn(root, 'WI-0011-branch', {
+      [`${steps}/WI-0011-30000000-review.yaml`]: task('review', 'complete', { decision: 'accepted' }),
+      [`${ITEMS}/WI-0011/work-item.json`]: workItem('WI-0011', 'complete'),
+    }, 'WI-0011 reviewed');
+    await write(root, 'src/shared.ts', `${[...lines.slice(0, -1), 'master'].join('\n')}\n`);
+    await write(root, 'src/master-only.ts', 'master changed\n');
+    await commitAll(root, 'master changes shared.ts');
+    await git(root, ['switch', '--quiet', 'WI-0011-branch']);
+    await git(root, ['merge', '--quiet', '--no-edit', '--no-verify', 'master']);
+    await git(root, ['switch', '--quiet', 'master']);
+
+    const report = await wi0091Classify(root, await wi0091Config({ caps: { ...(await wi0091Config()).caps as Record<string, number>, reviewer: 5 } }));
+    expectSame('rereview', await fixtureValues(root, entriesOf(report, ['WI-0007', 'WI-0011'])));
+  }, WI0091_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0091-10000000_TC-REPORT-PLANNING
+  it('WI-0091-10000000_TC-REPORT-PLANNING classifies work items on planning branches as before', async () => {
+    const root = await fixture();
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    for (const id of ['WI-0012', 'WI-0013', 'WI-0014']) await write(root, `${ITEMS}/${id}/work-item-request.md`, `# ${id} request\n`);
+    await commitAll(root, 'written WI-0012 to WI-0014');
+    const plan = async (id: string): Promise<string> => {
+      await commitOn(root, `${id}-planning`, { [`${ITEMS}/${id}/work-item.json`]: workItem(id, 'planned') }, `${id}: docs(planning): plan`, 'master');
+      return git(root, ['rev-parse', `${id}-planning`]);
+    };
+    await plan('WI-0012');
+    for (const [id, verdict] of [['WI-0013', 'revise'], ['WI-0014', 'accept']] as const) {
+      const commit = await plan(id);
+      const findings = { workItemId: id, round: 1, commit, verdict, findings: [] };
+      await commitOn(root, `${id}-planning`, { [`${ITEMS}/${id}/strategy-review/round-1.json`]: `${JSON.stringify(findings)}\n` }, `${id}: strategy review round 1 (${verdict})`);
+    }
+    const report = await wi0091Classify(root, await wi0091Config());
+    expectSame('planning', await fixtureValues(root, entriesOf(report, ['WI-0001', 'WI-0012', 'WI-0013', 'WI-0014'])));
+  }, WI0091_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0091-10000000_TC-REPORT-UNREADABLE
+  it('WI-0091-10000000_TC-REPORT-UNREADABLE classifies records that cannot be read or are not valid JSON as before', async () => {
+    const root = await fixture();
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    await write(root, `${ITEMS}/WI-0015/work-item.json`, '{ "workItemId": "WI-0015", ');
+    await write(root, `${ITEMS}/WI-0016/work-item.json`, workItem('WI-0016', 'planned', { dependsOn: ['WI-0099'] }));
+    await write(root, `${ITEMS}/WI-0017/work-item.json`, workItem('WI-0017', 'planned'));
+    await write(root, `${ITEMS}/WI-0018/work-item.json`, workItem('WI-0018', 'active'));
+    await commitAll(root, 'unreadable records');
+    const scopeRequest = { status: 'requested', task: 'WI-0018-20000000', branch: 'WI-0018-branch', paths: ['src/x.ts'], overlaps: [], reason: 'r', by: 'sdlc-implementer', at: '2026-01-01T00:00:00.000Z' };
+    await write(root, '.git/sdlc-orchestrator/items/WI-0018.json', `${JSON.stringify({ scopeRequest }, null, 2)}\n`);
+    const report = await wi0091Classify(root, await wi0091Config());
+    expectSame('unreadable', await fixtureValues(root, entriesOf(report, ['WI-0015', 'WI-0016', 'WI-0017', 'WI-0018'])));
+  }, WI0091_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0091-10000000_TC-STATE-COMMITTED-READS
+  it('WI-0091-10000000_TC-STATE-COMMITTED-READS gives the same scope-request, scope-check and overlap results, refusals and errors', async () => {
+    const root = await scopeFixture();
+    // WI-0005 (planned) owns docs/guide.md on its context branch only.
+    await commitOn(root, 'WI-0005-branch', { [`${ITEMS}/WI-0005/steps/WI-0005-20000000-implementation.yaml`]: ownedTask('WI-0005', 'implemented', ['docs/guide.md']) }, 'WI-0005 owns docs/guide.md');
+    // WI-0001-planning is cut before WI-0019's plan reaches master; WI-0020-planning after it.
+    await commitOn(root, 'WI-0001-planning', {
+      [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'planned'),
+      [`${ITEMS}/WI-0001/steps/WI-0001-20000000-implementation.yaml`]: ownedTask('WI-0001', 'planned', ['src/a.ts', 'docs/plan.md']),
+    }, 'WI-0001: docs(planning): plan', 'master');
+    await write(root, `${ITEMS}/WI-0019/work-item.json`, workItem('WI-0019', 'planned'));
+    await write(root, `${ITEMS}/WI-0019/steps/WI-0019-20000000-implementation.yaml`, ownedTask('WI-0019', 'planned', ['src/a.ts']));
+    await commitAll(root, 'WI-0019 planned');
+    await commitOn(root, 'WI-0020-planning', {
+      [`${ITEMS}/WI-0020/work-item.json`]: workItem('WI-0020', 'planned'),
+      [`${ITEMS}/WI-0020/steps/WI-0020-20000000-implementation.yaml`]: ownedTask('WI-0020', 'planned', ['src/a.ts']),
+    }, 'WI-0020: docs(planning): plan', 'master');
+
+    const results: Record<string, unknown> = {};
+    const refused = await stateResult(root, [...REQUEST, '--path', 'tests/fine.test.ts', '--path', 'secret/key.txt', '--path', 'src/a.ts', '--path', '../outside.ts']);
+    results.refused = await stateValues(root, refused);
+    results.refusedState = await itemStateFile(root, 'WI-0009');
+    const noRecord = await stateResult(root, ['scope-request', '--work-item', 'WI-0001', '--task', 'WI-0001-20000000', '--by', 'sdlc-implementer', '--reason', 'r', '--path', 'src/b.ts']);
+    results.noRecord = await stateValues(root, noRecord);
+    results.noRecordState = await itemStateFile(root, 'WI-0001');
+    const accepted = await stateResult(root, [...REQUEST, '--path', 'tests/pinned.test.ts', '--path', 'docs/guide.md', '--path', 'docs/new.md']);
+    results.accepted = await stateValues(root, accepted);
+    const recorded = await itemStateFile(root, 'WI-0009');
+    results.acceptedState = recorded === null ? null : await fixtureValues(root, JSON.parse(recorded));
+    results.check = await stateValues(root, await stateResult(root, ['scope-check', '--work-item', 'WI-0009']));
+    results.classified = await fixtureValues(root, entriesOf(await wi0091Classify(root, await wi0091Config()), ['WI-0009']));
+    results.overlap = await stateValues(root, await stateResult(root, ['overlap', '--work-item', 'WI-0001']));
+    results.noOverlap = await stateValues(root, await stateResult(root, ['overlap', '--work-item', 'WI-0020']));
+    results.noPlanningBranch = await stateValues(root, await stateResult(root, ['overlap', '--work-item', 'WI-0002']));
+    expect([refused.status, noRecord.status, accepted.status]).toEqual([3, 3, 0]);
+    expectSame('committed-reads', results);
+  }, WI0091_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0091-10000000_TC-STATE-RECORDS
+  it('WI-0091-10000000_TC-STATE-RECORDS gives the same claim, lock, status, release and unlock results and state', async () => {
+    const root = await fixture();
+    const common = join(root, '.git');
+    const claimFile = join(common, 'sdlc-orchestrator', 'claims', 'WI-0002.json');
+    const lockFile = join(common, 'sdlc-integrator.lock', 'owner.json');
+    const claim = ['claim', '--work-item', 'WI-0002', '--stage', 'implement', '--agent', 'sdlc-implementer', '--round', '1'];
+    const lock = ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0007'];
+    const results: Record<string, unknown> = {};
+    results.claim = await stateValues(root, await stateResult(root, claim));
+    results.claimFile = await exists(claimFile);
+    results.claimAgain = await stateValues(root, await stateResult(root, [...claim.slice(0, -4), '--agent', 'other']));
+    results.lock = await stateValues(root, await stateResult(root, lock));
+    results.lockFile = await exists(lockFile);
+    results.lockAgain = await stateValues(root, await stateResult(root, ['lock', '--name', 'integrator', '--owner', 'other']));
+    results.status = await stateValues(root, await stateResult(root, ['status']));
+    results.release = await stateValues(root, await stateResult(root, ['release', '--work-item', 'WI-0002']));
+    results.claimFileAfterRelease = await exists(claimFile);
+    results.unlock = await stateValues(root, await stateResult(root, ['unlock', '--name', 'integrator']));
+    results.lockFileAfterUnlock = await exists(join(common, 'sdlc-integrator.lock'));
+    expectSame('state-records', results);
+
+    const outside = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-outside-'));
+    temporaryDirectories.push(outside);
+    const status = await stateResult(outside, ['status']);
+    expect(status.status).toBe(1);
+    expect(status.stdout).toBe('');
+    expectSame('state-records/outside-git', status.stderr.split(outside).join('<outside>'));
+    expect(await readdir(outside)).toEqual([]);
+  }, WI0091_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0091-10000000_TC-FRESH-RESULTS
+  it('WI-0091-10000000_TC-FRESH-RESULTS reflects every change made between classifications in one process', async () => {
+    const root = await fixture();
+    await git(root, ['stash', '--include-untracked', '--quiet']);
+    await commitOn(root, 'WI-0001-planning', { [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'planned') }, 'WI-0001: docs(planning): plan', 'master');
+    const config = await wi0091Config();
+    const stages = async (): Promise<Record<string, unknown>> => {
+      const report = await wi0091Classify(root, config);
+      return Object.fromEntries(report.items.map((item) => [item.workItemId, `${String(item.stage)}${item.round === undefined ? '' : ` ${String(item.round)}`}`]));
+    };
+    const first = await stages();
+    expect(first).toMatchObject({ 'WI-0001': 'strategy-review 1', 'WI-0003': 'blocked', 'WI-0005': 'review 1' });
+
+    // Primary branch: the dependency completes and unblocks its dependent.
+    await write(root, `${ITEMS}/WI-0002/work-item.json`, workItem('WI-0002', 'complete'));
+    await commitAll(root, 'WI-0002 complete');
+    const afterPrimary = await stages();
+    expect(afterPrimary).toEqual({ ...first, 'WI-0002': undefined, 'WI-0003': 'implement' });
+
+    // Context branch: a review commit moves the item out of review.
+    await commitOn(root, 'WI-0005-branch', { [`${ITEMS}/WI-0005/steps/WI-0005-30000000-review.yaml`]: task('review', 'reviewed', { decision: 'changes_requested' }) }, 'WI-0005 review round 1');
+    const afterContext = await stages();
+    expect(afterContext).toEqual({ ...afterPrimary, 'WI-0005': 'rework 2' });
+
+    // Planning branch: a strategy round that returns revise.
+    const commit = await git(root, ['rev-parse', 'WI-0001-planning']);
+    const findings = { workItemId: 'WI-0001', round: 1, commit, verdict: 'revise', findings: [] };
+    await commitOn(root, 'WI-0001-planning', { [`${ITEMS}/WI-0001/strategy-review/round-1.json`]: `${JSON.stringify(findings)}\n` }, 'WI-0001: strategy review round 1 (revise)');
+    const afterPlanning = await stages();
+    expect(afterPlanning).toEqual({ ...afterContext, 'WI-0001': 'plan-revise 2' });
+
+    // Orchestrator state: a needs-user flag.
+    expect((await state(root, ['flag', '--work-item', 'WI-0003', '--by', 'sdlc-implementer', '--reason', 'question'])).status).toBe(0);
+    const afterFlag = await stages();
+    expect(afterFlag).toEqual({ ...afterPlanning, 'WI-0003': 'needs-user' });
+
+    // The last report equals the first report of a new process.
+    const last = await wi0091Classify(root, config);
+    const program = `const { classifyRepository } = await import(${JSON.stringify(pathToFileURL(join(scripts, 'sdlc-dispatch-preview.mjs')).href)});
+const [root, config] = process.argv.slice(1);
+process.stdout.write(JSON.stringify(classifyRepository(root, { config: JSON.parse(config) })));`;
+    const { stdout } = await execFileAsync('node', ['--input-type=module', '-e', program, root, JSON.stringify(config)], { encoding: 'utf8', env: gitEnvironment });
+    const fresh = JSON.parse(stdout) as Report;
+    expect(JSON.parse(JSON.stringify({ items: last.items, start: last.start }))).toEqual({ items: fresh.items, start: fresh.start });
+  }, WI0091_TIMEOUT);
+});
+
+const WI0091_EXPECTED: Record<string, unknown> = {
+  "context-branches/base": {
+    "schema": "sdlc-claude-entry/dispatch-preview/v2",
+    "repository": "<root>",
+    "primaryBranch": "master",
+    "entry": null,
+    "caps": {
+      "planner": 2,
+      "strategyReviewer": 1,
+      "implementer": 2,
+      "reviewer": 1,
+      "scopeRequestReviewer": 1,
+      "integrator": 1
+    },
+    "claims": [
+      {
+        "workItemId": "WI-0002",
+        "stage": "implement",
+        "agent": "sdlc-implementer",
+        "entryPid": null,
+        "at": "<timestamp 1>",
+        "stale": false
+      }
+    ],
+    "counts": {
+      "plan": 1,
+      "implement": 1,
+      "blocked": 1,
+      "review": 1,
+      "rework": 1,
+      "integrate": 1,
+      "other": 1
+    },
+    "items": [
+      {
+        "workItemId": "WI-0001",
+        "stage": "plan",
+        "reason": "work item is written (request only)"
+      },
+      {
+        "workItemId": "WI-0002",
+        "title": "WI-0002 title",
+        "stage": "implement",
+        "reason": "planned; no dependencies",
+        "claimedBy": "sdlc-implementer"
+      },
+      {
+        "workItemId": "WI-0003",
+        "title": "WI-0003 title",
+        "stage": "blocked",
+        "reason": "dependencies not complete: WI-0002",
+        "dependsOn": [
+          "WI-0002"
+        ]
+      },
+      {
+        "workItemId": "WI-0005",
+        "title": "WI-0005 title",
+        "branch": "WI-0005-branch",
+        "stage": "review",
+        "round": 1,
+        "reason": "implementation is implemented and not yet reviewed"
+      },
+      {
+        "workItemId": "WI-0006",
+        "title": "WI-0006 title",
+        "branch": "WI-0006-branch",
+        "stage": "rework",
+        "round": 2,
+        "record": ".docs/work-items/WI-0006/steps/WI-0006-30000000-review.yaml",
+        "reason": "review round 1 requested changes"
+      },
+      {
+        "workItemId": "WI-0007",
+        "title": "WI-0007 title",
+        "branch": "WI-0007-branch",
+        "stage": "integrate",
+        "reason": "work item is complete on its context branch"
+      },
+      {
+        "workItemId": "WI-0008",
+        "title": "WI-0008 title",
+        "stage": "other",
+        "reason": "status implemented is outside the dispatch lifecycle"
+      }
+    ],
+    "completed": [
+      "WI-0004"
+    ],
+    "locks": {
+      "integrator": {
+        "owner": "sdlc-integrator",
+        "workItemId": "WI-0007",
+        "repository": "<root>",
+        "entryPid": null,
+        "at": "<timestamp 2>"
+      },
+      "mainCheckout": {
+        "owner": "sdlc-implementer",
+        "workItemId": "WI-0002",
+        "repository": "<root>",
+        "entryPid": null,
+        "at": "<timestamp 3>"
+      }
+    },
+    "attention": [],
+    "start": [
+      {
+        "workItemId": "WI-0005",
+        "stage": "review",
+        "agent": "sdlc-reviewer",
+        "round": 1,
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0005\nStage: review\nRound: 1"
+      },
+      {
+        "workItemId": "WI-0006",
+        "stage": "rework",
+        "agent": "sdlc-implementer",
+        "round": 2,
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0006\nStage: rework\nRound: 2\nRecord: .docs/work-items/WI-0006/steps/WI-0006-30000000-review.yaml"
+      },
+      {
+        "workItemId": "WI-0001",
+        "stage": "plan",
+        "agent": "sdlc-planner",
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning"
+      }
+    ]
+  },
+  "context-branches/round-2-review": {
+    "WI-0010": {
+      "item": {
+        "workItemId": "WI-0010",
+        "title": "WI-0010 title",
+        "branch": "WI-0010-branch",
+        "stage": "review",
+        "round": 2,
+        "reason": "implementation is implemented and not yet reviewed"
+      },
+      "start": null
+    }
+  },
+  "context-branches/round-2-needs-user": {
+    "WI-0010": {
+      "item": {
+        "workItemId": "WI-0010",
+        "title": "WI-0010 title",
+        "branch": "WI-0010-branch",
+        "stage": "needs-user",
+        "round": 2,
+        "reason": "review round 2 still requests changes"
+      },
+      "start": null
+    }
+  },
+  "rereview": {
+    "WI-0007": {
+      "item": {
+        "workItemId": "WI-0007",
+        "title": "WI-0007 title",
+        "branch": "WI-0007-branch",
+        "stage": "review",
+        "round": 0,
+        "reReview": true,
+        "sharedFiles": [
+          "README.md",
+          "src/shared.ts"
+        ],
+        "reason": "the primary branch changed files this work item also changed after its last review"
+      },
+      "start": {
+        "workItemId": "WI-0007",
+        "stage": "review",
+        "agent": "sdlc-reviewer",
+        "round": 0,
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0007\nStage: review\nRound: 0\nRe-review: the primary branch also changed README.md, src/shared.ts"
+      }
+    },
+    "WI-0011": {
+      "item": {
+        "workItemId": "WI-0011",
+        "title": "WI-0011 title",
+        "branch": "WI-0011-branch",
+        "stage": "review",
+        "round": 1,
+        "reReview": true,
+        "sharedFiles": [
+          "src/shared.ts"
+        ],
+        "reason": "the primary branch changed files this work item also changed after its last review"
+      },
+      "start": {
+        "workItemId": "WI-0011",
+        "stage": "review",
+        "agent": "sdlc-reviewer",
+        "round": 1,
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0011\nStage: review\nRound: 1\nRe-review: the primary branch also changed src/shared.ts"
+      }
+    }
+  },
+  "planning": {
+    "WI-0001": {
+      "item": {
+        "workItemId": "WI-0001",
+        "stage": "plan",
+        "reason": "work item is written (request only)"
+      },
+      "start": {
+        "workItemId": "WI-0001",
+        "stage": "plan",
+        "agent": "sdlc-planner",
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning"
+      }
+    },
+    "WI-0012": {
+      "item": {
+        "workItemId": "WI-0012",
+        "stage": "strategy-review",
+        "branch": "WI-0012-planning",
+        "round": 1,
+        "commit": "<commit WI-0012: docs(planning): plan>",
+        "reason": "strategy round 1 awaits review"
+      },
+      "start": {
+        "workItemId": "WI-0012",
+        "stage": "strategy-review",
+        "agent": "sdlc-strategy-reviewer",
+        "round": 1,
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0012\nStage: strategy-review\nRound: 1\nPlanning branch: WI-0012-planning\nCommit: <commit WI-0012: docs(planning): plan>"
+      }
+    },
+    "WI-0013": {
+      "item": {
+        "workItemId": "WI-0013",
+        "stage": "plan-revise",
+        "branch": "WI-0013-planning",
+        "round": 2,
+        "record": ".docs/work-items/WI-0013/strategy-review/round-1.json",
+        "reason": "strategy review round 1 returned revise"
+      },
+      "start": {
+        "workItemId": "WI-0013",
+        "stage": "plan-revise",
+        "agent": "sdlc-planner",
+        "round": 2,
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0013\nStage: plan-revise\nRound: 2\nPlanning branch: WI-0013-planning\nRecord: .docs/work-items/WI-0013/strategy-review/round-1.json\nFindings round: 1"
+      }
+    },
+    "WI-0014": {
+      "item": {
+        "workItemId": "WI-0014",
+        "stage": "plan-integrate",
+        "branch": "WI-0014-planning",
+        "round": 1,
+        "commit": "<commit WI-0014: docs(planning): plan>",
+        "reason": "strategy accepted in round 1"
+      },
+      "start": {
+        "workItemId": "WI-0014",
+        "stage": "plan-integrate",
+        "agent": "sdlc-integrator",
+        "round": 1,
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0014\nStage: plan-integrate\nRound: 1\nPlanning branch: WI-0014-planning\nCommit: <commit WI-0014: docs(planning): plan>"
+      }
+    }
+  },
+  "unreadable": {
+    "WI-0015": {
+      "item": {
+        "workItemId": "WI-0015",
+        "stage": "needs-user",
+        "reason": "work-item.json is not valid JSON on the primary branch"
+      },
+      "start": null
+    },
+    "WI-0016": {
+      "item": {
+        "workItemId": "WI-0016",
+        "title": "WI-0016 title",
+        "stage": "blocked",
+        "reason": "dependencies not complete: WI-0099",
+        "dependsOn": [
+          "WI-0099"
+        ]
+      },
+      "start": null
+    },
+    "WI-0017": {
+      "item": {
+        "workItemId": "WI-0017",
+        "title": "WI-0017 title",
+        "stage": "implement",
+        "reason": "planned; no dependencies"
+      },
+      "start": null
+    },
+    "WI-0018": {
+      "item": {
+        "workItemId": "WI-0018",
+        "title": "WI-0018 title",
+        "stage": "needs-user",
+        "reason": "a scope request is open but the context branch WI-0018-branch does not exist"
+      },
+      "start": null
+    }
+  },
+  "committed-reads": {
+    "refused": {
+      "status": 3,
+      "output": {
+        "requested": false,
+        "problems": [
+          "secret/key.txt overlaps secret, a forbiddenFileWrites path of non-goal \"no-secrets\"; forbidden paths can never be requested",
+          "src/a.ts is already inside the ownedPaths of WI-0009-20000000",
+          "\"../outside.ts\" is not a repository-relative path (no leading /, no .., no wildcards)"
+        ],
+        "overlaps": [
+          {
+            "workItemId": "WI-0019",
+            "status": "planned",
+            "paths": [
+              "src/a.ts"
+            ]
+          }
+        ]
+      },
+      "stderr": ""
+    },
+    "refusedState": null,
+    "noRecord": {
+      "status": 3,
+      "output": {
+        "requested": false,
+        "problems": [
+          "WI-0001 has no valid work-item.json on master"
+        ],
+        "overlaps": []
+      },
+      "stderr": ""
+    },
+    "noRecordState": null,
+    "accepted": {
+      "status": 0,
+      "output": {
+        "requested": true,
+        "scopeRequest": {
+          "status": "requested",
+          "task": "WI-0009-20000000",
+          "taskPath": ".docs/work-items/WI-0009/steps/WI-0009-20000000-implementation.yaml",
+          "branch": "WI-0009-branch",
+          "paths": [
+            "tests/pinned.test.ts",
+            "docs/guide.md",
+            "docs/new.md"
+          ],
+          "overlaps": [
+            {
+              "workItemId": "WI-0002",
+              "status": "planned",
+              "paths": [
+                "tests/pinned.test.ts"
+              ]
+            },
+            {
+              "workItemId": "WI-0005",
+              "status": "planned",
+              "paths": [
+                "docs/guide.md"
+              ]
+            }
+          ],
+          "reason": "pinned lists fail",
+          "by": "sdlc-implementer",
+          "at": "<timestamp 1>"
+        }
+      },
+      "stderr": ""
+    },
+    "acceptedState": {
+      "scopeRequest": {
+        "status": "requested",
+        "task": "WI-0009-20000000",
+        "taskPath": ".docs/work-items/WI-0009/steps/WI-0009-20000000-implementation.yaml",
+        "branch": "WI-0009-branch",
+        "paths": [
+          "tests/pinned.test.ts",
+          "docs/guide.md",
+          "docs/new.md"
+        ],
+        "overlaps": [
+          {
+            "workItemId": "WI-0002",
+            "status": "planned",
+            "paths": [
+              "tests/pinned.test.ts"
+            ]
+          },
+          {
+            "workItemId": "WI-0005",
+            "status": "planned",
+            "paths": [
+              "docs/guide.md"
+            ]
+          }
+        ],
+        "reason": "pinned lists fail",
+        "by": "sdlc-implementer",
+        "at": "<timestamp 1>"
+      }
+    },
+    "check": {
+      "status": 0,
+      "output": {
+        "request": {
+          "status": "requested",
+          "task": "WI-0009-20000000",
+          "taskPath": ".docs/work-items/WI-0009/steps/WI-0009-20000000-implementation.yaml",
+          "branch": "WI-0009-branch",
+          "paths": [
+            "tests/pinned.test.ts",
+            "docs/guide.md",
+            "docs/new.md"
+          ],
+          "overlaps": [
+            {
+              "workItemId": "WI-0002",
+              "status": "planned",
+              "paths": [
+                "tests/pinned.test.ts"
+              ]
+            },
+            {
+              "workItemId": "WI-0005",
+              "status": "planned",
+              "paths": [
+                "docs/guide.md"
+              ]
+            }
+          ],
+          "reason": "pinned lists fail",
+          "by": "sdlc-implementer",
+          "at": "<timestamp 1>"
+        },
+        "problems": [],
+        "overlaps": [
+          {
+            "workItemId": "WI-0002",
+            "status": "planned",
+            "paths": [
+              "tests/pinned.test.ts"
+            ]
+          },
+          {
+            "workItemId": "WI-0005",
+            "status": "planned",
+            "paths": [
+              "docs/guide.md"
+            ]
+          }
+        ]
+      },
+      "stderr": ""
+    },
+    "classified": {
+      "WI-0009": {
+        "item": {
+          "workItemId": "WI-0009",
+          "title": "WI-0009 title",
+          "branch": "WI-0009-branch",
+          "stage": "scope-request-review",
+          "scopeRequest": {
+            "status": "requested",
+            "task": "WI-0009-20000000",
+            "taskPath": ".docs/work-items/WI-0009/steps/WI-0009-20000000-implementation.yaml",
+            "branch": "WI-0009-branch",
+            "paths": [
+              "tests/pinned.test.ts",
+              "docs/guide.md",
+              "docs/new.md"
+            ],
+            "overlaps": [
+              {
+                "workItemId": "WI-0002",
+                "status": "planned",
+                "paths": [
+                  "tests/pinned.test.ts"
+                ]
+              },
+              {
+                "workItemId": "WI-0005",
+                "status": "planned",
+                "paths": [
+                  "docs/guide.md"
+                ]
+              }
+            ],
+            "reason": "pinned lists fail",
+            "by": "sdlc-implementer",
+            "at": "<timestamp 1>"
+          },
+          "reason": "sdlc-implementer asks to add 3 path(s) to WI-0009-20000000: pinned lists fail"
+        },
+        "start": {
+          "workItemId": "WI-0009",
+          "stage": "scope-request-review",
+          "agent": "sdlc-scope-request-reviewer",
+          "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0009\nStage: scope-request-review\nBranch: WI-0009-branch\nTask: WI-0009-20000000\nRequested by: sdlc-implementer\nRequested paths:\n- tests/pinned.test.ts\n- docs/guide.md\n- docs/new.md\nReason: pinned lists fail"
+        }
+      }
+    },
+    "overlap": {
+      "status": 3,
+      "output": {
+        "base": "<commit scope fixture>",
+        "ownedPaths": [
+          "src/a.ts",
+          "docs/plan.md"
+        ],
+        "overlaps": [
+          {
+            "workItemId": "WI-0019",
+            "paths": [
+              "src/a.ts"
+            ]
+          }
+        ]
+      },
+      "stderr": ""
+    },
+    "noOverlap": {
+      "status": 0,
+      "output": {
+        "base": "<commit WI-0019 planned>",
+        "ownedPaths": [
+          "src/a.ts"
+        ],
+        "overlaps": []
+      },
+      "stderr": ""
+    },
+    "noPlanningBranch": {
+      "status": 1,
+      "output": {
+        "base": null,
+        "overlaps": [],
+        "error": "no merge base between the primary branch and the planning branch"
+      },
+      "stderr": ""
+    }
+  },
+  "state-records": {
+    "claim": {
+      "status": 0,
+      "output": {
+        "claimed": true,
+        "claim": {
+          "workItemId": "WI-0002",
+          "stage": "implement",
+          "agent": "sdlc-implementer",
+          "round": 1,
+          "entryPid": null,
+          "at": "<timestamp 1>"
+        }
+      },
+      "stderr": ""
+    },
+    "claimFile": true,
+    "claimAgain": {
+      "status": 2,
+      "output": {
+        "claimed": false,
+        "heldBy": {
+          "workItemId": "WI-0002",
+          "stage": "implement",
+          "agent": "sdlc-implementer",
+          "round": 1,
+          "entryPid": null,
+          "at": "<timestamp 1>"
+        }
+      },
+      "stderr": ""
+    },
+    "lock": {
+      "status": 0,
+      "output": {
+        "acquired": true,
+        "owner": {
+          "owner": "sdlc-integrator",
+          "workItemId": "WI-0007",
+          "repository": "<root>",
+          "entryPid": null,
+          "at": "<timestamp 1>"
+        }
+      },
+      "stderr": ""
+    },
+    "lockFile": true,
+    "lockAgain": {
+      "status": 2,
+      "output": {
+        "acquired": false,
+        "owner": {
+          "owner": "sdlc-integrator",
+          "workItemId": "WI-0007",
+          "repository": "<root>",
+          "entryPid": null,
+          "at": "<timestamp 1>"
+        }
+      },
+      "stderr": ""
+    },
+    "status": {
+      "status": 0,
+      "output": {
+        "repository": "<root>",
+        "entry": null,
+        "claims": [
+          {
+            "workItemId": "WI-0002",
+            "stage": "implement",
+            "agent": "sdlc-implementer",
+            "round": 1,
+            "entryPid": null,
+            "at": "<timestamp 1>"
+          }
+        ],
+        "locks": {
+          "integrator": {
+            "owner": "sdlc-integrator",
+            "workItemId": "WI-0007",
+            "repository": "<root>",
+            "entryPid": null,
+            "at": "<timestamp 2>"
+          },
+          "main-checkout": null
+        },
+        "items": {}
+      },
+      "stderr": ""
+    },
+    "release": {
+      "status": 0,
+      "output": {
+        "released": true,
+        "claim": {
+          "workItemId": "WI-0002",
+          "stage": "implement",
+          "agent": "sdlc-implementer",
+          "round": 1,
+          "entryPid": null,
+          "at": "<timestamp 1>"
+        }
+      },
+      "stderr": ""
+    },
+    "claimFileAfterRelease": false,
+    "unlock": {
+      "status": 0,
+      "output": {
+        "released": true
+      },
+      "stderr": ""
+    },
+    "lockFileAfterUnlock": false
+  },
+  "state-records/outside-git": "sdlc-orchestrator-state: not inside a Git repository: <outside>\n"
+};
