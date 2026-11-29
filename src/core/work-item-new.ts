@@ -2,6 +2,13 @@ import { lstat, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
+import {
+  DEFAULT_REQUEST_PRIORITY,
+  REQUEST_PRIORITIES,
+  formatRequestDocument,
+  isRequestPriority,
+  type RequestPriority,
+} from './work-item-request.js';
 
 const TARGET_BRANCH = 'master';
 const MASTER_REF = `refs/heads/${TARGET_BRANCH}`;
@@ -25,6 +32,13 @@ function titleValue(value: string): string {
   if (title.length === 0) throw new DiscoveryError('--title requires a non-empty title.');
   if (/\r|\n/u.test(title)) throw new DiscoveryError('--title must be a single line.');
   return title;
+}
+
+/** The request priority: `medium` when none is given, otherwise exactly one of REQUEST_PRIORITIES. */
+export function priorityValue(value: string | undefined): RequestPriority {
+  if (value === undefined) return DEFAULT_REQUEST_PRIORITY;
+  if (!isRequestPriority(value)) throw new DiscoveryError(`--priority must be one of ${REQUEST_PRIORITIES.join(', ')}.`);
+  return value;
 }
 
 async function requestContent(value: string | undefined): Promise<string> {
@@ -105,10 +119,12 @@ export async function createWorkItemNew(
   repositoryRoot: string,
   title: string,
   request?: string,
+  priority?: string,
 ): Promise<WorkItemNewReport> {
   const normalizedTitle = titleValue(title);
+  const requestPriority = priorityValue(priority);
   const content = await requestContent(request);
-  const markdown = `# ${normalizedTitle}\n\n${content}`;
+  const markdown = formatRequestDocument(normalizedTitle, requestPriority, content);
 
   const workItemId = await nextWorkItemId(repositoryRoot);
   await assertWorkItemDirectoryIsNew(repositoryRoot, workItemId);

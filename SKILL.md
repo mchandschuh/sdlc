@@ -167,15 +167,49 @@ work item and does not create tasks:
 node ./bin/cli.js work-item new \
   --title "<title>" \
   [--request "<inline request text | path to request file>"] \
+  [--priority urgent|high|medium|low|nit] \
   --json
 ```
 
 The command allocates the next four-digit `WI-####` by inspecting work-item
 directories on `refs/heads/master`, writes `.docs/work-items/WI-####/work-item-request.md`
-with `# <title>`, a blank line, and the request body, then commits only that
-artifact to `master` using `WI-####: request: <title>`. It uses an isolated Git
-index and refuses unsafe target-worktree conditions. Request intake is separate
-from qualification and task materialization.
+as a front-matter document (below), then commits only that artifact to `master`
+using `WI-####: request: <title>`. It uses an isolated Git index and refuses
+unsafe target-worktree conditions. Request intake is separate from
+qualification and task materialization.
+
+A `work-item-request.md` is a front-matter document:
+
+```markdown
+---
+title: "BUG: work-item list: titles with # characters"
+priority: medium
+---
+
+The request, in Markdown.
+```
+
+- The first line is `---`; a YAML mapping with exactly the keys `title` and
+  `priority` follows, and a closing `---` line ends it. The Markdown body below
+  the closing line is the request.
+- `title` is a non-empty, single-line string. Quote it in YAML when it contains
+  `: ` or ` #`; `work-item new` quotes it as needed and keeps it on one line.
+- `priority` is one of `urgent`, `high`, `medium`, `low`, and `nit`, from highest
+  to lowest. `work-item new` writes `medium` unless `--priority` names another
+  value; any other value, or a repeated `--priority`, exits 1 before anything is
+  written.
+- The schema `schemas/work-item-request/v1/work-item-request.schema.json`
+  (`https://schemas.handschuh.dev/sdlc/work-item-request/v1`) documents the front
+  matter. The CLI checks the same rule in code: `work-item list` reports a
+  document that breaks it as `Invalid work-item request document: <path>` and
+  exits 1, and `work-item summary` fails with that message.
+- A legacy document whose first line is a level-one heading `# Title`, followed
+  by the request, stays valid. It states no priority. Existing requests are not
+  migrated.
+
+Planning copies the priority into the optional `priority` of `work-item.json`
+(work-item/v3), `medium` when the request states none, and copies the body below
+the front matter, or below the `# Title` line, into `request.text`.
 
 ### 3.2 Qualify `work-item.json`
 
@@ -691,8 +725,12 @@ The important active handlers are:
     the index (`git rm --cached`).
   - A work item is request-only when the index lists exactly its
     `work-item-request.md` under its directory. Its staged request must start with
-    a level-one heading (`# Title`, the rule `work-item list` applies); otherwise
-    the commit is blocked with one line naming the request path. A well-formed
+    a level-one heading (`# Title`) or with a closed front-matter block (a `---`
+    first line and a later `---` line) that has a `title:` line (section 3.1);
+    otherwise the commit is blocked with one line naming the request path. The
+    hook checks only for the title: priority values and the rest of the
+    front-matter rule are checked by `work-item list` and `work-item summary`,
+    not by the hook. A well-formed
     request-only work item is not validated and skips the branch check; the hook
     prints one notice line naming it. An unstaged or untracked `work-item.json`
     draft does not change the classification.

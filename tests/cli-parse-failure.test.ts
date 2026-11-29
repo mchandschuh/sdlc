@@ -316,7 +316,7 @@ describe('mutating commands', () => {
   it('WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE rejects a missing or empty title without mutation', async () => {
     const root = await mutationRepository();
     const before = await snapshot(root);
-    const usage = 'Usage: sdlc work-item new --title <title> [--request <request | file path>] [--repository-root <path>] [--json]';
+    const usage = 'Usage: sdlc work-item new --title <title> [--request <request | file path>] [--priority <priority>] [--repository-root <path>] [--json]';
 
     expect(await run(['work-item', 'new'], root)).toEqual({ code: 1, stdout: [], stderr: ['Missing required argument: title'] });
     expect(await run(['work-item', 'new', '--title'], root)).toEqual({ code: 1, stdout: [], stderr: [usage] });

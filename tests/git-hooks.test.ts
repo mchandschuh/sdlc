@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, write
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
 import { defineReferencedTestCases } from './support/test-strategy-fixture.js';
 import { copyStoredWorkItemFixture } from './support/work-item-fixture-repository.js';
@@ -414,6 +414,11 @@ function requestContent(workItemId: string): string {
   return `# Request ${workItemId}\n\nRequest body for ${workItemId}.\n`;
 }
 
+/** Raw `git` stdout, untrimmed, so staged blob content keeps its exact bytes. */
+async function gitOutputRaw(root: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync('git', ['-C', root, ...args], { encoding: 'utf8' })).stdout;
+}
+
 /**
  * FIX-REAL-CLI-HOOK-REPO: a temporary repository on master with the installed hooks and the real CLI built from this
  * checkout (bin/cli.js, dist/, schemas/, package.json) and a committed request-only WI-0001 written inline. No work
@@ -707,5 +712,61 @@ describe('pre-commit request-only work items', { timeout: 60_000 }, () => {
     const log = await cliLog(repository.log);
     expect(log.filter((line) => line === 'WI-0014')).toHaveLength(2);
     expect(log).not.toContain('WI-0013');
+  });
+
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED
+  it('WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED accepts front-matter requests, including one written by work-item new', async () => {
+    const stub = await createRepository();
+    onTestFinished(() => rm(stub.root, { recursive: true, force: true }));
+    const stubPath = requestPath('WI-0015');
+    await stage(stub.root, stubPath, "---\ntitle: 'Front matter: with # hash'\npriority: low\n---\n\nFront-matter request body.\n");
+    const stubResult = await tryCommit(stub.root, { SDLC_HOOK_CLI_LOG: stub.log, SDLC_HOOK_FAIL_IDS: 'WI-0015' });
+    expect(stubResult.code, stubResult.output).toBe(0);
+    expect(stubResult.output).not.toContain('Commit blocked');
+    const notices = stubResult.output.split('\n').filter((line) => line.includes('WI-0015') && line.includes('request-only'));
+    expect(notices, stubResult.output).toHaveLength(1);
+    expect(await cliLog(stub.log)).not.toContain('WI-0015');
+    expect(await git(stub.root, ['ls-files', '.docs/work-items/WI-0015'])).toBe(stubPath);
+
+    const { root, home } = await createRealCliRepository();
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const created = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'new', '--title', 'BUG: hook: check', '--priority', 'high', '--json'], { cwd: root, env: { HOME: home } });
+    expect(created.code, created.output).toBe(0);
+    const { requestPath: path } = JSON.parse(created.output) as { requestPath: string };
+    const written = await readFile(join(root, path), 'utf8');
+    expect(written.startsWith('---\n'), written).toBe(true);
+    await writeFile(join(root, path), `${written}Appended request line.\n`);
+    await git(root, ['add', '--', path]);
+
+    const result = await tryCommit(root);
+
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).not.toContain('Commit blocked');
+    expect(await git(root, ['show', 'HEAD', '--', path])).toContain('+Appended request line.');
+    expect(await git(root, ['status', '--short', '--', path])).toBe('');
+  });
+
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED
+  it('WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED blocks an unclosed or title-less front-matter request', async () => {
+    const repository = await createRepository();
+    onTestFinished(() => rm(repository.root, { recursive: true, force: true }));
+    const path = requestPath('WI-0016');
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+    for (const content of ['---\ntitle: T\npriority: high\n', '---\npriority: high\n---\n\nBody.\n']) {
+      await stage(repository.root, path, content);
+
+      const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log });
+
+      const label = JSON.stringify(content);
+      expect(result.code, `${label}\n${result.output}`).not.toBe(0);
+      expect(result.output.split('\n').filter((line) => line.includes(path)), `${label}\n${result.output}`).toHaveLength(1);
+      expect(await cliLog(repository.log), label).not.toContain('WI-0016');
+      expect(await git(repository.root, ['status', '--short']), label).toContain(`A  ${path}`);
+      expect(await gitOutputRaw(repository.root, ['show', `:${path}`]), label).toBe(content);
+      expect(await readFile(join(repository.root, path), 'utf8'), label).toBe(content);
+      expect(await git(repository.root, ['rev-parse', 'HEAD']), label).toBe(head);
+      await git(repository.root, ['rm', '--cached', '--quiet', '--', path]);
+      await rm(join(repository.root, path));
+    }
   });
 });
