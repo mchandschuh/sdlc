@@ -4,7 +4,7 @@ taskUid: WI-0165-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0165-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review work-item update-priority
 objective: Independently review the WI-0165 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -102,4 +102,114 @@ task:
         ref: .docs/work-items/WI-0165/steps/WI-0165-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 450e447 (WI-0165-update-priority, base e90ed30; five commits: three implementation commits, the approved scope extension 0333c17, and the final record commit). The decision is accepted: no high finding. src/core/work-item-update-priority.ts reads the master tip once, refuses before any write a missing request, a request-only legacy `# Title` request, a request-only work item whose `<id>-planning` branch exists, a work-item/v2 record, and a context branch named `<id>-planning`; builds the new bytes per branch (the YAML source range of the front-matter priority scalar is replaced and the result re-checked with parseRequestDocument; work-item.json gets its existing top-level priority replaced or one member inserted after `type`, re-checked by parsing); refuses a staged, unstaged or untracked change to a changed path in any worktree that has a changed branch checked out (git worktree list --porcelain); creates each commit in a temporary GIT_INDEX_FILE; moves every changed branch in one `git update-ref --stdin` transaction against the tips read; then brings each checkout in line with `git reset -- <paths>` plus the new bytes, and on failure moves both branches back in one transaction against the new commits and restores every checkout from its snapshot. The guard's sdlcAction now names `work-item update-priority`; SKILL.md has the section 2 row and section 3.4. The reviewer ran the gates on 450e447: yarn typecheck 0, yarn build 0, yarn test with JSON results exit 0 (693 tests: 692 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all ten WI-0165 tests passed), the schema-validate gate 0, work-item validate valid with 0 findings and 0 pending, work-item trace 53 rows, 0 gaps, 0 unresolved; task validate 0 for all three tasks. work-item merge-check is not registered in this build. Three mutations in a copy outside the worktree were each caught by the intended test: restoring only the context checkout in rollBack fails TC-ROLLBACK, moving the refs one update-ref at a time fails TC-MOVED-BRANCH, and dropping the uncommitted-change refusal fails TC-DIRTY-WORKTREE. A smoke run from inside a context worktree with master not checked out committed to both branches and left both checkouts clean, and a held context-worktree index lock produced a one-line error naming the lock and restored both branches (reviewer-smoke/, reviewer-rollback-message.txt). Three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "REQ_001: requestWithPriority replaces only the priority scalar's source range (a trailing comment and a quoted title survive: TC-REQUEST-ONLY compares the whole request with only `medium` replaced), returns a legacy request unchanged, and recordWithPriority adds exactly one line (TC-QUALIFIED checks numstat 1/0 and deep equality with priority added); the subject is `<id>: chore(work-item): set priority to <priority>`; a checkout on master is brought in line (status clean in TC-REQUEST-ONLY, TC-QUALIFIED, TC-CONTEXT-BRANCH); the report validates against the closed v1 schema; an unchanged priority returns changed false with no commit, and TC-UNCHANGED compares refs, status --ignored and ls-files -s of both checkouts. REQ_002: the context branch named by master's work-item.json gets its own commit from its own tip, both refs move in one update-ref --stdin transaction, and the context worktree keeps its unrelated untracked file and staged change (TC-CONTEXT-BRANCH). REQ_003: every refusal happens before createCommit or any ref move, prints one line, and leaves refs, status and index unchanged (TC-INVALID-INPUT, TC-PLANNING-IN-PROGRESS with and without a planning commit, TC-DIRTY-WORKTREE in the context worktree and as a staged change in the main checkout, TC-MOVED-BRANCH for each branch). REQ_004: rollBack moves both refs back against the new commits and restores every checkout, including the main checkout already brought in line when the context worktree's lock is held (TC-ROLLBACK, both runs); the message names the cause (reviewer-rollback-message.txt). Planning branches are never written: request-only items with a planning branch are refused, and a context branch named `<id>-planning` is refused. Lesser: FIND-001, FIND-002, FIND-003."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0165-30000000_FIND-001"
+          - "#finding/WI-0165-30000000_FIND-002"
+          - "#finding/WI-0165-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Guard: sdlcAction returns `work-item update-priority`, so isReadOnlyViolation blocks it for read-only roles; TC-GUARD checks status 2 for both command forms and status 0 for `sdlc work-item list` for the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles. SKILL.md: the section 2 row and section 3.4 state the files changed on master, the context branch, the checkouts brought in line for the changed files only, the all-or-nothing move and the rollback, the unchanged legacy request of a qualified work item, that planning branches are never written, and each refusal of WI-0165_REQ_003, in agreement with the code (TC-SKILL-DOCUMENTATION, EXEC-003 reproduced by reading the diff). Scope: `git diff --name-status master...HEAD` lists 14 paths, all inside the implementation ownedPaths after the approved scope extension 0333c17 (tests/support/cli-command-fixture.ts and the two help fixtures), plus the strategy record's status change defined to awaiting-review that the implementer definition prescribes; no path under a forbiddenFileWrites entry. tests/agent-definitions.test.ts only gains the marked TC-GUARD test; tests/command-discovery.test.ts and tests/collection-list-removal.test.ts each gain only the one pinned-list entry; tests/support/cli-command-fixture.ts adds rows, a fixture builder and captured literals and extends the RowFixture union; tests/fixtures/cli-help/work-item.txt is realigned because the new command name is the longest in the group. Trace: each of the ten executable cases has one testImplementations entry and one committed marker directly above a test whose title holds the id (tests/work-item-update-priority.test.ts:264, 287, 318, 333, 369, 396, 411, 434, 461; tests/agent-definitions.test.ts:688); no WI-0165 marker is orphaned or duplicated; TC-SKILL-DOCUMENTATION and TC-SCOPE-AND-GATES have verification entries, which the reviewer reproduced. The tests use mkdtemp repositories, a temporary HOME and XDG_CONFIG_HOME, GIT_CONFIG_NOSYSTEM and a repository-local identity; no .docs data, network or provider. The recorded fail-without-change proof is consistent with the code (the module and command did not exist; the guard named only new and start), and the three mutations confirm the atomicity, rollback and refusal tests can fail. Gates pass (EVID-002, EVID-004)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0165-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. TC-ROLLBACK asserts that the rollback error is one non-empty line, but not that it names the cause, which the strategy's passCriteria and WI-0165_REQ_004_AC_001 ask for. The code does name it: rollBack's message embeds Git's first error line, and the reviewer's probe with a held context-worktree index lock printed `... bringing a checkout in line failed (Unable to create '<...>/index.lock': File exists); the branches were moved back and every checkout restored ...` (reviewer-rollback-message.txt). The behavior is met; a stronger assertion would add little."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/work-item-update-priority.test.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0165-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The command always writes `master` (const MASTER), not the work item's context.mergeTarget.branch, so a repository whose primary branch is `main` gets `Branch master does not exist`. This is what WI-0165_REQ_001 specifies, and `work-item new` and `work-item new edit` have the same master-only rule, so it is consistent with the existing intake commands; supporting `main` belongs with them, not in this work item."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-update-priority.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0165-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. bringInLine writes the new bytes with writeFile after `git reset -- <paths>`, so smudge filters and end-of-line conversion are bypassed and a sparse checkout that excludes .docs would get the files written; and a user edit made between the uncommitted-change check and bringInLine would be overwritten. The implementation records the filter limitation; work-item files are plain text without filters in this repository, and the window is the inherent race of a non-locking Git workflow that the request's `as atomically as possible` allows."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-update-priority.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0165-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` of 450e447 (14 paths, .claude/.scratch/WI-0165/reviewer-numstat.txt): the core module, the command module, the response schema, the guard line, SKILL.md, the new test file, the guard test, the pinned-list entries and the WI-0060 fixtures."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/work-item-update-priority.test.ts
+        claim: "yarn test --reporter=json on 450e447 exited 0: 693 tests, 692 passed, 0 failed, 1 skipped (pre-existing conditional WI-0056 case); all nine tests of tests/work-item-update-priority.test.ts and TC-GUARD passed (.claude/.scratch/WI-0165/reviewer-suite-run-1.json)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: src/core/work-item-update-priority.ts
+        claim: "In a copy outside the worktree, three mutations were each caught: rollBack restoring only the context checkout fails TC-ROLLBACK; moving the refs with one update-ref per branch fails TC-MOVED-BRANCH; removing the uncommitted-change refusal fails TC-DIRTY-WORKTREE."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0165/steps/WI-0165-20000000-implementation.yaml
+        claim: "Reproduced EXEC-002 on 450e447: yarn typecheck 0, yarn build 0, yarn test 0, the schema-validate gate 0 (reviewer-schema-validate.txt), work-item validate valid with 0 findings and 0 pending (reviewer-validate.json), work-item trace 53 rows with 0 gaps and 0 unresolved (reviewer-trace.json), task validate 0 for all three tasks; no changed path under a forbiddenFileWrites entry."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: src/core/work-item-update-priority.ts
+        claim: "Smoke runs in a scratch repository with a scratch HOME (.claude/.scratch/WI-0165/reviewer-smoke/): run from inside the context worktree with the main checkout on another branch, the command committed to master and the context branch and left both checkouts clean; with the context worktree's index lock held after the branches moved, it failed with one line naming the lock and left both branches at their previous tips and both checkouts clean (reviewer-rollback-message.txt)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The review covers 450e447 on base e90ed30. Master has moved since; of its changes since e90ed30 only SKILL.md overlaps a WI-0165 path (WI-0142, 645a115 and a6c8c72), so a rebase by the integrator may require a re-review of SKILL.md."
+      - "Atomicity was checked against induced failures (a seam-moved branch, a held index lock) in temporary repositories; a crash between the ref transaction and bringing the checkouts in line was not simulated."
+      - "Read-only roles are blocked by the guard only for the two command forms tested; the guard is a best-effort backstop."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0165-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:40:00Z
+      finishedAt: 2026-11-29T19:10:00Z
