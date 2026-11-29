@@ -1,0 +1,187 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0151
+taskUid: WI-0151-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Resolve other repositories' dependsOn entries through the repository registry
+objective: Read another repository's dependency from the primary branch of its registered checkout in `work-item validate`, keep an unavailable repository `pending`, fail a missing or request-only foreign work item, traverse foreign records by identity with qualified cycle paths, pass the configuration's registry from `work-item validate`, document the behavior in SKILL.md, and add the marked tests.
+references:
+  required:
+    - .docs/work-items/WI-0151/work-item.json
+    - .docs/work-items/WI-0151/steps/WI-0151-10000000-test-strategy.yaml
+    - src/core/work-item-dependencies.ts
+    - src/core/work-item-validation.ts
+    - src/cli/commands/work-item/validate.command.ts
+    - SKILL.md
+    - tests/work-item-dependencies.test.ts
+  informational:
+    - src/core/global-reference.ts
+    - src/core/reference-resolution.ts
+    - src/core/configuration.ts
+    - src/core/operative-root.ts
+    - src/core/work-item-dispatch.ts
+    - scripts/launch.mjs
+    - scripts/git_hooks.mjs
+    - tests/work-item-next.test.ts
+    - tests/live-work-items-guard.test.ts
+    - schemas/sdlc-work-item-validation/v2/sdlc-work-item-validation.schema.json
+    - .docs/work-items/WI-0138/work-item.json
+    - .docs/work-items/WI-0142/work-item.json
+dependsOn:
+  - WI-0151-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0151/steps/WI-0151-20000000-implementation.yaml
+    - src/core/foreign-work-items.ts
+    - src/core/work-item-dependencies.ts
+    - src/core/work-item-validation.ts
+    - src/cli/commands/work-item/validate.command.ts
+    - SKILL.md
+    - tests/work-item-dependencies.test.ts
+  commitSubject: 'WI-0151: feat(work-item): resolve foreign dependsOn entries via the registry'
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0151
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A foreign work-item reader in the new src/core/foreign-work-items.ts, identity-keyed foreign resolution and traversal in src/core/work-item-dependencies.ts, a registry parameter through src/core/work-item-validation.ts, the registry of the resolved configuration passed by src/cli/commands/work-item/validate.command.ts, a SKILL.md section 5 update, and eight marked tests in tests/work-item-dependencies.test.ts.
+    changeTypes:
+      - production-code
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0151-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0151#work-item.json#requirement/WI-0151_REQ_001
+        purpose: '`work-item validate` must resolve a work-item/v4 `dependsOn` entry that names another repository''s work item through the registry of its sdlc configuration: the registered checkout whose `repositoryIdentifier` equals the entry''s repository ID, with percent-encoding canonicalized, and the `.docs/work-items/<WI>/work-item.json` of that checkout''s primary branch (`master`, otherwise `main`), not its working tree.'
+        required: true
+      - id: WI-0151-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0151#work-item.json#requirement/WI-0151_REQ_002
+        purpose: A dependency on an unavailable repository (not registered, checkout missing, no readable primary branch) must stay the `pending` reference WI-0142 reports, so validation and the pre-commit hook do not fail on it; a dependency on a work item that an available repository does not have, or has only as a request, must fail like a missing local one.
+        required: true
+      - id: WI-0151-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0151#work-item.json#requirement/WI-0151_REQ_003
+        purpose: A bare ID inside another repository's record must name that repository, and the dependency traversal must follow foreign dependencies as far as they resolve, read each record once, and write the nodes of a cycle path as `<repository-id>/<WI>` when the cycle leaves the validated repository.
+        required: true
+      - id: WI-0151-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0151#work-item.json#requirement/WI-0151_REQ_004
+        purpose: 'Dependency resolution must keep its own function: `ref resolve` and `resolveReference` must not resolve another repository''s references, whatever the registry holds.'
+        required: true
+      - id: WI-0151-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0151#work-item.json#requirement/WI-0151_REQ_005
+        purpose: SKILL.md section 5 must document the resolution of other repositories' dependsOn entries.
+        required: true
+      - id: WI-0151-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0151#work-item.json#requirement/WI-0151_REQ_006
+        purpose: Records whose `dependsOn` names only the current repository must keep validating unchanged, no network command may run, only the owned files may change, and the gates must pass.
+        required: true
+    objectives:
+      - id: WI-0151-20000000_OBJ-001
+        statement: 'Resolve another repository''s root dependsOn entry through the registry: the first registered existing checkout whose `repositoryIdentifier` equals the decoded repository ID, and `.docs/work-items/<WI>/work-item.json` of its primary branch (`master`, otherwise `main`), read from the committed tree.'
+        inputRefs:
+          - WI-0151-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-RESOLVED
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-MISSING
+      - id: WI-0151-20000000_OBJ-002
+        statement: Keep an unavailable repository's entry `pending` and fail a missing or request-only work item of an available repository as an unresolved `target` reference.
+        inputRefs:
+          - WI-0151-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-UNAVAILABLE
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-MISSING
+      - id: WI-0151-20000000_OBJ-003
+        statement: 'Traverse foreign records by (repository ID, work-item ID): bare IDs name the record''s own repository, each record is read once, a deeper missing or request-only foreign dependency is reported once, an unavailable deeper entry is not followed, and cycle paths leaving the validated repository use `<repository-id>/<WI>` nodes.'
+        inputRefs:
+          - WI-0151-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-BARE-ID
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-CROSS-REPOSITORY-CYCLE
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-FOREIGN-TRAVERSAL-ONCE
+      - id: WI-0151-20000000_OBJ-004
+        statement: Leave `ref resolve` and `resolveReference` without foreign resolution.
+        inputRefs:
+          - WI-0151-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-REF-RESOLVE-UNCHANGED
+      - id: WI-0151-20000000_OBJ-005
+        statement: Document the behavior in SKILL.md section 5.
+        inputRefs:
+          - WI-0151-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-SKILL-GUIDANCE
+      - id: WI-0151-20000000_OBJ-006
+        statement: Keep current-repository dependencies unchanged, run no network command, change only the owned files, and pass the gates.
+        inputRefs:
+          - WI-0151-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0151-10000000#test-case/WI-0151-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - src/core/foreign-work-items.ts
+      - src/core/work-item-dependencies.ts
+      - src/core/work-item-validation.ts
+      - src/cli/commands/work-item/validate.command.ts
+      - SKILL.md
+      - tests/work-item-dependencies.test.ts
+    nonGoals:
+      - Do not change `work-item next`, dispatch, .claude/scripts/, their contracts, or tests/work-item-next.test.ts, and keep the src/core/work-item-dependencies.ts exports that src/core/work-item-next.ts uses compatible with it.
+      - Do not change src/core/reference-resolution.ts, src/core/global-reference.ts, `ref resolve`, `repositoryIdentifier`, or how any other reference field resolves.
+      - Do not change the configuration reader, the sdlc/config/v1 schema, the installer, task-envelope `dependsOn`, the work-item schemas, the validation report contract, the agent definitions, or the stored fixtures.
+      - Run no network command and no `git fetch`.
+    steps:
+      - 'Ordering: this task starts after WI-0138 (the `repositories` map in the sdlc configuration) and WI-0142 (the dependsOn classification, identity and `pending` rule) are complete on master; build on the names they merged. WI-0098 (active) and WI-0135 (planned) also own tests/work-item-dependencies.test.ts, WI-0117 (planned) owns src/core/work-item-validation.ts, WI-0060 (planned) owns src/cli/commands/work-item/validate.command.ts, and WI-0060, WI-0101, WI-0110, WI-0118, WI-0121, WI-0122, WI-0131, WI-0149 and WI-0153 own SKILL.md. If any lands on master first, rebase the context branch onto master (never merge master into it) and keep both changes.'
+      - Add the eight executable tests first in a new WI-0151 describe block of tests/work-item-dependencies.test.ts, reusing createDependencyRepository, setDependsOn and validate, and a main() runner with a temporary HOME and SDLC_CONFIG unset like runNext in tests/work-item-next.test.ts; run them before the source change and record which fail. tests/live-work-items-guard.test.ts pins the titles and markers of the WI-0055 tests in that file and forbids skip, only, todo, skipIf, runIf, fails and x-prefixed tests there.
+      - 'Add src/core/foreign-work-items.ts: from a registry (name to absolute path) and an identity (repository ID, work-item ID), take the first registry entry, in registry order, whose path is an existing directory and whose `repositoryIdentifier` equals the decoded repository ID; take `master` when `refs/heads/master` exists, otherwise `main` when `refs/heads/main` exists, as src/core/work-item-dispatch.ts and scripts/launch.mjs choose the primary branch; read `.docs/work-items/<WI>/work-item.json`, and whether `work-item-request.md` exists, from that branch''s committed tree with local Git commands; answer unavailable with its reason (not registered, checkout missing, no readable primary branch), missing, request-only, or the parsed record (a record that cannot be parsed fails as missing does). Never run `git fetch` or another network command.'
+      - 'In src/core/work-item-dependencies.ts, resolve a root entry that names another repository through the reader: a record is a resolved `target` reference; missing or request-only is an unresolved `target` reference whose reason names the repository ID and work-item ID; unavailable keeps WI-0142''s `pending` reference, its reason naming the repository ID, the work-item ID and why it is unavailable. Key traversal state, the record cache and the cycle key on the (repository ID, work-item ID) identity; classify a foreign record''s entries with its own repository ID as the current one; resolve an entry of any record that names the validated repository as its bare ID resolves there, whether or not the registry names it; report a deeper missing or request-only foreign dependency once, as the existing `cannot be read` finding does, with its repository-qualified identity and dependent; do not follow or report a deeper entry whose repository is unavailable; write cycle paths with bare IDs when every node is in the validated repository and otherwise every node as `<repository-id>/<WI>`. Current-repository entries keep their current resolution, from the working tree, unchanged.'
+      - In src/core/work-item-validation.ts, let `validateWorkItem` take the registry as an optional argument and pass it to the dependency validation; without one nothing is registered. In src/cli/commands/work-item/validate.command.ts, pass the `repositories` map of the configuration the command context resolved. Change no other caller.
+      - Edit the work-item dependsOn passages of SKILL.md section 5 for the points of WI-0151_REQ_005_AC_001, keeping every phrase the WI-0055 and WI-0142 TC-SKILL-GUIDANCE tests assert where it stays true; if one becomes untrue (for example that another repository's entry is always `pending`), re-pin only that assertion and keep the test's title and marker.
+      - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0151-10000000_TC-* id, with the id in the test title.'
+      - Run the gates, the diff-scope and network checks, and record a verification.tests entry for TC-SCOPE-AND-GATES.
+  result: null
