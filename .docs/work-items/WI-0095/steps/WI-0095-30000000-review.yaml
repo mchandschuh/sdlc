@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0095
+taskUid: WI-0095-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0095-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the dispatch tests independent of the live round limits
+objective: Independently review the WI-0095 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0095/work-item.json
+  - .docs/work-items/WI-0095/steps/WI-0095-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0095/steps/WI-0095-20000000-implementation.yaml
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/sdlc-orchestrator.json
+dependsOn:
+- WI-0095-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0095/steps/WI-0095-30000000-review.yaml
+  commitSubject: 'WI-0095: review(dispatch): inspect the pinned round limits of the dispatch tests'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0095
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the restored tests, the supplied round limits of every classifying dispatch test, the boundary tests, the unchanged configuration and scripts, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0095-20000000
+      result:
+        ref: WI-0095-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The four tests the request names are in tests/claude-entry-dispatch.test.ts with their titles and assertions as of 42944f4^ and pass with reviewRounds and strategyRounds pinned to 3.
+      purpose: Verify WI-0095_REQ_001.
+      required: true
+      evidenceRefs:
+      - WI-0095-20000000#result/implementation
+    - id: CRIT-002
+      statement: Every classification of a fixture repository in the file uses round limits the test supplies, none can fall back to .claude/sdlc-orchestrator.json, and the two boundary tests show a supplied limit of 1 changes the classification.
+      purpose: Verify WI-0095_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0095-20000000#result/implementation
+    - id: CRIT-003
+      statement: The diff changes only tests/claude-entry-dispatch.test.ts and .docs/work-items/WI-0095/; .claude/sdlc-orchestrator.json and .claude/scripts/ are unchanged; no existing test is removed or has an assertion changed; the file has exactly one marker per executable WI-0095 test case; the gates pass.
+      purpose: Verify WI-0095_REQ_003, the non-goals, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0095-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0095-20000000#result/implementation
+      purpose: Inspect the test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0095/steps/WI-0095-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
