@@ -1,0 +1,201 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0098",
+  "status": "planned",
+  "title": "Record complexity ratings for planning, implementation and testing in work-item.json",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Let a work-item/v3 record carry an optional `complexity` object with three ratings, `planning`, `implementation` and `testing`, each `routine`, `moderate` or `high`, validated by the work-item/v3 schema; have the planner write the ratings into the work-item.json it commits and the strategy reviewer check them like any other part of the plan; and prove that the ratings stay in the record through `work-item start` and in a complete record, and that `sdlc work-item data --json` reads them. Which model or agent definition runs for a rating is not changed, existing records are not rewritten, and priority (WI-0072) is not part of this item.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0098-complexity-ratings",
+      "created": false,
+      "rationale": "Isolates the work-item/v3 `complexity` property, the planner and strategy-reviewer guidance, and their tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the process review of 2026-11-29 in the sdlc repository, from the orchestrator event log\n(`<git-common-dir>/sdlc-orchestrator/events.jsonl`) and the dispatcher sessions.\n\nThe only complexity rating a work item has is the planner's tier (`routine`, `moderate`, `high`). It is\nkept in orchestrator state, `<git-common-dir>/sdlc-orchestrator/items/<ID>.json`, and is deleted when the\nplan is merged (`clear --key planning`: WI-0064 at 2026-11-29T00:12:32Z, WI-0067 at 00:36:22Z, WI-0069 at\n00:40:22Z). After that it survives only as a line in the event log. `work-item.json` has no field for it,\nso nothing after planning can use it, and cost cannot be compared with it once a work item is complete.\n\nThe event log holds a tier for 10 work items: high for WI-0060, WI-0063, WI-0064, WI-0066, WI-0069 and\nWI-0070; moderate for WI-0065 and WI-0068; routine for WI-0062 and WI-0067. One value does not describe\nthe work:\n\n- WI-0062 was rated routine. Its planning took 4 planner runs and 3 strategy-review rounds (225,845\n  output tokens), and its implementation one run of 48 minutes (183,699 output tokens).\n- WI-0063 was rated high. Its planning used 270,857 output tokens, its implementation 58,670.\n- The tier selects only the planner's model. Every strategy reviewer, implementer and reviewer run in the\n  log used the same model whatever the tier.\n\nOn 2026-11-28T20:17:48Z the user stated the direction in the dispatcher session: scoping information,\nalong with priority, belongs in `work-item.json`, with more than one dimension, for example complexity of\nplanning, implementation and testing, so that models, and possibly different agent definitions, can be\nchosen by it, and so that measured cost can be compared with the rating.\n\n## Required behavior\n\nA work-item/v3 record can carry complexity ratings: separate ratings for planning, implementation and\ntesting, each from a small fixed set of values. The schema validates them. They are optional, so every\nexisting record stays valid.\n\nPlanning writes the ratings into the `work-item.json` it commits, and the strategy review can challenge\nthem like any other part of the plan. The ratings stay in the record after the plan is merged and after\nthe work item is complete.\n\nThe ratings can be read through the existing work-item read commands, in JSON.\n\n## Scope limits\n\nRecording, validation and reading only. Which model or agent definition runs for a rating is not changed\nhere; that needs measured data first. Existing records are not rewritten. Priority is WI-0072 and is not\npart of this work item. Tests use temporary repositories, never the repository's own `.docs` data.",
+    "sha256": "1cfd5464f3ec3f34a69d59b7f7de3258e622275b1c61f29eafc443a91fb09e1e"
+  },
+  "scope": [
+    {
+      "name": "work-item-v3-complexity",
+      "description": "Add an optional root property `complexity` to schemas/work-item/v3/work-item.schema.json in place, as WI-0055 added `dependsOn`: a closed object that requires `planning`, `implementation` and `testing`, each one of `routine`, `moderate`, `high`, with a description and examples. Records without it stay valid.",
+      "reason": "The request: a work-item/v3 record can carry separate ratings for planning, implementation and testing, each from a small fixed set of values; the schema validates them; they are optional. `routine`, `moderate`, `high` is the scale the planner tier already uses and the request reports."
+    },
+    {
+      "name": "planning-writes-ratings",
+      "description": "Tell the planner (.claude/agents/sdlc-planner.md, section 3 step 3) to write `complexity` into the work-item.json it commits: `planning` is the tier it classified in section 1, `implementation` rates the change the implementation task makes and `testing` the tests the strategy defines, on the same scale. Give the strategy reviewer (.claude/agents/sdlc-strategy-reviewer.md) a checklist item for the ratings: it checks that they are present and fit the plan, and raises a finding under its existing severity rules for a missing or unsupported rating.",
+      "reason": "The request: planning writes the ratings into the work-item.json it commits, and the strategy review can challenge them like any other part of the plan. The reviewer checklist is closed, so the reviewer definition has to name the ratings; its severity rules stay as they are, so a rating is challenged like any other part of the plan."
+    },
+    {
+      "name": "ratings-persist-and-read",
+      "description": "Prove with tests in temporary repositories that `sdlc work-item start` commits the started record with `complexity` unchanged, that a `complete` record with `complexity` validates, and that `sdlc work-item data --work-item <id> --path /complexity --json` returns the ratings. No command code changes: `work-item start` keeps every other field of the record, and `work-item data` selects any path of work-item.json.",
+      "reason": "The request: the ratings stay in the record after the plan is merged and after the work item is complete, and can be read through the existing work-item read commands, in JSON."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "model-and-agent-selection",
+      "description": "Do not change which model or agent definition runs for a rating or a tier, the orchestrator state (`planning --tier`, `clear --key planning`), the dispatcher, or the launcher.",
+      "reason": "Request scope limit: which model or agent definition runs for a rating is not changed here; that needs measured data first.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "read-command-output-contracts",
+      "description": "Do not add the ratings to the output or the response schemas of `work-item list`, `work-item summary`, `work-item next`, or `work-item validate`, and do not change the `work-item data` command.",
+      "reason": "The request asks that the ratings can be read through the existing read commands in JSON; `work-item data` already returns any field of work-item.json in its sdlc-cli-data/v1 response, while the list, summary and next responses are closed contracts the request does not ask to change.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-summary/",
+        "schemas/sdlc-cli-work-item-next/",
+        "schemas/sdlc-work-item-validation/",
+        "schemas/sdlc-cli-data/",
+        "src/cli/commands/work-item/list.command.ts",
+        "src/cli/commands/work-item/summary.command.ts",
+        "src/cli/commands/work-item/data.command.ts",
+        "src/core/record-data.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-records",
+      "description": "Do not rewrite any existing work-item.json or stored test fixture to add ratings, including WI-0098's own record.",
+      "reason": "Request scope limit: existing records are not rewritten.",
+      "forbiddenFileWrites": [
+        "tests/fixtures/work-items/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "priority",
+      "description": "Do not add a priority field or priority handling.",
+      "reason": "Request scope limit: priority is WI-0072 and is not part of this work item.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-in-tests",
+      "description": "Tests use temporary repositories; they never read the repository's own .docs/work-items data, the user's HOME or configuration, or the network.",
+      "reason": "Request scope limit: tests use temporary repositories, never the repository's own .docs data.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0098_REQ_001",
+        "name": "complexity-ratings-in-work-item-v3",
+        "description": "The work-item/v3 schema must allow an optional `complexity` object with the ratings `planning`, `implementation` and `testing`, each one of `routine`, `moderate`, `high`, and must reject any other shape or value.",
+        "reason": "The request: \"A work-item/v3 record can carry complexity ratings: separate ratings for planning, implementation and testing, each from a small fixed set of values. The schema validates them. They are optional, so every existing record stays valid.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0098_REQ_001_AC_001",
+            "description": "`work-item validate` reports a v3 record valid, with no schema finding, when it has no `complexity` and when `complexity` has `planning`, `implementation` and `testing` each set to `routine`, `moderate` or `high` (every value in every rating); `complexity` is not required by the schema, has a description, and its examples validate; a record with status `complete` carrying `complexity` has no schema finding and the same validity as without it."
+          },
+          {
+            "id": "WI-0098_REQ_001_AC_002",
+            "description": "`work-item validate` reports a v3 record invalid, with a schema finding located at `/complexity` or below it, when a rating has a value outside the three (for example `Moderate`, `low`, or a number), when a rating is missing, when `complexity` has another key, or when `complexity` is not an object; `complexity` itself is never rejected as an additional property of the record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0098_REQ_002",
+        "name": "planning-writes-ratings",
+        "description": "The planner definition must tell the planner to write the three ratings into the work-item.json it commits.",
+        "reason": "The request: \"Planning writes the ratings into the work-item.json it commits\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0098_REQ_002_AC_001",
+            "description": "Step 3 (work-item.json) of section 3 of .claude/agents/sdlc-planner.md tells the planner to write `complexity` in work-item.json with `planning`, `implementation` and `testing`, each `routine`, `moderate` or `high`; it says `planning` is the tier classified in section 1, `implementation` rates the implementation task's change, and `testing` the tests the strategy defines."
+          }
+        ]
+      },
+      {
+        "id": "WI-0098_REQ_003",
+        "name": "strategy-review-checks-ratings",
+        "description": "The strategy-reviewer definition must have the reviewer check the ratings and raise findings about them.",
+        "reason": "The request: \"the strategy review can challenge them like any other part of the plan\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0098_REQ_003_AC_001",
+            "description": ".claude/agents/sdlc-strategy-reviewer.md has a numbered checklist item for the `complexity` ratings of work-item.json: the reviewer checks that the three ratings are present and that each fits the plan, and raises a finding, under the existing severity rules, that names each missing or unsupported rating and the value it should have; the list of `required` findings is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0098_REQ_004",
+        "name": "ratings-stay-in-record",
+        "description": "The ratings must stay in work-item.json when the work item is started after the plan is merged, and in a complete record.",
+        "reason": "The request: \"The ratings stay in the record after the plan is merged and after the work item is complete.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0098_REQ_004_AC_001",
+            "description": "`sdlc work-item start` on a planned record that carries `complexity` commits the started record (status `active`) to master with `complexity` deep-equal to the planned record's, and the worktree's record carries the same value; a record with status `complete` that carries `complexity` has no schema finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0098_REQ_005",
+        "name": "ratings-readable-in-json",
+        "description": "The ratings must be readable in JSON through the existing `work-item data` command.",
+        "reason": "The request: \"The ratings can be read through the existing work-item read commands, in JSON.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0098_REQ_005_AC_001",
+            "description": "For a record with `complexity`, `sdlc work-item data --work-item <id> --path /complexity --json` exits 0 with a valid sdlc-cli-data/v1 response whose `data` deep-equals the record's `complexity`, also for a `complete` record, and `--path /complexity/testing --json` returns the `testing` rating."
+          },
+          {
+            "id": "WI-0098_REQ_005_AC_002",
+            "description": "For a record without `complexity`, `sdlc work-item data --work-item <id> --path /complexity --json` exits 1 with `valid: false`, no `data`, and a finding naming the missing path, and the repository files and Git status are unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0098_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, existing records, commands, response schemas, the orchestrator and the other agent definitions must stay unchanged, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, carrying the request's scope limits: \"Existing records are not rewritten\", \"Which model or agent definition runs for a rating is not changed here\", and \"Tests use temporary repositories, never the repository's own `.docs` data.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0098_REQ_006_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0098/, so no other work-item.json, stored fixture, .claude/scripts/ file or response schema changes; the diffs of the four extended test files add tests and remove or change no existing test; and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of schemas/work-item/v3/work-item.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0098 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0098/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an optional work-item/v3 property and planning guidance; every existing record, command and response schema stays valid and unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
