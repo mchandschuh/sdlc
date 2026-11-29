@@ -1,0 +1,108 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0097
+taskUid: WI-0097-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0097-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the primary-branch gate result and the integration hold
+objective: Independently review the WI-0097 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0097/work-item.json
+  - .docs/work-items/WI-0097/steps/WI-0097-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0097/steps/WI-0097-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/scripts/sdlc-dispatch-watch.mjs
+dependsOn:
+- WI-0097-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0097/steps/WI-0097-30000000-review.yaml
+  commitSubject: 'WI-0097: review(orchestrator): inspect the primary-branch gate result and hold'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0097
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review `primary-gates`, `primary-gates-show`, the hold in `classifyRepository`, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0097-20000000
+      result:
+        ref: WI-0097-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`primary-gates` runs exactly the configured gates, in order, on a clean checkout of the primary tip outside the main checkout''s working tree, records each gate''s result for that commit, reuses it for the same tip, exits 0, 3 or 1 as planned, and changes no ref, work item, or anything in the main checkout; `primary-gates-show` prints the result against the current tip and writes nothing.'
+      purpose: Verify the requested command and its read-only form.
+      required: true
+      evidenceRefs:
+      - WI-0097-20000000#result/implementation
+    - id: CRIT-002
+      statement: While the recorded result for the current primary tip failed, the classification adds exactly one `primary-gates-failed` needs-user attention entry and lists every `integrate` item as `blocked` with that reason; it runs no gate, holds nothing otherwise, and changes no other stage; hooks, agent definitions, the gate list, src/, and schemas/ are unchanged.
+      purpose: Verify the hold, its release, and the scope limits.
+      required: true
+      evidenceRefs:
+      - WI-0097-20000000#result/implementation
+    - id: CRIT-003
+      statement: tests/claude-entry-dispatch.test.ts has exactly one marker per executable WI-0097 test case, every case sets its own gate list and uses only temporary repositories, no existing assertion changed, and the gates pass.
+      purpose: Verify tests, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0097-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0097-20000000#result/implementation
+      purpose: Inspect the script and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0097/steps/WI-0097-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
