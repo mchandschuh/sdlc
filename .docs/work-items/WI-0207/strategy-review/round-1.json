@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0207",
+  "round": 1,
+  "commit": "6984ba32c395393ff5be2996a8b3577e757ed919",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0207-10000000_TC-P21-REQUEST, WI-0207-10000000_TC-FEATURE-BRANCH-REQUEST",
+      "problem": "Step 1 of both cases checks the filed request's priority from `node ./bin/cli.js work-item list --json`, but the items of the sdlc-cli-work-item-list/v1 response carry only workItemId, status, title and path, no priority (checked against the current master build). The priority can only be read through the list's --priority filter or the request's front matter, so the step as written does not show the priority.",
+      "fix": "In step 1 of TC-P21-REQUEST use `node ./bin/cli.js work-item list --work-item <id> --priority high --json` (one item expected), and in TC-FEATURE-BRANCH-REQUEST the same with `--priority medium`; or read the `priority:` line of the request's front matter."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0207-10000000_TC-P21-REQUEST, WI-0207-10000000_TC-FEATURE-BRANCH-REQUEST",
+      "problem": "Both cases expect the filed request to be a request-only work item on master when inspected. Planners pick up new requests within minutes (process review 2026-11-29, P23), so by the time the reviewer inspects, a filed request may already have a planned work-item.json on master and no longer be listed as `written`; the cases would then fail although the filing was correct.",
+      "fix": "Assert the request's content and priority at its filing commit (`git show <filing commit>:.docs/work-items/<id>/work-item-request.md`) and its uniqueness by the filing commits recorded in the implementation result, and accept a work item that has since been qualified from that request."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0207-10000000_TC-P19-PRIORITIES",
+      "problem": "The case runs `node ./bin/cli.js work-item data --work-item <id> --path /priority` against 'master in the main checkout', but implementer and reviewer work in the WI-0207 worktree, where the same command reads the context branch's copy of the WI-0107, WI-0114, WI-0122 and WI-0128 work-item.json files (still medium), not master. Filing has the same location constraint: commitToBranch (src/git/git.ts:232-235) refuses to commit to master from a worktree when master is checked out elsewhere; .claude/agents/sdlc-implementer.md already runs the filing from the sdlc repository root with `cd \"$SDLC_REPO\"`.",
+      "fix": "Name the location in the step: `node ./bin/cli.js work-item data --work-item <id> --path /priority --repository-root <main checkout>` or `git show master:.docs/work-items/<id>/work-item.json`; in the implementation steps, say that the filing runs from the main checkout as the implementer definition shows."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0207-10000000_TC-P19-PRIORITIES",
+      "problem": "Step 3 lists every priority commit on master since the implementation started and checks that each belongs to one of the four. The update-priority commit subjects name the target work item, not WI-0207, so a priority change the user or another agent makes in that window fails the step, while the passCriteria only fail on 'a priority commit of this work item'. Step and passCriteria disagree.",
+      "fix": "Change step 3 to compare the window's priority commits with the commits recorded in the implementation result: a recorded commit that names another work item fails; an unrecorded one is reported with its author and time, not failed."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0207_REQ_003_AC_002",
+      "problem": "Read literally, 'the commits this work item made on master are only the update-priority commits ... and the two filing commits' excludes the planning merge, the start commit `WI-0207: chore(work-item): start processing branch` and the final merge, which every work item has on master. TC-SCOPE-AND-GATES limits the check to the commits recorded in the implementation result, so it is executable, but a reviewer reading the criterion could fail it.",
+      "fix": "In TC-SCOPE-AND-GATES expectedOutcome add that the planning merge, the start commit and the final merge of WI-0207 are lifecycle commits outside this check."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-4", "SR-5"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1"],
+    "5": "pass",
+    "6": ["SR-2", "SR-3"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "work-item validate was run with the main checkout's build (/home/michael/src/github/sdlc/bin/cli.js) and --repository-root of the planning worktree, because the planning worktree has no dist/; result valid, 5 pending references (.claude/.scratch/WI-0207/strategy-reviewer-validate.json). No gate (typecheck, build, test) was run.",
+    "The help of the filing and update-priority commands was not run: the agent guard treats any invocation of them as a state change for this role. Their behavior was taken from SKILL.md sections 3.1 and 3.4 and src/git/git.ts.",
+    "Whether update-priority can commit on the four work items' context branches while their worktrees are in use was not checked; the implementation step records a refusal and retries."
+  ]
+}
