@@ -51,7 +51,8 @@ const temporaryDirectories: string[] = [];
 // load (one-minute load average of 40 and more): every limit is at least 10 times that duration. The tests start
 // many git and node processes, and a shared CPU stretches them several times over their unloaded duration.
 const HOOK_TEST_TIME_LIMIT_MS = 120_000;
-// The start-and-branch-enforcement test copies the built CLI and schemas and runs the real CLI through the hooks.
+// The start-and-branch-enforcement test and the WI-0187 tree-schemas tests copy the built CLI and schemas, start a
+// linked worktree, and run the real CLI through the hooks.
 const HOOK_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000;
 
 afterEach(async () => {
@@ -1201,7 +1202,7 @@ function noticeLines(output: string): string[] {
   return output.split('\n').filter((line) => line.includes(TREE_SCHEMAS_NOTICE));
 }
 
-describe('WI-0187 pre-commit validates with the schemas of the tree being committed', { timeout: 90_000 }, () => {
+describe('WI-0187 pre-commit validates with the schemas of the tree being committed', { timeout: HOOK_INTEGRATION_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0187-10000000_TC-BRANCH-SCHEMA-ACCEPTED
   it('WI-0187-10000000_TC-BRANCH-SCHEMA-ACCEPTED accepts a context-branch record that conforms to a schema change staged with it, and refuses it on master', async () => {
     const repository = await createTreeSchemasRepository();
