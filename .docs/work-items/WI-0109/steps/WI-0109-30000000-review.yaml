@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0109
+taskUid: WI-0109-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0109-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the removal of the review reproducibility digests
+objective: Independently review the WI-0109 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0109/work-item.json
+  - .docs/work-items/WI-0109/steps/WI-0109-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0109/steps/WI-0109-20000000-implementation.yaml
+  - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+  - .claude/agents/sdlc-reviewer.md
+  - tests/agent-definitions.test.ts
+  informational:
+  - tests/support/work-item-fixture-repository.ts
+dependsOn:
+- WI-0109-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0109/steps/WI-0109-30000000-review.yaml
+  commitSubject: 'WI-0109: review(schema): inspect review reproducibility digest removal'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0109
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the task-review/v1 schema change (required lists, lifecycle metadata, examples, descriptions), the reviewer-definition instruction, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0109-20000000
+      result:
+        ref: WI-0109-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: A review result without `reproducibility` is valid in the awaiting-decision, reviewed and complete statuses, while a result with four all-zero digests stays valid and a result without `executionReceipt` is still rejected; only `reproducibility` left the required lists, and the property and /$defs/Reproducibility stay defined.
+      purpose: Verify the schema relaxation and that existing records stay valid.
+      required: true
+      evidenceRefs:
+      - WI-0109-20000000#result/implementation
+    - id: CRIT-002
+      statement: No review-result example in the schema carries `reproducibility`, its descriptions say the property is optional and omitted by new results, and the reviewer definition tells the reviewer not to write it.
+      purpose: Verify that the digests are no longer written.
+      required: true
+      evidenceRefs:
+      - WI-0109-20000000#result/implementation
+    - id: CRIT-003
+      statement: No other schema, no other review-result or intent field, no existing record under .docs/work-items/, and none of src/, scripts/, .claude/hooks/, .claude/scripts/, the other agent definitions or SKILL.md is changed.
+      purpose: Verify the non-goals.
+      required: true
+      evidenceRefs:
+      - WI-0109-20000000#result/implementation
+    - id: CRIT-004
+      statement: The test files have exactly one marker per executable WI-0109 test case, the tests use only temporary repositories and never the repository's own .docs data, and the gates pass.
+      purpose: Verify tests, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0109-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0109-20000000#result/implementation
+      purpose: Inspect the schema, definition and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0109/steps/WI-0109-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
