@@ -4,7 +4,7 @@ taskUid: WI-0138-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0138-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the repository registry and the --repository option
 objective: Independently review the WI-0138 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,4 +115,135 @@ task:
         ref: .docs/work-items/WI-0138/steps/WI-0138-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 0077add (WI-0138-repository-option, one commit on merge base a6ae478). Master has moved 9 commits since the merge base but changed none of the branch's files. scripts/install.mjs now sets `repositories[basename(root)] = root` in ~/.sdlc/config.json on every run, creating the file when absent, keeping every other property and entry, writing nothing when the entry is already there, and refusing a file that is not valid JSON or not a JSON object with one line naming it. The sdlc/config/v1 schema documents an optional `repositories` object of absolute paths, and src/core/configuration.ts accepts it without checking that registered paths exist. A new src/core/repository-selection.ts resolves a leading `--repository <name>` and keeps the selected root in an AsyncLocalStorage; src/cli/main.ts removes the two arguments before the command runner sees them. src/core/operative-root.ts and `hook precommit testCase`, the only lookups that started from process.cwd(), now start from the selected root. The process working directory never changes, so `--request <file>` still resolves against the caller. The nine executable cases are marked once each, pass in the reviewer's full suite run, and eight of them failed without the change. Three of four reviewer mutations were caught; the fourth (FIND-001) shows a gap in one test branch, not in the code. No high finding; three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff of scripts/install.mjs. installConfig(root) takes the root the installer already resolves with `git rev-parse --show-toplevel`. A missing file is created with exactly `{ schema, repositories: { <basename>: <root> } }`. For an existing file, a JSON.parse failure throws `Cannot update <path>: it does not contain valid JSON...` before anything is written, and a non-object value or a non-object `repositories` throws the same one-line form. When the entry already equals the root, nothing is written, so a rerun is byte-identical. Otherwise `{ ...config, repositories: { ...repositories, [name]: root } }` is written to a sibling temporary file and renamed over the config, which keeps every other property, unknown ones included, and every other entry. The top-level catch prints the message and sets exit code 1. TC-INSTALL-CREATES-REGISTRY (AC_001) deep-equals the created config. TC-INSTALL-KEEPS-CONFIG (AC_002) seeds `schemaRegistryRoot`, an unknown nested property and an `other` entry, deep-equals the result and compares bytes after a second run. TC-INSTALL-INVALID-CONFIG (AC_003) checks a non-zero exit, one stderr line containing the path, and unchanged bytes. Reviewer mutation M3 (installer keeps only `schema` and `repositories`) failed TC-INSTALL-KEEPS-CONFIG (EVID-003). The only changed existing assertion is the config assertion of WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE, which now expects the earlier config plus `repositories: { consumer: <consumer root> }`; its marker and title are unchanged."
+      evidenceRefs:
+      - WI-0138-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "The v1 schema stays closed and gains `repositories`: an object with `propertyNames` minLength 1 and string values matching the schema's existing absolute-path pattern `^/.+$`, with a description and examples. assertConfig in src/core/configuration.ts allows the property, and assertRepositories checks it is an object with non-empty names and runs each value through assertConfigPath (absolute, no `..`). It never stats the paths, so an entry for a removed repository fails no other command. Only selectRepository stats the selected path. Object.fromEntries keeps a `__proto__` name as an own entry, and selectRepository looks names up with Object.hasOwn. TC-CONFIG-SCHEMA (REQ_002_AC_001) validates the installer-written config (no findings) and a relative-path copy (findings) against the persisted schema. TC-CONFIG-PLAIN-COMMAND (REQ_002_AC_002) first asserts that the fixture config holds the registry, then compares `work-item list --json` output with and without it. Reviewer mutation M4 (assertConfig accepts but drops `repositories`) failed TC-REPOSITORY-LIST, TC-REPOSITORY-NEW and TC-REPOSITORY-UNRESOLVED (EVID-003). The schema gate of SKILL.md section 8 passed (EVID-002)."
+      evidenceRefs:
+      - WI-0138-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "selectRepository returns undefined unless args[0] is exactly `--repository`, so other invocations reach runDiscoveredCommands with the same array as before. A missing or empty name, an unregistered name, and a registered path that is not a directory each throw a one-line DiscoveryError before runDiscoveredCommands is called, and main's existing catch prints it and returns 1. On success, the remaining arguments run inside runInSelectedRepository. To check that every lookup starting from the working directory is covered, the reviewer searched src for process.cwd(), resolveRepositoryRoot and commandContext. commandContext is reached only through src/core/operative-root.ts, which every command uses, and now gets `explicitRepositoryRoot ?? repositoryStartingDirectory()`. stagedTestCaseMarkers is called only by `hook precommit testCase`, which now passes repositoryStartingDirectory(). repositoryInfo resolves its own `--path` argument against the caller, which is a path argument. Every Git subprocess uses `-C <root>`. process.chdir is never called, so `--request` resolves against the caller, and an explicit `--repository-root` still wins. command-runner.ts, command-discovery.ts, command-types.ts, repository-root.ts and work-item-new.ts are unchanged. Tests: TC-REPOSITORY-LIST lists exactly A's WI-0001 from B. TC-REPOSITORY-NEW files `notes/bug.md`, relative to B, into A's master as one new commit adding only the request, with title, priority `high` and body, and leaves B's branches, HEAD and porcelain status unchanged. TC-REPOSITORY-POSITION shows a misplaced option is `Unknown option: --repository` with no branch moved. TC-REPOSITORY-UNRESOLVED covers the three failures with one stderr line each, empty stdout, and no branch moved. Mutation M1 (lookups always from the working directory) failed TC-REPOSITORY-LIST and TC-REPOSITORY-NEW. Fresh-process smoke runs of the built CLI with a temporary HOME confirmed selection from the main checkout, where `task data --task WI-0138-20000000 --path /result/status` gives `implemented` with the option and fails without it. They also confirmed the one-line failures, and that `--repository <stale> --version` exits 1 before the command runs (EVID-004). Mutation M2 shows that the not-a-directory branch of TC-REPOSITORY-UNRESOLVED cannot tell a pre-command failure from a failure inside the command (FIND-001)."
+      evidenceRefs:
+      - WI-0138-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0138-30000000_FIND-001"
+      - "#finding/WI-0138-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-004"
+      status: satisfied
+      summary: "Trace: `work-item trace --work-item WI-0138` exit 0, 10 rows, 0 gaps, 0 unresolved references. Each of the nine executable cases has exactly one testImplementations entry, whose path and selector match the describe and test titles, and exactly one marker, directly above the `it(` whose title starts with the id. The markers are at tests/foreign-repository-hooks.test.ts 429, 438 and 461, and tests/repository-option.test.ts 137, 147, 163, 171, 200 and 210. `git grep 'SDLC-TEST-CASE: WI-0138' HEAD` outside the records finds each id once. The modified WI-0053 test keeps its WI-0053 marker and title, as the work item directs. The operational TC-SCOPE-AND-GATES has verification entry EXEC-002, which the reviewer reproduced. No test case was added during implementation. Fail-without-change: .claude/.scratch/WI-0138/implementer-prechange-run.txt shows 8 failed and 9 passed. TC-REPOSITORY-POSITION passes either way, as its pass criteria state. TC-CONFIG-PLAIN-COMMAND passed on the old installer, but the installer-only run (.claude/.scratch/WI-0138/implementer-installer-only-run.txt) shows it failing on the old configuration reader. Docs: SKILL.md section 2 describes the option, its position, the path rule and the failures; section 7 and the README installation section describe the registry. Scope: `git diff --name-only master...HEAD` lists only the eleven ownedPaths and two WI-0138 step records. No forbiddenFileWrites path changed. Tests use temporary repositories, a temporary HOME with SDLC_CONFIG unset, and no .docs data or network. Gates: yarn typecheck 0, yarn build 0, schema gate 0, work-item validate 0. The full suite exited 0 on the second run; the first run's only failure was the pre-existing load-sensitive WI-0068 guard (FIND-003, EVID-002)."
+      evidenceRefs:
+      - WI-0138-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-005
+      findingRefs:
+      - "#finding/WI-0138-30000000_FIND-003"
+    findings:
+    - id: WI-0138-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. Reviewer mutation M2 removed the not-a-directory check from selectRepository, and all 17 tests still passed. With that check gone, the selection passes and `work-item new` fails inside the command with `Path not found: <path>`, which also exits 1 with one stderr line containing the path and moves no branch. So the third branch of TC-REPOSITORY-UNRESOLVED proves WI-0138_REQ_004_AC_002 as worded, but not that the failure happens before any command runs. The mutant's `--repository <stale> --version` exits 0 with the version. The code is correct: the real CLI exits 1 with the `--repository: ... not a directory` line for the same call (EVID-003, EVID-004). Not pursued: the acceptance criterion is fully asserted and the code meets the requirement. The fix would be one extra assertion (the `--repository:` prefix, or a command that never touches a repository), and a separate work item would cost more than the regression risk it covers."
+      requestedChange: "None in this work item. A later change to tests/repository-option.test.ts could assert that the not-a-directory stderr starts with `--repository:`."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/repository-option.test.ts
+      - src/core/repository-selection.ts
+      evidenceRefs:
+      - EVID-003
+      - EVID-004
+    - id: WI-0138-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. `sdlc --repository=<name> <command>`, in one argument, is not a selection. yargs reports it as `Unknown option: repository`, without the leading dashes, and exits 2. The implementation result records this as a limitation. The request and WI-0138_REQ_004 define the option as `--repository <name>` in the first two arguments, so this is outside the acceptance criteria and safe: no command runs and nothing is selected. Not pursued: supporting `=` or rewording the yargs message would change the command runner, which is a non-goal (cli-dispatch-and-help)."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - src/core/repository-selection.ts
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0138-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates the work item; not pursued. In the reviewer's first full suite run (load average about 20 to 35), WI-0068-10000000_TC-HOSTILE-GUARD failed: its child run of the guarded files, tests/foreign-repository-hooks.test.ts among them, exited 1, and the message does not name the failed child test. The test passed twice in isolation, including that child run under the hostile configuration, and the second full run passed with 674 of 675 tests, the remaining one the opt-in WI-0056 skip. The implementer recorded the same intermittent failure, and other work items report it for diffs that do not touch the guarded files. Not pursued: WI-0115 (planned) makes the guard name the failed child tests, and WI-0108 (active) limits concurrent suite runs."
+      requestedChange: "None; WI-0115 and WI-0108 own it."
+      criterionRefs:
+      - "#criterion/CRIT-004"
+      affectedRefs:
+      - tests/git-config-isolation.test.ts
+      evidenceRefs:
+      - EVID-002
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0138-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 0077add: scripts/install.mjs, schemas/sdlc-config/v1/sdlc-config.schema.json, src/core/configuration.ts, src/core/operative-root.ts, src/core/repository-selection.ts (new), src/cli/main.ts, src/cli/commands/hook/precommit-test-case.command.ts, tests/foreign-repository-hooks.test.ts, tests/repository-option.test.ts (new), SKILL.md and README.md. The reviewer also read the work item, all three task records, the createLayout fixture, and resolveSdlcConfig and commandContext. All src uses of process.cwd(), resolveRepositoryRoot, commandContext and execFile were searched to check that every lookup starting from the working directory goes through the selection."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0138/reviewer-suite-run-2.json
+      claim: "Every `STATE gates` command at 0077add. yarn typecheck exit 0 (reviewer-typecheck.txt) and yarn build exit 0. Full `npx vitest run --reporter=json`, run 1: exit 1, 675 tests, 673 passed, 1 failed (WI-0068-10000000_TC-HOSTILE-GUARD, child run exit 1), 1 skipped (reviewer-suite-run-1.json). That test then passed twice alone (reviewer-hostile-isolation-1.json, -2.json). Run 2: exit 0, success true, 37 files, 675 tests, 674 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). The nine WI-0138 tests and WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE passed in both runs. Schema gate of SKILL.md section 8: exit 0 (reviewer-schema-gate.txt). All paths are under .claude/.scratch/WI-0138/ in the WI-0138 worktree."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0138/reviewer-mutations.txt
+      claim: "Mutation spot-check on a scratch copy of the tree at 0077add, deleted afterwards, with the worktree unchanged, running tests/repository-option.test.ts and tests/foreign-repository-hooks.test.ts per mutant. M1 (repositoryStartingDirectory always returns process.cwd()) failed TC-REPOSITORY-LIST and TC-REPOSITORY-NEW. M3 (installer keeps only schema and repositories) failed TC-INSTALL-KEEPS-CONFIG. M4 (assertConfig drops repositories) failed TC-REPOSITORY-LIST, TC-REPOSITORY-NEW and TC-REPOSITORY-UNRESOLVED. M2 (no not-a-directory check) survived: 17 of 17 passed. Its built CLI printed `Path not found: <path>` with exit 1 for `work-item new`, and the version with exit 0 for `--version` (FIND-001)."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0138/reviewer-smoke.txt
+      claim: "Fresh-process smoke runs of the built CLI with a temporary HOME (reviewer-smoke-home), registered by running this worktree's installer with `--no-agents`. The installer wrote exactly `{ schema, repositories: { sdlc-WI-0138-repository-option: <worktree root> } }`. From the main checkout on master, `--repository sdlc-WI-0138-repository-option task data --task WI-0138-20000000 --path /result/status` printed `implemented` (exit 0), and without the option it failed on master's null result (exit 1). `--repository` alone and `--repository nope work-item list` each printed one line and exited 1. `--repository=<name> work-item list` printed `Unknown option: repository` and exited 2. The real CLI with a stale registered path and `--version` exited 1 with the not-a-directory line (recorded beside the M2 output in reviewer-mutations.txt). `git status` of the main checkout was clean afterwards."
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0138/reviewer-trace.txt
+      claim: "`work-item trace --work-item WI-0138` exit 0, 10 rows, 0 gaps, 0 unresolved references. `work-item validate --work-item WI-0138 --json` exit 0, valid (reviewer-validate.json). `task validate` exit 0 and valid for WI-0138-10000000 and WI-0138-20000000. `git diff --name-only master...HEAD` lists only ownedPaths and WI-0138 step records. `git diff --stat a6ae478 master` touches no file the branch changes."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The branch is behind master (merge base a6ae478, 9 commits), but master changed none of its files; no re-review is expected unless that changes before integration."
+    - "Temporary repositories and a temporary HOME stand in for the user's repositories and ~/.sdlc/config.json; the review does not show behavior on the user's machine."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0138-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:20:00Z
+      finishedAt: 2026-11-29T18:40:00Z
