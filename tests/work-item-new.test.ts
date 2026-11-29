@@ -383,7 +383,7 @@ describe('work-item new', () => {
 
     await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
 
-    expect(output.join('\n')).toContain('Usage: sdlc work-item new --title <title> [--request <request | file path>]');
+    expect(output.join('\n')).toContain('Usage: sdlc work-item new [--title <title>] [--request <request | file path>]');
   });
 
   it.each([
@@ -512,5 +512,174 @@ describe('work-item new request priority', { timeout: 60_000 }, () => {
 
     const workItem = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Record<string, any>;
     expect(new Set(workItem.properties.priority?.enum)).toEqual(new Set(schema.properties.priority.enum));
+  });
+});
+
+const RESPONSE_SCHEMA_PATH = 'sdlc-cli-work-item-new/v1/sdlc-cli-work-item-new.schema.json';
+
+/** FIX-NEW-FILE-REPO: master holds WI-0001 and WI-0003, and the checkout is on the non-master branch `work`. */
+async function createFileFixture(): Promise<{ repositoryRoot: string; requests: string }> {
+  const repositoryRoot = await createWorkItemFixture(['WI-0001', 'WI-0003'], ['WI-0099']);
+  const requests = await mkdtemp(join(tmpdir(), 'sdlc-work-item-new-file-'));
+  temporaryDirectories.push(requests);
+  return { repositoryRoot, requests };
+}
+
+async function writeRequestFile(directory: string, name: string, content: string): Promise<string> {
+  const path = join(directory, name);
+  await writeFile(path, content);
+  return path;
+}
+
+/** The master tip, the work-item directories on master and in the checkout, and the checkout status. */
+async function fileFixtureState(repositoryRoot: string): Promise<Record<string, string | string[]>> {
+  return {
+    master: await git(repositoryRoot, ['rev-parse', 'master']),
+    masterDirectories: await git(repositoryRoot, ['ls-tree', '--name-only', 'master', '--', '.docs/work-items/']),
+    checkoutDirectories: (await readdir(join(repositoryRoot, '.docs', 'work-items'))).sort(),
+    status: await gitOutput(repositoryRoot, ['status', '--porcelain']),
+  };
+}
+
+const CONFORMING_REQUEST = '---\ntitle: Conforming request\npriority: medium\n---\n\nBody.\n';
+
+describe('work-item new --file', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-CREATE
+  it('WI-0183-10000000_TC-FILE-CREATE commits a conforming request file unchanged as the next work item request', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    const title = 'BUG: file-backed request # with: a colon';
+    const document = `---\ntitle: "${title}"\npriority: high\n---\n\n## Details\n\nFirst line.\nSecond line with # characters.\n\n- a list item\n`;
+    const path = await writeRequestFile(requests, 'request.md', document);
+    await expect(main(['work-item', 'new', '--file', path, '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
+    expect(await validateAgainstSchema(RESPONSE_SCHEMA_PATH, report)).toEqual([]);
+    expect(report.workItemId).toBe('WI-0004');
+    expect(report.requestPath).toBe('.docs/work-items/WI-0004/work-item-request.md');
+    expect(report.message).toBe(`WI-0004: request: ${title}`);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(document);
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
+    expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', report.commit])).toBe(report.requestPath);
+    expect(await git(repositoryRoot, ['rev-parse', 'master'])).toBe(report.commit);
+    expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    expect(await readFile(path, 'utf8')).toBe(document);
+
+    output.length = 0;
+    const empty = '---\ntitle: Empty body request\npriority: low\n---\n';
+    const emptyPath = await writeRequestFile(requests, 'empty.md', empty);
+    await expect(main(['work-item', 'new', '--file', emptyPath, '--repository-root', repositoryRoot])).resolves.toBe(0);
+
+    const commit = await git(repositoryRoot, ['rev-parse', 'master']);
+    const requestPath = '.docs/work-items/WI-0005/work-item-request.md';
+    expect(output).toEqual([`Created WI-0005 in ${requestPath} (${commit}).`]);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${requestPath}`])).toBe(empty);
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', commit])).toBe('WI-0005: request: Empty body request');
+    expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit])).toBe(requestPath);
+    expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+  });
+
+  // SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-HELP
+  it('WI-0183-10000000_TC-FILE-HELP names --file in the help and marks --title as required only without --file', async () => {
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
+
+    const help = output.join('\n');
+    expect(help).toMatch(/^\s+--file <file-path>\s+\S/mu);
+    expect(help).toMatch(/^\s+--title <title>\s+Work-item title\. Required when --file is not given\.$/mu);
+    expect(help).not.toMatch(/^\s+--title <title>\s+Work-item title\. Required\.$/mu);
+  });
+
+  // SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-NONCONFORMING
+  it('WI-0183-10000000_TC-FILE-NONCONFORMING refuses a file that is not a conforming front-matter request without writing anything', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const before = await fileFixtureState(repositoryRoot);
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const documents: ReadonlyArray<readonly [string, string]> = [
+      ['legacy-heading.md', '# Legacy title\n\nA legacy request body.\n'],
+      ['no-front-matter.md', 'A request without front matter.\n\nMore text.\n'],
+      ['unclosed.md', '---\ntitle: Unclosed\npriority: high\n\nA body after an unclosed block.\n'],
+      ['extra-key.md', '---\ntitle: Extra key\npriority: high\nstatus: planned\n---\n\nBody.\n'],
+      ['no-priority.md', '---\ntitle: No priority\n---\n\nBody.\n'],
+      ['unknown-priority.md', '---\ntitle: Unknown priority\npriority: critical\n---\n\nBody.\n'],
+      ['empty-title.md', '---\ntitle: ""\npriority: high\n---\n\nBody.\n'],
+    ];
+
+    for (const [name, content] of documents) {
+      output.length = 0;
+      errors.length = 0;
+      const path = await writeRequestFile(requests, name, content);
+      await expect(main(['work-item', 'new', '--file', path, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(output, name).toEqual([]);
+      expect(errors, name).toHaveLength(1);
+      expect(errors[0], name).toContain(path);
+      expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-OPTION-ERRORS
+  it('WI-0183-10000000_TC-FILE-OPTION-ERRORS refuses invalid uses of --file without writing anything', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const conforming = await writeRequestFile(requests, 'conforming.md', CONFORMING_REQUEST);
+    const other = await writeRequestFile(requests, 'other.md', CONFORMING_REQUEST.replace('Conforming request', 'Other request'));
+    const directory = join(requests, 'directory.md');
+    await mkdir(directory);
+    const before = await fileFixtureState(repositoryRoot);
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    for (const options of [
+      ['--file', conforming, '--file', other],
+      ['--file', ''],
+      ['--file', join(requests, 'missing.md')],
+      ['--file', directory],
+      ['--file', conforming, '--title', 'Title'],
+      ['--file', conforming, '--request', 'Request text'],
+      ['--file', conforming, '--priority', 'low'],
+    ]) {
+      output.length = 0;
+      errors.length = 0;
+      const name = options.join(' ');
+      await expect(main(['work-item', 'new', ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(output, name).toEqual([]);
+      expect(errors.join('\n').trim().length, name).toBeGreaterThan(0);
+      expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0183-10000000_TC-NO-FILE-UNCHANGED
+  it('WI-0183-10000000_TC-NO-FILE-UNCHANGED keeps the missing-title refusal and keeps --file out of work-item new edit', async () => {
+    const { repositoryRoot, requests } = await createFileFixture();
+    const conforming = await writeRequestFile(requests, 'conforming.md', CONFORMING_REQUEST);
+    const before = await fileFixtureState(repositoryRoot);
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const runs: ReadonlyArray<readonly [readonly string[], string]> = [
+      [['work-item', 'new'], 'Missing required argument: title'],
+      [['work-item', 'new', '--request', 'Request text'], 'Missing required argument: title'],
+      [['work-item', 'new', 'edit', '--work-item', 'WI-0001', '--title', 'Edited title', '--file', conforming], 'Unknown option: --file'],
+    ];
+
+    for (const [args, line] of runs) {
+      output.length = 0;
+      errors.length = 0;
+      const name = args.join(' ');
+      await expect(inRepository(repositoryRoot, () => main([...args])), name).resolves.toBe(1);
+      expect(output, name).toEqual([]);
+      expect(errors, name).toEqual([line]);
+      expect(await fileFixtureState(repositoryRoot), name).toEqual(before);
+    }
   });
 });

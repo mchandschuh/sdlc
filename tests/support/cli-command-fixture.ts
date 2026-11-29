@@ -161,7 +161,8 @@ async function temporaryParent(prefix: string): Promise<string> {
 /**
  * FIX-CLI-REPO: a clean main checkout on master with everything committed. WI-0901 is a startable planned work
  * item, WI-0902 carries implementation, validation, delivery, and test-strategy records, WI-0903 carries one
- * inline record per task type (WI_0903_RECORDS), WI-0904 is request-only, and notes.txt is tracked.
+ * inline record per task type (WI_0903_RECORDS), WI-0904 is request-only, and notes.txt and request.md, a
+ * front-matter request document for `work-item new --file`, are tracked.
  */
 export async function createCliRepository(prefix = 'sdlc-wi0060-cli-'): Promise<CliFixture> {
   const parent = await temporaryParent(prefix);
@@ -174,6 +175,7 @@ export async function createCliRepository(prefix = 'sdlc-wi0060-cli-'): Promise<
   await fixtureGit(fixture, ['config', 'user.email', 'wi0060-characterization@example.invalid']);
   await fixtureGit(fixture, ['config', 'commit.gpgsign', 'false']);
   await writeText(join(fixture.root, 'notes.txt'), 'Fixture notes.\n');
+  await writeText(join(fixture.root, 'request.md'), '---\ntitle: File fixture request\npriority: high\n---\n\nA request read from a file.\n');
   await writeWorkItemFromTemplate(fixture.root, 'WI-0901', 'WI-0901-fixture');
   await writeWi0902(fixture.root);
   await writeWorkItemFromTemplate(fixture.root, 'WI-0903', 'WI-0903-fixture');
@@ -623,7 +625,8 @@ const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
   'work-item new': [
     { kind: 'success', args: ['--title', 'Fixture request'], fixture: 'fresh', mutating: true },
     { kind: 'json', args: ['--title', 'Fixture request', '--request', 'Fixture request body.', '--json'], fixture: 'fresh', mutating: true },
-    { kind: 'missing', args: ['--request', 'Fixture request body.'], omits: 'title' },
+    { kind: 'success', args: ['--file', 'request.md'], fixture: 'fresh', mutating: true, label: 'file' },
+    { kind: 'missing', args: ['--request', 'Fixture request body.'], omits: 'title', conditional: true },
     { kind: 'invalid', args: ['--title', '   '] },
     { kind: 'invalid', args: ['--title', 'Fixture request', '--priority', 'someday'], label: 'priority' },
     { kind: 'unknown', args: ['--title', 'Fixture request', '--bogus'] },
@@ -963,7 +966,7 @@ export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
   "work-item data": {"command":"work-item data","keys":["help","json","path","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","path":"string","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item dispatch": {"command":"work-item dispatch","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item list": {"command":"work-item list","keys":["help","json","limit","priority","search","sort","status","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","limit":"string","priority":"string","search":"string","sort":"string","status":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
-  "work-item new": {"command":"work-item new","keys":["help","json","priority","repository-root","request","title","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","priority":"string","repository-root":"string","request":"string","title":"string","version":"boolean"},"defaults":{"json":false},"demanded":["title"],"positionals":[]},
+  "work-item new": {"command":"work-item new","keys":["file","help","json","priority","repository-root","request","title","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"file":"string","help":"boolean","json":"boolean","priority":"string","repository-root":"string","request":"string","title":"string","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item new edit": {"command":"work-item new edit","keys":["help","json","repository-root","request","title","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","request":"string","title":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":["work-item"],"positionals":[]},
   "work-item next": {"command":"work-item next","keys":["help","json","version"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item start": {"command":"work-item start","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
@@ -1064,6 +1067,7 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "unknown : work-item list --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
   "success : work-item new --title Fixture request": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"7008e610a60504db90d0e0ba517e0a648d496b2d4e7722bfc58add38f188affe"}}},
   "json : work-item new --title Fixture request --request Fixture request body. --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-new/v1\",\n  \"workItemId\": \"WI-0905\",\n  \"requestPath\": \".docs/work-items/WI-0905/work-item-request.md\",\n  \"commit\": \"<oid>\",\n  \"message\": \"WI-0905: request: Fixture request\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: Fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"170f86f27fae80a4a1579048a76b8be68d9f88c93591eb57d9775d2ffdadac02"}}},
+  "success #file : work-item new --file request.md": {"code":0,"stdout":["Created WI-0905 in .docs/work-items/WI-0905/work-item-request.md (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0905: request: File fixture request"],"files":{".docs/work-items/WI-0905/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0905/work-item-request.md":"30b6636cf2ebf8adc7ec37aaf44beb3d1b5ea1491fc3ad56d0fdcc459c9303fa"}}},
   "missing : work-item new --request Fixture request body.": {"code":1,"stdout":[],"stderr":["Missing required argument: title"]},
   "invalid : work-item new --title    ": {"code":1,"stdout":[],"stderr":["<usage>"]},
   "invalid #priority : work-item new --title Fixture request --priority someday": {"code":1,"stdout":[],"stderr":["--priority must be one of urgent, high, medium, low, nit."]},
@@ -1177,7 +1181,7 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help : work-item new -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : work-item new --title Fixture request --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : work-item new --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
-  "control : work-item new --bogus": {"code":1,"stdout":[],"stderr":["Missing required argument: title","Unknown option: --bogus"]},
+  "control : work-item new --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
   "help : work-item next --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help : work-item next -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "help #valid-options : work-item next --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},

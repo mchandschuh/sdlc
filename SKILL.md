@@ -266,6 +266,8 @@ node ./bin/cli.js work-item new \
   [--request "<inline request text | path to request file>"] \
   [--priority urgent|high|medium|low|nit] \
   --json
+
+node ./bin/cli.js work-item new --file <path to work-item-request.md> --json
 ```
 
 The command allocates the next four-digit `WI-####` by inspecting work-item
@@ -274,6 +276,17 @@ as a front-matter document (below), then commits only that artifact to `master`
 using `WI-####: request: <title>`. It uses an isolated Git index and refuses
 unsafe target-worktree conditions. Request intake is separate from
 qualification and task materialization.
+
+`--file <file-path>` takes a complete request document instead of `--title`,
+`--request`, and `--priority`, and cannot be combined with any of them. The
+file must be an existing regular file that is a front-matter document meeting
+the rule below in full; a legacy `# Title` document, or any other file, is
+refused with exit 1 and a message naming the file before anything is written.
+A conforming file is committed unchanged, byte for byte, with its front-matter
+`title` in the `WI-####: request: <title>` subject; the report is the same as
+for every other invocation. A repeated or empty `--file`, or a path that is not
+a regular file, is refused like the other options. `--title` is required only
+when `--file` is not given; `work-item new edit` has no `--file`.
 
 A `work-item-request.md` is a front-matter document:
 
