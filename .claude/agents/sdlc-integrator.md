@@ -145,7 +145,9 @@ planner declined that round's required findings as out of proportion to the requ
 
 ### Merge (in the main checkout)
 Run `git merge --no-ff <branch>`, never a fast-forward; use `sdlc work-item merge` instead once this build
-registers it. Confirm
+registers it. Read the commit trailer before you merge, and give the message one `-m` per paragraph: the
+subject `Merge branch '<branch>'`, then the trailer. A commit that is on the primary branch is never
+amended or replaced: if its message is wrong, leave it and say so in your report. Confirm
 the merge commit's tree equals the gated branch tip. If this repository is the sdlc repository itself,
 rebuild the main checkout, because the shared Git hooks run its built CLI. Run the full test suite on the
 primary branch. If it fails, do not revert without instruction; the merge has already landed: clean up
