@@ -533,6 +533,17 @@ describe('sdlc agent definitions', () => {
     expect(sentences, 'a sentence naming `reproducibility`').not.toEqual([]);
     expect(sentences.some((sentence) => /\b(?:do not|never)\s+(?:write|record|add)\b[^.;:]*`reproducibility`/iu.test(sentence)), sentences.join(' | ')).toBe(true);
   });
+
+  // SDLC-TEST-CASE: WI-0180-10000000_TC-REVIEWER-OMITS-TIMESTAMPS
+  it('WI-0180-10000000_TC-REVIEWER-OMITS-TIMESTAMPS tells the reviewer not to write startedAt or finishedAt in the review result', async () => {
+    const record = definitionSection(await agentBody('sdlc-reviewer.md'), 'Decide and record');
+    expect(record, 'Decide and record section').not.toBe('');
+    // Only a sentence that names both fields counts, and its negation must govern writing each of them.
+    const sentences = record.split(/(?<=\.)\s+(?=[A-Z-])/u).filter((sentence) => sentence.includes('`startedAt`') && sentence.includes('`finishedAt`'));
+    expect(sentences, 'a sentence naming `startedAt` and `finishedAt`').not.toEqual([]);
+    const forbids = (sentence: string, field: string): boolean => new RegExp(`\\b(?:do not|never)\\s+(?:write|record|add)\\b[^.;:]*\`${field}\``, 'iu').test(sentence);
+    expect(sentences.some((sentence) => forbids(sentence, 'startedAt') && forbids(sentence, 'finishedAt')), sentences.join(' | ')).toBe(true);
+  });
 });
 
 /** The guard roles whose definitions may run `sdlc work-item new`, and those the guard keeps read-only. */
