@@ -1,0 +1,125 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0210
+taskUid: WI-0210-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Make the cli tests independent of the process working directory
+objective: In tests/cli.test.ts, locate every repository file from a repository root resolved once from the test file's location, keep a test that times out inside `inDirectory` from leaving the next test in its deleted fixture, and add the tests of the WI-0210 strategy, without skipping, removing, retrying, re-timing or weakening any test.
+references:
+  required:
+    - .docs/work-items/WI-0210/work-item.json
+    - .docs/work-items/WI-0210/steps/WI-0210-10000000-test-strategy.yaml
+    - tests/cli.test.ts
+  informational:
+    - tests/support/live-work-items-guard.ts
+    - tests/support/work-item-fixture-repository.ts
+    - src/core/repository-selection.ts
+    - .docs/work-items/WI-0080/work-item.json
+dependsOn:
+  - WI-0210-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0210/steps/WI-0210-20000000-implementation.yaml
+    - tests/cli.test.ts
+  commitSubject: "WI-0210: test(cli): keep timed-out tests from moving the working directory"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0210
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Replace every `process.cwd()` that locates a repository file in tests/cli.test.ts, including the `packageRoot` constant, with a repository root resolved once from the test file's location; make `inDirectory` (or the file's per-test cleanup) safe against a test that times out while its callback runs; add two marked tests for the executable WI-0210 cases.
+    changeTypes:
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0210-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0210#work-item.json#requirement/WI-0210_REQ_001
+        purpose: The repository-file tests find their files whatever the working directory is.
+        required: true
+      - id: WI-0210-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0210#work-item.json#requirement/WI-0210_REQ_002
+        purpose: A test that times out inside `inDirectory` does not change the working directory or files of the tests after it.
+        required: true
+      - id: WI-0210-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0210#work-item.json#requirement/WI-0210_REQ_003
+        purpose: Only tests/cli.test.ts changes and nothing in it is skipped, removed, retried, re-timed or weakened.
+        required: true
+    objectives:
+      - id: WI-0210-20000000_OBJ-001
+        statement: Every repository file a test of tests/cli.test.ts reads, copies or passes to the code under test is located from a repository root resolved once from the test file's location, and the reads of the two tests that failed succeed with the working directory in a deleted directory.
+        inputRefs:
+          - WI-0210-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0210-10000000#test-case/WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES
+          - WI-0210-10000000#test-case/WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS
+      - id: WI-0210-20000000_OBJ-002
+        statement: A test abandoned for its time limit inside `inDirectory` leaves the next test with its own working directory and working repository-file reads.
+        inputRefs:
+          - WI-0210-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0210-10000000#test-case/WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY
+      - id: WI-0210-20000000_OBJ-003
+        statement: Only tests/cli.test.ts changes, no test is skipped, removed, retried, re-timed or weakened, and the gates pass.
+        inputRefs:
+          - WI-0210-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0210-10000000#test-case/WI-0210-10000000_TC-UNCHANGED-AND-GATES
+    ownedPaths:
+      - tests/cli.test.ts
+    nonGoals:
+      - Do not change src/, scripts/, vitest.config.ts, tests/support/, package.json or any other test file.
+      - Do not add or change a time limit, and do not skip, remove, retry, mark todo or `fails`, or conditionally run any test; do not remove or weaken an assertion; add nothing that limits concurrent suites.
+      - Do not rewrite the tests that call `process.chdir` themselves outside `inDirectory` beyond what REQ-001 needs to locate their repository files.
+      - Do not read this repository's .docs/work-items data, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0101, WI-0106, WI-0108 and WI-0117 (active) also own tests/cli.test.ts, and WI-0209 (request only) will change time limits in it; WI-0106 and WI-0209 change the time-limit arguments of tests this work item edits. Keep the edits to the lines that locate repository files, `inDirectory`, the per-test cleanup and the new tests, so rebases stay small, and keep any time-limit argument a landed work item added."
+      - "Resolve the repository root once from the test file's location (for example `fileURLToPath(new URL('..', import.meta.url))`) and use it for every repository file a test reads, copies or passes to the code under test: `packageRoot` (now `process.cwd()` at module load), `workItem26Fixture`, and the tests that use `process.cwd()` as a schema root, a repository root or a file base. Where a test runs a command with a path relative to the working directory, or runs Git in the working directory, pass a path or `cwd` built from that root, or run it in a working directory the test sets to that root. Keep every assertion's matcher and expected value; an expected value built from `process.cwd()` is rebuilt from the root and must be equal."
+      - "Make `inDirectory` safe against a timeout: either run the callback against the fixture without changing the process working directory (for example with the in-process CLI's repository start directory, `runInSelectedRepository` of src/core/repository-selection.ts, after checking that each command the callers run resolves what it needs from it), or have the per-test cleanup wait for every running `inDirectory` callback before it deletes a directory. Choose one, keep `inReferenceFixture` working through it, and name the choice and why in the result."
+      - "Add one test for WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES and one for WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. The first calls the functions that hold the reads and assertions of the two named tests, which those tests call too, from a deleted working directory, and restores the working directory; the second reproduces the order after a timeout (abandoned callback held open by a promise the test controls, per-test cleanup, next test's first step) without a timer and without a failing, skipped or retried test. Use temporary directories only."
+      - Record fail-before evidence that both new tests fail against the unchanged root resolution and `inDirectory` (for example by running them with only the new tests added), and that they pass after the change.
+      - Run the operational cases after the final edit and record verification.tests entries for WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS (the grep output and the list of relative-path reads, `main([...])` calls and `execFileAsync('git', ...)` calls that take the repository from the working directory, each with its change or the reason it is safe, including the calls at lines 1191, 1197, 1303-1307 and 1312-1316 of the planning-commit file) and WI-0210-10000000_TC-UNCHANGED-AND-GATES (the diff checks and the five commands).
+  result: null

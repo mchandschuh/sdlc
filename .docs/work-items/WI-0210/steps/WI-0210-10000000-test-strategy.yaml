@@ -1,0 +1,322 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0210
+taskUid: WI-0210-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for working-directory independent cli tests
+objective: Define the cases that prove that the tests of tests/cli.test.ts find the repository's own files whatever the process working directory is, that a test timed out inside `inDirectory` leaves the next test's working directory and reads unchanged, and that nothing else in the file is weakened, skipped, retried or re-timed.
+references:
+  required:
+    - .docs/work-items/WI-0210/work-item.json
+    - .docs/work-items/WI-0210/steps/WI-0210-10000000-test-strategy.yaml
+    - tests/cli.test.ts
+  informational:
+    - tests/support/live-work-items-guard.ts
+    - tests/support/work-item-fixture-repository.ts
+    - .docs/work-items/WI-0080/work-item.json
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0210/steps/WI-0210-10000000-test-strategy.yaml
+  commitSubject: "WI-0210: docs(planning): keep cli tests off the working directory"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0210
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Two marked tests in tests/cli.test.ts, one running the reads of the two tests that failed with the working directory in a deleted directory and one showing that a test abandoned inside `inDirectory` leaves the next test's working directory and reads unchanged; one operational case records that no remaining `process.cwd()` locates a repository file; one operational case records the scope of the diff and the gates.
+    inputs:
+      - id: WI-0210-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0210#work-item.json#requirement/WI-0210_REQ_001
+        purpose: "Request: the tests that read the repository's own files find them whatever the working directory is."
+        required: true
+      - id: WI-0210-10000000_INPUT-REQ-001-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0210#work-item.json#acceptance-criterion/WI-0210_REQ_001_AC_001
+        purpose: Trace WI-0210_REQ_001_AC_001.
+        required: true
+      - id: WI-0210-10000000_INPUT-REQ-001-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0210#work-item.json#acceptance-criterion/WI-0210_REQ_001_AC_002
+        purpose: Trace WI-0210_REQ_001_AC_002.
+        required: true
+      - id: WI-0210-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0210#work-item.json#requirement/WI-0210_REQ_002
+        purpose: "Request: a test that times out inside `inDirectory` does not change the working directory or the files of the tests after it."
+        required: true
+      - id: WI-0210-10000000_INPUT-REQ-002-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0210#work-item.json#acceptance-criterion/WI-0210_REQ_002_AC_001
+        purpose: Trace WI-0210_REQ_002_AC_001.
+        required: true
+      - id: WI-0210-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0210#work-item.json#requirement/WI-0210_REQ_003
+        purpose: The one permitted "otherwise unchanged" requirement, from the request's last bullet and scope limits.
+        required: true
+      - id: WI-0210-10000000_INPUT-REQ-003-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0210#work-item.json#acceptance-criterion/WI-0210_REQ_003_AC_001
+        purpose: Trace WI-0210_REQ_003_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: Every test in tests/cli.test.ts that reads the repository's own files finds them whatever the process working directory is, from a repository root resolved once from the test file's location.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: With the working directory in a deleted directory, the reads of the two tests that failed find their files and their assertions hold; the same reads fail while they resolve the files from `process.cwd()`.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-001-AC-001
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: No test in tests/cli.test.ts locates a repository file through `process.cwd()`, a value captured from it, or a relative path resolved against a working directory the test did not set to the repository root.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-001-AC-002
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: A test that times out inside `inDirectory` does not change the working directory or the files of the tests that run after it.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: After a test is ended for its time limit while its `inDirectory` callback on a temporary fixture still runs, and the file's per-test cleanup has run, the next test starts with the working directory it had before, not the fixture, and its repository-file reads succeed.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-002-AC-001
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: Only tests/cli.test.ts changes; no test is skipped, removed or retried, no assertion is weakened, no time limit changes, nothing limits concurrent suites, and the gates pass.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: The branch diff lists only tests/cli.test.ts and WI-0210 records, adds no skip, todo, only, fails, retry or time-limit argument, removes no test or assertion except one rewritten to an equal expected value from the repository root, adds no concurrency limit, and the gates exit 0 after the final edit.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-003-AC-001
+        required: true
+    invariants:
+      - id: WI-0210-10000000_INV-001
+        statement: Tests use temporary directories and the repository's own schema, source and documentation files only; they never read the repository's .docs/work-items data, the user's HOME or configuration, or the network.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-003
+        required: true
+      - id: WI-0210-10000000_INV-002
+        statement: Every test that changes the process working directory restores it before the test ends, so no new test leaves another test in a deleted directory.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-002
+        required: true
+    objectives:
+      - id: WI-0210-10000000_OBJ-001
+        statement: The repository-file tests find their files from a root derived from the test file's location, even when the working directory has been deleted.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-001
+          - WI-0210-10000000_INPUT-REQ-001-AC-001
+          - WI-0210-10000000_INPUT-REQ-001-AC-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0210-10000000_INV-001
+          - WI-0210-10000000_INV-002
+      - id: WI-0210-10000000_OBJ-002
+        statement: A test abandoned for its time limit inside `inDirectory` leaves the next test's working directory and reads unchanged.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-002
+          - WI-0210-10000000_INPUT-REQ-002-AC-001
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0210-10000000_INV-001
+          - WI-0210-10000000_INV-002
+      - id: WI-0210-10000000_OBJ-003
+        statement: Nothing else in tests/cli.test.ts is skipped, removed, retried, weakened or re-timed, no other file changes, and the gates pass.
+        inputRefs:
+          - WI-0210-10000000_INPUT-REQ-003
+          - WI-0210-10000000_INPUT-REQ-003-AC-001
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0210-10000000_INV-001
+    nonGoals:
+      - Do not test the time limits of the tests or test-suite concurrency; WI-0106 and WI-0209 own the limits, and the request excludes concurrency limits.
+      - Do not test the tests that call `process.chdir` themselves outside `inDirectory`; the request names `inDirectory`, and REQ-001 makes the repository-file tests independent of any working directory such a test leaves behind.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES
+        title: The reads of the two tests that failed find the repository's files with the working directory in a deleted directory
+        type: unit
+        requirementLevel: required
+        purpose: "Positive case for WI-0210_REQ_001_AC_001, with fail-before evidence as the request asks: the repository-file reads that failed in the report succeed whatever the working directory is."
+        procedure:
+          executionMode: executable
+          target: "The repository-file reads and assertions of `discovery commands audits established x-sdlc metadata conventions while allowing additional fields` and `discovery commands documents the WI-0038 CLI response schema family and Phase 2 boundaries` in tests/cli.test.ts, held in functions that both those tests and this test call"
+          steps:
+            - Put the process working directory in a temporary directory, delete that directory, and with the working directory still there run the reads and assertions of the two tests (the schemas/ walk for `x-sdlc-` keys, schemas/README.md, the three WI-0038 response schemas and .docs/agentic-completeness-phases.md); restore the working directory afterwards.
+        expectedOutcome: Every read finds its file and every assertion of the two tests holds.
+        passCriteria: No read fails, the `x-sdlc-reference-type` and `x-sdlc-task-lifecycle` keys are found and named in schemas/README.md, the three schemas have their `$id`, `type`, `additionalProperties` and examples, and .docs/agentic-completeness-phases.md has the two phrases; the working directory is restored when the test ends. The reads and assertions sit in functions that the two named tests and this test all call, so this test runs the named tests' own code and fails with ENOENT (or a failing `process.cwd()`) while those tests resolve their files from `process.cwd()`; the fail-before run is recorded in the implementation result.
+        evidenceTier: unit
+        fixtureRefs:
+          - FIX-DELETED-DIRECTORY
+        limitations:
+          - Covers the reads of the two tests the report names; the other repository-file tests are covered by WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS.
+      - id: WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY
+        title: A test abandoned for its time limit inside inDirectory leaves the next test's working directory and reads unchanged
+        type: unit
+        requirementLevel: required
+        purpose: "Negative case for WI-0210_REQ_002_AC_001: the failure the report describes (a timed-out `inDirectory` test, then the per-test cleanup deleting its fixture, then the next test) no longer reaches the next test."
+        procedure:
+          executionMode: executable
+          target: "`inDirectory` and the per-test cleanup of tests/cli.test.ts"
+          steps:
+            - Start an `inDirectory` call on a temporary fixture directory whose callback is still running when its test is ended for its time limit, run the file's per-test cleanup, and then do what the next test does first; the implementer chooses how to produce the abandoned test without adding a failing, skipped or retried test to the suite.
+        expectedOutcome: The next test's working directory is the one it had before the abandoned test, not the fixture directory, and its repository-file reads succeed.
+        passCriteria: "`process.cwd()` at the start of the next step equals the working directory before the abandoned test and is not the fixture directory; a repository-file read made there (for example the schemas/README.md read) succeeds; the working directory is restored and the fixture removed once the callback ends. The test fails against the current `inDirectory`, under which the next step's working directory is the fixture the cleanup deleted; the fail-before run is recorded in the implementation result."
+        evidenceTier: unit
+        fixtureRefs:
+          - FIX-SLOW-FIXTURE
+        limitations:
+          - Reproduces the runner's order after a timeout; it does not load the host to make a real test time out.
+      - id: WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS
+        title: No test in tests/cli.test.ts locates a repository file from the working directory
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case for WI-0210_REQ_001_AC_002: every repository-file test, not only the two the report names, is independent of the working directory."
+        procedure:
+          executionMode: operational
+          target: tests/cli.test.ts on the WI-0210 context branch
+          steps:
+            - Run `grep -n "process.cwd()\|packageRoot" tests/cli.test.ts` and record every remaining line with the reason it does not locate a repository file (for example saving a working directory to restore it, or comparing a command's output with a working directory the test set itself).
+            - "List every other call in tests/cli.test.ts that reads a repository file or resolves the repository through the working directory without a path or `cwd` built from the repository root, when it runs outside a working directory the test set itself (a fixture, `inDirectory`/`inReferenceFixture`, or the repository root): `readFile`, `readFileSync`, `readdir` and `cp` calls with a relative path; `main([...])` calls with a relative `--path` or without `--repository-root` (such as `stat`, `repository info` and `work-item list`); and `execFileAsync('git', ...)` calls with neither `cwd` nor `-C`. Record each with the change made or the reason it is safe. The list names at least the calls at lines 1191, 1197, 1303-1307 and 1312-1316 of tests/cli.test.ts at the planning commit: `main(['repository', 'info', '--path', 'src/core/discovery.ts', '--json'])`, `execFileAsync('git', ['rev-parse', '--absolute-git-dir'], ...)`, the three `main(['stat', '--path', ...])` calls of WI-0060-10000000_TC-STAT-USAGE-ERROR, and the two `readFile('README.md', 'utf8')` calls with `statTrackedPath(process.cwd(), 'README.md')`."
+        expectedOutcome: No remaining `process.cwd()`, `packageRoot` value, relative-path read, in-process CLI call or Git call locates a file of the repository's own checkout from a working directory the test did not set to the repository root.
+        passCriteria: "The recorded grep output and the recorded call list, each line or call with its change or reason, show no `process.cwd()` used to build or compare the path of a repository file, no `packageRoot` captured from `process.cwd()`, no repository file read through a relative path, and no `main([...])` or `execFileAsync('git', ...)` call that resolves the repository from the working directory, outside a working directory the test set to the repository root or a fixture; the list includes the calls at lines 1191, 1197, 1303-1307 and 1312-1316 of the planning-commit file, each changed or given a reason. A call of those kinds missing from the list fails the case. Recorded in the implementation result's verification."
+        evidenceTier: static
+        fixtureRefs:
+          - FIX-CONTEXT-WORKTREE
+        limitations:
+          - A static reading of the file; WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES is the executable proof for the two tests the report names.
+      - id: WI-0210-10000000_TC-UNCHANGED-AND-GATES
+        title: The diff stays in tests/cli.test.ts, weakens nothing, and the gates pass
+        type: operational
+        requirementLevel: required
+        purpose: "Boundary case for WI-0210_REQ_003_AC_001: the fix does not hide the failure by skipping, retrying, re-timing or weakening a test, touches no other file, and the suite passes."
+        procedure:
+          executionMode: operational
+          target: The WI-0210 context branch, the repository quality commands, and WI-0210 self-validation
+          steps:
+            - Run `git diff --name-only master...HEAD` and `git diff master...HEAD -- tests/cli.test.ts`.
+            - Run `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8, and `node ./bin/cli.js work-item validate --work-item WI-0210 --json`.
+        expectedOutcome: The diff lists only tests/cli.test.ts and WI-0210 records and has none of the forbidden changes; all commands exit 0.
+        passCriteria: The name list holds only tests/cli.test.ts and paths under .docs/work-items/WI-0210/; the diff of tests/cli.test.ts adds no `.skip`, `.todo`, `.only`, `.fails`, `retry` or time-limit argument, changes no existing time limit, removes no `it` or `it.each` test, removes no `expect` assertion except one rewritten with the same matcher and an equal expected value located from the repository root, and adds no concurrency setting; all five commands exit 0 in one run after the final edit, recorded in the implementation result's verification.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-CONTEXT-WORKTREE
+        limitations: []
+    fixtures:
+      - id: FIX-DELETED-DIRECTORY
+        name: deleted-working-directory
+        purpose: A process working directory that no longer exists, as the working directory of a test is after the file's cleanup deleted the fixture a timed-out test entered.
+        setup: A temporary directory under the system temporary directory, entered with `process.chdir` and then deleted. In Node, `process.cwd()` returns the deleted path when it was called after the `chdir` and before the deletion, and throws ENOENT otherwise (checked at planning with Node v24.21.0; see the planning commit's Evidence); the guard of tests/support/live-work-items-guard.ts calls `process.cwd()` on file-system calls, so the setup must leave `process.cwd()` usable for the reads to run.
+        teardown: Restore the working directory the test started with.
+        sourceRefs:
+          - WI-0210#work-item.json#requirement/WI-0210_REQ_001
+      - id: FIX-SLOW-FIXTURE
+        name: abandoned-in-directory-fixture
+        purpose: A temporary fixture directory registered for the file's per-test cleanup and an `inDirectory` callback on it that is still running when its test is abandoned.
+        setup: A temporary directory created as the file's other fixtures are (registered for removal by the per-test cleanup); the callback is still running when the cleanup starts, held open by a promise the test controls, not by a timer, and released by the test or awaited by the cleanup, so the case can be written whichever mechanism the implementation chooses.
+        teardown: Wait for the callback, restore the working directory, and remove the fixture.
+        sourceRefs:
+          - WI-0210#work-item.json#requirement/WI-0210_REQ_002
+      - id: FIX-CONTEXT-WORKTREE
+        name: context-branch-worktree
+        purpose: The WI-0210 context-branch worktree after the final edit.
+        setup: Clean working tree on the WI-0210 context branch after the final edit.
+        teardown: Remove scratch output only.
+        sourceRefs:
+          - WI-0210#work-item.json#requirement/WI-0210_REQ_003
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0210-10000000_INV-001
+          - WI-0210-10000000_INV-002
+        objectiveRefs:
+          - WI-0210-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES
+          - WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS
+        rationale: The executable case runs the reads that failed in the report from a deleted working directory and fails while they use `process.cwd()`; the static case extends the claim to every other repository-file test of the file.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0210-10000000_INV-001
+          - WI-0210-10000000_INV-002
+        objectiveRefs:
+          - WI-0210-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY
+        rationale: The case reproduces the reported sequence (abandoned `inDirectory` callback, per-test cleanup, next test) and fails against the current helper, whichever mechanism the implementer chooses.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0210-10000000_INV-001
+        objectiveRefs:
+          - WI-0210-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0210-10000000_TC-UNCHANGED-AND-GATES
+        rationale: The diff shows that no test was skipped, removed, retried, re-timed or weakened and that no other file changed; the full suite covers the existing behavior of every test in the file.
+    minimumRequiredTestCaseRefs:
+      - WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES
+      - WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY
+      - WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS
+      - WI-0210-10000000_TC-UNCHANGED-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - The cases do not reproduce host load or a real vitest timeout under concurrent suites; they reproduce the order of events that follows a timeout.

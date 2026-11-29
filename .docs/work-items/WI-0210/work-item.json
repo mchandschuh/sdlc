@@ -1,0 +1,143 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0210",
+  "status": "planned",
+  "title": "Keep a timed-out cli test from moving the working directory of the tests after it",
+  "type": "maintenance",
+  "priority": "medium",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make tests/cli.test.ts independent of the process working directory a test starts with. Every test of the file that reads the repository's own files locates them from a repository root resolved once from the test file's location, not from `process.cwd()`; a test that times out inside the file's `inDirectory` helper no longer leaves the next test in its fixture directory, which the file's `afterEach` deletes; and a test shows the fix by running the reads of the two tests that failed (`audits established x-sdlc metadata conventions while allowing additional fields` and `documents the WI-0038 CLI response schema family and Phase 2 boundaries`) with the working directory in a deleted directory. Only tests/cli.test.ts changes; no test is skipped, removed or retried, no assertion is weakened, and no time limit or concurrency limit changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0210-cli-test-working-directory",
+      "created": false,
+      "rationale": "Isolates the working-directory changes to tests/cli.test.ts from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nFound by WI-0137 (branch WI-0137-test-concurrency-offenders, report\n`.docs/work-items/WI-0137/test-concurrency-report.md`, group G3). Full-suite runs (`yarn test`) of commit\nc08ba3aa on 2026-11-29, each overlapped by one to six other full-suite runs on the same host, failed two\ntests in tests/cli.test.ts that do no slow work. Both passed in both full-suite runs of the same commit that no\nother full-suite run overlapped (solo-1 and solo-3):\n\n- tests/cli.test.ts:1524, `discovery commands audits established x-sdlc metadata conventions while allowing\n  additional fields` (5 of 18 overlapping runs):\n  `Error: ENOENT: no such file or directory, scandir '/tmp/sdlc-task-validation-LsHQez/schemas'`\n- tests/cli.test.ts:1545, `discovery commands documents the WI-0038 CLI response schema family and Phase 2\n  boundaries` (4 of 18):\n  `Error: ENOENT: no such file or directory, open '/tmp/sdlc-task-validation-LsHQez/schemas/sdlc-cli-dependency-linearization/v1/sdlc-cli-dependency-linearization.schema.json'`\n\nThey failed only in runs where the test before them, tests/cli.test.ts:1511 `validates one canonical task and\nreports structured reference metrics`, had timed out at 5000 ms. The path in the error is that test's fixture\ndirectory.\n\nCause: `inDirectory` (tests/cli.test.ts:63) calls `process.chdir` into a temporary fixture repository and\nchanges back only when its callback finishes. When the test times out, vitest starts the next test while the\ncallback is still running, so the process-wide working directory is still the fixture. The file's `afterEach`\n(tests/cli.test.ts:156) then deletes that directory. The next tests resolve the repository's own files\nagainst `process.cwd()` (`join(process.cwd(), 'schemas')`, `join(process.cwd(), relativePath)`), and those\npaths point into the deleted fixture. The trigger is the timeout, which happens only when other suites load\nthe host (WI-0106 and WI-0209 cover that), but the dependence on `process.cwd()` stays: any later timeout of\na test that uses `inDirectory` fails the tests after it.\n\n## Required behavior\n\n- The two tests above, and every other test in tests/cli.test.ts that reads the repository's own files, find\n  those files whatever the process working directory is when they start. For example, they resolve the\n  repository root once from the test file's location (`fileURLToPath(new URL('..', import.meta.url))`), not\n  from `process.cwd()`.\n- A test that times out inside `inDirectory` does not change the working directory or the files of the tests\n  that run after it. For example, run the in-process CLI against the fixture without `process.chdir`, or make\n  the test's own cleanup wait for its callback before the directory is deleted.\n- Show the fix: for example, a test that starts the repository-file tests with the working directory in a\n  directory that has been deleted, and that fails while they still use `process.cwd()`.\n- No test is skipped, removed, or retried, no assertion is weakened, and nothing limits how many suites run at\n  the same time.\n\n## Scope limits\n\nOnly tests/cli.test.ts. No change to `src/`, `scripts/`, `vitest.config.ts`, or the time limits of tests,\nwhich WI-0106 and WI-0209 change. WI-0106 also changes tests/cli.test.ts.\n",
+    "sha256": "8a72c1ca9466835de2823f6954c779d8a3a00302c7ba26818c84f834eef61321"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "repository-root-from-test-file",
+      "description": "In tests/cli.test.ts, resolve the repository root once from the test file's location (for example `fileURLToPath(new URL('..', import.meta.url))`) and locate every file of the repository's own checkout that a test reads, copies, or passes to the code under test from that root: the schemas, sources, package files, README.md, .docs/agentic-completeness-phases.md and the files `workItem26Fixture` copies. This replaces `process.cwd()` and the `packageRoot` constant captured from it at module load.",
+      "reason": "Request: \"The two tests above, and every other test in tests/cli.test.ts that reads the repository's own files, find those files whatever the process working directory is when they start.\""
+    },
+    {
+      "name": "in-directory-timeout",
+      "description": "Change `inDirectory` of tests/cli.test.ts, or the file's per-test cleanup, so that a test that times out while its `inDirectory` callback is still running leaves the next test in the working directory it would otherwise have, with its files where they were. The implementer chooses the mechanism, for example running the in-process CLI against the fixture without `process.chdir`, or having the cleanup wait for the callback before the directory is deleted. `inReferenceFixture` uses `inDirectory` and is covered with it.",
+      "reason": "Request: \"A test that times out inside `inDirectory` does not change the working directory or the files of the tests that run after it.\""
+    },
+    {
+      "name": "proof-test",
+      "description": "Add tests to tests/cli.test.ts that show the fix: one runs the repository-file reads of the two tests that failed with the process working directory in a directory that has been deleted, and fails while they still resolve the files from `process.cwd()`; one shows that a test abandoned for its time limit inside `inDirectory` leaves the next test's working directory and reads unchanged.",
+      "reason": "Request: \"Show the fix: for example, a test that starts the repository-file tests with the working directory in a directory that has been deleted, and that fails while they still use `process.cwd()`.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-files",
+      "description": "Change no file other than tests/cli.test.ts and the WI-0210 records: src/, scripts/, vitest.config.ts, tests/support/ and every other test file stay as they are.",
+      "reason": "Request scope limits: \"Only tests/cli.test.ts. No change to `src/`, `scripts/`, `vitest.config.ts`\".",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        "vitest.config.ts",
+        "tests/support/",
+        "package.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "time-limits-and-test-weakening",
+      "description": "Do not add or change a time limit of any test, do not skip, remove, retry, mark todo or conditionally run a test, do not remove or weaken an assertion, and add nothing that limits how many suites run at the same time.",
+      "reason": "Request: \"No test is skipped, removed, or retried, no assertion is weakened, and nothing limits how many suites run at the same time.\" and scope limit: \"No change to ... the time limits of tests, which WI-0106 and WI-0209 change.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests read no file under the repository's own .docs/work-items/, the user's HOME or configuration, or the network.",
+      "reason": "Repository test isolation rule; the live-work-items guard of tests/support/live-work-items-guard.ts fails any test that reads .docs/work-items/.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0210_REQ_001",
+        "name": "repository-files-without-working-directory",
+        "description": "Every test in tests/cli.test.ts that reads the repository's own files must find them whatever the process working directory is when the test starts, by locating them from a repository root resolved once from the test file's location.",
+        "reason": "Request: \"The two tests above, and every other test in tests/cli.test.ts that reads the repository's own files, find those files whatever the process working directory is when they start.\" and \"Show the fix: for example, a test that starts the repository-file tests with the working directory in a directory that has been deleted, and that fails while they still use `process.cwd()`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0210_REQ_001_AC_001",
+            "description": "With the process working directory in a directory that has been deleted, the repository-file reads of the tests `discovery commands audits established x-sdlc metadata conventions while allowing additional fields` and `discovery commands documents the WI-0038 CLI response schema family and Phase 2 boundaries` find their files and their assertions hold; the same reads fail while they resolve the files from `process.cwd()`."
+          },
+          {
+            "id": "WI-0210_REQ_001_AC_002",
+            "description": "No test in tests/cli.test.ts locates a file of the repository's own checkout through `process.cwd()`, through a value captured from it (such as the `packageRoot` constant), or through a relative path resolved against a working directory the test did not set to the repository root; each such file is located from the repository root resolved once from the test file's location."
+          }
+        ]
+      },
+      {
+        "id": "WI-0210_REQ_002",
+        "name": "timed-out-in-directory",
+        "description": "A test of tests/cli.test.ts that times out inside `inDirectory` must not change the working directory or the files of the tests that run after it.",
+        "reason": "Request: \"A test that times out inside `inDirectory` does not change the working directory or the files of the tests that run after it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0210_REQ_002_AC_001",
+            "description": "When a test's `inDirectory` call on a temporary fixture directory is still running after the runner has ended that test for its time limit and run the file's per-test cleanup, the next test starts with the process working directory it had before the timed-out test, not the fixture directory, and its repository-file reads succeed; with the current `inDirectory` the next test's working directory is the deleted fixture."
+          }
+        ]
+      },
+      {
+        "id": "WI-0210_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Only tests/cli.test.ts changes; no test is skipped, removed or retried, no assertion is weakened, no time limit changes, nothing limits concurrent suites, and the quality gates pass.",
+        "reason": "Request: \"No test is skipped, removed, or retried, no assertion is weakened, and nothing limits how many suites run at the same time.\" and the scope limits \"Only tests/cli.test.ts. No change to `src/`, `scripts/`, `vitest.config.ts`, or the time limits of tests\". The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0210_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only tests/cli.test.ts and paths under .docs/work-items/WI-0210/; the diff of tests/cli.test.ts adds no `.skip`, `.todo`, `.only`, `.fails`, `retry` or time-limit argument, changes no existing time limit, removes no test, removes no `expect` assertion except one rewritten with the same matcher and an equal expected value located from the repository root, and adds nothing that limits concurrent suites; `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0210 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0210/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Changes only a test file; no command, option, schema, hook or response shape changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

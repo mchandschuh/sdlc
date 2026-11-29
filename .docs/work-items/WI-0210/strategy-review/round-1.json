@@ -1,0 +1,48 @@
+{
+  "workItemId": "WI-0210",
+  "round": 1,
+  "commit": "a032857d6050756f1876e9cfd8dcd353d1a54cff",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0210_REQ_001_AC_002 / WI-0210-10000000_TC-NO-CWD-REPOSITORY-PATHS",
+      "problem": "The request asks that \"every other test in tests/cli.test.ts that reads the repository's own files\" find them whatever the working directory is, and AC_002 includes reads \"through a relative path resolved against a working directory the test did not set to the repository root\". The only step of the case that proves AC_002 is `grep -n \"process.cwd()\\|packageRoot\" tests/cli.test.ts`, with a reason recorded for each listed line. That grep cannot list relative-path reads or in-process CLI and Git calls that take the repository from the implicit working directory. Lines it misses at the planning commit: 1191 `main(['repository', 'info', '--path', 'src/core/discovery.ts', '--json'])`, 1197 `execFileAsync('git', ['rev-parse', '--absolute-git-dir'], { encoding: 'utf8' })` (no cwd), 1303-1307 `main(['stat', '--path', 'README.md', ...])`, `main(['stat', '--path', '/tmp/outside'])` and `main(['stat', '--path', 'node_modules/not-tracked.txt'])` (stat has no repository option and resolves the repository from the working directory), and 1312/1314 `readFile('README.md', 'utf8')`. If all of them stayed unchanged, the recorded grep output with a reason per line would still look clean, so AC_002 could pass while violated.",
+      "fix": "Keep the single operational case and extend its step and pass criteria: besides the `process.cwd()|packageRoot` grep, list every remaining call in tests/cli.test.ts that reads a repository file or resolves the repository through the working directory without a path or `cwd` built from the repository root. That covers relative-path `readFile`/`readFileSync`/`readdir`/`cp` arguments, `main([...])` calls with a relative `--path` or without `--repository-root` (such as `stat`, `repository info` and `work-item list`) that run outside a working directory the test set itself (a fixture, `inDirectory`/`inReferenceFixture`, or the repository root), and `execFileAsync('git', ...)` calls with neither `cwd` nor `-C`. Record each with the reason it is safe or the change made, naming at least lines 1191, 1197, 1303-1307 and 1312-1316 of the planning-commit file. Add no new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0210-10000000_TC-TIMED-OUT-IN-DIRECTORY / FIX-SLOW-FIXTURE",
+      "problem": "FIX-SLOW-FIXTURE says \"the callback finishes after the cleanup and the next step have run\", and COV-002 says the case holds \"whichever mechanism the implementer chooses\". Under the permitted mechanism where the per-test cleanup waits for running `inDirectory` callbacks, the callback necessarily finishes before the cleanup completes, so the fixture as worded can only be built under the no-chdir mechanism. The case also leaves open how the callback is kept running; a timer-based delay would make it depend on wall-clock time.",
+      "fix": "Reword the fixture setup to say that the callback is still running when the cleanup starts, held open by a promise the test controls (not a timer) and released by the test or awaited by the cleanup, so the case can be written under either mechanism."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0210-10000000_TC-DELETED-CWD-REPOSITORY-FILES",
+      "problem": "The case runs the reads of the two named tests \"through the same root or path helper those two tests use\". If only a root constant is shared and the marked test repeats the reads, the marked test still passes after one of the two named tests reverts to `join(process.cwd(), ...)`. It then proves the constant, not the two tests the report names.",
+      "fix": "In the target or passCriteria, require the reads and assertions of the two named tests to sit in functions that both the named tests and the marked test call, so the marked test exercises the named tests' own code."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-2"],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass"
+  },
+  "unverified": [
+    "work-item validate ran with the main checkout's built CLI (/home/michael/src/github/sdlc/bin/cli.js --repository-root <planning worktree>) because the planning worktree has no dist/; result valid true, 4 objects, 0 unresolved, 5 pending.",
+    "Whether runInSelectedRepository (src/core/repository-selection.ts:30) covers every command the inDirectory callers run was not checked; the implementation task leaves that check to the implementer.",
+    "The Node cwd-caching behaviour in FIX-DELETED-DIRECTORY was reproduced once with Node v24.21.0 (.claude/.scratch/WI-0210/strategy-reviewer-cwd-cache.txt: process.cwd() returns the cached deleted path); not checked on other Node versions."
+  ]
+}
