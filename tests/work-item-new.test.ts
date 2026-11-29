@@ -683,3 +683,80 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
     }
   });
 });
+
+describe('work-item new --depends-on (WI-0156)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEW-DEPENDS-ON
+  it('WI-0156-10000000_TC-NEW-DEPENDS-ON writes the --depends-on identifiers as the front-matter dependsOn', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const title = 'Plan after its dependencies';
+    const request = '## Details\n\nWaits on two work items.\n';
+
+    await expect(main([
+      'work-item', 'new', '--title', title, '--request', request, '--depends-on', 'WI-0001', '--depends-on', 'WI-0003',
+      '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+    const declaring = JSON.parse(output.join('\n')) as { requestPath: string };
+    const document = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${declaring.requestPath}`]));
+    expect(document.frontMatter).toEqual({ title, priority: 'medium', dependsOn: ['WI-0001', 'WI-0003'] });
+    expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, document.frontMatter)).toEqual([]);
+    expect(document.rest).toBe(`\n${request}`);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--title', 'No dependencies', '--repository-root', repositoryRoot, '--json'])).resolves.toBe(0);
+    const plain = JSON.parse(output.join('\n')) as { requestPath: string };
+    const plainDocument = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${plain.requestPath}`]));
+    expect(plainDocument.frontMatter).toEqual({ title: 'No dependencies', priority: 'medium' });
+    expect(plainDocument.lines).toHaveLength(2);
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
+    const usage = output.join('\n').split('\n\n')[0] ?? '';
+    expect(usage.startsWith('Usage: sdlc work-item new ')).toBe(true);
+    expect(usage).toContain('--depends-on');
+  });
+
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON
+  it('WI-0156-10000000_TC-NEW-INVALID-DEPENDS-ON rejects an invalid or repeated --depends-on without mutation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const master = await git(repositoryRoot, ['rev-parse', 'master']);
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+
+    for (const options of [
+      ['--depends-on', 'wi-1'],
+      ['--depends-on', 'WI-0001,WI-0002'],
+      ['--depends-on', ''],
+      ['--depends-on', 'WI-0001', '--depends-on', 'WI-0001'],
+    ]) {
+      const name = options.join(' ');
+      errors.length = 0;
+      await expect(main(['work-item', 'new', '--title', 'T', ...options, '--repository-root', repositoryRoot]), name).resolves.toBe(1);
+      expect(errors, name).toHaveLength(1);
+      expect(errors[0], name).toContain('--depends-on');
+      expect(errors[0], name).not.toContain('\n');
+      expect(await git(repositoryRoot, ['rev-parse', 'master']), name).toBe(master);
+      expect(await gitOutput(repositoryRoot, ['status', '--porcelain']), name).toBe(statusBefore);
+      expect((await readdir(join(repositoryRoot, '.docs', 'work-items'))).sort(), name).toEqual(['WI-0001']);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON
+  it('WI-0156-10000000_TC-REQUEST-SCHEMA-DEPENDS-ON documents the optional dependsOn in the work-item-request/v1 schema', async () => {
+    const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    expect([...schema.required].sort()).toEqual(['priority', 'title']);
+    expect(schema.required).not.toContain('dependsOn');
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.properties.dependsOn.type).toBe('array');
+    expect(schema.properties.dependsOn.items.pattern).toBe('^[A-Z]{1,10}-[0-9]+$');
+    expect(schema.properties.dependsOn.uniqueItems).toBe(true);
+
+    const base = { title: 'Request', priority: 'medium' };
+    expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, { ...base, dependsOn: ['WI-0001', 'WI-0002'] })).toEqual([]);
+    for (const dependsOn of ['WI-0001', ['wi-0001'], ['WI-0001', 'WI-0001']]) {
+      expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, { ...base, dependsOn })).length, JSON.stringify(dependsOn)).toBeGreaterThan(0);
+    }
+  });
+});

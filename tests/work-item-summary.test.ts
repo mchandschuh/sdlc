@@ -850,3 +850,85 @@ describe('work-item summary status, objective, and tasks', { timeout: 60_000 }, 
     expect(wordsOf(longRowLines)).toEqual(wordsOf([longRow]));
   });
 });
+
+/** WI-0156: run `callback` with an empty temporary HOME and no SDLC_CONFIG, so no user configuration is read. */
+async function withEmptyHome<T>(callback: () => Promise<T>): Promise<T> {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-summary-home-'));
+  temporaryDirectories.push(home);
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  process.env.HOME = home;
+  process.env.XDG_CONFIG_HOME = home;
+  delete process.env.SDLC_CONFIG;
+  try {
+    return await callback();
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+describe('work-item list, summary and next with a request dependency declaration (WI-0156)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-DECLARATION-READERS
+  it('WI-0156-10000000_TC-DECLARATION-READERS reads a request that declares dependencies in list and summary', async () => {
+    await withEmptyHome(async () => {
+      const root = await createRepository();
+      const title = 'Waits on two work items';
+      await writeFixture(root, requestPath('WI-0003'), `---\ntitle: ${title}\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n---\n\nThe request body.\n`);
+
+      const list = await run(['work-item', 'list', '--work-item', 'WI-0003', '--json'], root);
+      expect(list.code).toBe(0);
+      expect(listReport(list).items).toEqual([{ workItemId: 'WI-0003', status: 'written', title, path: requestPath('WI-0003') }]);
+      expect(listReport(list).findings).toEqual([]);
+
+      const json = await summary(root, 'WI-0003', true);
+      expect(json.code).toBe(0);
+      expect(json.stderr).toBe('');
+      const parsed = JSON.parse(json.stdout.join('\n')) as { title: string; request: string };
+      expect(parsed.title).toBe(title);
+      expect(parsed.request).toBe('The request body.');
+      expect(parsed.request).not.toContain('dependsOn');
+      expect(parsed.request).not.toContain('---');
+    });
+  });
+
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-DECLARATION-MALFORMED
+  it('WI-0156-10000000_TC-DECLARATION-MALFORMED reports a malformed dependsOn as an invalid request document in list, summary and next', async () => {
+    const globalReference = 'sdlc://repo/example.invalid%2Fother/WI-0002#work-item.json%23work-item/WI-0002';
+    const declarations: ReadonlyArray<readonly [string, string]> = [
+      ['a string', 'dependsOn: WI-0002'],
+      ['a lowercase identifier', 'dependsOn:\n  - wi-0002'],
+      ['a global reference', `dependsOn:\n  - "${globalReference}"`],
+      ['a repeated entry', 'dependsOn:\n  - WI-0002\n  - WI-0002'],
+    ];
+    await withEmptyHome(async () => {
+      for (const [label, declaration] of declarations) {
+        const root = await createRepository();
+        await writeFixture(root, requestPath('WI-0001'), `---\ntitle: Malformed\npriority: high\n${declaration}\n---\n\nBody.\n`);
+        await writeFixture(root, requestPath('WI-0002'), '---\ntitle: Other\npriority: low\n---\n\nBody.\n');
+
+        const list = await run(['work-item', 'list', '--json'], root);
+        expect(list.code, label).toBe(1);
+        const report = listReport(list);
+        expect(report.items.map((item) => item.workItemId), label).not.toContain('WI-0001');
+        const finding = report.findings.find((entry) => entry.startsWith('Invalid work-item request document: ') && entry.endsWith(`/${requestPath('WI-0001')}`));
+        expect(finding, `${label}\n${report.findings.join('\n')}`).toBeDefined();
+
+        for (const json of [false, true]) {
+          const result = await summary(root, 'WI-0001', json);
+          expect(result.code, label).toBe(1);
+          expect(result.stdout, label).toEqual([]);
+          expect(result.stderr, label).toBe(`Invalid work-item request document: ${requestPath('WI-0001')}`);
+        }
+
+        const next = await run(['work-item', 'next', '--json'], root);
+        expect(next.code, label).toBe(1);
+        const response = JSON.parse(next.stdout.join('\n')) as { workItem: { workItemId: string } | null; skipped: Array<{ workItemId: string }>; findings: string[] };
+        expect(response.findings, label).toContain(finding);
+        expect(response.workItem?.workItemId, label).not.toBe('WI-0001');
+        expect(response.skipped.map((item) => item.workItemId), label).not.toContain('WI-0001');
+      }
+    });
+  });
+});
