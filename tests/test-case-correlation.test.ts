@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
+import { readdir } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { discoverCommands } from '../src/cli/command-discovery.js';
 
 const execFileAsync = promisify(execFile);
 const SCHEMA_V1 = 'sdlc-cli-hook-precommit-test-case/v1/sdlc-cli-hook-precommit-test-case.schema.json';
@@ -443,5 +446,125 @@ describe('sdlc hook precommit testCase correlation', () => {
     // WI-0059 superseded the CLI-only boundary: the pre-commit dispatch now runs the command as a CLI process.
     expect(hooks).toContain("[cliPath, 'hook', 'precommit', 'testCase']");
     expect(hooks).not.toMatch(/import[^;]*test-case-correlation/u);
+  });
+});
+
+describe('WI-0089 selective command module loading', () => {
+  const packageRoot = fileURLToPath(new URL('..', import.meta.url));
+  const cliPath = join(packageRoot, 'bin', 'cli.js');
+  const builtCommandRoot = join(packageRoot, 'dist', 'cli', 'commands');
+
+  /** Records every file module the started process loads, by any route (import, dynamic import, or require). */
+  const RECORDER = [
+    "import { appendFileSync } from 'node:fs';",
+    "import { registerHooks } from 'node:module';",
+    'const log = process.env.SDLC_WI0089_MODULE_LOG;',
+    'registerHooks({',
+    '  load(url, context, nextLoad) {',
+    "    if (log && url.startsWith('file:')) appendFileSync(log, `${url}\\n`);",
+    '    return nextLoad(url, context);',
+    '  },',
+    '});',
+  ].join('\n');
+
+  /** Every `*.command.js` module of the built CLI, relative to dist/cli/commands with `/` separators. */
+  async function builtCommandModules(): Promise<string[]> {
+    const entries = await readdir(builtCommandRoot, { recursive: true });
+    return entries.map((entry) => entry.split('\\').join('/')).filter((entry) => entry.endsWith('.command.js')).sort();
+  }
+
+  /** FIX-BUILT-CLI: start bin/cli.js in `cwd` and return the command modules the process imported. */
+  async function importedCommandModules(cwd: string, scratch: string, args: readonly string[]): Promise<string[]> {
+    const recorder = join(scratch, 'recorder.mjs');
+    const log = join(scratch, `modules-${args.join('_').replace(/[^A-Za-z0-9_-]/gu, '')}.log`);
+    await writeFile(recorder, `${RECORDER}\n`);
+    await writeFile(log, '');
+    const env = { ...process.env, HOME: scratch, SDLC_WI0089_MODULE_LOG: log };
+    delete env.SDLC_CONFIG;
+    try {
+      await execFileAsync(process.execPath, ['--import', pathToFileURL(recorder).href, cliPath, ...args], { cwd, env, encoding: 'utf8' });
+    } catch (error) {
+      // Exit codes are not part of this case; a non-zero exit still records what the start imported.
+      if (typeof (error as { code?: unknown }).code !== 'number') throw error;
+    }
+    const prefix = `${pathToFileURL(builtCommandRoot).href}/`;
+    const loaded = (await readFile(log, 'utf8')).split('\n')
+      .filter((url) => url.startsWith(prefix) && url.endsWith('.command.js'))
+      .map((url) => url.slice(prefix.length));
+    return [...new Set(loaded)].sort();
+  }
+
+  // SDLC-TEST-CASE: WI-0089-10000000_TC-START-LOADS-OWN-GROUP
+  it('WI-0089-10000000_TC-START-LOADS-OWN-GROUP imports only the invoked command group when the built CLI starts', async () => {
+    const root = await repository();
+    const scratch = await temporaryDirectory('sdlc-module-loading-');
+    const every = await builtCommandModules();
+    expect(every.length).toBeGreaterThan(1);
+
+    expect(await importedCommandModules(root, scratch, ['--help'])).toEqual(every);
+
+    const starts: ReadonlyArray<readonly [readonly string[], string]> = [
+      [['hook', 'precommit', 'testCase', '--json'], 'hook/precommit-test-case.command.js'],
+      [['work-item', 'validate', '--work-item', 'WI-0001', '--json'], 'work-item/validate.command.js'],
+      [['stat', '--help'], 'stat.command.js'],
+    ];
+    for (const [args, invoked] of starts) {
+      const imported = await importedCommandModules(root, scratch, args);
+      const group = args[0]!;
+      expect(imported, args.join(' ')).toContain(invoked);
+      expect(imported.filter((module) => module !== `${group}.command.js` && !module.startsWith(`${group}/`)), args.join(' ')).toEqual([]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0089-10000000_TC-HELP-LISTINGS-COMPLETE
+  it('WI-0089-10000000_TC-HELP-LISTINGS-COMPLETE keeps every discovered command in the root, group, and command help', async () => {
+    const root = await repository();
+    const discovered = await discoverCommands(new URL('../src/cli/main.ts', import.meta.url).href, { schemaRegistryRoot: originalCwd });
+    const paths = discovered.map((command) => command.command).filter((path) => !path.includes('<') && !path.includes('['));
+    expect(paths).toContain('hook precommit testCase');
+
+    const rootHelp = await run(root, ['--help']);
+    expect(rootHelp.code).toBe(0);
+    for (const group of new Set(discovered.map((command) => command.command.split(/\s+/u)[0]!))) {
+      expect(rootHelp.stdout, group).toContain(group);
+    }
+
+    const groups = new Set(paths.filter((path) => path.split(' ').length > 1).map((path) => path.split(' ')[0]!));
+    for (const group of groups) {
+      const help = await run(root, [group, '--help']);
+      expect(help.code, group).toBe(0);
+      for (const path of paths.filter((candidate) => candidate.split(' ').length === 2 && candidate.startsWith(`${group} `))) {
+        expect(help.stdout, path).toContain(path);
+      }
+    }
+    const precommit = await run(root, ['hook', 'precommit', '--help']);
+    expect(precommit.code).toBe(0);
+    expect(precommit.stdout).toContain('hook precommit testCase');
+
+    for (const path of paths) {
+      const help = await run(root, [...path.split(' '), '--help']);
+      expect(help.code, path).toBe(0);
+      expect(help.stderr, path).toBe('');
+      expect(help.stdout.split('\n')[0], path).toMatch(new RegExp(`^Usage: sdlc ${path.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?: |$)`, 'u'));
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0089-10000000_TC-FAILURE-EXITS-UNCHANGED
+  it('WI-0089-10000000_TC-FAILURE-EXITS-UNCHANGED keeps the exit codes and messages of unknown commands and parse failures', async () => {
+    const root = await repository();
+    const before = await git(root, ['status', '--porcelain']);
+    const hint = 'Run "sdlc --help" to see available options.';
+    const cases: ReadonlyArray<readonly [readonly string[], number, string]> = [
+      [['work-item', 'bogus-sub'], 2, `Unknown option: bogus-sub\n${hint}`],
+      [['bogus'], 2, `Unknown option: bogus\n${hint}`],
+      [['work-item', 'validate', '--work-item', 'WI-0001', '--bogus'], 1, 'Unknown option: --bogus'],
+      [['hook', 'precommit', 'testCase', '--bogus'], 2, 'Unknown option: --bogus'],
+      [['stat', 'extra'], 1, 'Unknown option: extra'],
+    ];
+    for (const [args, code, stderr] of cases) {
+      const result = await run(root, args);
+      expect({ code: result.code, stdout: result.stdout, stderr: result.stderr }, args.join(' ')).toEqual({ code, stdout: '', stderr });
+    }
+    expect(await git(root, ['status', '--porcelain'])).toBe(before);
   });
 });
