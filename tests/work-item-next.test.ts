@@ -26,8 +26,8 @@ const NEXT_RESPONSE_SCHEMA = 'sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next
 
 /** One fixture work item: a work-item.json record, a request-only directory, or raw work-item.json text. */
 type ItemSpec =
-  | { readonly status: string; readonly dependsOn?: unknown; readonly workItemId?: string }
-  | { readonly request: true }
+  | { readonly status: string; readonly dependsOn?: unknown; readonly workItemId?: string; readonly priority?: string }
+  | { readonly request: true; readonly priority?: string }
   | { readonly raw: string };
 
 const temporaryDirectories: string[] = [];
@@ -48,10 +48,17 @@ async function git(root: string, args: readonly string[]): Promise<string> {
 
 function itemFiles(workItemId: string, spec: ItemSpec): Record<string, string> {
   const directory = `.docs/work-items/${workItemId}`;
-  if ('request' in spec) return { [`${directory}/work-item-request.md`]: `# Request ${workItemId}\n\nFixture request body.\n` };
+  if ('request' in spec) {
+    // WI-0073: a request with a priority is a front-matter document (WI-0072); without one it is a `# Title` document.
+    const request = spec.priority === undefined
+      ? `# Request ${workItemId}\n\nFixture request body.\n`
+      : `---\ntitle: Request ${workItemId}\npriority: ${spec.priority}\n---\n\nFixture request body.\n`;
+    return { [`${directory}/work-item-request.md`]: request };
+  }
   if ('raw' in spec) return { [`${directory}/work-item.json`]: spec.raw };
   const record: Record<string, unknown> = { workItemId: spec.workItemId ?? workItemId, status: spec.status, title: `Fixture ${workItemId}` };
   if ('dependsOn' in spec) record.dependsOn = spec.dependsOn;
+  if (spec.priority !== undefined) record.priority = spec.priority;
   return { [`${directory}/work-item.json`]: `${JSON.stringify(record, null, 2)}\n` };
 }
 
@@ -514,5 +521,88 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     for (const [name, value] of mutations) {
       expect((await validateAgainstSchema(NEXT_RESPONSE_SCHEMA, value, packageRoot)).length, name).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('work-item next selects by priority (WI-0073)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0073-10000000_TC-NEXT-PRIORITY-ORDER
+  it('WI-0073-10000000_TC-NEXT-PRIORITY-ORDER selects ready work items from urgent to nit, with medium for none and discovery order for ties', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { status: 'planned', priority: 'nit' },
+      'WI-0002': { status: 'planned', priority: 'low' },
+      'WI-0003': { status: 'planned' },
+      'WI-0004': { status: 'planned', priority: 'high' },
+      'WI-0005': { status: 'planned', priority: 'urgent' },
+      'WI-0006': { status: 'planned', priority: 'medium' },
+    });
+    const priorities: Record<string, string | undefined> = {
+      'WI-0001': 'nit', 'WI-0002': 'low', 'WI-0003': undefined, 'WI-0004': 'high', 'WI-0005': 'urgent', 'WI-0006': 'medium',
+    };
+    const selected: string[] = [];
+    for (let run = 0; run < 7; run += 1) {
+      const { code, response } = await nextJson(root);
+      expect(code, `run ${run + 1}`).toBe(0);
+      expect(response.skipped, `run ${run + 1}`).toEqual([]);
+      expect(response.findings, `run ${run + 1}`).toEqual([]);
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA, response, packageRoot), `run ${run + 1}`).toEqual([]);
+      if (response.selection === 'none') {
+        expect(response.workItem).toBeNull();
+        break;
+      }
+      const id = response.workItem!.workItemId;
+      expect(response.workItem).toEqual(summary(id, 'planned'));
+      selected.push(id);
+      const priority = priorities[id];
+      await setItem(root, id, priority === undefined ? { status: 'complete' } : { status: 'complete', priority });
+    }
+    expect(selected).toEqual(['WI-0005', 'WI-0004', 'WI-0003', 'WI-0006', 'WI-0002', 'WI-0001']);
+  });
+
+  // SDLC-TEST-CASE: WI-0073-10000000_TC-NEXT-REQUEST-PRIORITY
+  it('WI-0073-10000000_TC-NEXT-REQUEST-PRIORITY takes a request-only work item priority from its front matter', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { request: true },
+      'WI-0002': { status: 'planned' },
+      'WI-0003': { request: true, priority: 'high' },
+    });
+    const first = await nextJson(root);
+    expect(first.code).toBe(0);
+    expect(first.response.selection).toBe('selected');
+    expect(first.response.workItem).toEqual(requestSummary('WI-0003'));
+    expect(first.response.skipped).toEqual([]);
+
+    await setItem(root, 'WI-0003', { status: 'complete' });
+    const second = await nextJson(root);
+    expect(second.code).toBe(0);
+    expect(second.response.selection).toBe('selected');
+    expect(second.response.workItem).toEqual(requestSummary('WI-0001'));
+    expect(second.response.skipped).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0073-10000000_TC-NEXT-BLOCKED-PRIORITY
+  it('WI-0073-10000000_TC-NEXT-BLOCKED-PRIORITY never selects a blocked high-priority work item and reports skipped items in priority order', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { status: 'planned', priority: 'high', dependsOn: ['WI-0004'] },
+      'WI-0002': { status: 'planned', priority: 'urgent', dependsOn: ['WI-0004'] },
+      'WI-0003': { status: 'planned' },
+      'WI-0004': { status: 'planned', priority: 'low' },
+    });
+    const blocked = (status: string) => [
+      { ...summary('WI-0002', 'planned'), blockedBy: [{ workItemId: 'WI-0004', status }] },
+      { ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0004', status }] },
+    ];
+    const first = await nextJson(root);
+    expect(first.code).toBe(0);
+    expect(first.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0003', 'planned'), skipped: blocked('planned'), findings: [] });
+
+    await setItem(root, 'WI-0003', { status: 'complete' });
+    const second = await nextJson(root);
+    expect(second.code).toBe(0);
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0004', 'planned'), skipped: blocked('planned'), findings: [] });
+
+    await setItem(root, 'WI-0004', { status: 'complete', priority: 'low' });
+    const third = await nextJson(root);
+    expect(third.code).toBe(0);
+    expect(third.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0002', 'planned'), skipped: [], findings: [] });
   });
 });

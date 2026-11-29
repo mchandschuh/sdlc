@@ -28,8 +28,13 @@ const WORK_ITEMS = '.docs/work-items';
 export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 
-// Start order: finish what is closest to done first, so worktrees and caps are freed early.
+// Start order: work-item priority first (urgent, high, medium, low, nit; `medium` when none is stated, as
+// WI-0072 defines it), then the stage order below, which finishes what is closest to done first so
+// worktrees and caps are freed early, then the work-item id.
 const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
+// The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
+const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
+const DEFAULT_PRIORITY = 'medium';
 const ROLE_OF_STAGE = {
   plan: 'planner', 'plan-revise': 'planner', 'strategy-review': 'strategyReviewer',
   implement: 'implementer', rework: 'implementer', resume: 'implementer',
@@ -69,6 +74,28 @@ function readJson(root, ref, path) {
     return JSON.parse(text);
   } catch {
     return null;
+  }
+}
+
+/** The rank of a priority, 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`. */
+function priorityRank(priority) {
+  return PRIORITIES.indexOf(PRIORITIES.includes(priority) ? priority : DEFAULT_PRIORITY);
+}
+
+/**
+ * The front-matter `priority` of a work-item-request.md (WI-0072): a first line `---`, a YAML mapping, and a
+ * closing `---` line. A `# Title` document, an unclosed block, or invalid YAML has none.
+ */
+function requestPriority(text) {
+  if (typeof text !== 'string') return undefined;
+  const lines = text.split(/\r?\n/u);
+  if (lines[0] !== '---') return undefined;
+  const end = lines.indexOf('---', 1);
+  if (end < 0) return undefined;
+  try {
+    return YAML.parse(lines.slice(1, end).join('\n'))?.priority;
+  } catch {
+    return undefined;
   }
 }
 
@@ -433,12 +460,15 @@ export function classifyRepository(root, options = {}) {
   const attention = [];
   const items = [];
   const completed = [];
+  const priorityRanks = new Map();
 
   for (const workItemId of listNames(root, fallbackPrimary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name)).sort()) {
     const base = `${WORK_ITEMS}/${workItemId}`;
     const record = readJson(root, fallbackPrimary, `${base}/work-item.json`);
     const state = readItemState(root, workItemId);
     const claim = claimOf.get(workItemId);
+    // Priority from the primary branch: the work-item.json `priority`, or a request-only item's front matter.
+    priorityRanks.set(workItemId, priorityRank(record?.priority));
     let push = (item) => {
       const result = { workItemId, ...item };
       if (state.needsUser) {
@@ -452,7 +482,10 @@ export function classifyRepository(root, options = {}) {
     };
 
     if (record === undefined) {
-      if (listNames(root, fallbackPrimary, base).includes('work-item-request.md')) push(classifyPlanning(root, fallbackPrimary, workItemId, state, config));
+      if (listNames(root, fallbackPrimary, base).includes('work-item-request.md')) {
+        priorityRanks.set(workItemId, priorityRank(requestPriority(show(root, fallbackPrimary, `${base}/work-item-request.md`))));
+        push(classifyPlanning(root, fallbackPrimary, workItemId, state, config));
+      }
       continue;
     }
     if (record === null) {
@@ -546,7 +579,9 @@ export function classifyRepository(root, options = {}) {
   const start = [];
   const candidates = items
     .filter((item) => START_ORDER.includes(item.stage) && !claimOf.has(item.workItemId))
-    .sort((left, right) => START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage) || left.workItemId.localeCompare(right.workItemId, 'en', { numeric: true }));
+    .sort((left, right) => priorityRanks.get(left.workItemId) - priorityRanks.get(right.workItemId)
+      || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
+      || left.workItemId.localeCompare(right.workItemId, 'en', { numeric: true }));
   for (const item of candidates) {
     const role = ROLE_OF_STAGE[item.stage];
     if ((running[role] ?? 0) >= config.caps[role]) continue;

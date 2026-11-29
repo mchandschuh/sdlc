@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { discoverWorkItems, type WorkItemSummary } from './discovery.js';
 import { declaredDependencies } from './work-item-dependencies.js';
+import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
 export const WORK_ITEM_NEXT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2' as const;
 
@@ -27,21 +28,35 @@ export interface WorkItemNextReport extends WorkItemSelection {
   readonly findings: readonly string[];
 }
 
+/** The rank of a priority: 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`, the WI-0072 default. */
+export function priorityRank(priority: unknown): number {
+  return REQUEST_PRIORITIES.indexOf(isRequestPriority(priority) ? priority : DEFAULT_REQUEST_PRIORITY);
+}
+
 /**
- * Select the first non-complete work item, in the given order, whose declared dependencies are all
- * discovered with status exactly `complete`. Every non-complete item passed over before the selection
- * is returned in `skipped` with its unsatisfied dependencies in declaration order. Only each item's own
- * dependencies are checked; a dependency that was not discovered blocks with status null, so missing,
- * unreadable, self, and cyclic dependencies block without separate detection, and the walk always ends.
+ * Select the non-complete work item with the highest priority whose declared dependencies are all
+ * discovered with status exactly `complete`, the first in the given order among equal priorities. The
+ * non-complete items are walked by priority, highest first, keeping the given order within a priority;
+ * every item passed over before the selection is returned in `skipped`, in that walk order, with its
+ * unsatisfied dependencies in declaration order. Only each item's own dependencies are checked; a
+ * dependency that was not discovered blocks with status null, so missing, unreadable, self, and cyclic
+ * dependencies block without separate detection, and the walk always ends. Without `priorityOf`, or when
+ * every item has the same priority, the walk is the given order.
  */
 export function selectNextWorkItem(
   items: readonly WorkItemSummary[],
   dependenciesOf: (item: WorkItemSummary) => readonly string[],
+  priorityOf: (item: WorkItemSummary) => RequestPriority | undefined = () => undefined,
 ): WorkItemSelection {
   const statuses = new Map(items.map((item) => [item.workItemId, item.status]));
   const skipped: SkippedWorkItem[] = [];
-  for (const item of items) {
-    if (item.status === 'complete') continue;
+  // Array.prototype.sort is stable, so equal priorities keep the given (discovery) order.
+  const walk = items
+    .filter((item) => item.status !== 'complete')
+    .map((item) => ({ item, rank: priorityRank(priorityOf(item)) }))
+    .sort((left, right) => left.rank - right.rank)
+    .map(({ item }) => item);
+  for (const item of walk) {
     const blockedBy = [...new Set(dependenciesOf(item))]
       .map((workItemId) => ({ workItemId, status: statuses.get(workItemId) ?? null }))
       .filter((dependency) => dependency.status !== 'complete');
@@ -51,24 +66,45 @@ export function selectNextWorkItem(
   return { selection: 'none', workItem: null, skipped };
 }
 
-/** The declared dependencies of a discovered work item; request-only items declare none. */
-async function readDeclaredDependencies(repositoryRoot: string, item: WorkItemSummary): Promise<string[]> {
-  if (!item.path.endsWith('/work-item.json')) return [];
+/** What the selection needs from one discovered work item: its declared dependencies and its priority. */
+interface SelectionFacts {
+  readonly dependencies: readonly string[];
+  readonly priority: RequestPriority | undefined;
+}
+
+/**
+ * The declared dependencies and the priority of a discovered work item. A work-item.json record gives its
+ * `dependsOn` and `priority`; a request-only item declares no dependencies and takes the front-matter
+ * priority of its request document. A missing or invalid priority, and a `# Title` request, give
+ * undefined, which ranks as `medium`.
+ */
+async function readSelectionFacts(repositoryRoot: string, item: WorkItemSummary): Promise<SelectionFacts> {
   try {
-    return declaredDependencies(JSON.parse(await readFile(join(repositoryRoot, item.path), 'utf8')));
+    const source = await readFile(join(repositoryRoot, item.path), 'utf8');
+    if (!item.path.endsWith('/work-item.json')) return { dependencies: [], priority: parseRequestDocument(source)?.priority };
+    const record: unknown = JSON.parse(source);
+    const priority = typeof record === 'object' && record !== null ? (record as { priority?: unknown }).priority : undefined;
+    return { dependencies: declaredDependencies(record), priority: isRequestPriority(priority) ? priority : undefined };
   } catch {
-    // Discovery has just read this record; a record that changed in between is treated as declaring nothing.
-    return [];
+    // Discovery has just read this file; a file that changed in between is treated as declaring nothing.
+    return { dependencies: [], priority: undefined };
   }
 }
 
-/** Discover the work items of a repository and select the next one whose declared dependencies are complete. */
+/**
+ * Discover the work items of a repository and select the ready one with the highest priority: the first,
+ * in discovery order, among the highest-priority work items whose declared dependencies are complete.
+ */
 export async function nextWorkItem(repositoryRoot: string): Promise<WorkItemNextReport> {
   const report = await discoverWorkItems(repositoryRoot);
-  const dependencies = new Map<string, readonly string[]>();
+  const facts = new Map<string, SelectionFacts>();
   for (const item of report.items) {
-    if (item.status !== 'complete') dependencies.set(item.workItemId, await readDeclaredDependencies(repositoryRoot, item));
+    if (item.status !== 'complete') facts.set(item.workItemId, await readSelectionFacts(repositoryRoot, item));
   }
-  const selection = selectNextWorkItem(report.items, (item) => dependencies.get(item.workItemId) ?? []);
+  const selection = selectNextWorkItem(
+    report.items,
+    (item) => facts.get(item.workItemId)?.dependencies ?? [],
+    (item) => facts.get(item.workItemId)?.priority,
+  );
   return { schema: WORK_ITEM_NEXT_SCHEMA, ...selection, findings: report.findings };
 }
