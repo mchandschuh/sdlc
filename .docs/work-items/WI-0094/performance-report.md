@@ -41,13 +41,15 @@ agents (load average 9.8 to 17.3 at the runs).
 | Run | Exit | Tests | Process checks (before / during / after samples) | Other vitest processes seen | Used |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 0 | 554 passed, 1 skipped | 1 / 13 / 1 | none | yes |
-| 2 | 0 | 554 passed, 1 skipped | 1 / 13 / 1 | 46 during, 18 after (48 processes) | no: overlapped |
+| 2 | 0 | 554 passed, 1 skipped | 1 / 13 / 1 | 48 distinct processes: 46 in the last sample during the run, 18 after | no: overlapped |
 | 3 | 0 | 554 passed, 1 skipped | 1 / 12 / 1 | none | yes |
 | 4 | 0 | 554 passed, 1 skipped | 1 / 12 / 1 | none | yes |
 
-An earlier series of 15 attempts was discarded in full: every run failed, because three scratch `.test.ts` files from an
-implementer experiment had been left inside the worktree's ignored `.claude/.scratch/` directory and the suite collected
-them (5 of those runs, 1, 9, 11, 12, and 15, were also overlapped). The files were removed and the series above was started afresh.
+An earlier series of 15 attempts was discarded in full: every run exited 1, because four scratch `.test.ts` files from an
+implementer experiment (copies of the member test's scratch files) had been left inside the worktree's ignored
+`.claude/.scratch/` directory and the suite collected them (37 files instead of 33); the three that read the live work
+items failed, as the guard requires. The member test passed in all 15 of those runs. Five of them (1, 9, 11, 12, and 15)
+were also overlapped. The files were removed and the series above was started afresh.
 
 The skipped test in every run is the existing opt-in `WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA`.
 
@@ -81,4 +83,8 @@ had a median of 1974.8 ms against WI-0062's 2189.4 ms.
 
 - Timings are local measurements on a shared machine; the request states no speed-up threshold, so the median is
   reported, not gated.
+- The working tree was not clean during the used runs: it held one uncommitted record edit, the test strategy's
+  `task.status` changed from `defined` to `awaiting-review` in
+  .docs/work-items/WI-0094/steps/WI-0094-10000000-test-strategy.yaml. No test reads that file (the guard refuses reads of
+  the live work items), and every test and source file was as committed at 2ab0f10.
 - The baseline was not re-run at b59eac93104cd4e800e94a04074a919aabd0c4d6; the before values are the request's.
