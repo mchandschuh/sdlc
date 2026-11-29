@@ -4,7 +4,7 @@ taskUid: WI-0169-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Bind a repository to an sdlc version from install.mjs
 objective: Add the repository entry script scripts/repository-entry.mjs; give scripts/install.mjs a binding step that commits `.sdlc/version.json` and the six entry scripts on `main` or `master` of a repository other than the sdlc repository, writes nothing when they match, reports `self` in the sdlc repository, refuses without change otherwise, and reports which happened in a `binding` entry; document the binding and the decision not to copy the sdlc scripts in SKILL.md; keep the existing install tests' fixtures working; and add the marked tests.
 references:
@@ -77,7 +77,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -174,4 +174,138 @@ task:
       - Run the existing test files that run install.mjs against a separate repository (tests/install-agents.test.ts, tests/install-skill.test.ts, tests/foreign-repository-hooks.test.ts, tests/precommit-trace-enforcement.test.ts). Where the new step changes what a test observes, change only that file's fixture setup; remove no test and change no existing assertion. Leave a file that passes unchanged.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0169-10000000_TC-* id, with the id in the test title. The inspection and operational cases get no marker."
       - Run the gates and the diff-scope check after the final edit, record a verification.tests entry for WI-0169-10000000_TC-SCOPE-AND-GATES, and record the SKILL.md inspection for WI-0169-10000000_TC-SKILL-DOCUMENTS-BINDING.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "scripts/install.mjs gains a binding step, run after the existing config, hooks, skill and agents steps and reported as a new `binding` entry of its JSON report. In a repository that shares its Git common directory with the checkout holding the installer it reports `self`; otherwise it builds `.sdlc/version.json` (`{ \"version\": <checkout package.json version> }`, two-space JSON with a trailing newline) and the six `.sdlc/scripts/` entry scripts as byte copies of the new scripts/repository-entry.mjs, reports `unchanged` when HEAD already holds those bytes at the seven paths on any branch, and otherwise commits only the differing paths on `main` or `master` with `git commit --only`, through the repository's own hooks, or refuses without change with a `reason`. scripts/repository-entry.mjs resolves the sdlc checkout through `~/.claude/agents`, checks the pin against the checkout's package.json version and `bin/cli.js --version`, and runs the sdlc script of its own file name. SKILL.md section 7 documents the binding and the decision not to copy the sdlc scripts. Eight marked tests in the new tests/install-binding.test.ts prove the behavior; the four existing installer test files needed no fixture change."
+      changes:
+        - id: WI-0169-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/install.mjs: new installBinding(root), called after installAgents inside its own try/catch so an unexpected error becomes `{ status: 'refused', reason }` and never changes the exit status or the other entries; the report gains `binding` after `agents`. Order of checks: (1) `self` when `git rev-parse --path-format=absolute --git-common-dir`, realpath-resolved, is equal for the target root and the directory above the installer (a directory that is not a Git repository is never `self`); (2) refuse when the checkout's package.json has no non-empty string `version` or scripts/repository-entry.mjs is missing; (3) `unchanged` with the version when `git cat-file blob HEAD:<path>` equals the expected bytes for all seven paths; (4) refuse when HEAD is detached, the branch is not `main` or `master` (reason names the branch), the branch has no commit, or `git status --porcelain=v1 --untracked-files=all --ignored=matching -- <seven paths>` lists any path (reason names the paths); (5) otherwise create `.sdlc/scripts/`, write only the differing paths, `git add -- <differing>`, and `git commit --quiet --only -m \"chore(sdlc): bind this repository to sdlc <version>\" -- <differing>`, which commits only those paths and keeps every other staged entry staged; the result is `committed` with the version and the new HEAD when HEAD^ is the previous tip. On any failure after writing, restoreBinding checks out each binding path that HEAD holds, removes the index entry and file of each path HEAD does not hold, and removes `.sdlc/scripts/` and `.sdlc/` when this run created them and they are empty; the refusal reason carries git's stderr on one line. Git runs through spawnSync with piped streams so nothing it prints reaches the JSON report. No other step, option or report entry changed, except the `--help` text that WI-0148 added on master (see WI-0169-20000000_CHANGE-006); nothing pushes, tags or passes `--no-verify`."
+          objectiveRefs:
+            - WI-0169-20000000_OBJ-001
+            - WI-0169-20000000_OBJ-003
+          paths:
+            - scripts/install.mjs
+        - id: WI-0169-20000000_CHANGE-002
+          type: production-code
+          summary: "scripts/repository-entry.mjs (new): maps its own file name to `scripts/launch.mjs` or `.claude/scripts/<name>` (any other name exits 1 with one line); reads `version` from `../version.json` beside its own directory; takes the sdlc checkout as dirname(dirname(realpath(<os.homedir()>/.claude/agents))); requires the checkout's package.json `version` and the trimmed stdout of `node <sdlc>/bin/cli.js --version` (exit 0, streams captured) to equal the pin; then spawns `process.execPath <target> ...args` with inherited stdio, working directory and environment and exits with the target's status. While the target runs it ignores SIGINT and SIGQUIT, which the terminal delivers to the whole foreground group, and forwards SIGTERM and SIGHUP; a target ended by a signal re-raises that signal. Every refusal is one `sdlc: ...` line on stderr, exit 1, no stack trace, naming the pinned version (when known), what was found instead, and the install.mjs command that rebinds; no target runs. The target path is the realpath-based absolute path, so the sdlc scripts' `resolve(process.argv[1]) === import.meta.filename` main-module checks hold. The file holds no absolute path."
+          objectiveRefs:
+            - WI-0169-20000000_OBJ-002
+          paths:
+            - scripts/repository-entry.mjs
+        - id: WI-0169-20000000_CHANGE-003
+          type: documentation
+          summary: "SKILL.md section 7: one inserted block (60 lines, nothing removed) after the `~/.claude/agents` paragraph (after the rebase onto master: after the repositories-registration paragraph that WI-0138 added there) and before \"Hook behavior is centralized\": the pin and the six entry scripts, the four `binding.status` values and when each applies, the entry scripts' version check and refusal line, rebinding from a checkout of another version, and the reasons the sdlc scripts are not copied (the orchestrator library takes SDLC_ROOT from its own location, sdlc-dispatch-preview.mjs imports `yaml` from the sdlc checkout's node_modules, the agents, CLI and hook dispatcher stay in the checkout, every change would have to be recommitted, and nothing machine-specific is committed), plus the limit that the pin binds to a package.json version. No other section changes."
+          objectiveRefs:
+            - WI-0169-20000000_OBJ-004
+          paths:
+            - SKILL.md
+        - id: WI-0169-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/install-binding.test.ts (new): FIX-SDLC-CHECKOUT copies the real install.mjs, git_hooks.mjs and repository-entry.mjs into a realpath-resolved temporary checkout with a package.json version, one agent definition, a stub bin/cli.js whose --version output, stderr and exit status the test rewrites, and six stub sdlc scripts that log their path, arguments and working directory and exit with SDLC_BINDING_STUB_STATUS. FIX-CONSUMER-REPOSITORY is a separate repository with a local identity, commit.gpgsign false and core.autocrlf false. Every git, installer and entry process runs with the GIT_* variables removed, GIT_CONFIG_NOSYSTEM=1 and a temporary HOME (strategy review SR-2, SR-4). Eight tests, each with exactly one SDLC-TEST-CASE marker naming its WI-0169-10000000_TC-* id, which its title contains; the describe block has a 120 s timeout. Beyond the planned steps, TC-RERUN-AND-REBIND also runs the installer on a new branch at the bound tip and expects `unchanged` with nothing changed (SR-1), and TC-ENTRY-VERSION-MISMATCH expects install.mjs in the `bin/cli.js` refusal lines too (SR-3)."
+          objectiveRefs:
+            - WI-0169-20000000_OBJ-001
+            - WI-0169-20000000_OBJ-002
+            - WI-0169-20000000_OBJ-003
+          paths:
+            - tests/install-binding.test.ts
+        - id: WI-0169-20000000_CHANGE-005
+          type: documentation
+          summary: "Records: test strategy WI-0169-10000000 task.status defined to awaiting-review; this task planned to implemented, with processingStatus processing_completed and this result. work-item.json was already `active` from the start commit and is unchanged. tests/install-agents.test.ts, tests/install-skill.test.ts, tests/foreign-repository-hooks.test.ts and tests/precommit-trace-enforcement.test.ts pass unchanged: their sdlc fixtures carry no scripts/repository-entry.mjs, so the binding refuses before writing, and none asserts on `binding`; they are not in the diff. The binding step runs after the other steps rather than directly after the repository root is resolved, as the task step words it, so that a failing earlier step leaves no commit."
+          objectiveRefs:
+            - WI-0169-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0169/steps/WI-0169-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0169/steps/WI-0169-20000000-implementation.yaml
+        - id: WI-0169-20000000_CHANGE-006
+          type: production-code
+          summary: "Rework round 1 (integrator handoff): the branch was rebased onto master 82e512e (old tip 624df94, old base 8786b18), where WI-0148 (installer help and launch preflight checks, merged at 7cff455) and WI-0138 had changed SKILL.md and scripts/install.mjs. Conflicts resolved: (1) SKILL.md section 7 keeps master's repositories-registration paragraph unchanged and puts the binding text after it; (2) scripts/install.mjs keeps master's structure (parseArguments, USAGE for -h/--help, checkHookPrerequisites when --hooks, installConfig(root), installAgents(options.agents)); the binding adds only `rm`, `rmdir` to the node:fs/promises import and `realpathSync` to the node:fs import, and in the non-help branch runs installBinding(root) after installAgents inside its try/catch, adding `binding` to the JSON report. Competing requirements: WI-0148_REQ_001 (`--help` names what the installer changes) is met by a new bullet under \"Every run except --help:\" in USAGE that names the binding (the pin .sdlc/version.json and the entry scripts .sdlc/scripts/*.mjs, committed only on main or master, nothing in the sdlc repository itself, refused elsewhere, reported in `binding`); WI-0148_REQ_003 (`--hooks` fails without <sdlc>/dist) is kept unweakened, and the createLayout fixture of tests/install-binding.test.ts now creates an empty <sdlc>/dist, as tests/foreign-repository-hooks.test.ts does, so WI-0169-10000000_TC-REFUSE-BRANCH-OR-DIRTY, which runs `install.mjs --hooks`, reaches the binding step again. This edits help text the work item's non-goal `neighbouring-requests` leaves to WI-0148; the handoff brief requires it, and no option or argument check was added."
+          objectiveRefs:
+            - WI-0169-20000000_OBJ-001
+            - WI-0169-20000000_OBJ-003
+          paths:
+            - scripts/install.mjs
+            - SKILL.md
+            - tests/install-binding.test.ts
+      testImplementations:
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-BIND-COMMIT
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-BIND-COMMIT commits the version pin and the six entry scripts, and only them, on main
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-BIND-COMMIT"
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-RERUN-AND-REBIND
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-RERUN-AND-REBIND changes nothing on a rerun and rebinds by committing only the pin
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-RERUN-AND-REBIND"
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-ENTRY-RUNS-TARGET
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-ENTRY-RUNS-TARGET runs the sdlc script of its own name with the caller's arguments and exit status
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-ENTRY-RUNS-TARGET"
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-ENTRY-VERSION-MISMATCH
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-ENTRY-VERSION-MISMATCH refuses when the checkout or its CLI reports another version
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-ENTRY-VERSION-MISMATCH"
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-ENTRY-UNRESOLVED
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-ENTRY-UNRESOLVED refuses when the sdlc checkout or the pin cannot be found
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-ENTRY-UNRESOLVED"
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-SELF
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-SELF reports self and writes nothing in its own repository and its worktrees
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-SELF"
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-REFUSE-BRANCH-OR-DIRTY
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-REFUSE-BRANCH-OR-DIRTY refuses on another branch or with an uncommitted pin change and still installs the hooks
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-REFUSE-BRANCH-OR-DIRTY"
+        - testCaseRef: WI-0169-10000000#test-case/WI-0169-10000000_TC-REFUSE-CANNOT-COMMIT
+          path: tests/install-binding.test.ts
+          selector: WI-0169-10000000_TC-REFUSE-CANNOT-COMMIT refuses and leaves nothing behind when it cannot make the binding commit
+          traceMarker: "SDLC-TEST-CASE: WI-0169-10000000_TC-REFUSE-CANNOT-COMMIT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0169-20000000_OBJ-001
+        - WI-0169-20000000_OBJ-002
+        - WI-0169-20000000_OBJ-003
+        - WI-0169-20000000_OBJ-004
+        - WI-0169-20000000_OBJ-005
+      tests:
+        - id: WI-0169-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-BIND-COMMIT
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-RERUN-AND-REBIND
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-ENTRY-RUNS-TARGET
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-ENTRY-VERSION-MISMATCH
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-ENTRY-UNRESOLVED
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-SELF
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-REFUSE-BRANCH-OR-DIRTY
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-REFUSE-CANNOT-COMMIT
+          target: tests/install-binding.test.ts in the WI-0169 worktree
+          command: npx vitest run tests/install-binding.test.ts
+          status: passed
+          result: "With the change: 1 file, 8 tests passed (.claude/.scratch/WI-0169/implementer-green-run.txt). Fail-without-change proof, two runs of the same command: (1) before any production file existed (.claude/.scratch/WI-0169/implementer-red-run.txt), all 8 tests failed in fixture setup with ENOENT reading scripts/repository-entry.mjs; (2) with scripts/repository-entry.mjs present and scripts/install.mjs without the binding step (only its imports changed), all 8 failed again (.claude/.scratch/WI-0169/implementer-red-run-2-entry-present.txt): TC-BIND-COMMIT with `expected undefined to deeply equal { status: 'committed', ... }`, TC-SELF with `expected undefined to deeply equal { status: 'self' }`, and the other six with `Cannot read properties of undefined (reading 'status')`, because the unchanged installer reports no `binding` entry and commits nothing, so no entry script exists in the consumer repository either. No WI-0169 test passes without the change. The other test files that run install.mjs (tests/install-agents.test.ts, tests/install-skill.test.ts, tests/foreign-repository-hooks.test.ts, tests/precommit-trace-enforcement.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts: 6 files, 84 tests) pass with the change; they were not run against the unchanged installer for this record. None of them asserts on `binding`. Each copies install.mjs into a fixture without scripts/repository-entry.mjs: tests/git-hooks.test.ts and tests/planning-branch-commits.test.ts run that installer in the repository that holds it (`self`), and the other four run it against a separate repository, where the missing entry script (and, in tests/install-agents.test.ts, tests/install-skill.test.ts and tests/precommit-trace-enforcement.test.ts, the missing package.json) makes the step refuse before writing. No existing fixture gets a `.sdlc/` commit. Rework round 1, after the rebase onto master: the same 8 tests pass (`yarn test --exclude '.claude/.scratch/**'`, .claude/.scratch/WI-0169/implementer-rework-suite.json). Fail-without-change for the fixture fix: on the rebased branch without the <sdlc>/dist directory in createLayout, WI-0169-10000000_TC-REFUSE-BRANCH-OR-DIRTY failed with `<sdlc>/dist is missing, and the sdlc Git hooks need the built CLI` (.claude/.scratch/WI-0169/integrator-suite-run-1.log, lines 117 and 255-261); the other seven passed either way because they run install.mjs without --hooks, which WI-0148's prerequisite check does not affect."
+        - id: WI-0169-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-SKILL-DOCUMENTS-BINDING
+          target: SKILL.md on the WI-0169 context branch
+          command: git diff master...HEAD -- SKILL.md, read with the resulting section 7
+          status: passed
+          result: "Inspected `git diff master...HEAD -- SKILL.md`: one hunk (after the rework rebase onto master 82e512e: @@ -927,6 +927,66 @@, 60 added lines, after master's unchanged repositories-registration paragraph), inside section 7 between the repositories-registration paragraph and \"Hook behavior is centralized\"; nothing removed and no other section touched. Section 7 now names `.sdlc/version.json` and the six `.sdlc/scripts/` entry scripts; says install.mjs commits them only on `main` or `master` in a repository other than the sdlc repository and reports `committed`, `unchanged`, `self` or `refused` (with when each applies); says an entry script runs the sdlc script only when the pin, the checkout's package.json version and `node <sdlc>/bin/cli.js --version` agree; says rerunning install.mjs from a checkout of another version on `main` or `master` rebinds by committing the new pin; and gives the reasons the sdlc scripts are not copied. Each statement matches scripts/install.mjs and scripts/repository-entry.mjs as committed."
+        - id: WI-0169-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0169-10000000#test-case/WI-0169-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0169 context branch worktree after the final edit
+          command: yarn typecheck; yarn build; yarn test --exclude '.claude/.scratch/**'; node ./bin/cli.js work-item validate --work-item WI-0169 --json; node ./bin/cli.js hook precommit testCase; node ./bin/cli.js work-item trace --work-item WI-0169; git diff --name-only master...HEAD; node scripts/install.mjs -h and --help in a temporary consumer repository on main with an empty temporary HOME
+          status: passed
+          result: "Rework round 1, after the rebase onto master 82e512e and the final source edit (.claude/.scratch/WI-0169/implementer-rework-gates-1.txt): yarn typecheck exit 0; yarn build exit 0; yarn test --exclude '.claude/.scratch/**' exit 0 (716 tests: 715 passed, 1 skipped, 0 failed; .claude/.scratch/WI-0169/implementer-rework-suite-2.json). Plain `yarn test` exits 1 only because vitest also collects the reviewer's scratch copy .claude/.scratch/WI-0169/reviewer-mutant/tests/install-binding.test.ts, whose stale fixture has no <sdlc>/dist; its TC-REFUSE-BRANCH-OR-DIRTY is the one failure, and every committed test passes (.claude/.scratch/WI-0169/implementer-rework-suite-plain.log). That file belongs to the reviewer and was left in place. node ./bin/cli.js work-item trace --work-item WI-0169 now exits 0 under the real HOME: the `Unsupported sdlc config property: repositories` failure noted below no longer occurs after the rebase, because master's CLI accepts that property (WI-0138). `node scripts/install.mjs -h` and `--help`, run in a temporary consumer repository on main with an empty temporary HOME (.claude/.scratch/WI-0169/implementer-help-probe), exit 0, print the usage with the new binding bullet, and change nothing: HEAD unchanged, `git status --porcelain --untracked-files=all` empty, no .sdlc/ directory, nothing written under HOME. git diff --name-only master...HEAD is unchanged from the list below. Original run before the rework: after the final source edit, in one run (.claude/.scratch/WI-0169/implementer-gates-run-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (37 files, 673 passed, 1 skipped: the pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts); run 1 before the records were written had the same result. After the records were final: node ./bin/cli.js work-item validate --work-item WI-0169 --json exit 0 (valid, 4 objects, 4 valid, 0 invalid, 59 references, 0 unresolved, 0 pending); node ./bin/cli.js hook precommit testCase on the staged index exit 0 with no findings, listing the 8 added WI-0169 markers; node ./bin/cli.js work-item trace --work-item WI-0169 on the commit exit 0 (10 rows, 0 gaps, 0 unresolved references; each of the 8 executable cases has exactly one marker, one testImplementations entry and one passed execution). The trace was run as `HOME=<empty scratch directory> node ./bin/cli.js work-item trace --work-item WI-0169`: under the real HOME it exits 1 with the single line `Unsupported sdlc config property: repositories`, raised while loading ~/.sdlc/config.json before any trace work; the cause of that property in the config was not determined and is outside this work item. git diff --name-only master...HEAD lists exactly .docs/work-items/WI-0169/steps/WI-0169-10000000-test-strategy.yaml, .docs/work-items/WI-0169/steps/WI-0169-20000000-implementation.yaml, SKILL.md, scripts/install.mjs, scripts/repository-entry.mjs and tests/install-binding.test.ts; none of the four owned existing installer test files changed."
+    limitations:
+      - The real scripts/launch.mjs behind an entry script (terminal handover to `claude`, Ctrl+C) is not exercised by a test; the tests use stubs. The signal handling (ignore SIGINT and SIGQUIT, forward SIGTERM and SIGHUP, re-raise a terminating signal) is unproven by tests.
+      - "A binding commit made through installed sdlc hooks was exercised only by a manual probe (.claude/.scratch/WI-0169/implementer-probe-hooks.sh: `--hooks` on main committed 1.4.2, then rebound to 1.5.0 through the sdlc pre-commit dispatcher with a stub CLI); no test case covers it."
+      - The refusal lines name absolute paths of this machine (the pin file, the sdlc checkout); they are printed at run time and never committed.
+      - A binding path that the consumer ignores through .gitignore is reported as an uncommitted change (status --ignored=matching) when the file exists, and `git add` refuses an ignored path that does not exist yet; both end in `refused` without change. No test case covers an ignored `.sdlc/`.
+      - WI-0140 (shared primary-branch commit helper) has not landed; when it lands first, the branch must be rebased and the binding step reconciled with it. WI-0148 (`--hooks` prerequisite checks and `--help`) landed first and was reconciled in rework round 1 (WI-0169-20000000_CHANGE-006).
+      - "No test case asserts that `--help` names the binding step: WI-0148-10000000_TC-INSTALL-HELP pins its own list of texts and belongs to WI-0148, and WI-0169's non-goal leaves help to WI-0148; the help text was checked by the operational probe recorded in WI-0169-20000000_EXEC-003."
+      - Local checks do not establish remote publication, deployment, or production readiness.

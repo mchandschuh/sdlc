@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { chmod, lstat, mkdir, readFile, readlink, rename, symlink, unlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { chmod, lstat, mkdir, readFile, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { basename, dirname, resolve } from 'node:path';
 import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
@@ -161,7 +161,12 @@ Every run except --help:
     only to add or update that entry, keeping every other property and entry; a file whose content
     is not a JSON object, or whose repositories is not one, fails the run before anything else changes;
   - links ~/.claude/agents to <sdlc>/.claude/agents, replacing a link that points elsewhere and never
-    a real directory, unless --no-agents is given.
+    a real directory, unless --no-agents is given;
+  - binds the repository to the version of <sdlc>: on main or master it commits the pin
+    .sdlc/version.json and the entry scripts .sdlc/scripts/*.mjs, and only those paths, when they
+    differ from HEAD. It changes nothing when they already match or in the sdlc repository itself, and
+    refuses without changes on another branch, on a detached HEAD, or when those paths have uncommitted
+    changes. The binding entry of the JSON report gives the outcome.
 Without --hooks the Git hooks are not changed; without --skill no SKILL.md link is made.
 An unknown option or an extra argument changes nothing and fails.`;
 
@@ -267,6 +272,149 @@ async function installAgents(enabled) {
   return { path, target: source, status };
 }
 
+// WI-0169: the binding step. A repository other than the sdlc repository is bound to the version of
+// the sdlc checkout holding this installer: the pin .sdlc/version.json and six entry scripts, byte
+// copies of scripts/repository-entry.mjs, are committed on `main` or `master`. Only the pin and the
+// entry scripts are committed, never the sdlc scripts themselves (see SKILL.md section 7).
+const ENTRY_SCRIPT_NAMES = [
+  'launch.mjs',
+  'sdlc-status.mjs',
+  'sdlc-dispatch-watch.mjs',
+  'sdlc-dispatch-preview.mjs',
+  'sdlc-orchestrator-state.mjs',
+  'sdlc-run-usage.mjs',
+];
+const PIN_PATH = '.sdlc/version.json';
+const BINDING_PATHS = [PIN_PATH, ...ENTRY_SCRIPT_NAMES.map((name) => `.sdlc/scripts/${name}`)];
+const PRIMARY_BRANCHES = ['main', 'master'];
+
+/** Run git without inheriting any stream, so its output never mixes with the JSON report. */
+function runGit(root, args, encoding = 'utf8') {
+  const result = spawnSync('git', ['-C', root, ...args], { encoding, stdio: ['ignore', 'pipe', 'pipe'] });
+  return { ok: !result.error && result.status === 0, stdout: result.stdout, stderr: String(result.stderr ?? result.error?.message ?? '') };
+}
+
+function oneLine(text) {
+  return text.replace(/\s+/gu, ' ').trim();
+}
+
+function commonDirectory(directory) {
+  const result = runGit(directory, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (!result.ok) return null;
+  try {
+    return realpathSync(result.stdout.trim());
+  } catch {
+    return null;
+  }
+}
+
+/** The seven files the binding commits, or the reason they cannot be built from this checkout. */
+async function expectedBinding() {
+  const checkout = resolve(import.meta.dirname, '..');
+  let version;
+  try {
+    version = JSON.parse(await readFile(resolve(checkout, 'package.json'), 'utf8')).version;
+  } catch {
+    version = undefined;
+  }
+  if (typeof version !== 'string' || version === '') return { reason: `The sdlc checkout ${checkout} has no package.json version to pin.` };
+  const entryPath = resolve(import.meta.dirname, 'repository-entry.mjs');
+  if (!existsSync(entryPath)) return { reason: `The sdlc checkout ${checkout} has no scripts/repository-entry.mjs to commit as the entry scripts.` };
+  const entry = await readFile(entryPath);
+  const files = new Map([[PIN_PATH, Buffer.from(`${JSON.stringify({ version }, null, 2)}\n`, 'utf8')]]);
+  for (const name of ENTRY_SCRIPT_NAMES) files.set(`.sdlc/scripts/${name}`, entry);
+  return { version, files };
+}
+
+function committedBytes(root, path) {
+  const result = runGit(root, ['cat-file', 'blob', `HEAD:${path}`], 'buffer');
+  return result.ok ? result.stdout : null;
+}
+
+/** Put the binding paths, and the directories this run created, back as HEAD and the run found them. */
+async function restoreBinding(root, createdDirectories) {
+  const problems = [];
+  for (const path of BINDING_PATHS) {
+    const inHead = runGit(root, ['cat-file', '-e', `HEAD:${path}`]).ok;
+    if (inHead) {
+      const restored = runGit(root, ['checkout', 'HEAD', '--', path]);
+      if (!restored.ok) problems.push(`${path}: ${oneLine(restored.stderr)}`);
+      continue;
+    }
+    const unstaged = runGit(root, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', path]);
+    if (!unstaged.ok) problems.push(`${path}: ${oneLine(unstaged.stderr)}`);
+    await rm(resolve(root, path), { force: true });
+  }
+  for (const directory of [...createdDirectories].reverse()) {
+    try {
+      await rmdir(directory);
+    } catch {
+      // A directory that is not empty holds files this run did not write; it stays.
+    }
+  }
+  return problems;
+}
+
+async function installBinding(root) {
+  const installerCommon = commonDirectory(resolve(import.meta.dirname, '..'));
+  if (installerCommon !== null && installerCommon === commonDirectory(root)) return { status: 'self' };
+
+  const expected = await expectedBinding();
+  if (!expected.files) return { status: 'refused', reason: expected.reason };
+  const { version, files } = expected;
+
+  const differing = BINDING_PATHS.filter((path) => {
+    const committed = committedBytes(root, path);
+    return committed === null || !committed.equals(files.get(path));
+  });
+  if (differing.length === 0) return { status: 'unchanged', version };
+
+  const branchResult = runGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (!branchResult.ok) return { status: 'refused', reason: 'HEAD is detached; check out main or master to bind this repository.' };
+  const branch = branchResult.stdout.trim();
+  if (!PRIMARY_BRANCHES.includes(branch)) {
+    return { status: 'refused', reason: `The current branch is ${branch}; the binding is committed only on main or master.` };
+  }
+  const head = runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  if (!head.ok) return { status: 'refused', reason: `The branch ${branch} has no commit yet; commit once before binding this repository.` };
+  const previous = head.stdout.trim();
+
+  const status = runGit(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', ...BINDING_PATHS]);
+  if (!status.ok) return { status: 'refused', reason: `git status failed: ${oneLine(status.stderr)}` };
+  const dirty = status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3));
+  if (dirty.length > 0) {
+    return { status: 'refused', reason: `Uncommitted changes to ${dirty.join(', ')}; commit or discard them before binding this repository.` };
+  }
+
+  const createdDirectories = [];
+  for (const directory of [resolve(root, '.sdlc'), resolve(root, '.sdlc', 'scripts')]) {
+    if (!existsSync(directory)) createdDirectories.push(directory);
+  }
+  let failure;
+  try {
+    await mkdir(resolve(root, '.sdlc', 'scripts'), { recursive: true });
+    for (const path of differing) await writeFile(resolve(root, path), files.get(path));
+    const added = runGit(root, ['add', '--', ...differing]);
+    if (!added.ok) failure = `git add failed: ${oneLine(added.stderr)}`;
+    else {
+      const message = `chore(sdlc): bind this repository to sdlc ${version}\n\nWritten by the sdlc installer (scripts/install.mjs): the version pin ${PIN_PATH} and the entry scripts in .sdlc/scripts/.\n`;
+      const committed = runGit(root, ['commit', '--quiet', '--only', '-m', message, '--', ...differing]);
+      if (!committed.ok) failure = `git commit failed: ${oneLine(committed.stderr) || 'no reason given'}`;
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  }
+  if (failure === undefined) {
+    const tip = runGit(root, ['rev-parse', 'HEAD']).stdout.trim();
+    const parent = runGit(root, ['rev-parse', 'HEAD^']).stdout.trim();
+    if (tip !== previous && parent === previous) return { status: 'committed', version, commit: tip };
+    failure = 'git commit did not create a commit on top of the previous tip.';
+  }
+  const problems = await restoreBinding(root, createdDirectories);
+  const restored = problems.length === 0 ? '' : ` Restoring the binding paths also failed: ${problems.join('; ')}.`;
+  return { status: 'refused', reason: `${failure}${restored}` };
+}
+
 try {
   const options = parseArguments(process.argv.slice(2));
   if (options.help) {
@@ -278,7 +426,13 @@ try {
     const hooks = options.hooks ? await installHooks(root) : [];
     const skill = options.skill ? await installSkill(options.skill) : null;
     const agents = await installAgents(options.agents);
-    console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents }, null, 2));
+    let binding;
+    try {
+      binding = await installBinding(root);
+    } catch (error) {
+      binding = { status: 'refused', reason: error instanceof Error ? error.message : String(error) };
+    }
+    console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents, binding }, null, 2));
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');

@@ -927,6 +927,66 @@ that is not valid JSON, or not a JSON object, makes the installer exit 1 with on
 line naming it, and the file is left unchanged. Two repositories with the same
 directory name share one entry: the last one installed wins.
 
+Every installer run also binds the repository it runs in to the version of the
+sdlc checkout holding the installer, and reports the outcome in the `binding`
+entry of its JSON report. The binding is seven committed files:
+
+- `.sdlc/version.json`, the pin, `{ "version": "<version>" }` with the `version`
+  of the installing checkout's `package.json`; and
+- six entry scripts, `.sdlc/scripts/launch.mjs`, `.sdlc/scripts/sdlc-status.mjs`,
+  `.sdlc/scripts/sdlc-dispatch-watch.mjs`, `.sdlc/scripts/sdlc-dispatch-preview.mjs`,
+  `.sdlc/scripts/sdlc-orchestrator-state.mjs` and `.sdlc/scripts/sdlc-run-usage.mjs`,
+  each a byte copy of the checkout's `scripts/repository-entry.mjs`.
+
+`binding.status` is one of:
+
+- `self` in the sdlc repository itself and its linked worktrees (any repository
+  that shares its Git common directory with the installing checkout): nothing is
+  written.
+- `unchanged`, with `version`, when the seven paths committed at HEAD already
+  hold exactly these bytes, on any branch: nothing is written or committed.
+- `committed`, with `version` and `commit`, when any path differs and the
+  checkout is on `main` or `master`: the installer writes the files and commits
+  only those paths, through the repository's own hooks, leaving every other
+  staged, unstaged and untracked path as it was.
+- `refused`, with a `reason`, when a path differs but the checkout is on another
+  branch or detached, the branch has no commit, a binding path has uncommitted
+  changes in the index or the working tree, the installing checkout has no
+  `package.json` version or no `scripts/repository-entry.mjs`, or the commit
+  fails (for example because a hook rejects it). HEAD, every branch, the index
+  and the working tree are left as they were, the other installer steps still
+  run, and the installer still exits 0.
+
+Each entry script runs the sdlc script of its own name, `scripts/launch.mjs` for
+`launch.mjs` and `.claude/scripts/<name>` for the others, from the sdlc checkout
+that `~/.claude/agents` links into (the directory two levels above the link's
+resolved target), with the caller's arguments, working directory and standard
+streams, and exits with that script's status. It does so only when the pin, the
+checkout's `package.json` version and the output of `node <sdlc>/bin/cli.js
+--version` are the same version. Otherwise it runs nothing and exits 1 with one
+line on standard error naming the pinned version, what it found instead (another
+version, a failing CLI, or a missing pin or `~/.claude/agents` link) and the
+`install.mjs` command that rebinds the repository. To rebind a repository to
+another version, run `install.mjs` from a checkout of that version in the
+repository, on `main` or `master`: it commits the new pin.
+
+The sdlc scripts themselves are not copied into the repository, only the pin and
+the entry scripts:
+
+- a copy cannot run there: the orchestrator library takes the sdlc root from its
+  own location, the dispatch preview imports `yaml` from the sdlc checkout's
+  `node_modules`, and the agents, the CLI and the hook dispatcher stay in the
+  sdlc checkout in any case;
+- every sdlc change would have to be recommitted in every bound repository, and
+  the copies would drift from the source they duplicate; and
+- the committed files hold no absolute or machine-specific path, so the binding
+  works on every machine where `install.mjs` has linked `~/.claude/agents` into a
+  checkout of the pinned version.
+
+The pin binds to a `package.json` version, which does not change with every
+merge, and `bin/cli.js --version` shows that the built CLI runs and reports that
+version, not which sources it was built from.
+
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and
 is idempotent. Do not edit individual installed hook files to implement policy.
