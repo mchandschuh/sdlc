@@ -109,8 +109,10 @@ never changes the stage (CODE: `sdlc-dispatch-preview.mjs`, header comment, `cla
 
 - A context branch with commits beyond the primary branch whose implementation task is not `implemented` is
   `in-progress`, and becomes `resume` when no claim exists.
-- A work item that is `active` on the primary branch with no context-branch commits is `in-progress` whatever
-  its claim. It is never in `start` and never asked about. Observation O1 below covers this.
+- A work item that is `active` on the primary branch with no context-branch commits is `in-progress`, with or
+  without a live claim. With a stale claim it is `needs-user`, like every stale claim (section 1.3), so the user
+  is asked once. Once the claim is released it is `in-progress` with no claim: never in `start`, and never asked
+  about again. Observation O1 below covers this.
 - Everything else is decided as on a first dispatch: by planning branch commits and strategy-review round files,
   review records and review rounds, task statuses, and item-state keys.
 
@@ -128,11 +130,17 @@ never changes the stage (CODE: `sdlc-dispatch-preview.mjs`, header comment, `cla
   integrator's cleanup after a merge (CODE: `sdlc-integrator.md`). Modified, staged, and untracked files, and a
   rebase or merge in progress, stay as the kill left them.
 - **Scratch files** under `.claude/.scratch/<ID>/` in that worktree. "Other agents working on the same
-  worktree can read it" and must "never change or delete another agent's files" (CODE: scratch section of every
-  definition). No definition says whether an earlier instance of the same role counts as another agent.
+  worktree can read it" and must "never change or delete another agent's files" (CODE: scratch section of the
+  planner, strategy-reviewer, implementer, reviewer, scope-request-reviewer and integrator definitions). No
+  definition says whether an earlier instance of the same role counts as another agent. The steward's definition
+  has no scratch section, and the steward works in the sdlc repository's checkout, not in a work-item worktree
+  (CODE: `sdlc-steward.md`).
 - Not given: the interrupted agent's conversation. Its transcript stays on disk under
-  `~/.claude/projects/<project>/<session>/subagents/agent-<agentId>.jsonl` (D-SUB). In sdlc only the read-only
-  `usage` command reads it, for token counts (CODE: `sdlc-run-usage.mjs`).
+  `~/.claude/projects/<project>/<session>/subagents/agent-<agentId>.jsonl` (D-SUB). No agent definition tells a
+  later agent of the same work item to read its predecessor's transcript. Two parts of sdlc read transcripts:
+  the read-only `usage` command, for token counts (CODE: `sdlc-run-usage.mjs`), and the steward, which reads
+  them, subagent transcripts included, as evidence of process problems and may extract only evidence about the
+  sdlc process (CODE: `sdlc-steward.md`).
 
 ### 1.6 Per stage: what the next agent does with the interrupted work
 
@@ -141,8 +149,12 @@ The eleven stages an agent can be claimed for are the keys of `ROLE_OF_STAGE` (C
 after the release, what the next agent receives, and what its definition tells it about the interrupted work.
 Every prompt starts with `Repository`, `Primary branch`, `Work item` and `Stage`; the steward's prompt is built
 separately, with `Repository`, `Primary branch`, `Stage: steward` and `Completed since the last review` (CODE:
-`buildPrompt`, `classify`). The checkout column names where the agent works, with the scratch directory
-`.claude/.scratch/<ID>/` of that worktree and whatever the earlier agent left in it.
+`buildPrompt`, `classify`). The checkout column names where the agent works. Where it names a planning or
+context worktree, the agent also finds that worktree's scratch directory `.claude/.scratch/<ID>/` and whatever
+the earlier agent left in it. The integrator uses the one in the planning or context worktree, because the main
+checkout has none (CODE: scratch sections of the planner, strategy-reviewer, implementer, reviewer,
+scope-request-reviewer and integrator definitions). The steward row has no scratch directory: its definition
+has no scratch section, and it works in the sdlc repository's checkout.
 
 | Stage (agent) | Work becomes durable | Stage after the release | Prompt lines beyond the common ones; checkout | What the definition says about the interrupted run's work |
 | --- | --- | --- | --- | --- |
@@ -156,7 +168,7 @@ separately, with `Repository`, `Primary branch`, `Stage: steward` and `Completed
 | `scope-request-review` (scope-request reviewer) | One commit of the task record's ownedPaths, then `scope-resolve`. | `scope-request-review` while the request is open. | `Branch`, `Task`, `Requested by`, `Requested paths`, `Reason`. The context worktree. | Explicit: if `scope-check` exits 3 only because every path is already owned, "an earlier reviewer committed the approval and stopped before resolving": confirm with `git log` and go to Approve step 4. |
 | `plan-integrate` (integrator) | Integrator lock; the no-fast-forward landing in the main checkout; cleanup; `clear --key planning`. | The stale integrator lock blocks every integrator start until the user unlocks it. Not landed: `plan-integrate` again. Landed: the plan is on the primary branch, so `implement`, or `blocked` while a dependency is not complete; the planning branch and worktree stay if cleanup did not run. | `Round`, `Planning branch`, `Commit`, and `Declined findings` when the planner declined. The main checkout, possibly with a conflicted landing in progress, and the planning worktree. | Nothing about an earlier integrator's landing in progress or a landing without cleanup. A conflicted landing left in the main checkout fails the next integrator's precondition (no staged changes, no modified tracked files), which stops and reports. |
 | `integrate` (integrator) | Integrator lock; rebase in the worktree; `rereview`; gates; landing; cleanup. | Lock as above. Not landed: `integrate` again, or `review` if a re-review was recorded. Landed: the item is `complete` on the primary branch and is no longer classified, so a branch and worktree left by an incomplete cleanup stay. | None. The main checkout and the context worktree, possibly mid-rebase. | Nothing about an earlier integrator's rebase or landing in progress, a landing without cleanup, or the old base it noted (O4). |
-| `steward` (steward) | Steward lock (in the sdlc repository's Git common directory); commits of definition edits and of the process review; `steward-reviewed`. | The stale `steward` claim is an attention entry. A steward lock left behind blocks the next steward start until it is unlocked (the start needs `steward.due && !locks.steward`), and is raised as stale only when it was taken from this repository. Once both are cleared, the steward is due again, because the covered list did not change. | `Completed since the last review` (the steward prompt). The sdlc repository's checkout, possibly with half-edited definitions. | Nothing. It is told never to leave a definition half-edited, which a kill can do; the definitions are live through `~/.claude/agents` for every running agent (O5). |
+| `steward` (steward) | Steward lock (in the sdlc repository's Git common directory); commits of definition edits and of the process review; `steward-reviewed`. | The stale `steward` claim is an attention entry. A steward lock left behind blocks the next steward start until it is unlocked (the start needs `steward.due && !locks.steward`), and is raised as stale only when it was taken from this repository. Once both are cleared, the steward is due again, because the covered list did not change. | `Completed since the last review` (the steward prompt). The sdlc repository's checkout, possibly with half-edited definitions. No work-item worktree and no scratch directory: the definition has no scratch section. | Nothing. It is told never to leave a definition half-edited, which a kill can do; the definitions are live through `~/.claude/agents` for every running agent (O5). |
 
 ### 1.7 What is lost
 
@@ -215,9 +227,12 @@ transcript metadata. Two of them (WI-0061 implement and WI-0063 plan, 2026-11-28
 These follow from the code and definitions above. They are findings of this research, not changes.
 
 - **O1. A started item without branch commits is stranded.** After `sdlc work-item start` and before the
-  implementer's first branch commit, the item is `in-progress` whatever its claim (CODE: `classify`). A killed
-  implementer leaves it there: never restarted, never asked about. E4 shows WI-0116 itself in this state
-  during this implementation: `"stage":"in-progress","reason":"status is active with no branch commits"`.
+  implementer's first branch commit, the item is `in-progress` while the implementer's claim is live and after
+  the claim is released (CODE: `classify`). A killed implementer's stale claim makes it `needs-user` once, like
+  every stale claim (section 1.3): the stale-claim question is the user's only chance to notice it. Once the user
+  releases the claim, the item is `in-progress` with no claim: never restarted and never asked about again.
+  E4 shows WI-0116 itself in the live-claim state during this implementation:
+  `"stage":"in-progress","reason":"status is active with no branch commits"`.
   WI-0111 (active, not on this branch) addresses it.
 - **O2. An interrupted user send-back can be lost.** A user send-back sets planning status `revise-requested`.
   The planner's first step in `plan-revise` sets it to `drafting`. If the planner is killed before its
