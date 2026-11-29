@@ -1,0 +1,155 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0126
+taskUid: WI-0126-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Block shared Git configuration writes in the agent guard
+objective: Add the agent-guard rule that blocks, for every role, `git config` and `git remote` writes to the shared repository's configuration, resolving the repository as Git would, and add the marked guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0126/work-item.json
+    - .docs/work-items/WI-0126/steps/WI-0126-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - scripts/launch.mjs
+dependsOn:
+  - WI-0126-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0126/steps/WI-0126-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0126: fix(agents): block shared Git configuration writes"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0126
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A rule that holds for every role blocks `git config` writing forms and `git remote` writing subcommands whose repository, resolved as Git would from the call's directory, `-C`, `--git-dir` and `GIT_DIR`, has the Git common directory of the hook's working directory; seven marked tests in the existing `sdlc agent guard` describe block prove the blocks, the resolution, the allowed self-made writes and reads, and the logged block.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0126-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0126#work-item.json#requirement/WI-0126_REQ_001
+        purpose: For every role, block the writing forms of `git config` and `git remote` on the shared repository.
+        required: true
+      - id: WI-0126-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0126#work-item.json#requirement/WI-0126_REQ_002
+        purpose: Resolve the written repository as Git would.
+        required: true
+      - id: WI-0126-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0126#work-item.json#requirement/WI-0126_REQ_003
+        purpose: Keep self-made repositories writable.
+        required: true
+      - id: WI-0126-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0126#work-item.json#requirement/WI-0126_REQ_004
+        purpose: Keep configuration reads allowed.
+        required: true
+      - id: WI-0126-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0126#work-item.json#requirement/WI-0126_REQ_005
+        purpose: Name the block and log it like every other guard block.
+        required: true
+      - id: WI-0126-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0126#work-item.json#requirement/WI-0126_REQ_006
+        purpose: Only the guard and its tests change; existing behavior is otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0126-20000000_OBJ-001
+        statement: For every role, and for calls from another agent, `git config` in a writing form and `git remote` with `add`, `remove` (or its alias `rm`), `rename`, `set-url`, `set-branches` or `set-head` are blocked on the shared repository with a reason that contains `Git configuration` and `shared repository`.
+        inputRefs:
+          - WI-0126-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-WRITING-FORMS-BLOCKED
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-EVERY-ROLE-BLOCKED
+      - id: WI-0126-20000000_OBJ-002
+        statement: The written repository is the one Git would use, from the call's directory (following `cd` and `-C`, where an empty value or one with a shell expansion leaves the directory unchanged), `--git-dir` and a `GIT_DIR` assignment prefixing the command, compared with the shared repository by Git common directory.
+        inputRefs:
+          - WI-0126-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-SCRATCH-AND-EMPTY-C-BLOCKED
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-GIT-DIR-RESOLUTION
+      - id: WI-0126-20000000_OBJ-003
+        statement: Writes in a repository with its own Git common directory, such as one an agent created under a scratch directory or the system temporary directory, and every configuration read stay allowed.
+        inputRefs:
+          - WI-0126-20000000_INPUT-REQ-003
+          - WI-0126-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-SELF-MADE-WRITABLE
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-READS-ALLOWED
+      - id: WI-0126-20000000_OBJ-004
+        statement: The block reaches stderr and the event log through the guard's existing block path.
+        inputRefs:
+          - WI-0126-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-BLOCK-LOGGED
+      - id: WI-0126-20000000_OBJ-005
+        statement: Every other guard decision stays as it is; the existing guard tests pass unchanged, only the guard and its test file change, and the gates pass.
+        inputRefs:
+          - WI-0126-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0126-10000000#test-case/WI-0126-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change `git -c` handling, the permission settings, `git commit-tree` or `git update-ref` handling, heredoc handling, any other guard rule (the `core.hooksPath` rule stays as it is and keeps its own reason), or the guard's block logging; do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.
+      - Do not track `git init` within a command line, and do not cover `--global`, `--system`, `-f`/`--file` or `--blob` writes; see the test strategy's non-goals.
+      - Do not change, remove, or skip any existing assertion of the `sdlc agent guard` describe block.
+      - Do not edit other work items' records.
+    steps:
+      - "Ordering: WI-0092 (active) changes how the guard tests decide their cases (in process through the exported `decide`); WI-0102, WI-0110 and WI-0114 (planned) also own .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts, and WI-0102 changes how the guard splits command lines; WI-0098, WI-0099, WI-0108, WI-0109 and WI-0121 also own tests/agent-definitions.test.ts; the request WI-0133 concerns the same guard. If any has landed on master first, rebase the context branch onto master (never merge master into it), keep both changes, and use the guard helpers of the describe block as they are then. TC-BLOCK-LOGGED and the other-agent call of TC-EVERY-ROLE-BLOCKED need the guard's command-line entry or the `agent` argument of `decide`, whichever the helpers then offer."
+      - Add the seven executable tests to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, building their repositories from fixtureRepository, run them against the unchanged guard, and record which assertions fail.
+      - "Add the rule to the rules that hold for every agent in .claude/hooks/sdlc-agent-guard.mjs, so it applies on both decision paths. Take the shared repository's Git common directory from the hook input's working directory; when that directory is in no repository, the rule blocks nothing. For each Git call, resolve the repository Git would use from the call's directory and any `-C` (an empty value, or one containing a shell expansion such as `$` or a backquote, leaves the directory unchanged; a directory that does not exist yet resolves as the guard resolves paths today, through its nearest existing parent), `--git-dir` in both spellings, and a `GIT_DIR=` assignment prefixing the command, and compare Git common directories. Classify `git config` reads and writes by its options and subcommand, not by counting positional words alone, and treat `--global`, `--system`, `-f`/`--file` and `--blob` as not writing the repository's configuration."
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0126-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
+  result: null

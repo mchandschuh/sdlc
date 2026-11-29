@@ -1,0 +1,99 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0126
+taskUid: WI-0126-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0126-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the agent guard's shared Git configuration rule
+objective: Independently review the WI-0126 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0126/work-item.json
+    - .docs/work-items/WI-0126/steps/WI-0126-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0126/steps/WI-0126-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational: []
+dependsOn:
+  - WI-0126-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0126/steps/WI-0126-30000000-review.yaml
+  commitSubject: "WI-0126: review(agents): inspect the guard's shared Git configuration rule"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0126
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the shared Git configuration rule, its repository resolution, the unchanged other guard decisions, the guard tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0126-20000000
+      result:
+        ref: WI-0126-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The rule is among the rules that hold for every agent; it blocks the request's `git config` writing forms and `git remote` writing subcommands exactly when the repository Git would use, resolved from the call's directory, `-C`, `--git-dir` and `GIT_DIR`, has the Git common directory of the hook's working directory; reads and self-made repositories stay allowed, and no other guard rule or the block logging changed.
+        purpose: Verify the fix and that it stays within the guard rule the request asks for.
+        required: true
+        evidenceRefs:
+          - WI-0126-20000000#result/implementation
+      - id: CRIT-002
+        statement: Every executable test case has exactly one marker, the tests that should fail against master's guard do as recorded, no existing guard assertion was changed or removed, TC-SCOPE-AND-GATES has a verification entry, only the guard, its test file, and WI-0126 records changed, and the gates pass.
+        purpose: Verify traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0126-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0126-20000000#result/implementation
+        purpose: Inspect the guard change and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0126/steps/WI-0126-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
