@@ -12,6 +12,14 @@ import { chmod, cp, symlink } from 'node:fs/promises';
 const execFileAsync = promisify(execFile);
 const scripts = resolve(import.meta.dirname, '..', '.claude', 'scripts');
 const temporaryDirectories: string[] = [];
+// WI-0106: time limits sized from each test's slowest duration in repeated runs of this file under concurrent agent
+// load (one-minute load average of 40 and more), the approach WI-0104 uses for tests/git-hooks.test.ts: every limit
+// is at least 10 times that duration. The tests build fixture repositories with many git processes and run the
+// dispatcher and the orchestrator state script in child processes, and a shared CPU stretches them several times over
+// their unloaded duration. The describe blocks without a limit of their own use DISPATCH_TEST_TIME_LIMIT_MS, and
+// HOLD_TIMEOUT, PRIORITY_TIMEOUT, WI0091_TIMEOUT and USAGE_TIMEOUT, the per-test limits of the other blocks, take the
+// same value.
+const DISPATCH_TEST_TIME_LIMIT_MS = 120_000;
 
 // Fixture Git commands ignore the user's global and system configuration (for example commit signing).
 // Every fixture commit has the same author date unless a test passes `--date`: the start list orders the
@@ -123,7 +131,7 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-describe('sdlc-claude-entry dispatch preview', () => {
+describe('sdlc-claude-entry dispatch preview', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {
   it('classifies each work item into the stage that needs an agent next, from committed state only', async () => {
     const stages = await classify(await fixture());
     expect(stages['WI-0001']).toEqual({ stage: 'plan', round: undefined });
@@ -264,7 +272,7 @@ async function scopeFixture(): Promise<string> {
 
 const REQUEST = ['scope-request', '--work-item', 'WI-0009', '--task', 'WI-0009-20000000', '--by', 'sdlc-implementer', '--reason', 'pinned lists fail'];
 
-describe('sdlc-claude-entry scope requests', () => {
+describe('sdlc-claude-entry scope requests', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {
   it('records every requested path, then lists the item for the scope-request reviewer with those paths', async () => {
     const root = await scopeFixture();
     expect((await classify(root))['WI-0009'].stage).toBe('resume');
@@ -398,7 +406,7 @@ describe('sdlc-claude-entry scope requests', () => {
   });
 });
 
-describe('sdlc-claude-entry scope requests during rework', () => {
+describe('sdlc-claude-entry scope requests during rework', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {
   it('returns an approved rework item to an implementer when the task was set back to active', async () => {
     const root = await fixture();
     await git(root, ['stash', '--include-untracked', '--quiet']);
@@ -738,7 +746,7 @@ describe('sdlc-claude-entry started work items without branch commits (WI-0111)'
   });
 });
 
-describe('sdlc-claude-entry re-review after a rebase', () => {
+describe('sdlc-claude-entry re-review after a rebase', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {
   it('sends a rebased, completed work item back to review until a review commit lands on the rebased tip', async () => {
     const root = await fixture();
     await git(root, ['stash', '--include-untracked', '--quiet']);
@@ -776,7 +784,7 @@ describe('sdlc-claude-entry re-review after a rebase', () => {
   });
 });
 
-describe('sdlc-claude-entry re-review after a branch is rewritten again', () => {
+describe('sdlc-claude-entry re-review after a branch is rewritten again', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {
   it('keeps a request whose tip left the branch until it is cleared, and routes a rebased handoff to review', async () => {
     const root = await fixture();
     await git(root, ['stash', '--include-untracked', '--quiet']);
@@ -831,7 +839,7 @@ async function planningItem(root: string): Promise<PlanningItem> {
   return { ...item!, prompt: start?.prompt };
 }
 
-describe('sdlc-claude-entry planning proportion', () => {
+describe('sdlc-claude-entry planning proportion', { timeout: DISPATCH_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0095-10000000_TC-TIER-PROMPTS
   it('WI-0095-10000000_TC-TIER-PROMPTS passes the recorded tier to the strategy reviewer and the revising planner', async () => {
     const { root } = await planningFixture();
@@ -992,7 +1000,7 @@ function expectHeld(result: { item(id: string): HoldItem | undefined; start: rea
   expect(result.start.find((entry) => entry.workItemId === X), 'X is not started').toBeUndefined();
 }
 
-const HOLD_TIMEOUT = 60_000;
+const HOLD_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 
 describe('sdlc-claude-entry integrations held during a re-review', () => {
   // SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-OPEN-REQUEST
@@ -1447,7 +1455,7 @@ async function commitOnPrimary(root: string, files: Record<string, string>, mess
   await git(root, ['commit', '--quiet', '--no-verify', '-m', message]);
 }
 
-const PRIORITY_TIMEOUT = 60_000;
+const PRIORITY_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 
 describe('sdlc-claude-entry start order by priority (WI-0073)', () => {
   // SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-PRIORITY-START
@@ -1859,7 +1867,7 @@ async function commitOn(root: string, branch: string, files: Record<string, stri
   await git(root, ['switch', '--quiet', 'master']);
 }
 
-const WI0091_TIMEOUT = 60_000;
+const WI0091_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 
 describe('WI-0091 unchanged dispatch results', () => {
   // SDLC-TEST-CASE: WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES
@@ -3029,7 +3037,7 @@ const RECORD_FIELDS = [
   'agentId', 'workItemId', 'task', 'stage', 'round', 'agent', 'model', 'startedAt', 'endedAt', 'durationMs', 'finished', 'turns',
   'outputTokens', 'inputTokens',
 ];
-const USAGE_TIMEOUT = 60_000;
+const USAGE_TIMEOUT = DISPATCH_TEST_TIME_LIMIT_MS;
 const TURN_SPACING_MS = 10_000;
 
 function at(start: string, offsetMs: number): string {
