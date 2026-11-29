@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const ALL_GIT_HOOKS = [
   'applypatch-msg',
@@ -52,6 +54,8 @@ const REQUEST_DOCUMENT_TITLE = /^#\s+(.+?)\s*$/u;
 const FRONT_MATTER_DELIMITER = '---';
 const FRONT_MATTER_TITLE = /^title:[ \t]*\S/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
+// The `schema` of an sdlc configuration layer (SDLC_CONFIG_SCHEMA in src/core/configuration.ts).
+const SDLC_CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
 const ZERO_SHA = '0'.repeat(40);
 
 function git(repositoryRoot, args) {
@@ -134,20 +138,36 @@ export function preCommit() {
   // The sdlc CLI ships beside this dispatcher; repository data stays rooted at the consumer root.
   const cliPath = resolve(import.meta.dirname, '..', 'bin/cli.js');
   let status = 0;
-  for (const workItemId of workItems.filter((id) => !requestOnly.has(id))) {
-    const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
-      cwd: root,
-      encoding: 'utf8',
-    });
-    output(result.stdout, process.stdout);
-    output(result.stderr, process.stderr);
-    if (result.error) {
-      console.error(`Unable to run work-item validation for ${workItemId}: ${result.error.message}`);
-      status = status || 1;
-    } else if (result.status !== 0) {
-      console.error(`Work-item validation failed for ${workItemId}. Commit blocked.`);
-      status = status || (result.status ?? 1);
+  const toValidate = workItems.filter((id) => !requestOnly.has(id));
+  let treeSchemas = null;
+  if (toValidate.length > 0) {
+    try {
+      treeSchemas = treeSchemaRegistry(root);
+    } catch (error) {
+      console.error(`Unable to prepare the schemas in the index for work-item validation: ${error instanceof Error ? error.message : String(error)}. Commit blocked.`);
+      return 1;
     }
+  }
+  try {
+    if (treeSchemas) console.log(`Validating staged work items with the schemas of the tree being committed (schemas/ in the index), not with the main checkout's schemas in ${resolve(import.meta.dirname, '..', 'schemas')}, because they differ.`);
+    for (const workItemId of toValidate) {
+      const result = spawnSync(process.execPath, [cliPath, 'work-item', 'validate', '--work-item', workItemId, '--json'], {
+        cwd: root,
+        encoding: 'utf8',
+        ...(treeSchemas ? { env: { ...process.env, SDLC_CONFIG: treeSchemas.configRoot } } : {}),
+      });
+      output(result.stdout, process.stdout);
+      output(result.stderr, process.stderr);
+      if (result.error) {
+        console.error(`Unable to run work-item validation for ${workItemId}: ${result.error.message}`);
+        status = status || 1;
+      } else if (result.status !== 0) {
+        console.error(`Work-item validation failed for ${workItemId}. Commit blocked.`);
+        status = status || (result.status ?? 1);
+      }
+    }
+  } finally {
+    if (treeSchemas) rmSync(treeSchemas.directory, { recursive: true, force: true });
   }
   if (testCaseTraceCheckNeeded(root)) {
     // The CLI reads the index git hands this hook (GIT_INDEX_FILE), which is the tree being committed.
@@ -164,6 +184,109 @@ export function preCommit() {
     }
   }
   return status;
+}
+
+/**
+ * WI-0187: the schema registry for the `work-item validate` runs of pre-commit. In the sdlc repository, an index
+ * holding a package.json with the `name` of the package.json beside this dispatcher and files under schemas/, staged
+ * work items are validated with the schemas of the tree being committed: when the index's schemas/ differ from the
+ * schemas/ beside this dispatcher (the main checkout's, which the CLI selects by default), they are copied into a
+ * temporary registry, and a configuration layer that selects it through the CLI's schemaRegistryRoot is written for
+ * SDLC_CONFIG. Returns { directory, configRoot }, or null when the CLI keeps its own schemas: in every other
+ * repository (a consumer), and when the index's schemas equal the main checkout's. Throws when the index's schemas
+ * cannot be read or copied; the caller blocks the commit.
+ */
+function treeSchemaRegistry(root) {
+  const dispatcherRoot = resolve(import.meta.dirname, '..');
+  const indexPackage = spawnSync('git', ['-C', root, 'show', ':package.json'], { encoding: 'utf8' });
+  if (indexPackage.status !== 0) return null;
+  const indexName = packageName(indexPackage.stdout);
+  if (indexName === undefined) return null;
+  let dispatcherName;
+  try {
+    dispatcherName = packageName(readFileSync(resolve(dispatcherRoot, 'package.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (indexName !== dispatcherName) return null;
+  const indexed = new Map();
+  for (const line of gitOutput(root, ['ls-files', '--stage', '-z', '--', 'schemas/']).split('\0').filter(Boolean)) {
+    const tab = line.indexOf('\t');
+    indexed.set(line.slice(tab + 1), line.slice(0, tab).split(' ')[1]);
+  }
+  if (indexed.size === 0) return null;
+  if (sameFiles(indexed, dispatcherRoot, 'schemas')) return null;
+
+  const layer = callerConfigurationLayer();
+  const directory = mkdtempSync(join(tmpdir(), 'sdlc-pre-commit-schemas-'));
+  try {
+    const registry = join(directory, 'registry');
+    const configRoot = join(directory, 'config');
+    mkdirSync(registry);
+    mkdirSync(configRoot);
+    // checkout-index reads the index Git hands this hook (GIT_INDEX_FILE): the tree being committed.
+    const copied = spawnSync('git', ['-C', root, 'checkout-index', `--prefix=${registry}/`, '-z', '--stdin'], {
+      encoding: 'utf8',
+      input: [...indexed.keys()].join('\0'),
+    });
+    if (copied.error) throw copied.error;
+    if (copied.status !== 0) throw new Error(`git checkout-index exited ${copied.status}: ${copied.stderr.trim()}`);
+    writeFileSync(join(configRoot, 'config.json'), `${JSON.stringify({ ...layer, schema: SDLC_CONFIG_SCHEMA, schemaRegistryRoot: registry })}\n`);
+    return { directory, configRoot };
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/** The string `name` of a package.json source, or undefined when it has none or is not valid JSON. */
+function packageName(source) {
+  try {
+    const name = JSON.parse(source)?.name;
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the files under <base>/<directory> are exactly the indexed paths (repository-relative, under
+ * <directory>/), each with the bytes of its indexed object. Objects are compared by their Git blob id, computed with
+ * the hash function whose length the indexed ids have.
+ */
+function sameFiles(indexed, base, directory) {
+  const top = join(base, directory);
+  if (!statSync(top, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const files = readdirSync(top, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() || entry.isSymbolicLink());
+  if (files.length !== indexed.size) return false;
+  for (const entry of files) {
+    const absolute = join(entry.parentPath, entry.name);
+    const path = relative(base, absolute).split(sep).join('/');
+    const object = indexed.get(path);
+    if (!object) return false;
+    const bytes = entry.isSymbolicLink() ? Buffer.from(readlinkSync(absolute)) : readFileSync(absolute);
+    const hash = createHash(object.length === 64 ? 'sha256' : 'sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    if (hash !== object) return false;
+  }
+  return true;
+}
+
+/**
+ * The configuration layer that the caller's SDLC_CONFIG names, so that the layer selecting the tree's schemas keeps
+ * its other properties: an empty object when SDLC_CONFIG is unset or its directory holds no config.json. Throws when
+ * SDLC_CONFIG names no directory or its config.json is not a JSON object, which the CLI would refuse as well.
+ */
+function callerConfigurationLayer() {
+  const directory = process.env.SDLC_CONFIG;
+  if (directory === undefined) return {};
+  if (!isAbsolute(directory) || !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error(`SDLC_CONFIG does not name an absolute directory: ${directory}`);
+  }
+  const path = join(directory, 'config.json');
+  if (!existsSync(path)) return {};
+  const value = JSON.parse(readFileSync(path, 'utf8'));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${path} is not a JSON object`);
+  return value;
 }
 
 /**

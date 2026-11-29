@@ -596,3 +596,40 @@ describe('WI-0148 installer help, argument checks, and hook prerequisites', () =
     }
   });
 });
+
+// WI-0187: a stub CLI that also records whether SDLC_CONFIG is set, written only by the WI-0187 test, so the
+// invocations that STUB_CLI records for the WI-0053 tests stay as they are.
+const CONFIG_RECORDING_STUB_CLI = [
+  '#!/usr/bin/env node',
+  "import { appendFileSync } from 'node:fs';",
+  'const args = process.argv.slice(2);',
+  'const log = process.env.SDLC_HOOK_CLI_LOG;',
+  'if (log) appendFileSync(log, JSON.stringify({ path: process.argv[1], args, cwd: process.cwd(), sdlcConfig: process.env.SDLC_CONFIG ?? null }) + "\\n");',
+  "process.stdout.write(JSON.stringify({ valid: true }) + '\\n');",
+  '',
+].join('\n');
+
+describe('WI-0187 consumer repositories keep the installed CLI schemas', () => {
+  // SDLC-TEST-CASE: WI-0187-10000000_TC-CONSUMER-OWN-SCHEMAS
+  it('WI-0187-10000000_TC-CONSUMER-OWN-SCHEMAS validates a consumer with a schemas/ directory of its own with the installed CLI and no configuration layer', async () => {
+    const layout = await createLayout();
+    await writeFile(join(layout.sdlc, 'bin/cli.js'), CONFIG_RECORDING_STUB_CLI);
+    await install(layout);
+    // The consumer's committed package.json is named "consumer"; the sdlc fixture's is named "sdlc-fixture".
+    await mkdir(join(layout.consumer, 'schemas/work-item/v3'), { recursive: true });
+    await writeFile(join(layout.consumer, 'schemas/work-item/v3/work-item.schema.json'), `${JSON.stringify({ type: 'object', required: ['consumer'] })}\n`);
+    await git(layout.consumer, ['add', '--', 'schemas']);
+    const schemas = await commit(layout.consumer, { HOME: layout.home, SDLC_CONFIG: undefined, SDLC_HOOK_CLI_LOG: layout.log });
+    expect(schemas.code, schemas.output).toBe(0);
+    expect(await git(layout.consumer, ['ls-files', '--', 'package.json', 'schemas'])).toBe('package.json\nschemas/work-item/v3/work-item.schema.json');
+
+    await stageWorkItem(layout);
+    const result = await commit(layout.consumer, { HOME: layout.home, SDLC_CONFIG: undefined, SDLC_HOOK_CLI_LOG: layout.log });
+
+    expect(result.code, result.output).toBe(0);
+    expect(await readLog(layout.log)).toEqual([
+      { path: join(layout.sdlc, 'bin/cli.js'), args: ['work-item', 'validate', '--work-item', WORK_ITEM_ID, '--json'], cwd: layout.consumer, sdlcConfig: null },
+    ]);
+    expect(result.output.split('\n').filter((line) => line.includes('schemas of the tree being committed')), result.output).toHaveLength(0);
+  });
+});
