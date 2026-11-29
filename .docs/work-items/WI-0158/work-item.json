@@ -1,0 +1,137 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0158",
+  "status": "planned",
+  "title": "Support priority in work-item list filters",
+  "priority": "urgent",
+  "type": "feature",
+  "objective": "Add a `--priority <priority>` filter to `sdlc work-item list`, so the command can list only the work items of one or more priorities. The request has no body; its title is the whole request, and `request.text` is a prose restatement of that title. The option follows the existing `--status` filter: it is repeatable, it accepts the request priorities `urgent`, `high`, `medium`, `low`, and `nit`, it rejects any other value before any output, and it combines with the other filters before `--sort` and `--limit`. A work item's priority is the one `work-item next` uses: the `priority` of its work-item.json, or the front-matter `priority` of a request-only item's work-item-request.md, and `medium` when it states none. Only the selection changes: the output format and the cli-work-item-list/v1 response stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0158-list-priority-filter",
+      "created": false,
+      "rationale": "Isolates the work-item list priority filter and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "Support priority in the filters of `sdlc work-item list`.",
+    "sha256": "b68aea913aadcec66bbd64552bd41be1a4da294336f2021c670eb38bc6e47d39"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "priority-filter-option",
+      "description": "Add a repeatable `--priority <priority>` option to `sdlc work-item list`: parse and validate it in parseWorkItemListOptions and apply it in applyWorkItemListOptions (src/core/work-item-list-filter.ts), next to the `--status` filter and before `--sort` and `--limit`, and declare it and add it to the usage line in src/cli/commands/work-item/list.command.ts. A work item's priority is read from its work-item.json `priority`, or from the front matter of a request-only item's work-item-request.md, and is `medium` when it states none.",
+      "reason": "The request title: \"Support priority in work-item list filters\"."
+    },
+    {
+      "name": "priority-filter-tests",
+      "description": "Extend tests/work-item-list-filter.test.ts (WI-0042, WI-0078) with the WI-0158 cases, using a fixture repository of their own whose items state priorities, and update the usage line that tests/cli.test.ts pins for `work-item list --help` (WI-0042-10000000_TC-HELP-USAGE) to the new usage line, keeping its marker.",
+      "reason": "The filter must be proven, and the existing usage pin in tests/cli.test.ts would fail on the new usage line."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "selection-only",
+      "description": "Do not change what `work-item list` prints: no priority column in the plain lines, no `priority` field in `--json` items, no ordering by priority, and no change to the cli-work-item-list/v1 schema or to discovery. Do not change `work-item next`, the request document format, or the work-item schemas.",
+      "reason": "The request asks for priority in the list filters only; a `priority` field in the JSON items would change the closed cli-work-item-list/v1 item schema.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/discovery.ts",
+        "src/core/work-item-next.ts",
+        "src/core/work-item-request.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-documentation-change",
+      "description": "Do not edit SKILL.md, README.md, or .cline/README.md: none of them describes the `work-item list` filter options, which the command help documents.",
+      "reason": "The request asks for the filter, not for documentation; the existing filters are documented only in the command help.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        "README.md",
+        ".cline/README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0158_REQ_001",
+        "name": "priority-filter",
+        "description": "`sdlc work-item list` must accept a repeatable `--priority <priority>` option, with the values `urgent`, `high`, `medium`, `low`, and `nit`, that lists only the work items whose priority is one of the given values. A work item's priority is the `priority` of its work-item.json, or the front-matter `priority` of a request-only item's work-item-request.md, and `medium` when it states none. The filter combines with `--work-item`, `--status`, and `--search` (an item must pass every given filter) and applies before `--sort` and `--limit`, and the command help names it.",
+        "reason": "The request title, \"Support priority in work-item list filters\". The option form, its repetition, and the combination with the other filters follow the existing `--status` filter; the values and the `medium` default are the priorities of `work-item new` and the rule `work-item next` uses for an item that states none.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0158_REQ_001_AC_001",
+            "description": "In a repository whose work items state priorities both in work-item.json and in request front matter, and that also has a work-item.json without `priority` and a `# Title` request: `--priority urgent --json` lists exactly the items that state `urgent`, of both kinds; `--priority medium --json` lists the items that state `medium` and the two that state none; `--priority low --priority nit --json` lists exactly the items that state `low` or `nit`; each exits 0 with no findings, in ascending ID order; and the plain `--priority urgent` output lists the same items, one line each, in the existing line format."
+          },
+          {
+            "id": "WI-0158_REQ_001_AC_002",
+            "description": "`--priority` combined with `--status`, `--search`, `--sort desc`, and `--limit` lists only the items that pass every filter, ordered and then capped as without `--priority`; a valid priority that no item has lists no items and exits 0 (`items: []` in `--json`, `  none` in plain output)."
+          },
+          {
+            "id": "WI-0158_REQ_001_AC_003",
+            "description": "`sdlc work-item list --help` exits 0 and its output names the `--priority` option and the values `urgent`, `high`, `medium`, `low`, and `nit`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0158_REQ_002",
+        "name": "invalid-priority-rejected",
+        "description": "A `--priority` value that is not one of the five priorities must be rejected before any output, as an unknown `--status` value is.",
+        "reason": "The request title, \"Support priority in work-item list filters\": the existing filters reject invalid values and never fall back to unfiltered output (parseWorkItemListOptions), and a priority filter is supported the same way.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0158_REQ_002_AC_001",
+            "description": "`--priority critical`, `--priority Urgent`, an empty `--priority` value, and `--priority high --priority critical`, each with and without `--json`, exit 1, print nothing on stdout, and print on stderr a message that names `--priority`, the rejected value (`(empty)` for the empty value), and the accepted values `urgent`, `high`, `medium`, `low`, and `nit`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0158_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from the new option and the usage line, `work-item list` must behave as it does today: its output format and the cli-work-item-list/v1 response are unchanged, also with `--priority`, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0158_REQ_003_AC_001",
+            "description": "The `--json` output of `--priority urgent` and of `--priority medium --status planned` validates against schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json, and each listed item has exactly the keys `workItemId`, `status`, `title`, and `path`."
+          },
+          {
+            "id": "WI-0158_REQ_003_AC_002",
+            "description": "On the context branch, `git diff master...HEAD -- tests/work-item-list-filter.test.ts tests/cli.test.ts` changes no existing line except the usage line pinned in tests/cli.test.ts by WI-0042-10000000_TC-HELP-USAGE; `git diff --name-only master...HEAD` lists only src/core/work-item-list-filter.ts, src/cli/commands/work-item/list.command.ts, tests/work-item-list-filter.test.ts, tests/cli.test.ts, and paths under .docs/work-items/WI-0158/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0158 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0158/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a backward-compatible option to a public command; existing invocations, the output format, and the cli-work-item-list/v1 response are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
