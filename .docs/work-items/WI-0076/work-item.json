@@ -1,0 +1,141 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0076",
+  "status": "planned",
+  "title": "Ensure integrator cleans up branches after merge",
+  "type": "maintenance",
+  "objective": "Make the sdlc-integrator agent definition, .claude/agents/sdlc-integrator.md, clean up after every merge it lands, so the repository does not collect unused branches. Today the definition removes the worktree and deletes the branch only at the end of a successful run: in stage integrate, a post-merge test-suite failure ends with 'flag the item, release the lock, and report at once', which skips the Clean up section, and in stage plan-integrate the definition does not say what happens to the planning branch and worktree when the post-merge validation (step 4) fails. Neither stage checks that the cleanup worked; the report only states 'cleanup done'. Every branch merged by the integrator so far (WI-0042 through WI-0061, and their planning branches) was deleted; the branches that remain on master are older ones, which WI-0077 cleans up.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0076-integrator-branch-cleanup",
+      "created": false,
+      "rationale": "Isolates the integrator-definition change and its definition tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nThe goal is to not have a forever growing list of unused branches.",
+    "sha256": "cfe2d2015f293733626600a42caa3d4d2892e83b099406518c446db0fda0398b"
+  },
+  "scope": [
+    {
+      "name": "integrator-cleanup-rule",
+      "description": "Change .claude/agents/sdlc-integrator.md so that, in stage plan-integrate and in stage integrate, once the merge commit is on the primary branch the integrator removes the work item's worktree and deletes the merged branch with `git branch -d`, also when a later step fails and it flags the item or stops; confirms that the branch no longer exists and the worktree is no longer listed by `git worktree list`; and reports each branch or worktree it could not remove, with the Git error, instead of reporting cleanup as done. A branch that was not merged (merge aborted, handed off, re-review required, flagged before merging) keeps its branch and worktree.",
+      "reason": "The request asks that the integrator clean up branches after merge, so that unused branches do not accumulate; the integrator definition is where that agent's behavior is defined."
+    },
+    {
+      "name": "definition-test",
+      "description": "Extend the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, which already asserts integrator rules through its loadAgents helper, with assertions for the cleanup rule.",
+      "reason": "The rule is text an agent follows; the existing definition test is the place that keeps such rules from being dropped."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "existing-branches",
+      "description": "Do not delete or inspect branches or worktrees that exist today, merged or not.",
+      "reason": "WI-0077 (Clean up old already merged branches) owns the existing branches. This work item changes what the integrator does after the merges it lands from now on.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-hooks-guard-and-orchestrator",
+      "description": "Do not change the sdlc CLI, schemas, Git hooks, the agent guard, or the orchestrator and dispatch scripts, and do not add a dispatch stage or sweep that finds branches left behind.",
+      "reason": "The request names the integrator. The agent guard already lets the integrator run `git branch -d`, `git worktree remove`, and `git worktree prune`.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-agent-definitions",
+      "description": "Do not change any agent definition other than sdlc-integrator.md.",
+      "reason": "The request names only the integrator, the only agent that merges and cleans up branches.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-strategy-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, delete remote branches, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master; the request concerns local branches.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0076_REQ_001",
+        "name": "cleanup-after-every-merge",
+        "description": "After every merge the integrator lands on the primary branch, in stage plan-integrate and in stage integrate, it must remove the work item's worktree and delete the merged branch, also when a step after the merge fails and it flags the item or stops; a branch that was not merged keeps its branch and worktree.",
+        "reason": "The request title: ensure integrator cleans up branches after merge.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0076_REQ_001_AC_001",
+            "description": ".claude/agents/sdlc-integrator.md says that, in both stages, once the merge commit is on the primary branch the integrator removes the worktree and deletes the branch with `git branch -d`, and that this cleanup also runs when a later step fails (the post-merge test suite in stage integrate, the post-merge `sdlc work-item validate` in stage plan-integrate) before it flags the item, releases the lock, and reports."
+          },
+          {
+            "id": "WI-0076_REQ_001_AC_002",
+            "description": ".claude/agents/sdlc-integrator.md says that when no merge landed (the merge was aborted, the branch was handed off, a re-review is required, or the item was flagged before merging) the integrator keeps the branch and its worktree."
+          }
+        ]
+      },
+      {
+        "id": "WI-0076_REQ_002",
+        "name": "cleanup-confirmed",
+        "description": "The integrator must confirm that the merged branch no longer exists and that its worktree is no longer listed, and its report must name each branch or worktree it could not remove, with the Git error, so a failed cleanup does not go unnoticed.",
+        "reason": "The request body: the goal is to not have a forever growing list of unused branches.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0076_REQ_002_AC_001",
+            "description": ".claude/agents/sdlc-integrator.md tells the integrator, after cleanup in both stages, to check that the branch ref no longer exists and that `git worktree list` no longer lists the worktree, and its Report section asks for each branch or worktree left behind with the Git error rather than only 'cleanup done'."
+          }
+        ]
+      },
+      {
+        "id": "WI-0076_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Cleanup must stay non-forcing, the integrator's merge, gate, lock, and flag rules must otherwise stay as they are, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0076_REQ_003_AC_001",
+            "description": "sdlc-integrator.md deletes branches only with `git branch -d` and never tells the integrator to run `git branch -D` or `git worktree remove --force`; it still lands every branch with `git merge --no-ff` and still releases the lock on every path out; `git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0076/; and `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0076 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0076/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only an agent definition and its definition test change; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
