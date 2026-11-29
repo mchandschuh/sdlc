@@ -1,0 +1,166 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0084",
+  "status": "planned",
+  "title": "Let concurrent work items trace changes to a shared pinned-list test",
+  "type": "maintenance",
+  "objective": "Define, in the sdlc agent definitions, that adding or removing an entry in a list an existing test pins (such as the expected command modules in tests/command-discovery.test.ts or PLANNED_COMMANDS in tests/agent-definitions.test.ts) is traced by the work item's own test cases and needs no new trace marker, test case, or test rename. Today the implementer rule that every added or modified test carries exactly one marker made WI-0044, WI-0045, and WI-0051 each put their own marker on the same command-discovery test, so the second to land conflicts on the marker line and title. The implementer, planner, and reviewer definitions change so that concurrent work items extending the same list edit only the list entries. The precommit trace rules need no change: `sdlc hook precommit testCase` checks only marker occurrences a commit adds or removes, test-case definitions it removes, and staged enforcing status transitions, so an entry added to a list in a file that carries another work item's marker passes it unchanged. Text conflicts between adjacent list entries can still occur; they no longer involve markers or titles.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0084-pinned-list-trace",
+      "created": false,
+      "rationale": "Isolates the agent-definition rules and their definition tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nReview of WI-0044 (round 1, branch WI-0044-work-item-summary at 95050dd) found that three open\nwork items each put their own trace marker on the same existing test:\n\n- `tests/command-discovery.test.ts`, test `enumerates current command modules deterministically`,\n  pins the exact list of command modules. Every work item that adds a command must add one entry to\n  that list.\n- The implementer rules require every test a work item adds or modifies to carry exactly one\n  `// SDLC-TEST-CASE: <id>` marker naming a case of that work item's strategy, with the id in the\n  title.\n- WI-0044 (`WI-0044-10000000_TC-COMMAND-DISCOVERY`), WI-0045 (`WI-0045-10000000_TC-COMMAND-DISCOVERY`),\n  and WI-0051 (`WI-0051-10000000_TC-COMMAND-DISCOVERY`) each added a strategy case and placed its marker\n  directly above this test on their branches, and each renamed the test title to their own id.\n\nA test can carry only one marker, so whichever of these lands second conflicts on the marker line, the\ntitle, and adjacent list lines. Resolving the conflict either drops one work item's marker (its required\nexecutable test case then has no marker on master, which `sdlc hook precommit testCase` would block in a\nnormal commit but does not check in a conflicted merge commit), or splits the test. The same will happen\nfor every future command and for any other shared pinned-list test.\n\n## Request\n\nDefine how a work item traces a change to a shared test that another work item already owns or will\nmodify, so that concurrent work items extending the same pinned list do not collide on a single marker.\nPossible directions (for planning to decide): allow pinned-list updates without a new marker when the\nwork item's own tests prove the behavior; split the pinned-list test so each command has its own\nassertion; or derive the expected list so adding a command needs no test edit. Update the implementer\nguidance and, if needed, the precommit trace rules accordingly.",
+    "sha256": "e24c447b3bcffdc567b8ffb741dac12b2e2f0871a0da1d7b51828d1370af8fe5"
+  },
+  "scope": [
+    {
+      "name": "implementer-pinned-list-rule",
+      "description": "Add to the `Test cases and trace markers` section of .claude/agents/sdlc-implementer.md the rule that adding or removing an entry in a list an existing test pins is not a test modification that needs a marker: the work item adds no marker and no test case for it, leaves that test's markers and title as they are even when they name another work item, and its own test cases prove the behavior the entry stands for. The general rule that every other added or modified test carries exactly one marker stays.",
+      "reason": "The request asks to define how a work item traces a change to a shared pinned-list test so that concurrent work items do not collide on one marker, and to update the implementer guidance. It names the direction `allow pinned-list updates without a new marker when the work item's own tests prove the behavior`."
+    },
+    {
+      "name": "planner-and-reviewer-consistency",
+      "description": "State the same rule in .claude/agents/sdlc-planner.md (a strategy plans no test case for a pinned-list entry, so no required executable case forces a marker on the shared test) and in the trace gate of .claude/agents/sdlc-reviewer.md (an added or removed pinned-list entry needs no marker; every other test the diff adds or modifies still does).",
+      "reason": "The definition must hold for every agent that applies the marker rule: a planned case for the pinned list forces a marker through `sdlc hook precommit testCase` on the implementation transition, and the reviewer's rule that every test the diff modifies is marked would turn the implementer's compliant edit into a finding."
+    },
+    {
+      "name": "definition-tests",
+      "description": "Extend the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, which asserts rules in the agent definition bodies through its loadAgents helper, with marked tests for the three rules.",
+      "reason": "The rules are text agents follow; the existing definition test keeps such rules from being dropped, as WI-0067 did for the implementer's active-status rule."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hooks-cli-and-scripts",
+      "description": "Do not change `sdlc hook precommit testCase`, any other Git hook, the CLI, schemas, the agent guard, or the orchestrator and dispatch scripts. Do not close the gap that a conflicted merge commit is not checked for markers.",
+      "reason": "The request asks for precommit trace changes only if needed; they are not needed, because the hook checks only marker occurrences a commit adds or removes, test-case definitions it removes, and staged enforcing transitions. The conflicted-merge gap is described in the request as a consequence of colliding markers, which this rule removes; closing it is a hook change the request does not ask for.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "shared-pinned-list-tests",
+      "description": "Do not split, restructure, or derive the expected list in tests/command-discovery.test.ts, and do not move, remove, or rename the existing WI-0044 and WI-0045 markers and tests there.",
+      "reason": "The request leaves the direction to planning; this plan takes the direction that needs no test edit. The existing markers belong to complete work items whose required executable cases the precommit hook protects.",
+      "forbiddenFileWrites": [
+        "tests/command-discovery.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-definitions-and-guide",
+      "description": "Do not change any agent definition other than the implementer, planner, and reviewer, and do not change SKILL.md.",
+      "reason": "Only these three definitions state or apply the rule that every added or modified test is marked, or plan the test cases that require markers. SKILL.md documents the hook's marker checks, which do not change, and states no rule that every modified test is marked.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-items",
+      "description": "Do not edit other work items' records or branches, including the WI-0051 context branch that already carries its own marker on the command-discovery test, and the plans of WI-0050, WI-0065, and WI-0070.",
+      "reason": "The rule applies to future planning and implementation; other work items' records and branches belong to their own agents.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0084_REQ_001",
+        "name": "implementer-pinned-list-rule",
+        "description": "The sdlc-implementer definition must define that adding or removing an entry in a list an existing test pins needs no new marker, test case, or test rename, because the work item's own test cases prove the behavior, while every other test the work item adds or modifies still carries exactly one marker.",
+        "reason": "The request: define how a work item traces a change to a shared test that another work item already owns or will modify, so that concurrent work items extending the same pinned list do not collide on a single marker; update the implementer guidance.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0084_REQ_001_AC_001",
+            "description": ".claude/agents/sdlc-implementer.md says that adding or removing an entry in a list an existing test pins, naming the expected command modules of tests/command-discovery.test.ts as an example, adds no marker and no test case, leaves that test's markers and title as they are even when they name another work item, and relies on the work item's own test cases to prove the behavior."
+          },
+          {
+            "id": "WI-0084_REQ_001_AC_002",
+            "description": ".claude/agents/sdlc-implementer.md still says that every other test the work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly above it with the id in its title, and that markers are never duplicated."
+          }
+        ]
+      },
+      {
+        "id": "WI-0084_REQ_002",
+        "name": "planner-pinned-list-rule",
+        "description": "The sdlc-planner definition must tell the planner not to plan a test case for adding or removing an entry in a list an existing test pins.",
+        "reason": "The request: define how a work item traces a change to a shared test so that concurrent work items do not collide on a single marker. A planned required executable case for the pinned list forces a marker on the shared test whatever the implementer rule says, as the WI-0044, WI-0045, and WI-0051 COMMAND-DISCOVERY cases did.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0084_REQ_002_AC_001",
+            "description": ".claude/agents/sdlc-planner.md says that a test strategy plans no test case for adding or removing an entry in a list an existing test pins, and that the work item's own test cases prove the behavior the entry stands for."
+          }
+        ]
+      },
+      {
+        "id": "WI-0084_REQ_003",
+        "name": "reviewer-pinned-list-rule",
+        "description": "The trace gate of the sdlc-reviewer definition must accept an added or removed pinned-list entry without a marker, while still requiring every other test the diff adds or modifies to be marked.",
+        "reason": "The request: define how a work item traces a change to a shared test. The reviewer's current rule that every test the diff modifies is marked would make an implementer who follows the new rule fail review.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0084_REQ_003_AC_001",
+            "description": "The trace gate of .claude/agents/sdlc-reviewer.md says that adding or removing an entry in a list an existing test pins needs no marker, and still says that every other test the diff adds or modifies is marked."
+          }
+        ]
+      },
+      {
+        "id": "WI-0084_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these rules, the hooks, the CLI, the other agent definitions, and the shared pinned-list tests must stay as they are, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it also records the request's `if needed, the precommit trace rules` as not needed.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0084_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-planner.md, .claude/agents/sdlc-reviewer.md, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0084/; and `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0084 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0084/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only agent definitions and their definition test change; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
