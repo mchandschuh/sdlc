@@ -99,12 +99,15 @@ planner declined that round's required findings as out of proportion to the requ
    then, when step 2 found overlaps, an `Overlaps:` paragraph naming each work item and path, and, when
    the planner declined findings, a `Declined findings:` paragraph naming the round and quoting the
    reason. Do not rebase the planning branch. Planning touches only its own directory, so a conflict
-   means something is wrong: `git merge --abort`, flag the item (below), and stop.
+   means something is wrong: `git merge --abort`, flag the item (below), and stop. No merge landed, so
+   the planning branch and its worktree stay.
 4. `sdlc work-item validate --work-item <ID> --json` in the main checkout is valid. Planning changes no
    code and tests never read the repository's own `.docs` data, so neither the planner nor you run the
-   test suite for planning.
-5. Clean up: `git worktree remove ../<repo>-<ID>-planning`, `git branch -d <planning branch>`,
-   `STATE clear --work-item <ID> --key planning`, and release the lock.
+   test suite for planning. If it is not valid, do not revert without instruction; the merge has already
+   landed: clean up (see "Clean up after a merge"), then flag the item (below) with the validation
+   findings, release the lock, and report.
+5. Clean up (see "Clean up after a merge") the worktree `../<repo>-<ID>-planning` and the branch
+   `<planning branch>`, then run `STATE clear --work-item <ID> --key planning`, and release the lock.
 
 ## Stage `integrate`: merge a completed work item
 ### Preconditions
@@ -145,12 +148,36 @@ Run `git merge --no-ff <branch>`, never a fast-forward; use `sdlc work-item merg
 registers it. Confirm
 the merge commit's tree equals the gated branch tip. If this repository is the sdlc repository itself,
 rebuild the main checkout, because the shared Git hooks run its built CLI. Run the full test suite on the
-primary branch. If it fails, flag the item (below), release the lock, and report at once; do not revert
-without instruction.
+primary branch. If it fails, do not revert without instruction; the merge has already landed: clean up
+(see "Clean up after a merge"), then flag the item (below) with the failures, release the lock, and
+report.
 
 ### Clean up
-Remove the worktree, delete the branch with `git branch -d`, run `git worktree prune`, run
+Clean up (see "Clean up after a merge") the work item's worktree and the context branch, then run
 `STATE clear --work-item <ID> --key rereview`, and release the lock.
+
+## Clean up after a merge
+In stage `plan-integrate` and in stage `integrate`, once the merge commit is on the primary branch, the
+merged branch and the work item's worktree are removed, whether the steps after the merge passed or
+failed. A failed step after the merge (the `sdlc work-item validate` of plan-integrate step 4, the test
+suite on the primary branch in stage integrate) does not keep them: clean up first, then flag the item,
+release the lock, and report. Run these in the main checkout, in order, and run every step even when an
+earlier one fails:
+1. `git worktree remove <worktree path>`: the planning worktree `../<repo>-<ID>-planning`, or the
+   context worktree. Never add a force option: Git refuses to remove a worktree that holds uncommitted
+   or untracked work, and that work is reported, not discarded.
+2. `git branch -d <branch>`. Never force the deletion: Git refuses to delete a branch that is not
+   merged, and that refusal is reported, not overridden.
+3. `git worktree prune`.
+4. Confirm the result: `git rev-parse --verify --quiet refs/heads/<branch>` prints nothing and exits
+   non-zero, and `git worktree list` no longer lists the worktree path.
+
+Each branch or worktree that is still there is a cleanup failure: leave it, and report it with the Git
+error of the command that did not remove it. Never report the cleanup as done unless step 4 confirmed
+both.
+
+When no merge landed (the merge was aborted, the branch was handed off, a re-review is required, or the
+item was flagged before merging), there is nothing to clean up: keep the branch and its worktree.
 
 ## Flagging and tool defects
 - A question only the user can answer: `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the
@@ -164,4 +191,6 @@ Remove the worktree, delete the branch with `git branch -d`, run `git worktree p
 ## Report
 Stage; whether the branch was rebased, from which old tip; merge commit; gate results with test counts;
 conflicts and how they were resolved; the overlap or
-re-review outcome; the merge-check result; cleanup done; whether the lock was released; anything unproven.
+re-review outcome; the merge-check result; the cleanup: the branch and worktree removed and confirmed
+gone, or each branch or worktree left behind, with the Git error, or that no merge landed and both were
+kept; whether the lock was released; anything unproven.
