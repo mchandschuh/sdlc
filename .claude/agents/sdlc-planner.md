@@ -190,6 +190,23 @@ status --porcelain` prints nothing; put back any file you changed). Run `STATE p
 proportion>"`, where `<n>` is the `Findings round` from your prompt, not `Round`. The unchanged plan then goes to
 the integrator, which records your reason in the merge commit. Report the decision and stop.
 
+## sdlc defects and missing features
+A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
+scripts, agent definitions, schemas, SKILL.md) is filed in the sdlc repository, where the sdlc agents
+implement it, whatever repository you work in. Write the request file in your scratch directory, with
+"Observed need", "Required behavior" and "Scope limits" sections; it cites the repository and work item
+where the problem was observed, with the evidence. Then check the sdlc repository for a duplicate (its
+list, then its requests) and file the request there, passing the request file by absolute path. Run the
+assignment and each command in one Bash call, because shell variables do not persist between calls:
+
+```bash
+SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
+(cd "$SDLC_REPO" && sdlc work-item list --json)
+(cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <absolute path> --priority <priority> --json)
+```
+
+When you work in the sdlc repository itself, the same commands file there.
+
 ## Report
 Commit id (or the findings you declined, and why); tier and why; dependsOn with reasons; requirements with
 the request sentence each comes from; test cases marked positive, negative, or boundary; the pattern you

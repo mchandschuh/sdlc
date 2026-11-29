@@ -4,7 +4,7 @@ taskUid: WI-0141-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0141-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the sdlc defect filing rule
 objective: Independently review the WI-0141 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -59,7 +59,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,120 @@ task:
         ref: .docs/work-items/WI-0141/steps/WI-0141-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip d8690a8 (WI-0141-sdlc-defect-filing, base 8c43c1c; one implementation commit). The decision is accepted: no high finding. The five definitions whose hook command names a filing guard role (planner, implementer, reviewer, integrator, steward) now say that a bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent definitions, schemas, SKILL.md) is filed in the sdlc repository, where the sdlc agents implement it, with the request's SDLC_REPO resolution and the cd form for both `sdlc work-item list` and `sdlc work-item new`, the request file by absolute path, and the three sections citing the repository and work item where the problem was observed. The four read-only-role definitions (advisor, dispatcher, strategy reviewer, scope-request reviewer) do not file and put the complete request text in their report; the dispatcher relays every such text to the user in full, and its one-line outcome and short report carve the texts out. The reviewer's lesser-finding sentence that files in the reviewed repository is byte-identical. The guard is unchanged: the reviewer's own probe of decide() on the exact fenced block of the definitions (assignment plus list, assignment plus new, all three lines) allows it for the five filing roles and blocks the filing for the four read-only roles. Reviewer runs: yarn typecheck 0, yarn build 0; full suite run 3 exit 0 (36 files, 674 tests, 673 passed, 1 pre-existing conditional skip, all eight WI-0141 tests passed). Runs 1 and 2 each failed only WI-0068-10000000_TC-HOSTILE-GUARD, a child-run test of five files this diff does not touch, at a load average of 10 to 20; it passes alone (FIND-001). work-item validate valid, 0 findings; work-item trace 21 rows, 0 gaps, 0 unresolved; task validate 0 for all three tasks; merge-check is not registered. The fail-without-change proof was reproduced on a copy with master's definitions (6 failed, 2 passed by design), and three mutations are each caught. Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the definitions at d8690a8, not only through the tests. Filing roles: the implementer's \"When you cannot finish\", the integrator's \"Flagging and tool defects\" (keeping the system temporary directory for a request written after the worktree was removed), the steward's \"File sdlc improvement requests\", and a new \"## sdlc defects and missing features\" section in the planner and reviewer each name the seven parts of the sdlc tooling, say it is filed in the sdlc repository where the sdlc agents implement it whatever repository the agent works in, write the request with \"Observed need\", \"Required behavior\" and \"Scope limits\" citing the repository and work item with the evidence, and give `SDLC_REPO=\"$(cd \"$(cd \"$HOME/.claude/agents\" && pwd -P)/../..\" && pwd -P)\"`, `(cd \"$SDLC_REPO\" && sdlc work-item list --json)` and `(cd \"$SDLC_REPO\" && sdlc work-item new --title <title> --request <absolute path> --priority <priority> --json)`, with the sentence that the same commands file there in the sdlc repository itself. That holds in practice: SDLC_REPO resolves to the main sdlc checkout on master, from which `work-item new` can commit, whereas a bare `work-item new` in an sdlc worktree would meet master checked out in another worktree. Read-only roles: each has a section saying it does not file, that its guard blocks filing, and that the complete request text (title, priority, and body) goes in its report for the caller or the user to file in the sdlc repository, with the three sections and the citation. The advisor's `tool-defect` decision no longer names `sdlc work-item new`. The dispatcher adds the relay sentence, and its Dispatch cycle 3c and Report section carve request texts out of the one-line outcome and the short report, so the rules do not contradict each other. The reviewer's \"Findings and priority\" keeps the lesser-finding sentence verbatim and adds that a finding in the repository's own code is filed there and one in the sdlc tooling in the sdlc repository. Guard probe (EVID-004): decide() on the exact fenced block, with cwd in this worktree, allows the assignment with the list for every role, allows the assignment with the filing for the five filing roles, and blocks it for the four read-only roles. The instructions can therefore be followed as written."
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0141-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-NO-BARE-SDLC-FILING collects every occurrence of `sdlc work-item new` in every definition body, with whitespace collapsed, that is not preceded by `(cd \"$SDLC_REPO\" && `, after removing exactly the two allowed sentences (the reviewer's lesser-finding sentence and the integrator's 'apart from `sdlc work-item new`'). It is stricter than REQ_004_AC_001, which is acceptable: any bare `new` needs the cd form or a reviewed exception. On a copy of the tree with master's nine definitions it fails and names the advisor, implementer, integrator, and steward in one run (EVID-003), as recorded. The reviewer's sentence is excepted and passes. TC-SDLC-ROOT-RESOLUTION extracts the assignment line from each filing-role definition, requires one identical assignment, and runs it in `sh -c` with HOME set to a temporary directory whose .claude/agents links to a temporary checkout's agents directory. It runs it from a second temporary repository and from a linked worktree that has its own .claude/agents, and expects realpath(checkout). It also checks that the logical form lands in the temporary HOME, so the fixture distinguishes the two forms. It runs no `sdlc` command and reads neither the real HOME nor .docs data. On master's definitions it fails because the implementer has no assignment (EVID-003)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Trace: `work-item trace --work-item WI-0141` exits 0 with 21 rows, 0 gaps, 0 unresolved (EVID-005). Each of the eight executable cases has one testImplementations entry and one `// SDLC-TEST-CASE:` marker at tests/agent-definitions.test.ts:391, 429, 446, 455, 482, 495, 603, 633. Each marker is directly above the `it(` whose title holds the id, and the selector names the recorded describe block. No other WI-0141 marker exists in the tree. No test case was added during implementation. TC-SCOPE-AND-GATES (operational) has verification entry EXEC-002, reproduced here. `git diff --name-only master...HEAD` lists the nine .claude/agents definitions, tests/agent-definitions.test.ts and two WI-0141 task records: all within the implementation ownedPaths or the strategy record's own path, and no forbiddenFileWrites path (src/, schemas/, scripts/, bin/, .claude/hooks/, .claude/scripts/, SKILL.md, .env*). The steward hunks (new lines 80-94 and 97-101) lie inside \"File sdlc improvement requests\" (lines 79-104). The test diff is 211 added lines and 1 changed line, the node:fs/promises import extended with realpath; no existing test, marker, or title changed. The fail-without-change proof was reproduced: 6 failed and 2 passed on master's definitions (EVID-003). The two that pass, TC-TARGET-REPOSITORY-FILING and TC-GUARD-NOT-WIDENED, pin kept behavior and fail under mutation (EVID-003). Gates: `STATE gates` prints yarn typecheck, yarn build and yarn test. Typecheck and build exit 0; yarn test exits 0 on reviewer run 3, after runs 1 and 2 failed only on WI-0068's TC-HOSTILE-GUARD under load (EVID-002, FIND-001). `work-item validate --work-item WI-0141 --json` is valid with 0 findings and 0 pending; `task validate` exits 0 for all three tasks."
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+          - EVID-005
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0141-30000000_FIND-001"
+    findings:
+      - id: WI-0141-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. Reviewer full-suite runs 1 (`yarn test`) and 2 (`vitest run --reporter=json`) each failed only WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts, with the child run exit 1 and no detail beyond 'JSON report written to <tmp>/guard-report.json'. The load average was 10 to 20 from other agents' runs. The test passes alone (3 of 3 in 17.8 s), and run 3 of the full suite passed. Its child run covers five files (work-item-request-text, work-item-dependencies, git, work-item-new, foreign-repository-hooks), none of which this diff touches; the only change to the suite is eight tests in agent-definitions.test.ts. The missing detail is exactly what WI-0115 ('Name the failing child tests when the hostile Git configuration guard fails', planned) addresses, and suite contention under concurrent agents is the subject of WI-0104, WI-0106 and WI-0108. A new request would duplicate them."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0141-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Two wording nits in the filing rule. (a) 'Run the assignment and each command in one Bash call' sits above one fenced block holding the assignment, the duplicate check and the filing. An agent that copies the whole block would file in the same call as the duplicate check, before reading its result. The prose before it orders the steps (check for a duplicate, then file), and the 'because shell variables do not persist' clause shows the intent: the assignment goes with each command. (b) The steward's section shows the duplicate check and the filing twice, in the block (`<absolute path>`) and in its bullets (`<file>`, 'passing the request file by absolute path'). Neither breaks an acceptance criterion. WI-0150 (planned) rewrites these exact filing commands in the same definitions, adding --authored-by and --from-repository, so a separate request now would edit the same lines; its implementer can split the block into a check call and a filing call."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-implementer.md
+          - .claude/agents/sdlc-integrator.md
+          - .claude/agents/sdlc-planner.md
+          - .claude/agents/sdlc-reviewer.md
+          - .claude/agents/sdlc-steward.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0141-20000000#result/implementation
+        claim: "The reviewer read work-item.json, the three task records, the implementation commit message, and the full `git diff master...HEAD` at d8690a8 (12 files): all nine definition diffs in full, and the eight new tests with their helpers FILING_ROLES, READ_ONLY_ROLES, SDLC_TOOLING, SDLC_REPO_ASSIGNMENT, guardRole, bodySections, sectionWith, sdlcFilingSection and readOnlyFilingSection. guardRole reads the role from each hook command and throws for a role outside both sets, so a new definition (for example WI-0110's sdlc-stability-improver.md) is classified, or the tests fail loudly."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Gate runs by the reviewer at d8690a8: yarn typecheck exit 0 (.claude/.scratch/WI-0141/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt). Run 1, `yarn test`, exit 1: 674 tests, 672 passed, 1 failed (WI-0068-10000000_TC-HOSTILE-GUARD), 1 skipped (reviewer-yarn-test.txt). Run 2, `vitest run --reporter=json`, exit 1, same single failure (reviewer-suite-run-2.json). tests/git-config-isolation.test.ts alone: exit 0, 3 passed (reviewer-isolation-alone.txt). Run 3, `vitest run --reporter=json`, exit 0: 36 files, 674 tests, 673 passed, 0 failed, 1 skipped (the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), success true, all eight WI-0141 tests passed (reviewer-suite-run-3.json). Load average 10 to 20 throughout."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Copy of `git archive HEAD` in the session scratchpad, outside the worktree, with node_modules linked. With master's nine definitions, `vitest run tests/agent-definitions.test.ts -t WI-0141` gave 6 failed and 2 passed (TC-TARGET-REPOSITORY-FILING and TC-GUARD-NOT-WIDENED), and TC-NO-BARE-SDLC-FILING named sdlc-advisor.md, sdlc-implementer.md, sdlc-integrator.md and sdlc-steward.md (.claude/.scratch/WI-0141/reviewer-fail-before.txt). Mutations on the copy, with the branch's definitions restored: (m1) the guard's sdlcAction no longer classifies `work-item new` (sdlc-agent-guard.mjs line 198): TC-GUARD-NOT-WIDENED fails, 7 pass (reviewer-mutation-guard.txt). (m2) the reviewer's lesser-finding sentence rewritten to the cd form: TC-TARGET-REPOSITORY-FILING fails. (m3) the integrator gets a bare `sdlc work-item list` next to its cd form: TC-FILING-ROLES-COMMANDS fails, naming sdlc-integrator.md (reviewer-mutation-defs.txt)."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        claim: "Guard probe .claude/.scratch/WI-0141/reviewer-guard-probe.mjs, output reviewer-guard-probe.txt. It extracts the fenced block from sdlc-implementer.md and calls decide(role, Bash) for every guard role with cwd in this worktree, on four variants: the full block; the assignment with the list; the assignment with the filing on separate lines; and the same joined with &&. read-only, dispatcher, strategy-reviewer and scope-request-reviewer: the list is allowed, and the full block and both filing variants are blocked with the role's read-only reason. planner, implementer, reviewer, integrator and steward: all four variants are allowed."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0141/steps/WI-0141-20000000-implementation.yaml
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0141 --json` exit 0: valid, 21 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0141/reviewer-trace.json). `git grep -n -A1 'SDLC-TEST-CASE: WI-0141' HEAD` shows exactly eight markers in tests/agent-definitions.test.ts, each directly above its titled test, and otherwise only the traceMarker fields of the implementation record. `node ./bin/cli.js work-item merge-check --work-item WI-0141 --json` fails with 'Unknown arguments' (reviewer-merge-check.json): the command is not registered in this build (`work-item --help` lists data, dispatch, list, new, new edit, next, start, summary, trace, validate)."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: command
+        ref: .docs/work-items/WI-0141/steps/WI-0141-20000000-implementation.yaml
+        claim: "TC-SCOPE-AND-GATES reproduced (.claude/.scratch/WI-0141/reviewer-scope.txt). `git diff --name-only master...HEAD` lists 12 paths: nine under .claude/agents/, tests/agent-definitions.test.ts, and two WI-0141 task records. The steward hunks `@@ -80,2 +80,15 @@` and `@@ -84,4 +97,5 @@` lie inside '## File sdlc improvement requests' (line 79, next heading '## Record' at 105). `git diff --check` is clean. The test numstat is 211/1, and the only removed line is the old node:fs/promises import. Master moved from 8c43c1c to 500e509 (19 commits) and changed no .claude/agents file and not tests/agent-definitions.test.ts. `work-item validate --work-item WI-0141 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json). `task validate` exit 0 for WI-0141-10000000, -20000000 and -30000000 (reviewer-task-validate-*.json)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "Text assertions and the guard probe prove what the definitions say and what the guard decides, not that an agent run follows the rule; no real filing against the sdlc repository was run, by design (INV-003)."
+      - "The full suite passed in one of three reviewer runs; the other two failed only on WI-0068's TC-HOSTILE-GUARD under load from other agents, whose child output gives no failing test name (FIND-001). The cause of those two failures was not established beyond load."
+      - "Ordering, for the integrator: WI-0110 (active) adds sdlc-stability-improver.md. If it lands first, guardRole classifies its guard role and the WI-0141 tests require the matching filing or report rule, or throw for a role outside both sets. WI-0150 (planned) will add options to the filing commands."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The mutation copy lived in the session scratchpad, outside the worktree; only the outputs were written to .claude/.scratch/WI-0141/."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0141-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:29:00Z
+      finishedAt: 2026-11-29T18:45:00Z

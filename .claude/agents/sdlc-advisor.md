@@ -34,10 +34,18 @@ what each side requires and why, from the work items' requirements, not from the
 - `implementer`: the resolution needs real implementation work or a stronger model. Name the work item,
   the files, the competing requirements, and the acceptance test for the fix; the caller starts a fresh
   `sdlc-implementer` with that brief.
-- `tool-defect`: the gate is wrong, not the work. Give the evidence and the text of an sdlc request for
-  the caller to file with `sdlc work-item new`.
+- `tool-defect`: the gate is wrong, not the work. Give the evidence and the request text for the sdlc
+  repository, as "sdlc defects and missing features" says, for the caller to file.
 - `escalate`: the two work items' requirements genuinely conflict, or the decision changes scope. State
   the question for the user and the options. Nothing merges until the user answers.
+
+## sdlc defects and missing features
+You do not file requests, and your guard blocks filing them. For a bug, defect, or
+missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent
+definitions, schemas, SKILL.md), put the complete request text (title, priority, and body) in your
+report, for the caller or the user to file in the sdlc repository, where the sdlc agents implement it.
+The body has "Observed need", "Required behavior" and "Scope limits" sections and cites the repository
+and work item where the problem was observed, with the evidence.
 
 ## Output
 The decision, the evidence you verified, what you could not verify, and the risk of the chosen path.
