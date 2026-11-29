@@ -1,0 +1,62 @@
+{
+  "workItemId": "WI-0160",
+  "round": 1,
+  "commit": "d9e0c7f5a8809853308e574e2cf5b22289b849fd",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0160-10000000_TC-SPLIT-RECORD / WI-0160_REQ_001_AC_001",
+      "problem": "WI-0160_REQ_001_AC_001 accepts a work item that is `planned` or `active` on the primary branch, but TC-SPLIT-RECORD runs `split` only on the fixture's WI-0005, which fixture() commits as `planned` on master. `sdlc work-item start` commits `status: active` to the merge target, so every started work item the request means by \"stop implementing a work item\" is `active` on the primary branch. An implementation that accepts only `planned` (or refuses `active`) passes every planned case while failing every real split.",
+      "fix": "In TC-SPLIT-RECORD (no new case), add a step that runs `split` for a work item that is `active` on master and has a commit on its context branch (for example a fixture work item committed with workItem(<id>, 'active') on master plus one commit on its `<id>-branch`), with the same expected outcome. Extend passCriteria: the test also fails if the run on the `active` work item exits other than 0 or records no split."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0160-10000000_TC-SPLIT-REFUSED",
+      "problem": "The `complete` refusal uses WI-0004, which fixture() commits as `complete` on master without a context branch. Its run is refused by the missing-branch check as well, so the case cannot tell whether `split` checks the `complete` status at all.",
+      "fix": "In the existing case, assert that the message for WI-0004 names its `complete` status (or use a work item `complete` on master whose context branch has a commit beyond master). Do not add a case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0160-10000000_TC-SPLIT-REFUSED, WI-0160-10000000_TC-SPLIT-DONE-REFUSED",
+      "problem": "Both refusal cases expect a message on stderr naming the problem, but their targets name the state() helper of tests/claude-entry-dispatch.test.ts, which keeps only exit status and parsed stdout. The script prints refusals on stderr (`sdlc-orchestrator-state: <message>`).",
+      "fix": "Name the stateResult() helper of the same file (it keeps stdout and stderr) as the runner for the refusal runs."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0160_REQ_003_AC_001",
+      "problem": "The split implementer files the new work item with `sdlc work-item new --repository-root <main working tree>`, which commits to master in the main checkout. The implementer's Start takes the main-checkout lock around `sdlc work-item start` for exactly this, and the integrator's common preconditions require that lock to be free before it works in the main checkout. The criterion and TC-IMPLEMENTER-SPLIT do not mention the lock, so a split can commit to master while the integrator merges.",
+      "fix": "Have the `split` section (and the expected outcome of TC-IMPLEMENTER-SPLIT) say that the implementer runs `sdlc work-item new` under `STATE lock --name main-checkout`, released on every path, as its Start does around `work-item start`."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0160_REQ_002_AC_001",
+      "problem": "The criterion lists removing test cases with their coverage and minimum-required entries, but not the other task-record entries that reference a removed requirement or acceptance criterion: the test strategy's intent inputs, requirements, objectives and coverage requirementRefs, and the implementation and review tasks' inputs and objectives. Left in place they are unresolved references and `sdlc work-item validate` fails the wrap-up gate.",
+      "fix": "Add to the `split` section (and to TC-IMPLEMENTER-SPLIT's expected outcome) that every task-record reference to a removed requirement or acceptance criterion is removed too, so `sdlc work-item validate` passes."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-5"],
+    "2": ["SR-2"],
+    "3": "pass",
+    "4": ["SR-3", "SR-4"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The compiled CLI is not built in the planning worktree; `sdlc work-item validate --work-item WI-0160 --repository-root <planning worktree> --json` was run with the installed sdlc instead: valid, 0 findings, 6 pending references (.claude/.scratch/WI-0160/strategy-reviewer-validate.json).",
+    "Whether `sdlc work-item new --repository-root <main working tree>`, run from a linked worktree, succeeds while the main checkout has unrelated uncommitted changes was not exercised; only the option and the worktree refusal in src/git/git.ts were read."
+  ]
+}
