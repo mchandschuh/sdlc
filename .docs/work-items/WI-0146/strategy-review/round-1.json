@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0146",
+  "round": 1,
+  "commit": "7c9d5018eef3565091ef03925c974bfe5e760ae9",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0146-10000000_TC-LIGHTWEIGHT-TAGS",
+      "problem": "The fixture cannot tell the chosen baseline from the rejected one. The highest lightweight tag (0.3.1) and package.json in the base commit (0.3.1) have the same minor, so an implementation that took lightweight tags as the baseline would also require 0.4.0 and pass the case, although WI-0146_REQ_002 says lightweight tags are not used. Only the SKILL.md inspection would notice. This is a decision more precise than the request, so it stays advisory.",
+      "fix": "In WI-0146_REQ_002_AC_001 and TC-LIGHTWEIGHT-TAGS, use a lightweight tag whose minor differs from package.json in the base commit, for example the lightweight tag 0.2.0 only with package.json 0.3.1 in the base commit (lightweight baseline would require 0.3.0, the chosen rule 0.4.0), and add \"does not contain require 0.3.0\" to the pass criteria. No new case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0146_REQ_001_AC_001",
+      "problem": "The request's crash is on every push from main/master, and today the read happens before the early return, so an ordinary push that completes no work item and does not change package.json also crashes. TC-NO-PACKAGE-JSON runs only a push that completes a work item; an implementation that guards the missing file only on the completing path, and still reads package.json before the early return, would keep the ordinary-push crash.",
+      "fix": "Add one run to TC-NO-PACKAGE-JSON: a main ref-update line whose range only changes README.md exits 0 with no ENOENT and no stack frame. No new case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0146-10000000_TC-RELEASE-POLICY-OPT-OUT",
+      "problem": "WI-0146_REQ_004_AC_001 needs the run without the setting to exit 1 with the existing version mismatch line, but the pass criteria check only its exit status. The control would also pass if that run failed for another reason (for example a stack trace from reading the setting), which weakens the evidence that the setting is what changes the result.",
+      "fix": "Add to the pass criteria that the first output contains \"Primary release version mismatch\" and no stack frame."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0146-20000000 step 'Change prePush'",
+      "problem": "The suggested `git config --local --type=bool --get sdlc.releasePolicy` exits 1 when the key is unset (verified) and 128 for a value that is not a boolean. Run through the module's git() helper (execFileSync), the unset case throws, which would turn every primary push without the setting, including the existing 'routes supported hooks and rejects unknown hook names' pre-push run, into a stack trace, against the request's \"A refusal must never be a stack trace\".",
+      "fix": "In the implementation step, say to read the setting with spawnSync (as validatePrimaryTagUpdates does for its git calls) and to treat any result other than exit 0 with output false as not opted out. No new test case."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0146_REQ_005_AC_001",
+      "problem": "In the repository the request names, the lightweight tags include 0.4.0 while package.json is 0.3.1 (.claude/.scratch/WI-0146/planner-llm-tags.txt). Under the chosen baseline, its first minor completion requires 0.4.0, and validatePrimaryTagUpdates then requires an annotated 0.4.0 at the tip, which the existing lightweight refs/tags/0.4.0 occupies, so that push is refused until the tag is replaced or the opt-out is set. The refusal is one line, so no criterion is violated, but Decisions and the SKILL.md text do not say what such a repository does.",
+      "fix": "Add one sentence to Decisions, and optionally to the SKILL.md criterion, saying that a repository whose lightweight tags are ahead of package.json must replace the lightweight tag of the required version with an annotated one at the release commit, or set sdlc.releasePolicy false. No test."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": ["SR-2"],
+    "3": ["SR-5"],
+    "4": ["SR-4"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The lightweight-tag case was not run against the unchanged hook; that master reports require 0.1.0 there was confirmed by reading highestAnnotatedSemverTag, as the planner states.",
+    "The no-package.json and no-tag failures on master were taken from the planner's .claude/.scratch/WI-0146/planner-repro-output.txt and the code, not re-run by this review.",
+    "Determinism relies on the suite-wide setupFiles tests/support/git-config-isolation.ts (vitest config), which isolates the user's global and system Git configuration; it was read, not exercised."
+  ]
+}
