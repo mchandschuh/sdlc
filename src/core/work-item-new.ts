@@ -10,6 +10,7 @@ import {
   REQUEST_PRIORITIES,
   formatRequestDocument,
   isRequestPriority,
+  parseRequestDocument,
   type RequestPriority,
 } from './work-item-request.js';
 
@@ -62,6 +63,37 @@ export async function requestContent(value: string | undefined): Promise<string>
     if (code === 'ENOENT' || code === 'ENAMETOOLONG') return value;
     throw error;
   }
+}
+
+/** A `--file` request: the file's bytes, committed unchanged, and its front-matter title. */
+export interface RequestFile {
+  readonly title: string;
+  readonly bytes: Buffer;
+}
+
+/**
+ * Read a `--file` value: an existing regular file that parseRequestDocument reads as a front-matter request
+ * document. A legacy `# Title` document, which states no priority, is refused like any other nonconforming file.
+ */
+export async function requestFile(path: string): Promise<RequestFile> {
+  if (path.trim().length === 0) throw new DiscoveryError('--file requires a non-empty file path.');
+  let isFile: boolean;
+  try {
+    isFile = (await lstat(path)).isFile();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ENAMETOOLONG') throw new DiscoveryError(`Request file not found: ${path}`);
+    throw error;
+  }
+  if (!isFile) throw new DiscoveryError(`Request file is not a regular file: ${path}`);
+  const bytes = await readFile(path);
+  const document = parseRequestDocument(bytes.toString('utf8'));
+  if (document?.priority === undefined) {
+    throw new DiscoveryError(
+      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold exactly a non-empty single-line title and a priority (one of ${REQUEST_PRIORITIES.join(', ')}), and close with a --- line.`,
+    );
+  }
+  return { title: document.title, bytes };
 }
 
 async function nextWorkItemId(repositoryRoot: string): Promise<string> {
@@ -188,7 +220,20 @@ export async function createWorkItemNew(
   const requestPriority = priorityValue(priority);
   const content = await requestContent(request);
   const markdown = formatRequestDocument(normalizedTitle, requestPriority, content);
+  return commitNewRequest(repositoryRoot, normalizedTitle, markdown);
+}
 
+/**
+ * Create a request from a `--file` document: the file is checked before anything is written, then committed
+ * unchanged as the next work item's request, with its front-matter title in the subject.
+ */
+export async function createWorkItemNewFromFile(repositoryRoot: string, path: string): Promise<WorkItemNewReport> {
+  const { title, bytes } = await requestFile(path);
+  return commitNewRequest(repositoryRoot, title, bytes);
+}
+
+/** Allocate the next identifier, write the request document, and commit only it to master. */
+async function commitNewRequest(repositoryRoot: string, normalizedTitle: string, markdown: string | Buffer): Promise<WorkItemNewReport> {
   const workItemId = await nextWorkItemId(repositoryRoot);
   await assertWorkItemDirectoryIsNew(repositoryRoot, workItemId);
 
