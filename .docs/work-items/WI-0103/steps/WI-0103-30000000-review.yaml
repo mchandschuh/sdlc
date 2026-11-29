@@ -4,7 +4,7 @@ taskUid: WI-0103-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0103-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item new rollback after a staging failure
 objective: Independently review the WI-0103 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,119 @@ task:
       ref: .docs/work-items/WI-0103/steps/WI-0103-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 06b4fcb (merge base 49a73fe, the start commit; master at 12d855e has not changed src/core/work-item-new.ts, tests/work-item-new.test.ts, or src/git/git.ts since). createWorkItemNew now routes CommittedButNotStagedError to rollBackRequest, which moves master back to the request commit's parent with the compare-and-swap `update-ref refs/heads/master <parent> <request commit>`, removes the generated request only when that applied, and otherwise keeps master and the request and names the commit and `git reset -- <request path>` in one line without `Unable to commit`. Every other error path, message, and the success report are unchanged. The reviewer's full suite run passed: 34 files, 593 tests, 592 passed, 1 skipped (environment-gated WI-0056 case), 0 failed; both marked WI-0103 tests passed. `work-item trace` reports 4 rows, 0 gaps, 0 unresolved references. Both tests fail on the pre-fix source of 49a73fe, and three mutations of the fix (no compare-and-swap old value, no removal after rollback, removal in the kept path) each fail one of them. Every acceptance criterion is met by the code. No high finding; three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "src/core/work-item-new.ts: the commitToBranch catch checks `error instanceof CommittedButNotStagedError` first and throws the result of rollBackRequest. rollBackRequest resolves `<commit>^` and runs `update-ref -m '<id>: roll back request' refs/heads/master <parent> <commit>`, so master moves only if it still points at the request commit. Only when that succeeds does it call removeGeneratedRequest (the same helper and createdDirectory flag as the other failures). The rolled-back line starts `Unable to commit the <id> request to master: staging the request in this checkout failed (<first cause line>)`, says `request commit <sha> was rolled back, and nothing was changed`, and has no newline, because stagingCause keeps only the first non-empty line. The checkout's index never received the request (the failing step is that `git add`), so after the rollback HEAD, index, and working tree match the state before the run. TC-INDEX-LOCK-ROLLBACK holds .git/index.lock, asserts exit 1, one line with the prefix, `rolled back`, and `nothing was changed`, master and `git status --porcelain` equal to before, no WI-0002 directory, and that the retry exits 0 with workItemId WI-0002 (AC_001, AC_002). It fails on the 49a73fe source, and the `remove` mutation makes it fail (EVID-003)."
+        evidenceRefs:
+          - WI-0103-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0103-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "When the compare-and-swap fails, rollBackRequest neither calls remove nor moves master; it reads master's tip and returns one line: `The <id> request is committed on master as <sha>, but staging ... failed (...), and master moved to <tip> after that commit, so it could not be rolled back; the request stays at <path>. Run \\`git reset -- <path>\\` in this checkout to fix its index entry, and do not run work-item new again for this request.` It contains no `Unable to commit`. `git reset -- <path>` is the right repair: HEAD follows master to a tree with the request, and the index lacks it, so the path shows as a staged deletion until the entry is reset to HEAD. TC-INDEX-LOCK-MASTER-MOVED advances master deterministically (a spy on Git.prototype.commitToBranch that, after the original throws CommittedButNotStagedError, creates `commit-tree <commit>^{tree} -p <commit>` and moves master with update-ref, per strategy review SR-1; vi.restoreAllMocks in afterEach restores it). It asserts master~1 is the request commit with subject `WI-0002: request: Master moved` and master is the later commit, one line with WI-0002, the commit, the `git reset` command, and `committed on master`, without `Unable to commit`, request bytes equal to `git show master:<path>`, and no porcelain entry for the path after the named reset (AC REQ_002_AC_001). It fails on the 49a73fe source; the `cas` and `keep` mutations make it fail (EVID-003)."
+        evidenceRefs:
+          - WI-0103-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0103-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists src/core/work-item-new.ts, tests/work-item-new.test.ts, and the two WI-0103 step records. src/git/git.ts, src/core/work-item-start.ts, src/core/work-item-new-edit.ts, and schemas/sdlc-cli-work-item-new/ are untouched, so no forbiddenFileWrites path is written. The source and test paths are in the implementation task's ownedPaths. The test-strategy record change is only `status: defined` to `awaiting-review`, the lifecycle step the implementer definition prescribes, inside .docs/work-items/WI-0103/ as WI-0103_REQ_003_AC_001 allows (the same practice WI-0061's FIND-010 accepted). The test-file diff removes no line: one import and two tests are added, so no existing test is removed or has an assertion changed, and all 21 tests of the file pass. Each of the two executable cases has exactly one testImplementations entry and one marker directly above a test whose title contains the id at the recorded path and selector; `git grep` at HEAD finds no other WI-0103 marker. TC-SCOPE-AND-GATES (operational) has verification entry EXEC-002, reproduced: yarn typecheck 0, yarn build 0, yarn test 0, work-item validate valid. The new tests use only temporary repositories through createWorkItemFixture and the file's helpers, and pass under tests/git-config-isolation.test.ts in the same suite run."
+        evidenceRefs:
+          - WI-0103-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0103-30000000_FIND-001"
+    findings:
+      - id: WI-0103-30000000_FIND-001
+        severity: informational
+        status: open
+        message: "Lesser. src/core/work-item-new.ts adds gitOptional and stagingCause, which are byte-for-byte copies of the private helpers in src/core/work-item-new-edit.ts (WI-0051), and gitOptional also exists in src/core/work-item-start.ts. The copies could drift. Sharing them would change work-item-new-edit.ts, which is outside this task's ownedPaths and is the WI-0125 area."
+        requestedChange: "Not pursued as a work item: three small private helpers with identical behavior; the risk of drift is low and the change is a refactor beyond the request. WI-0125, which revisits the request edit's staging failure, is the natural place to share them if it wants to."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-new.ts
+          - src/core/work-item-new-edit.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0103-30000000_FIND-002
+        severity: informational
+        status: open
+        message: "Lesser, disclosed in the implementation limitations. If another process moves master to a commit that does not contain the request commit, the compare-and-swap fails and the kept-request line says the request is committed on master although master no longer holds it; the line does name the tip master moved to. The requirement covers only master moving past the request commit."
+        requestedChange: "Not pursued: needs a concurrent rewrite of master in the instants between the ref update and the rollback, outside the requirements; the message still names both commits."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/work-item-new.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0103-30000000_FIND-003
+        severity: informational
+        status: open
+        message: "Lesser, disclosed in the implementation limitations. Two defensive branches of rollBackRequest have no test: the removal failure after a successful rollback, and the `moving master back from it failed` wording when update-ref fails while master still points at the request commit (or the parent cannot be resolved). Both keep the one-line rule and, in the second, keep the request with master, which preserves the invariant that the request is never removed while master holds the commit."
+        requestedChange: "Not pursued: low risk, straightforward check-and-report code with no practical trigger in a test repository."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-new.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0103-20000000#result/implementation
+        claim: "Reviewer read `git diff master...06b4fcb` in full: src/core/work-item-new.ts (+58: imports, execFileAsync, gitOptional, stagingCause, rollBackRequest, and the CommittedButNotStagedError branch in the catch), tests/work-item-new.test.ts (+81, 0 removed lines: one import and the two marked tests), and the two WI-0103 step records. `git log 49a73fe..master` touches none of the WI-0103 source or test paths, nor src/git/git.ts."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: WI-0103-20000000#result/implementation
+        claim: "Reviewer run at 06b4fcb: yarn typecheck 0 (.claude/.scratch/WI-0103/reviewer-typecheck.txt), yarn build 0 (reviewer-build.txt), `npx vitest run --reporter=json` (yarn test is `vitest run`) exit 0 with 34 files and 593 tests: 592 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, environment-gated), 0 failed (reviewer-suite.json). Both WI-0103-10000000_TC-INDEX-LOCK-* tests and tests/git-config-isolation.test.ts passed."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0103-20000000#result/implementation
+        claim: "In a git archive of 06b4fcb outside the worktree, initialized as a Git repository and removed afterwards (.claude/.scratch/WI-0103/reviewer-mutations.txt): the unmodified copy passes all 21 tests of tests/work-item-new.test.ts. With src/core/work-item-new.ts from 49a73fe, exactly the two WI-0103 tests fail (19 pass). Mutation `cas` (update-ref without the expected old value) fails TC-INDEX-LOCK-MASTER-MOVED; `remove` (no removal after a successful rollback) fails TC-INDEX-LOCK-ROLLBACK; `keep` (removal in the kept path) fails TC-INDEX-LOCK-MASTER-MOVED. A first control run of the copy outside any Git repository failed two existing tests that call main() without --repository-root (`No Git repository found`); with `git init` in the copy they pass, so that was an artifact of the copy, not of WI-0103."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: validation
+        ref: WI-0103-20000000#result/implementation
+        claim: "Before the review edit: node ./bin/cli.js work-item trace --work-item WI-0103 --json exit 0, valid, 4 rows, 0 gaps, 0 unresolved references; each acceptance criterion maps to a defined case with one testImplementations entry, one marker (tests/work-item-new.test.ts lines 270 and 302) and a passed execution, and WI-0103_REQ_003_AC_001 to the operational case with EXEC-002 (reviewer-trace.json). node ./bin/cli.js work-item validate --work-item WI-0103 --json exit 0, valid, 0 findings, 0 pending (reviewer-validate.json). `STATE gates` prints yarn typecheck, yarn build, and yarn test, all passing (EVID-002). This build does not register `work-item merge-check`."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "Evidence is integration tier in temporary repositories with master checked out; no shared checkout with several concurrent Git processes was exercised."
+      - "The moved-master window is arranged by a spy, not by a concurrent process (strategy limitation)."
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - Acceptance does not prove behavior under real concurrent Git processes.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0103-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T16:30:00Z
+      finishedAt: 2026-11-29T16:55:00Z
