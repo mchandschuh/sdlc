@@ -4,7 +4,7 @@ taskUid: WI-0115-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Name the failing child tests in the hostile Git configuration guard's failure message
 objective: Make WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts read the child's JSON report before its exit-code assertion and give that assertion a message naming every failed child file and test with the first line of its failure message, and add the two marked tests of the message; change nothing else.
 references:
@@ -62,7 +62,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -131,4 +131,83 @@ task:
     - 'Add the two tests of TC-FAILURE-SUMMARY and TC-REPORT-UNREADABLE to the file, outside the WI-0068 tests, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0115-10000000_TC-* id, with that id in the test title. They call the function directly with in-memory reports or temporary files and start no child vitest run.'
     - Run TC-INDUCED-CHILD-FAILURE with a temporary, uncommitted change to one guarded test file, record the guard's failure output, and restore the file before committing; record the output and the restoring `git status --porcelain` in the result.
     - Run the gates after the final edit and record verification.tests entries for TC-GUARD-UNCHANGED (the diff of the test file) and TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0115).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "tests/git-config-isolation.test.ts now builds the message of the exit-code assertion of WI-0068-10000000_TC-HOSTILE-GUARD with guardFailureMessage(run, guardReport), which reads the child's JSON report before the assertion (and therefore before afterAll removes the scratch directory). The message is the child output, then a 'Failed child files and tests from the child JSON report:' heading and one line per failed file ('failed file <name>[: <first line of message>]') and per failed test ('failed test <file> > <title>: <first line of its first failureMessages entry>'). A missing or non-JSON report gives the child output and one line naming the report path and the read error; a report of another shape adds what it can read and never throws. Two marked tests, TC-FAILURE-SUMMARY and TC-REPORT-UNREADABLE, call the builders directly in a new describe block. No other file changed."
+      changes:
+        - id: WI-0115-20000000_CHANGE-001
+          type: test-code
+          summary: "Extended the JsonReport interface with the optional fields the message reads (testResults[].message and assertionResults[].failureMessages, as the vitest 2.1.9 JSON reporter writes them). Added firstLine (first line of a string, trimmed; empty for a non-string), guardFailureSummary(run, report) (pure: child output plus every failed file and test; a report of another shape is caught and noted, and an empty failure list says the report names no failed file or test), and guardFailureMessage(run, reportPath) (reads and parses the report; on a read or parse error returns the child output and the error's first line)."
+          objectiveRefs:
+            - WI-0115-20000000_OBJ-001
+            - WI-0115-20000000_OBJ-003
+          paths:
+            - tests/git-config-isolation.test.ts
+        - id: WI-0115-20000000_CHANGE-002
+          type: test-code
+          summary: "In TC-HOSTILE-GUARD only the message argument of the exit-code assertion changed: expect(run.code, run.output).toBe(0) became expect(run.code, await guardFailureMessage(run, guardReport)).toBe(0). Every other assertion, its expected value and its order, GUARDED_FILES, runVitest, hostileChildEnvironment, createHostileHome, startChildRuns, TC-HOSTILE-CONTROL, and TC-SYSTEM-CONFIG-SKIPPED are unchanged. Nothing is printed: the message is only shown when the assertion fails."
+          objectiveRefs:
+            - WI-0115-20000000_OBJ-002
+            - WI-0115-20000000_OBJ-004
+          paths:
+            - tests/git-config-isolation.test.ts
+        - id: WI-0115-20000000_CHANGE-003
+          type: test-code
+          summary: "Added the describe block 'WI-0115 hostile guard failure message' with TC-FAILURE-SUMMARY (an in-memory report with a passed file, a failed file with a passed test and a failed test whose first failure message has two lines plus a second failure message, and a failed file with no tests and a two-line message) and TC-REPORT-UNREADABLE (a missing report path and a non-JSON report file under the suite's mkdtemp scratch directory, removed by afterAll). Neither starts a child vitest run."
+          objectiveRefs:
+            - WI-0115-20000000_OBJ-001
+            - WI-0115-20000000_OBJ-003
+          paths:
+            - tests/git-config-isolation.test.ts
+      testImplementations:
+        - testCaseRef: WI-0115-10000000#test-case/WI-0115-10000000_TC-FAILURE-SUMMARY
+          path: tests/git-config-isolation.test.ts
+          selector: WI-0115-10000000_TC-FAILURE-SUMMARY names every failed child file and test with the first line of its failure message
+          traceMarker: "SDLC-TEST-CASE: WI-0115-10000000_TC-FAILURE-SUMMARY"
+        - testCaseRef: WI-0115-10000000#test-case/WI-0115-10000000_TC-REPORT-UNREADABLE
+          path: tests/git-config-isolation.test.ts
+          selector: WI-0115-10000000_TC-REPORT-UNREADABLE keeps the child output when the child report cannot be read
+          traceMarker: "SDLC-TEST-CASE: WI-0115-10000000_TC-REPORT-UNREADABLE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0115-20000000_OBJ-001
+        - WI-0115-20000000_OBJ-002
+        - WI-0115-20000000_OBJ-003
+        - WI-0115-20000000_OBJ-004
+        - WI-0115-20000000_OBJ-005
+      tests:
+        - id: WI-0115-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0115-10000000#test-case/WI-0115-10000000_TC-FAILURE-SUMMARY
+            - WI-0115-10000000#test-case/WI-0115-10000000_TC-REPORT-UNREADABLE
+          command: node node_modules/vitest/vitest.mjs run tests/git-config-isolation.test.ts -t WI-0115 (also run inside the full yarn test of EXEC-004)
+          status: passed
+          result: "2 passed, 3 skipped (the WI-0068 tests, filtered out). Fail-without-change: with both builders temporarily returning run.output (the message before this change), TC-FAILURE-SUMMARY failed (expected 'JSON report written to /fake-scratch/...' to contain 'failed file /repo/tests/mixed-file.test.ts') and TC-REPORT-UNREADABLE failed only on its assertion that the message names the report path; its child-output assertion passes either way, because the old message was the child output and never read the report. Its purpose is the regression the new reading could cause: with the try/catch of guardFailureMessage temporarily removed, TC-REPORT-UNREADABLE failed with 'ENOENT: no such file or directory' instead of a message, while TC-FAILURE-SUMMARY passed. The temporary edits were restored from a byte copy (cmp equal). Output: .claude/.scratch/WI-0115/implementer-fail-without-change.txt and implementer-fail-without-catch.txt in the context-branch worktree (not committed)."
+        - id: WI-0115-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0115-10000000#test-case/WI-0115-10000000_TC-INDUCED-CHILD-FAILURE
+          command: "Temporarily inserted throw new Error('WI-0115 induced child failure first line\\nWI-0115 induced child failure second line') as the first statement of WI-0057-10000000_TC-HEADING-REQUEST-TEXT in tests/work-item-request-text.test.ts (a GUARDED_FILES entry), ran node node_modules/vitest/vitest.mjs run tests/git-config-isolation.test.ts -t TC-HOSTILE-GUARD, ran it again with master's version of tests/git-config-isolation.test.ts, then git checkout -- tests/work-item-request-text.test.ts and restored the guard file; git status --porcelain"
+          status: passed
+          result: "With the change the run exited 1 and the TC-HOSTILE-GUARD failure read: 'AssertionError: JSON report written to /tmp/sdlc-git-config-isolation-9U1WJq/guard-report.json' (the child output), then 'Failed child files and tests from the child JSON report:', '  failed file <worktree>/tests/work-item-request-text.test.ts', '  failed test <worktree>/tests/work-item-request-text.test.ts > WI-0057-10000000_TC-HEADING-REQUEST-TEXT validates request text that begins with Markdown headings: Error: WI-0115 induced child failure first line', followed by vitest's ': expected 1 to be +0'. The second line of the induced message appears nowhere in the output (grep count 0). The report had already been read when afterAll removed it. With master's guard file the same induced failure produced only 'AssertionError: JSON report written to /tmp/sdlc-git-config-isolation-JgPQP3/guard-report.json : expected 1 to be +0', naming no file, test, or cause. After the restore git status --porcelain listed only ' M tests/git-config-isolation.test.ts' (this work item's change); tests/work-item-request-text.test.ts had no change. The runs used the -t TC-HOSTILE-GUARD filter, which the strategy's target command does not have, to run only the guard (the unfiltered file would also run the other four tests, which do not read the guard report). Output: .claude/.scratch/WI-0115/implementer-induced-child-failure-new.txt and implementer-induced-child-failure-old.txt in the context-branch worktree (not committed)."
+        - id: WI-0115-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0115-10000000#test-case/WI-0115-10000000_TC-GUARD-UNCHANGED
+          target: git diff master...HEAD -- tests/git-config-isolation.test.ts
+          status: passed
+          result: "The diff removes exactly two lines: the one-line assertionResults type of JsonReport (replaced by a multi-line type adding the optional failureMessages, next to the added optional message of testResults) and expect(run.code, run.output).toBe(0) (replaced by the same assertion with the guardFailureMessage message). Every other line of TC-HOSTILE-GUARD is unchanged and in the same order: the four hostile-environment checks, exit code 0, the report's file names equal GUARDED_FILES, numFailedTests 0, each file and test status 'passed', non-empty assertionResults, and the WI-0054 identity tests. GUARDED_FILES, HOSTILE_GIT_FAILURE, runVitest, hostileChildEnvironment, createHostileHome, startChildRuns (both child runs' arguments), git, beforeAll, afterAll, TC-HOSTILE-CONTROL, and TC-SYSTEM-CONFIG-SKIPPED are unchanged, with their titles and markers. The added code writes to no console or stream. Rechecked on the committed HEAD with the three-dot diff: the same two removed lines."
+        - id: WI-0115-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0115-10000000#test-case/WI-0115-10000000_TC-SCOPE-AND-GATES
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0115 --json; sdlc hook precommit testCase
+          status: passed
+          result: "After the final edit of tests/git-config-isolation.test.ts: git diff --name-only master...HEAD lists only .docs/work-items/WI-0115/steps/WI-0115-10000000-test-strategy.yaml (status awaiting-review), .docs/work-items/WI-0115/steps/WI-0115-20000000-implementation.yaml, and tests/git-config-isolation.test.ts. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 37 files passed, 676 tests passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in), in 40.3 s; tests/git-config-isolation.test.ts passed 5 of 5, WI-0068-10000000_TC-HOSTILE-GUARD among them (25.8 s). node ./bin/cli.js work-item validate --work-item WI-0115 --json exit 0 (valid); sdlc hook precommit testCase on the staged commit exit 0 with no findings; sdlc work-item trace --work-item WI-0115 exit 0 with 8 rows, 0 gaps. The suite ran on the committed bytes of tests/git-config-isolation.test.ts; later edits touched only this record. Output: .claude/.scratch/WI-0115/implementer-gate-*.txt in the context-branch worktree (not committed)."
+    limitations:
+      - "The induced child failure was a local, uncommitted edit; neither host load nor a full temporary file system (the causes observed in the request) was reproduced."
+      - "A child run that exits non-zero without a failed file or test in its report (for example a crash after the report was written) gets the line '(the child report names no failed file or test)'; the cause is then only in the child output."
+      - Local tests do not establish remote publication or production readiness.
