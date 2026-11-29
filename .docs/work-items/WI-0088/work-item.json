@@ -1,0 +1,205 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0088",
+  "status": "planned",
+  "title": "Stop starting Node for Git hook events that have no handler",
+  "type": "performance",
+  "objective": "Make `scripts/install.mjs --hooks` write, for the 25 Git hooks whose handler in scripts/git_hooks.mjs does nothing, a managed block that starts no Node process, while the wrappers of pre-commit, pre-push, and post-merge keep calling the dispatcher beside the installer exactly as today. This removes the WI-0062 root cause G-02 (1251 no-op dispatcher processes in the measured suite). Installation stays idempotent, keeps unmanaged hook content, and writes identical wrappers across invocation forms. The three tests that assert one uniform dispatching wrapper change only as far as the new two-form wrapper contract requires; no member test is deleted, skipped, renamed, or weakened. The fix is verified against the request's baseline medians and process count.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0088-noop-hook-wrappers",
+      "created": false,
+      "rationale": "Isolates the installer and wrapper-contract change, its hook tests, and the measurement report from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by WI-0062 (review of `npm run test` performance), root-cause grouping G-02. The grouping is documented in section \"G-02\" under \"Root-cause groupings\" of .docs/work-items/WI-0062/test-performance-report.md, with its evidence, member list, and estimates; the per-run timings are in .docs/work-items/WI-0062/test-timings.json (both on branch WI-0062-test-suite-performance-review until it is merged into master). The labels X-TRACE, X-UNIT, X-FIXTURE, X-CLI-STARTUP, and E1 to E3 below name the diagnostic experiments described in the report's \"Diagnostic experiments\" section. The suite was measured at master commit b59eac93104cd4e800e94a04074a919aabd0c4d6 with Node.js 24.21.0 and vitest 2.1.9 on 18 logical CPUs; the medians below are over three runs with no other vitest process running.\n\nRoot cause: Every Git hook event in a repository with the sdlc hooks installed starts a Node process, including the 25 hooks whose handler does nothing.\n\nResponsible code: scripts/install.mjs: `installHooks` writes, through `managedBlock`, a wrapper for every name in `ALL_GIT_HOOKS` (scripts/git_hooks.mjs, 28 names) that always runs `node scripts/git_hooks.mjs dispatch <hook>`. In scripts/git_hooks.mjs, 25 handlers return 0 without doing anything (for example `referenceTransaction`, `postIndexChange`, `prepareCommitMsg`, `commitMsg`, `postCommit`, `postCheckout`); only `preCommit`, `prePush`, and `postMerge` do work. Besides pre-commit, a `git commit` in a hooked repository fires reference-transaction, post-index-change, prepare-commit-msg, commit-msg, and post-commit.\n\nHow the members reach it: Members install the hooks with `scripts/install.mjs --hooks` into temporary repositories and then commit, switch, or update refs there (tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts, tests/foreign-repository-hooks.test.ts).\n\nEvidence:\n\n- Process trace (X-TRACE): 1378 dispatcher processes in the suite, 1251 of them for hooks with an empty handler (reference-transaction 626, post-index-change 309, prepare-commit-msg 92, post-commit 92, commit-msg 73, post-checkout 21, 19 other hooks 2 each); median wall time 13 ms each; none of them started a child process.\n- Unit cost (X-UNIT, inside a vitest worker, median of 30): one no-op dispatch (`node scripts/git_hooks.mjs dispatch reference-transaction prepared`) 15.3 ms.\n- Timed experiment E3 (temporary clone, scripts/install.mjs changed so that the managed block of the 25 no-op hooks is `:` instead of the node call; each file run 3 times in both clones; sums of per-test medians over the tests that passed in both): tests/planning-branch-commits.test.ts 4486 -> 901 ms (6 tests), tests/git-hooks.test.ts 18194 -> 9156 ms (21 tests), tests/precommit-trace-enforcement.test.ts 15393 -> 10016 ms (20 tests), tests/foreign-repository-hooks.test.ts 2110 -> 1062 ms (6 tests). Three wrapper-content tests failed in the experiment clone because they assert the uniform wrapper (see the filed request).\n\nEstimated attributable time: 17380.8 ms over the 37 member tests and 19140.3 ms over the 4 member files (no-op dispatcher processes in the window x 15.3 ms; estimates from isolated runs, the suite medians also include parallel load).\n\nMembers (kind, baseline median ms, estimate for G-02 in ms, file, full test name). A test or file is a member when this cause accounts for at least 100 ms of it, or is its largest identified cause:\n\n```text\ntest\t6944.4\t994.5\ttests/git-hooks.test.ts\tunified Git hook dispatcher exercises work-item start and task-processing branch enforcement through installed hooks\ntest\t2351.9\t1346.4\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches blocks any staged path outside the work item's own directory, and names it\ntest\t2221.8\t765.0\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-TRANSITION-COMPLETE allows complete transitions and leaves non-enforcing changes unchecked\ntest\t2185.6\t612.0\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-TRIGGER-SCOPE runs the check only when a task record or marker line is staged\ntest\t1946.5\t1040.4\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT keeps directories with files other than the request and no work-item.json guarded\ntest\t1804.3\t198.9\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-TRANSITION-MISSING-MARKER blocks every enforcing transition with a missing required marker\ntest\t1717.7\t765.0\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-NON-SDLC-CONSUMER never blocks repositories without test-strategy tasks\ntest\t1705.4\t856.8\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-HISTORICAL-GAPS allows unrelated commits in a repository with historical gaps\ntest\t1353.2\t535.5\ttests/git-hooks.test.ts\tunified Git hook dispatcher executes every actual installed hook wrapper and forwards the wrapper boundary\ntest\t1338.0\t382.5\ttests/git-hooks.test.ts\tunified Git hook dispatcher routes supported hooks and rejects unknown hook names\ntest\t1327.3\t321.3\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-MARKDOWN-FENCE-BOUNDARY reports the same line outside a fence and in source files\ntest\t1246.2\t734.4\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY commits a brand-new request-only work-item directory\ntest\t1217.8\t856.8\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches still keeps task-record revisions off other branches\ntest\t1135.0\t153.0\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-VALID-MARKER-COMMIT commits a marker for a defined test case\ntest\t1099.6\t459.0\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-MARKDOWN-FENCE-EXEMPT ignores marker-shaped lines inside Markdown fences\ntest\t1069.4\t336.6\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA checks consumer package, work-item, and tag data in pre-push\ntest\t1049.2\t459.0\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches allows new and revised records inside the work item's own directory\ntest\t1008.8\t474.3\ttests/git-hooks.test.ts\tunified Git hook dispatcher skips unrelated commits and validates each staged work item once\ntest\t970.5\t321.3\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI validates staged consumer work items with the CLI beside the dispatcher\ntest\t970.1\t428.4\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-LINKED-WORKTREE checks commits made in a linked worktree\ntest\t936.8\t168.3\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC runs pass-through hooks and a normal commit in the consumer repository\ntest\t814.8\t183.6\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-DUPLICATE-MARKER-BLOCKED blocks a second marker for one test case\ntest\t798.6\t443.7\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT commits an edit to a request-only work item through the installed hooks and the real CLI\ntest\t790.3\t198.9\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-REQUIRED-MARKER-DELETED blocks deleting a required marker unless its definition goes too\ntest\t739.2\t474.3\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED keeps validating a work item that has work-item.json\ntest\t714.5\t397.8\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-HEADING-REJECTIONS blocks request-only commits whose request lacks a level-one heading\ntest\t701.0\t183.6\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-INDEX-NOT-WORKTREE evaluates completeness on the index, not the working tree\ntest\t675.6\t153.0\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE writes identical wrappers across invocation forms and configuration\ntest\t673.5\t474.3\ttests/planning-branch-commits.test.ts\tbranch policy for <ID>-planning accepts the work item's planning branch as a planning context and no other work item's\ntest\t659.3\t459.0\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-INDEX-CLASSIFICATION classifies from the index and ignores an uncommitted work-item.json draft\ntest\t649.5\t474.3\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED blocks a staged deletion of work-item.json while the request remains\ntest\t645.3\t443.7\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-VALIDATION-SKIPPED skips validation for a request-only work item even when validation would fail\ntest\t566.5\t153.0\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-REINSTALL-STALE-BLOCK replaces a stale cwd-derived block idempotently and keeps unmanaged content\ntest\t559.5\t306.0\ttests/git-hooks.test.ts\tunified Git hook dispatcher runs preserved unmanaged hook content before a valid work-item commit\ntest\t530.5\t153.0\ttests/git-hooks.test.ts\tunified Git hook dispatcher installs executable uniform wrappers idempotently and preserves existing content\ntest\t526.7\t336.6\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-MIXED-COMMIT validates only the qualified work item in a mixed commit\ntest\t521.1\t336.6\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches checks both sides of a rename\nfile\t21878.3\t8307.9\ttests/git-hooks.test.ts\t-\nfile\t20595.8\t5722.2\ttests/precommit-trace-enforcement.test.ts\t-\nfile\t6263.9\t3779.1\ttests/planning-branch-commits.test.ts\t-\nfile\t5392.5\t1331.1\ttests/foreign-repository-hooks.test.ts\t-\n```\n\n## Required behavior\n\nRemove or reduce this root cause: every Git hook event in a repository with the sdlc hooks installed starts a Node process, including the 25 hooks whose handler does nothing. Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. Three existing tests assert that every hook gets the same wrapper that calls the dispatcher: tests/git-hooks.test.ts \"unified Git hook dispatcher installs executable uniform wrappers idempotently and preserves existing content\", and tests/foreign-repository-hooks.test.ts \"WI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH references the dispatcher beside the running installer in every hook\" and \"WI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE writes identical wrappers across invocation forms and configuration\". They failed in the WI-0062 experiment that replaced the no-op wrappers by `:`. A fix must keep what they protect (idempotent installation, preserved unmanaged hook content, the dispatcher path beside the installer, identical wrappers across invocation forms); if the wrapper contract itself changes, change these tests only as far as the new contract requires and record that as a decision of the work item. Hooks that do work today (pre-commit, pre-push, post-merge) must keep running their handlers.\n\nBaseline medians in ms at b59eac93104cd4e800e94a04074a919aabd0c4d6 (kind, median, file, full test name):\n\n```text\ntest\t6944.4\ttests/git-hooks.test.ts\tunified Git hook dispatcher exercises work-item start and task-processing branch enforcement through installed hooks\ntest\t2351.9\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches blocks any staged path outside the work item's own directory, and names it\ntest\t2221.8\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-TRANSITION-COMPLETE allows complete transitions and leaves non-enforcing changes unchecked\ntest\t2185.6\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-TRIGGER-SCOPE runs the check only when a task record or marker line is staged\ntest\t1946.5\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT keeps directories with files other than the request and no work-item.json guarded\ntest\t1804.3\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-TRANSITION-MISSING-MARKER blocks every enforcing transition with a missing required marker\ntest\t1717.7\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-NON-SDLC-CONSUMER never blocks repositories without test-strategy tasks\ntest\t1705.4\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-HISTORICAL-GAPS allows unrelated commits in a repository with historical gaps\ntest\t1353.2\ttests/git-hooks.test.ts\tunified Git hook dispatcher executes every actual installed hook wrapper and forwards the wrapper boundary\ntest\t1338.0\ttests/git-hooks.test.ts\tunified Git hook dispatcher routes supported hooks and rejects unknown hook names\ntest\t1327.3\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-MARKDOWN-FENCE-BOUNDARY reports the same line outside a fence and in source files\ntest\t1246.2\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-NEW-REQUEST-ONLY-DIRECTORY commits a brand-new request-only work-item directory\ntest\t1217.8\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches still keeps task-record revisions off other branches\ntest\t1135.0\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-VALID-MARKER-COMMIT commits a marker for a defined test case\ntest\t1099.6\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-MARKDOWN-FENCE-EXEMPT ignores marker-shaped lines inside Markdown fences\ntest\t1069.4\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-FOREIGN-PREPUSH-DATA checks consumer package, work-item, and tag data in pre-push\ntest\t1049.2\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches allows new and revised records inside the work item's own directory\ntest\t1008.8\ttests/git-hooks.test.ts\tunified Git hook dispatcher skips unrelated commits and validates each staged work item once\ntest\t970.5\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-FOREIGN-PRECOMMIT-CLI validates staged consumer work items with the CLI beside the dispatcher\ntest\t970.1\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-LINKED-WORKTREE checks commits made in a linked worktree\ntest\t936.8\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-FOREIGN-WRAPPER-EXEC runs pass-through hooks and a normal commit in the consumer repository\ntest\t814.8\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-DUPLICATE-MARKER-BLOCKED blocks a second marker for one test case\ntest\t798.6\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-REAL-CLI-REQUEST-EDIT commits an edit to a request-only work item through the installed hooks and the real CLI\ntest\t790.3\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-REQUIRED-MARKER-DELETED blocks deleting a required marker unless its definition goes too\ntest\t739.2\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-QUALIFIED-STILL-VALIDATED keeps validating a work item that has work-item.json\ntest\t714.5\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-HEADING-REJECTIONS blocks request-only commits whose request lacks a level-one heading\ntest\t701.0\ttests/precommit-trace-enforcement.test.ts\tWI-0059 pre-commit test-case trace enforcement WI-0059-10000000_TC-INDEX-NOT-WORKTREE evaluates completeness on the index, not the working tree\ntest\t675.6\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE writes identical wrappers across invocation forms and configuration\ntest\t673.5\ttests/planning-branch-commits.test.ts\tbranch policy for <ID>-planning accepts the work item's planning branch as a planning context and no other work item's\ntest\t659.3\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-INDEX-CLASSIFICATION classifies from the index and ignores an uncommitted work-item.json draft\ntest\t649.5\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED blocks a staged deletion of work-item.json while the request remains\ntest\t645.3\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-VALIDATION-SKIPPED skips validation for a request-only work item even when validation would fail\ntest\t566.5\ttests/foreign-repository-hooks.test.ts\tWI-0053 hooks installed into a foreign repository WI-0053-10000000_TC-REINSTALL-STALE-BLOCK replaces a stale cwd-derived block idempotently and keeps unmanaged content\ntest\t559.5\ttests/git-hooks.test.ts\tunified Git hook dispatcher runs preserved unmanaged hook content before a valid work-item commit\ntest\t530.5\ttests/git-hooks.test.ts\tunified Git hook dispatcher installs executable uniform wrappers idempotently and preserves existing content\ntest\t526.7\ttests/git-hooks.test.ts\tpre-commit request-only work items WI-0049-10000000_TC-MIXED-COMMIT validates only the qualified work item in a mixed commit\ntest\t521.1\ttests/planning-branch-commits.test.ts\tcommits on <ID>-planning branches checks both sides of a rename\nfile\t21878.3\ttests/git-hooks.test.ts\t-\nfile\t20595.8\ttests/precommit-trace-enforcement.test.ts\t-\nfile\t6263.9\ttests/planning-branch-commits.test.ts\t-\nfile\t5392.5\ttests/foreign-repository-hooks.test.ts\t-\n```\n\nVerify the fix against these baseline medians. Measurement procedure, as in WI-0062: run the complete `npm run test` at least three times, one at a time, with no other vitest process running on the machine (check `ps -eo args=` for `node (vitest)` processes before, during, and after each run, and discard overlapped runs), with the vitest JSON reporter for per-test durations and a reporter that records each file's `setupDuration + collectDuration + result.duration` for per-file durations. Take the median per test and per file over the used runs and report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix. Timings from another machine are compared by their ratio to an unchanged file such as tests/data-path.test.ts, not by absolute value.\n\n## Scope limits\n\nFiles in scope (every member test file, the responsible file, and the helper files named above): scripts/git_hooks.mjs, scripts/install.mjs, tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts.\n\nOther work items that were non-complete on master when this request was filed and whose task ownedPaths include one of these files (a directory ownedPath includes every file below it; coordinate with them and do not edit their records):\n\n- WI-0001 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0002 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0003 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0004 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0005 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0006 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0007 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0008 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0009 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0010 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0011 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0012 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0014 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0015 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0016 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0017 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0018 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0019 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0020 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0021 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0022 (implemented), ownedPaths `scripts/`, `tests/`: scripts/git_hooks.mjs, scripts/install.mjs, tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0023 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0025 (implemented), ownedPaths `tests/`: tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts\n- WI-0061 (planned), ownedPaths `tests/git-hooks.test.ts`: tests/git-hooks.test.ts\n\nFix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules, and do not address the other WI-0062 groupings here; each has its own work item.",
+    "sha256": "bfda205f233fbd99268a98d10c89ae0d3f979bb6dd44762b5a8b883275a8c262"
+  },
+  "scope": [
+    {
+      "name": "no-op-hook-wrappers",
+      "description": "In scripts/install.mjs, write for each of the 25 hooks other than pre-commit, pre-push, and post-merge a managed block, between the existing `# >>> sdlc managed hook >>>` and `# <<< sdlc managed hook <<<` markers, that starts no Node process and still reads its stdin to the end; keep the current dispatching block for pre-commit, pre-push, and post-merge. The set of dispatching hooks is exported from scripts/git_hooks.mjs, because test fixtures copy only install.mjs and git_hooks.mjs.",
+      "reason": "The request: remove or reduce the root cause that every Git hook event starts a Node process, including the 25 hooks whose handler does nothing, while hooks that do work keep running their handlers."
+    },
+    {
+      "name": "wrapper-contract-tests",
+      "description": "Change the three tests named in the request (tests/git-hooks.test.ts \"installs executable uniform wrappers idempotently and preserves existing content\"; tests/foreign-repository-hooks.test.ts TC-FOREIGN-WRAPPER-PATH and TC-CWD-CONFIG-INDEPENDENCE) only as far as the two-form contract requires, and add marked tests to tests/git-hooks.test.ts for the no-op wrappers, their stdin, and re-installation over the previous wrappers.",
+      "reason": "The request: if the wrapper contract changes, change these tests only as far as the new contract requires, and keep what they protect."
+    },
+    {
+      "name": "measurement",
+      "description": "Measure the complete suite as WI-0062 did and commit a report at .docs/work-items/WI-0088/measurement-report.md with every member's median beside its baseline and the no-op dispatcher process count before and after.",
+      "reason": "The request: verify the fix against the baseline medians and report the count before and after."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-wi-0062-groupings",
+      "description": "Do not address the other WI-0062 root causes (schema-validate processes, CLI module loading, repository identity lookups, dispatch classification, guard processes, simple-git delay, nested vitest runs), and do not change what the pre-commit, pre-push, and post-merge handlers do, including the CLI processes pre-commit starts.",
+      "reason": "The request: fix only this root cause and do not address the other WI-0062 groupings; each has its own work item.",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies",
+      "description": "Do not edit dependencies under node_modules or the dependency manifests.",
+      "reason": "The request: do not edit dependencies under node_modules.",
+      "forbiddenFileWrites": [
+        "node_modules/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dispatcher-routing",
+      "description": "Keep `ALL_GIT_HOOKS` at its 28 names and keep `dispatch` routing every one of them to its handler with the current results; do not remove the no-op handlers.",
+      "reason": "The request: do not change unrelated behavior; the member test \"routes supported hooks and rejects unknown hook names\" calls the dispatcher directly for every hook.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guidance-documents",
+      "description": "Do not edit .cline/README.md or SKILL.md. The .cline/README.md sentence that installed hooks are uniform thin wrappers passing every hook to the dispatcher becomes inaccurate; it is reported as a follow-up, not changed here.",
+      "reason": "The request's scope limits list only scripts/git_hooks.mjs, scripts/install.mjs, and the four member test files.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests use temporary repositories only; they never read or copy the repository's own .docs/work-items data, the user's HOME, or the repository's own Git hooks.",
+      "reason": "Repository test policy; the hook tests already build temporary repositories.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0088_REQ_001",
+        "name": "no-node-for-no-op-hooks",
+        "description": "A Git hook event for one of the 25 hooks whose handler does nothing must not start a Node process in a repository whose hooks were installed by `scripts/install.mjs --hooks`.",
+        "reason": "The request: remove or reduce this root cause: every Git hook event in a repository with the sdlc hooks installed starts a Node process, including the 25 hooks whose handler does nothing.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0088_REQ_001_AC_001",
+            "description": "In a temporary repository with the hooks installed, running the installed wrapper of each hook in `ALL_GIT_HOOKS` other than pre-commit, pre-push, and post-merge exits 0 without starting the dispatcher, and its managed block contains no `node` command; a `git commit` and a `git switch -c` there start the dispatcher only for pre-commit."
+          },
+          {
+            "id": "WI-0088_REQ_001_AC_002",
+            "description": "A no-op wrapper still reads its stdin to the end, as the dispatcher does today: a caller that writes 1 MiB to the stdin of the installed reference-transaction wrapper sees no write error, and the wrapper exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0088_REQ_002",
+        "name": "handled-hooks-keep-running",
+        "description": "The pre-commit, pre-push, and post-merge wrappers must keep running their handlers through the dispatcher.",
+        "reason": "The request: hooks that do work today (pre-commit, pre-push, post-merge) must keep running their handlers.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0088_REQ_002_AC_001",
+            "description": "Running the installed pre-commit, pre-push, and post-merge wrappers starts the dispatcher once each, with that hook's name; and the existing tests of pre-commit validation and blocking, argument and stdin forwarding, the post-merge reminder, and the pre-push release checks pass without changes to their assertions."
+          }
+        ]
+      },
+      {
+        "id": "WI-0088_REQ_003",
+        "name": "installation-protections",
+        "description": "Installation must keep what the three wrapper tests protect: idempotent installation, preserved unmanaged hook content, the dispatcher path beside the installer, and identical wrappers across invocation forms.",
+        "reason": "The request: a fix must keep what they protect (idempotent installation, preserved unmanaged hook content, the dispatcher path beside the installer, identical wrappers across invocation forms).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0088_REQ_003_AC_001",
+            "description": "`scripts/install.mjs --hooks` still writes and reports all 28 hook files of `ALL_GIT_HOOKS`, each executable with exactly one managed block; a second run leaves every file byte-identical; unmanaged content of an existing hook is kept; and the managed blocks have exactly two forms once the hook name is normalized: one shared by pre-commit, pre-push, and post-merge, one shared by the 25 other hooks."
+          },
+          {
+            "id": "WI-0088_REQ_003_AC_002",
+            "description": "The managed block of pre-commit, pre-push, and post-merge has as its command line `node \"<directory of the running installer>/git_hooks.mjs\" dispatch \"<hook>\" \"$@\"`; no hook file names the target repository's own scripts directory; and every hook's managed block is identical across the five invocation forms and HOME configurations of WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE."
+          },
+          {
+            "id": "WI-0088_REQ_003_AC_003",
+            "description": "Re-running the installer over hook files that hold the previous installer's dispatching block in every hook, one of them a no-op hook with unmanaged content, leaves each of the 25 no-op hooks with exactly one managed block in the no-op form and no dispatcher call, and keeps that unmanaged content."
+          }
+        ]
+      },
+      {
+        "id": "WI-0088_REQ_004",
+        "name": "member-tests-kept",
+        "description": "No member test may be deleted, skipped, or weakened; only the three named wrapper tests change, and only as far as the new contract requires, with the change recorded as a decision.",
+        "reason": "The request: keep every member test's assertions and coverage, and if the wrapper contract itself changes, change these tests only as far as the new contract requires and record that as a decision of the work item.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0088_REQ_004_AC_001",
+            "description": "Against the merge base with master, the diff of tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, and tests/precommit-trace-enforcement.test.ts removes or changes lines only inside the three named tests; no test in those files is deleted, skipped, or marked `todo` or `only`, and every member test keeps its full test name."
+          },
+          {
+            "id": "WI-0088_REQ_004_AC_002",
+            "description": "In the three named tests, every removed assertion is replaced by an assertion of the new contract over the same hooks: the dispatcher-call assertions remain for pre-commit, pre-push, and post-merge, the 25 other hooks are asserted to have a managed block without a dispatcher call, and the one-uniform-block assertion becomes one form per kind; every other assertion of those tests is unchanged, and the implementation commit's Decisions section records the contract change."
+          }
+        ]
+      },
+      {
+        "id": "WI-0088_REQ_005",
+        "name": "measurement",
+        "description": "The fix must be verified against the request's baseline medians and process count, with the request's measurement procedure.",
+        "reason": "The request: verify the fix against these baseline medians, and report each member's median beside its baseline together with the count that the evidence names for this cause before and after the fix.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0088_REQ_005_AC_001",
+            "description": ".docs/work-items/WI-0088/measurement-report.md reports at least three complete `npm run test` runs made one at a time, with the `node (vitest)` process checks before, during, and after each run and any discarded run; the median per test (vitest JSON reporter) and per file (`setupDuration + collectDuration + result.duration`) of all 37 member tests and 4 member files beside the request's baseline median, with the ratio to tests/data-path.test.ts when the machine differs; and the count of no-op hook dispatcher processes, 1251 before (WI-0062 X-TRACE) and after the fix, measured with a process trace as X-TRACE was."
+          },
+          {
+            "id": "WI-0088_REQ_005_AC_002",
+            "description": "In the after-fix trace, no dispatcher process for a no-op hook was started by an installed hook wrapper; every remaining one is attributed to the test that started it directly."
+          }
+        ]
+      },
+      {
+        "id": "WI-0088_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from the no-op wrappers and the three wrapper tests, existing behavior must stay unchanged, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, taken from the request: fix only this root cause, do not change unrelated behavior, and do not edit dependencies under node_modules.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0088_REQ_006_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only scripts/git_hooks.mjs, scripts/install.mjs, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, and paths under .docs/work-items/WI-0088/; `ALL_GIT_HOOKS` still lists the 28 hooks and the unchanged routing test passes; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0088 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0088/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A performance fix: the installed wrappers of the 25 no-op hooks stop starting Node; no command, option, schema, or hook result changes, and the three hooks with handlers behave as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
