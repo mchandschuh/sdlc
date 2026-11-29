@@ -1,0 +1,113 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0195",
+  "status": "planned",
+  "title": "Trim the front-matter title in the work-item new --file commit subject",
+  "priority": "low",
+  "type": "bugfix",
+  "objective": "Make `sdlc work-item new --file` use the front-matter title with leading and trailing whitespace removed in the `<id>: request: <title>` commit subject and in the reported `message`, as the `--title` path does, so the reported `message` equals the recorded commit subject, while the file is still committed unchanged, byte for byte. Nothing else about `work-item new` changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0195-trim-file-title",
+      "created": false,
+      "rationale": "Isolates the subject-title fix of `work-item new --file` and its test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nFound in the WI-0183 review (round 1, finding WI-0183-30000000_FIND-002). `sdlc work-item new --file <path>`\ntakes the commit subject title from the file's front-matter `title` unchanged, while the `--title` path trims\nthe title first (`titleValue` in src/core/work-item-new.ts). The request document rule accepts a title with\nleading or trailing spaces (`title: \"  spaced: title  \"`), and Git strips trailing whitespace from the subject\nit records, so the reported `message` and the actual commit subject differ:\n\n```text\n$ sdlc work-item new --file crlf.md --json\n  \"message\": \"WI-0002: request:   spaced: title  \"\n$ git log master --format='[%s]' -1\n[WI-0002: request:   spaced: title]\n```\n\nThe cli-work-item-new/v1 `message` is meant to be the commit's message; for such a file it is not, and the\nsubject keeps the leading spaces, unlike every `--title` request.\n\n## Required behavior\n\n`work-item new --file` uses the trimmed front-matter title in the `<id>: request: <title>` subject and in the\nreported `message`, as the `--title` path does, so the reported `message` equals the recorded commit subject.\nThe file itself is still committed unchanged, byte for byte. A test commits a conforming file whose title has\nleading and trailing spaces and asserts that the reported `message` equals the commit subject and that the\ncommitted request is byte-identical to the file.\n\n## Scope limits\n\nOnly the subject title of `work-item new --file`. Do not change the request document rule,\nparseRequestDocument, the request schema, the response schema, or the bytes of the committed request.\n",
+    "sha256": "9683f427bfb27d25eadd05cfe7bef3dbe749680edc920183015e3e93b5462f37"
+  },
+  "dependsOn": [
+    "WI-0183"
+  ],
+  "scope": [
+    {
+      "name": "trimmed-file-title",
+      "description": "In src/core/work-item-new.ts, build the `<id>: request: <title>` subject and the reported `message` of a `work-item new --file` run from the front-matter title with leading and trailing whitespace removed, leaving the committed request bytes unchanged.",
+      "reason": "The request: \"`work-item new --file` uses the trimmed front-matter title in the `<id>: request: <title>` subject and in the reported `message`, as the `--title` path does, so the reported `message` equals the recorded commit subject. The file itself is still committed unchanged, byte for byte.\""
+    },
+    {
+      "name": "spaced-title-test",
+      "description": "Add one marked test to the `work-item new --file` describe block of tests/work-item-new.test.ts, using that block's fixture helpers.",
+      "reason": "The request: \"A test commits a conforming file whose title has leading and trailing spaces and asserts that the reported `message` equals the commit subject and that the committed request is byte-identical to the file.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-format-unchanged",
+      "description": "Do not change the request document rule, parseRequestDocument, the work-item-request/v1 schema, the cli-work-item-new/v1 response schema, or the bytes of the committed request.",
+      "reason": "The request's scope limits: \"Do not change the request document rule, parseRequestDocument, the request schema, the response schema, or the bytes of the committed request.\"",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/work-item-request.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "only-the-file-subject-title",
+      "description": "Do not change the `--title` path, the options or help of `work-item new`, or `work-item new edit`.",
+      "reason": "The request's scope limits: \"Only the subject title of `work-item new --file`.\"",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/new.command.ts",
+        "src/core/work-item-new-edit.ts",
+        "src/cli/commands/work-item/new-edit.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0195_REQ_001",
+        "name": "trimmed-file-subject",
+        "description": "`sdlc work-item new --file` must use the front-matter title with leading and trailing whitespace removed in the `<id>: request: <title>` commit subject and in the reported `message`, as the `--title` path does, so that the reported `message` equals the recorded commit subject. The file must still be committed unchanged, byte for byte.",
+        "reason": "The request's required behavior: \"`work-item new --file` uses the trimmed front-matter title in the `<id>: request: <title>` subject and in the reported `message`, as the `--title` path does, so the reported `message` equals the recorded commit subject. The file itself is still committed unchanged, byte for byte.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0195_REQ_001_AC_001",
+            "description": "`work-item new --file <path> --json` with a conforming front-matter document whose title is `\"  spaced: title  \"` exits 0; the reported `message` is exactly `<id>: request: spaced: title`; it equals the commit's subject as `git show --no-patch --format=%s <commit>` prints it; and the request at the reported path on master is byte-identical to the file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0195_REQ_002",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from the subject and `message` of a `--file` run whose front-matter title has leading or trailing whitespace, `work-item new` must behave as it does today, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, bounded by the request's scope limits: \"Only the subject title of `work-item new --file`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0195_REQ_002_AC_001",
+            "description": "On the context branch, tests/work-item-new.test.ts changes only by the added WI-0195 test; `git diff --name-only master...HEAD` lists only the implementation task's owned paths and paths under .docs/work-items/WI-0195/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0195 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0195/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes the subject and reported message of `work-item new --file` for titles with surrounding whitespace; options, the request format, the committed bytes, and the response schema are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
