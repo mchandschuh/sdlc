@@ -14,6 +14,7 @@ import { isPendingResolution, resolveReference, type TaskContext } from './refer
 import { isTaskOwnedId, isTaskOwnedLocalId, taskOwnedId } from './identifier.js';
 import { validateBranchContext } from './branch-validation.js';
 import { buildDependencyGraph } from './dependency-graph.js';
+import type { RepositoryRegistry } from './foreign-work-items.js';
 import { validateWorkItemDependencies } from './work-item-dependencies.js';
 
 export const WORK_ITEM_VALIDATION_SCHEMA = 'https://schemas.handschuh.dev/sdlc/work-item-validation/v2';
@@ -688,7 +689,23 @@ function missingWorkItemRecordError(repositoryRoot: string, workItemId: string):
   return new DiscoveryError(`Work item record not found: ${directory}/work-item.json`);
 }
 
-export async function validateWorkItem(repositoryRoot: string, workItemId: string, selectedTaskUid?: string, schemaRoot = packageRoot): Promise<WorkItemValidationReport> {
+/** Optional inputs of {@link validateWorkItem} that callers take from their command context. */
+export interface WorkItemValidationOptions {
+  /**
+   * The `repositories` registry of the sdlc configuration, used to read dependencies on other repositories' work
+   * items. Validation never reads the configuration itself: without a registry nothing is registered, and every
+   * such dependency is a `pending` reference.
+   */
+  readonly repositories?: RepositoryRegistry;
+}
+
+export async function validateWorkItem(
+  repositoryRoot: string,
+  workItemId: string,
+  selectedTaskUid?: string,
+  schemaRoot = packageRoot,
+  options: WorkItemValidationOptions = {},
+): Promise<WorkItemValidationReport> {
   if (!WORK_ITEM_ID.test(workItemId)) throw new DiscoveryError(`Invalid work-item ID: ${workItemId}`);
   const workItemPath = resolve(repositoryRoot, `.docs/work-items/${workItemId}/work-item.json`);
   if (!existsSync(workItemPath)) throw missingWorkItemRecordError(repositoryRoot, workItemId);
@@ -702,7 +719,7 @@ export async function validateWorkItem(repositoryRoot: string, workItemId: strin
     const workItemFindings = await validateDocument(join(schemaRoot, 'schemas'), workItemSchemaPath, workItemDocument, repositoryRoot);
     const dependencyValidation = selectedTaskUid
       ? { references: [], findings: [], remediation: [] }
-      : await validateWorkItemDependencies(repositoryRoot, schemaRoot, workItemId, workItemObject);
+      : await validateWorkItemDependencies(repositoryRoot, schemaRoot, workItemId, workItemObject, options.repositories);
     const workItemReferenceFindings = [
       ...await discoverReferenceFindings(repositoryRoot, schemaRoot, workItemObject, '$', undefined, workItemExcludedReferencePaths(workItemObject)),
       ...dependencyValidation.references,

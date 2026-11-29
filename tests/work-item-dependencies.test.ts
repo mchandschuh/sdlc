@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { main } from '../src/cli/main.js';
 import { validateAgainstSchema, validateWorkItem, type WorkItemValidationReport } from '../src/core/work-item-validation.js';
 import { repositoryIdentifier } from '../src/core/global-reference.js';
 import { storedWorkItemFixtures } from './support/work-item-fixture-repository.js';
@@ -666,5 +667,278 @@ describe('work-item v4 global dependsOn entries', { timeout: 60_000 }, () => {
     const atEntry = (object.schemaFindings ?? []).some((finding) => /\/dependsOn\/0\b/u.test(finding))
       || object.findings.some((finding) => finding.startsWith('$.dependsOn[0]'));
     expect(atEntry, label).toBe(true);
+  });
+});
+
+/** Stage every change of a fixture repository and commit it on the checked-out branch. */
+async function commitAll(root: string, message: string): Promise<void> {
+  await git(root, ['add', '--all', '--', '.']);
+  await git(root, ['commit', '--quiet', '-m', message]);
+}
+
+/** Set `dependsOn` of a fixture record and commit it, so the change is on the checked-out branch, not only in the working tree. */
+async function commitDependsOn(root: string, workItemId: string, dependsOn: unknown): Promise<void> {
+  await setDependsOn(root, workItemId, dependsOn);
+  await commitAll(root, `dependsOn of ${workItemId}`);
+}
+
+/** FIX-DEPENDENCY-REPO, used as the other repository B: its root and the repository ID validation derives for it. */
+async function foreignRepository(): Promise<{ readonly root: string; readonly id: string }> {
+  const root = await createDependencyRepository();
+  return { root, id: await repositoryIdentifier(root) };
+}
+
+/** A registry that names each given checkout under its directory name, as scripts/install.mjs registers it. */
+function registryOf(...roots: readonly string[]): Record<string, string> {
+  return Object.fromEntries(roots.map((root) => [basename(root), root]));
+}
+
+/** Validate WI-0001 in-process with the registry a caller of validateWorkItem passes. */
+async function validateWithRegistry(root: string, repositories: Readonly<Record<string, string>>): Promise<WorkItemValidationReport> {
+  return validateWorkItem(root, 'WI-0001', undefined, packageRoot, { repositories });
+}
+
+interface CliRun {
+  readonly code: number;
+  readonly stdout: string;
+}
+
+/**
+ * FIX-REGISTRY-HOME: run the CLI through main() in `cwd` with a temporary HOME and XDG_CONFIG_HOME and SDLC_CONFIG
+ * unset; `repositories` is written to that HOME's `.sdlc/config.json`, and `null` leaves the HOME without one.
+ */
+async function runCli(cwd: string, args: readonly string[], repositories: Readonly<Record<string, string>> | null): Promise<CliRun> {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dependencies-home-'));
+  temporaryDirectories.push(home);
+  if (repositories !== null) {
+    await mkdir(join(home, '.sdlc'), { recursive: true });
+    await writeFile(join(home, '.sdlc', 'config.json'), `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositories }, null, 2)}\n`);
+  }
+  const stdout: string[] = [];
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const originalCwd = process.cwd();
+  try {
+    process.env.HOME = home;
+    process.env.XDG_CONFIG_HOME = home;
+    delete process.env.SDLC_CONFIG;
+    process.chdir(cwd);
+    const code = await main(args);
+    return { code, stdout: stdout.join('\n') };
+  } finally {
+    process.chdir(originalCwd);
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    log.mockRestore();
+    error.mockRestore();
+  }
+}
+
+/** Run `work-item validate --work-item WI-0001 --json` through main() and parse its report. */
+async function validateThroughCli(root: string, repositories: Readonly<Record<string, string>> | null): Promise<{ readonly code: number; readonly report: WorkItemValidationReport }> {
+  const result = await runCli(root, ['work-item', 'validate', '--work-item', 'WI-0001', '--json'], repositories);
+  return { code: result.code, report: JSON.parse(result.stdout) as WorkItemValidationReport };
+}
+
+async function expectValidationReportConforms(root: string, name: string, report: WorkItemValidationReport): Promise<void> {
+  const schemaRoot = join(packageRoot, 'schemas');
+  const schemaPath = join(schemaRoot, 'sdlc-work-item-validation', 'v2', 'sdlc-work-item-validation.schema.json');
+  const documentPath = join(root, `${name}.report.json`);
+  await writeFile(documentPath, JSON.stringify(report));
+  const environment = { ...process.env, HOME: join(root, '.schema-validate-home') };
+  delete environment.SDLC_CONFIG;
+  await expect(execFileAsync(validatorExecutable(), ['--root', schemaRoot, '--schema', schemaPath, '--document', documentPath], { encoding: 'utf8', env: environment }), name).resolves.toBeDefined();
+}
+
+function policyFindings(report: WorkItemValidationReport): string[] {
+  return report.findings.filter((finding) => finding.startsWith('Dependency policy:'));
+}
+
+describe('work-item dependsOn entries of other repositories', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-RESOLVED
+  it('WI-0151-10000000_TC-FOREIGN-RESOLVED resolves a dependency on another repository\'s work item from the registered checkout\'s primary branch', async () => {
+    const { root } = await v4Repository();
+    const b = await foreignRepository();
+    // B's primary branch is main (no master); its checked-out branch has no WI-0002 record.
+    await git(b.root, ['branch', '-m', 'master', 'main']);
+    await git(b.root, ['switch', '--quiet', '--create', 'work']);
+    await rm(join(b.root, '.docs', 'work-items', 'WI-0002'), { recursive: true, force: true });
+    await commitAll(b.root, 'drop WI-0002 on work');
+    const canonical = globalWorkItemReference(b.id, 'WI-0002');
+    const entry = canonical.replace(/%2F/gu, '%2f');
+    expect(entry).not.toBe(canonical);
+    await setDependsOn(root, 'WI-0001', [entry]);
+
+    const { code, report } = await validateThroughCli(root, registryOf(b.root));
+    const label = report.findings.join('\n');
+    expect(code, label).toBe(0);
+    expect(report.valid, label).toBe(true);
+    expect(dependencyReferences(report)).toEqual([
+      expect.objectContaining({ path: '$.dependsOn[0]', value: entry, category: 'target', syntaxValid: true, resolved: true }),
+    ]);
+    await expectValidationReportConforms(root, 'foreign-resolved', report);
+  });
+
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-MISSING
+  it('WI-0151-10000000_TC-FOREIGN-MISSING fails a work item that an available repository lacks on its primary branch like a missing local one', async () => {
+    const { root } = await v4Repository();
+    const b = await foreignRepository();
+    const recordOf = async (workItemId: string): Promise<string> => {
+      const record = JSON.parse(await readFile(join(b.root, '.docs', 'work-items', 'WI-0002', 'work-item.json'), 'utf8')) as Record<string, any>;
+      record.workItemId = workItemId;
+      record.context.branch = { name: `${workItemId}-fixture`, created: false, rationale: 'Fixture context branch.' };
+      record.stepsPath = `.docs/work-items/${workItemId}/steps/`;
+      return `${JSON.stringify(record, null, 2)}\n`;
+    };
+    // WI-0007 is committed only on a branch other than master.
+    await git(b.root, ['switch', '--quiet', '--create', 'side']);
+    await mkdir(join(b.root, '.docs', 'work-items', 'WI-0007'), { recursive: true });
+    await writeFile(join(b.root, '.docs', 'work-items', 'WI-0007', 'work-item.json'), await recordOf('WI-0007'));
+    await commitAll(b.root, 'WI-0007 on side');
+    await git(b.root, ['switch', '--quiet', 'master']);
+    // WI-0006 exists only in B's working tree, uncommitted.
+    await mkdir(join(b.root, '.docs', 'work-items', 'WI-0006'), { recursive: true });
+    await writeFile(join(b.root, '.docs', 'work-items', 'WI-0006', 'work-item.json'), await recordOf('WI-0006'));
+
+    for (const target of ['WI-0099', 'WI-0004', 'WI-0006', 'WI-0007']) {
+      const entry = globalWorkItemReference(b.id, target);
+      await setDependsOn(root, 'WI-0001', [entry]);
+      const report = await validateWithRegistry(root, registryOf(b.root));
+      const label = `${target}\n${report.findings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      const references = dependencyReferences(report);
+      expect(references, label).toHaveLength(1);
+      expect(references[0], label).toEqual(expect.objectContaining({ path: '$.dependsOn[0]', value: entry, category: 'target', resolved: false }));
+      expect(references[0]!.reason, label).toContain(b.id);
+      expect(references[0]!.reason, label).toContain(target);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-UNAVAILABLE
+  it('WI-0151-10000000_TC-FOREIGN-UNAVAILABLE keeps a dependency on an unavailable repository pending and exits 0', async () => {
+    const { root } = await v4Repository();
+    const removed = await foreignRepository();
+    const branchless = await foreignRepository();
+    await git(branchless.root, ['branch', '-m', 'master', 'trunk']);
+    await rm(removed.root, { recursive: true, force: true });
+    const cases: ReadonlyArray<readonly [string, string, Readonly<Record<string, string>> | null]> = [
+      ['no configuration', branchless.id, null],
+      ['registry naming only A', branchless.id, registryOf(root)],
+      ['registered checkout removed', removed.id, registryOf(removed.root)],
+      ['no master or main branch', branchless.id, registryOf(branchless.root)],
+    ];
+    for (const [name, repositoryId, repositories] of cases) {
+      const entry = globalWorkItemReference(repositoryId, 'WI-0002');
+      await setDependsOn(root, 'WI-0001', [entry]);
+      const { code, report } = await validateThroughCli(root, repositories);
+      const label = `${name}\n${report.findings.join('\n')}`;
+      expect(code, label).toBe(0);
+      expect(report.valid, label).toBe(true);
+      const references = dependencyReferences(report);
+      expect(references, label).toHaveLength(1);
+      expect(references[0], label).toEqual(expect.objectContaining({ path: '$.dependsOn[0]', value: entry, category: 'pending', resolved: false }));
+      expect(references[0]!.reason, label).toContain(repositoryId);
+      expect(references[0]!.reason, label).toContain('WI-0002');
+      expect(report.pendingReferenceCount ?? 0, label).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-BARE-ID
+  it('WI-0151-10000000_TC-FOREIGN-BARE-ID resolves a bare ID inside another repository\'s record in that repository', async () => {
+    const { root } = await v4Repository();
+    const b = await foreignRepository();
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(b.id, 'WI-0002')]);
+
+    // Run 1: B's WI-0002 names B's own WI-0001, which declares nothing; resolving it in A would close a cycle.
+    await commitDependsOn(b.root, 'WI-0002', ['WI-0001']);
+    let report = await validateWithRegistry(root, registryOf(b.root));
+    let label = report.findings.join('\n');
+    expect(report.valid, label).toBe(true);
+    expect(cycleFindings(report), label).toEqual([]);
+    expect(policyFindings(report), label).toEqual([]);
+
+    // Run 2: B's WI-0002 names WI-0005, which A has qualified and B's primary branch lacks.
+    await rm(join(b.root, '.docs', 'work-items', 'WI-0005'), { recursive: true, force: true });
+    await commitAll(b.root, 'drop WI-0005');
+    await commitDependsOn(b.root, 'WI-0002', ['WI-0005']);
+    report = await validateWithRegistry(root, registryOf(b.root));
+    label = report.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    const findings = policyFindings(report);
+    expect(findings, label).toHaveLength(1);
+    expect(findings[0], label).toContain('WI-0005');
+    expect(findings[0], label).toContain(b.id);
+  });
+
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-CROSS-REPOSITORY-CYCLE
+  it('WI-0151-10000000_TC-CROSS-REPOSITORY-CYCLE finds cycles through another repository and writes their nodes repository-qualified', async () => {
+    const { root, current } = await v4Repository();
+    const b = await foreignRepository();
+    await setDependsOn(root, 'WI-0001', [globalWorkItemReference(b.id, 'WI-0002')]);
+
+    // Run 1: the cycle returns to A through a global reference; the registry names only B.
+    await commitDependsOn(b.root, 'WI-0002', [globalWorkItemReference(current, 'WI-0001')]);
+    let report = await validateWithRegistry(root, registryOf(b.root));
+    expect(report.valid, report.findings.join('\n')).toBe(false);
+    expect(cycleFindings(report)).toEqual([`Dependency policy: dependency cycle ${current}/WI-0001 -> ${b.id}/WI-0002 -> ${current}/WI-0001.`]);
+
+    // Run 2: a cycle inside B, by bare IDs; A's WI-0002 and WI-0003 declare nothing.
+    await commitDependsOn(b.root, 'WI-0002', ['WI-0003']);
+    await commitDependsOn(b.root, 'WI-0003', ['WI-0002']);
+    report = await validateWithRegistry(root, registryOf(b.root));
+    expect(report.valid, report.findings.join('\n')).toBe(false);
+    expect(cycleFindings(report)).toEqual([`Dependency policy: dependency cycle ${b.id}/WI-0002 -> ${b.id}/WI-0003 -> ${b.id}/WI-0002.`]);
+  });
+
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-FOREIGN-TRAVERSAL-ONCE
+  it('WI-0151-10000000_TC-FOREIGN-TRAVERSAL-ONCE reports a shared foreign dependency once and does not follow an unavailable deeper entry', async () => {
+    const { root } = await v4Repository();
+    const b = await foreignRepository();
+    const shared = globalWorkItemReference(b.id, 'WI-0004');
+    await setDependsOn(root, 'WI-0001', ['WI-0002', 'WI-0003']);
+    await setDependsOn(root, 'WI-0002', [shared]);
+    await setDependsOn(root, 'WI-0003', [shared, globalWorkItemReference(OTHER_REPOSITORY, 'WI-0009')]);
+    const report = await validateWithRegistry(root, registryOf(b.root));
+    const label = report.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    const findings = policyFindings(report);
+    expect(findings, label).toHaveLength(1);
+    expect(findings[0], label).toContain('WI-0004');
+    expect(findings[0], label).toContain(b.id);
+    expect(report.findings.filter((finding) => finding.includes(OTHER_REPOSITORY)), label).toEqual([]);
+    expect(cycleFindings(report), label).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-REF-RESOLVE-UNCHANGED
+  it('WI-0151-10000000_TC-REF-RESOLVE-UNCHANGED keeps ref resolve from resolving another repository whatever the registry holds', async () => {
+    const { root, current } = await v4Repository();
+    const b = await foreignRepository();
+    const args = ['ref', 'resolve', '--ref', globalWorkItemReference(b.id, 'WI-0002'), '--json'];
+    const registered = await runCli(root, args, registryOf(b.root));
+    const unconfigured = await runCli(root, args, null);
+    expect(registered.code).toBe(1);
+    expect(unconfigured.code).toBe(1);
+    expect(registered.stdout).toBe(unconfigured.stdout);
+    const response = JSON.parse(registered.stdout) as { valid: boolean; findings: string[] };
+    expect(response.valid).toBe(false);
+    expect(response.findings.some((finding) => finding.includes(`belongs to repository ${b.id}, not ${current}`)), response.findings.join('\n')).toBe(true);
+  });
+
+  // SDLC-TEST-CASE: WI-0151-10000000_TC-SKILL-GUIDANCE
+  it('WI-0151-10000000_TC-SKILL-GUIDANCE documents dependencies on other repositories in the SKILL.md dependency section', async () => {
+    const skill = await readFile(join(packageRoot, 'SKILL.md'), 'utf8');
+    const section = flat(skill.slice(skill.indexOf('### Dependencies, references, and ordering'), skill.indexOf('## 6. Task processing')));
+    expect(section).toContain('`repositories` registry of the sdlc configuration');
+    expect(section).toContain('whose `repositoryIdentifier` equals the entry\'s repository ID');
+    expect(section).toContain('from the committed tree of that checkout\'s primary branch');
+    expect(section).toContain('never from its working tree');
+    expect(section).toMatch(/is reported as a `pending` reference while that repository is not available/u);
+    expect(section).toContain('fails like a missing local work item');
+    expect(section).toContain('A bare ID inside another repository\'s record names that repository');
+    expect(section).toContain('`<repository-id>/<WI>`');
+    expect(section).toContain('`ref resolve` does not resolve other repositories');
   });
 });
