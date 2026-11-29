@@ -4,7 +4,7 @@ taskUid: WI-0064-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0064-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review dependency-aware work-item next
 objective: Independently review the WI-0064 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,143 @@ task:
         ref: .docs/work-items/WI-0064/steps/WI-0064-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 143f6a9 (implementation commit 143f6a9, start commit 9f7d314, merge base with master 42944f4). The WI-0064 implementation meets all four criteria and has no high finding. src/core/work-item-next.ts walks the discovered work items in their existing order, skips complete items, reads each non-complete work-item.json's dependsOn with declaredDependencies, deduplicates it in order, and blocks on every dependency whose discovered status is not exactly `complete` (null when no record was discovered). It selects the first unblocked item and stops, so the walk visits each item once and terminates. next.command.ts emits the closed cli-work-item-next/v2 response with `skipped`, prints one human line per skipped item, prints a separate nothing-ready line, and keeps the exit code tied to discovery findings only. The v1 schema, discovery, the dependency module, validation, start, task code, scripts, and .claude are untouched. SKILL.md describes the new rule and keeps the remaining limits. The reviewer reran typecheck, build, and the full suite with machine-readable results (25 files, 441 passed, 1 pre-existing skip, 0 failed). The reviewer also joined the trace by hand and reproduced the schema gate against the merge base (19 FAIL lines on both sides, none new), the v1 no-diff check, and the SKILL.md inspection. Seven mutations in a copy outside the worktree each failed at least one WI-0064 test. Five lesser findings are recorded; all have an existing home or are accepted, so no new work item was filed."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "selectNextWorkItem builds a status map from the discovered items and, for each non-complete item, maps `[...new Set(dependenciesOf(item))]` to `{workItemId, status ?? null}` and keeps entries whose status is not `complete`; it selects the first item with none and returns. nextWorkItem reads dependencies only for non-complete items whose path ends in /work-item.json, using declaredDependencies unchanged, so malformed entries and non-array values are ignored exactly as validation's edge definition does. A missing directory, an unreadable record, and a record rejected by discovery (mismatched workItemId) are absent from the map and block with null; a request-only dependency blocks with `written`; a self dependency blocks with the item's own status; cycles block every member; only direct entries are read, and complete items are skipped before their dependsOn is read. Discovery order and discoverWorkItems are unchanged. Mutations (EVID-003): treating `implemented` as complete fails NOT-COMPLETE-STATUSES, SKIPPED-REPORT, HUMAN-OUTPUT, RESPONSE-SCHEMA-V2; treating an undiscovered dependency as complete fails the same four; dropping the dedup fails DECLARED-EDGES; considering complete items fails six cases including DIRECT-DEPENDENCIES-ONLY and UNCHANGED-SELECTION."
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`skipped` accumulates only items passed over before the return, so items after the selection are never listed, and every blocked item is listed when nothing is selected; blockedBy is non-empty by construction. The human output prints `Skipped <id>  <status>: waiting on <dep> (<status|missing>), ...` per skipped item before `Next work item:`, `No work item is ready: every remaining work item is waiting on dependencies.` when nothing is selected and items were skipped, and `No incomplete work item found.` otherwise. findings are discovery's findings unchanged and the exit code stays `findings.length === 0 ? 0 : 1`. Mutations: printing `No incomplete work item found.` in place of the nothing-ready line fails HUMAN-OUTPUT; removing the skip lines fails HUMAN-OUTPUT. EXIT-CODES shows a nothing-selected run exits 0 with empty findings and a discovery finding still exits 1 without any blocker text."
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "UNCHANGED-SELECTION compares the response with the v1 rule (first discovered non-complete item) for request-only, absent, empty, and implemented variants, including the exact v1 human line. READ-ONLY compares file bytes, porcelain status, refs, HEAD, and the HEAD commit around --json and plain runs; a live smoke run in the worktree left `git status --porcelain` empty and its JSON validates against v2 with no finding. The v2 schema is closed at every level (additionalProperties false on the root, WorkItem, SkippedWorkItem, and Blocker), requires `skipped`, sets blockedBy minItems 1 and a Blocker status of a non-empty string or null, and passes schema-validate alone with an empty HOME. `git diff --exit-code 42944f4 HEAD -- schemas/sdlc-cli-work-item-next/v1/...` is empty. The changed paths are the nine listed in EVID-001; none is a forbiddenFileWrites entry, and src/core/discovery.ts, src/core/work-item-dependencies.ts, src/core/work-item-validation.ts, start, and task dependency code are unchanged."
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0064-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "All 13 acceptance criteria are covered (COV-001 to COV-006). The 12 executable cases each have exactly one testImplementations entry whose path and selector match a test that passed in the reviewer's JSON run, and exactly one marker directly above that test, whose title contains the id; there is no orphaned, duplicated, or undefined WI-0064 marker. The one test the diff modifies (tests/cli.test.ts) carries the added TC-NEXT-V2-CLI-REGRESSION marker. The three operational cases (SCHEMA-GATE-V2, FAILS-AT-BASELINE, QUALITY-GATES) and the inspection case (SKILL-GUIDANCE) have verification entries; the reviewer reproduced each, and the baseline-command mutation fails 16 of 17 tests, matching EXEC-001. Fixtures are fresh temporary git repositories; main() runs with an empty HOME and XDG_CONFIG_HOME and no SDLC_CONFIG. The two touched test files pass shuffled with an empty HOME (127 passed). Every changed path is inside the implementation ownedPaths, the strategy record (FIND-001), or work-item.json (the start commit)."
+        evidenceRefs:
+          - WI-0064-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0064-30000000_FIND-001"
+          - "#finding/WI-0064-30000000_FIND-002"
+          - "#finding/WI-0064-30000000_FIND-003"
+          - "#finding/WI-0064-30000000_FIND-005"
+    findings:
+      - id: WI-0064-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. The implementation commit changed the strategy record, a path owned by the strategy task. It added WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION (purpose begins `Added during implementation:`, in COV-004 and minimumRequiredTestCaseRefs), because the plan modifies the existing tests/cli.test.ts next test and every modified test must carry a strategy marker. It also moved the strategy task status from `defined` to `awaiting-review`. The added case is justified, in scope (WI-0064_REQ_004_AC_001), covered, and recorded as CHANGE-006. Accepted, as in WI-0044 FIND-001; this review sets the strategy to complete. Not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0064/steps/WI-0064-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0064-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item. The full schema gate exits 1 with 19 FAIL lines on the branch and the same 19 on a git archive export of the merge base 42944f4 (no new FAIL; the v2 file is PASS). WI-0064_REQ_006_AC_001 requires only no new failure, which holds. Already filed as WI-0071 and WI-0075; not refiled."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - schemas/
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0064-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item. FIX-NEXT-REPO sets commit.gpgsign=false and a local identity but runs its own git commands with the inherited HOME, so other global Git configuration (for example hooks or templates) could still affect fixture setup; only the main() calls run with an empty HOME. This is the existing fixture pattern that WI-0068 covers; not refiled."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-next.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0064-30000000_FIND-004
+        severity: advisory
+        status: open
+        message: "Priority lesser. Master has moved from the merge base 42944f4 to 86ce0d0, and the WI-0044 merge (cd5446f) added a `work-item summary` row right after the `work-item next` row in the SKILL.md command table. `git merge-tree --write-tree master HEAD` reports a content conflict in SKILL.md, the only conflicting path. Both rows must survive, and the integrator's rebase triggers a re-review of SKILL.md. Nothing to fix on this branch; recorded for the integrator. Not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0064-30000000_FIND-005
+        severity: advisory
+        status: open
+        message: "Priority lesser. work-item.json stayed `planned` while the implementation task was active and implemented, and it still carries the obsolete `baseline` field, which SKILL.md says to ignore. WI-0067 covers the status; WI-0085 removes baseline tracking. This review sets the work item to complete. Not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0064/work-item.json
+        evidenceRefs:
+          - EVID-005
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0064-20000000#result/implementation
+        claim: "`git diff --name-status master...HEAD` at 143f6a9 lists exactly nine paths. Seven are in the implementation ownedPaths: src/core/work-item-next.ts (A), src/cli/commands/work-item/next.command.ts, schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json (A), tests/work-item-next.test.ts (A), tests/cli.test.ts (one marker, one title, one schema id), SKILL.md, and the implementation record. The other two are the strategy record (FIND-001) and work-item.json (`context.branch.created`, start commit 9f7d314). No forbiddenFileWrites entry is touched. `git merge-tree --write-tree master HEAD` conflicts only in SKILL.md (FIND-004)."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0064-20000000#result/implementation
+        claim: "Run by the reviewer on 143f6a9: yarn typecheck, yarn build, and yarn test exit 0 (25 files, 441 passed, 1 skipped); `npx vitest run --reporter=json` exits 0 with 442 total, 441 passed, 0 failed, 1 pending (the pre-existing WI-0056 TC-SUITE-WITHOUT-LIVE-DATA skip), and all 17 WI-0064 test runs plus the modified cli.test.ts test passed (.claude/.scratch/WI-0064/reviewer-vitest-results.json). The hand trace join (.claude/.scratch/WI-0064/reviewer-trace-join.mjs, output reviewer-trace-join.txt) reports OK for all 16 cases and 0 undefined markers. tests/work-item-next.test.ts and tests/cli.test.ts pass shuffled (seed 4242) with HOME set to an empty directory: 127 passed (reviewer-shuffle-empty-home.txt). `work-item validate --work-item WI-0064 --json` exits 0, valid, 0 findings; `task validate` exits 0 for all three tasks."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0064-20000000#result/implementation
+        claim: "Mutations, one at a time, in a git archive copy of 143f6a9 outside the worktree (session scratchpad), running tests/work-item-next.test.ts (.claude/.scratch/WI-0064/reviewer-mutations.txt). `implemented` treated as complete: 4 tests fail. Undiscovered dependency treated as complete: 4 fail. No dedup: DECLARED-EDGES fails. Nothing-ready line replaced by the no-incomplete line: HUMAN-OUTPUT fails. Complete items not skipped: 9 test runs in 6 cases fail. Skip lines removed: HUMAN-OUTPUT fails. next.command.ts restored to master: 16 of 17 fail, only READ-ONLY passes, matching EXEC-001 and the recorded .claude/.scratch/WI-0064/implementer-fails-at-baseline.txt (2 of 2 failed at the start commit)."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0064-20000000#result/implementation
+        claim: "With HOME set to an empty directory, `schema-validate --root schemas schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json` prints PASS and exits 0. `git diff --exit-code $(git merge-base HEAD master) HEAD -- schemas/sdlc-cli-work-item-next/v1/sdlc-cli-work-item-next.schema.json` exits 0. The all-schemas run exits 1 with 19 FAIL lines on the branch and 19 on a git archive export of 42944f4; `comm -23` of the sorted FAIL lines is empty (.claude/.scratch/WI-0064/reviewer-schema-gate-new-fails.txt)."
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: repository-state
+        ref: SKILL.md
+        claim: "The section 2 `work-item next` row and the new section 5 paragraph say that next skips an item while any work item in its dependsOn is not complete and reports the blocking dependencies. Whitespace-normalized searches of SKILL.md print 0 for `does not consult`, 1 for `do not enforce dependency completion`, and 1 for ``no `work-item linearize` command``. A live `work-item next` and `work-item next --json` in the worktree exit 0, select WI-0044 with nothing skipped, leave `git status --porcelain` empty, and the JSON validates against v2 with no finding (.claude/.scratch/WI-0064/reviewer-live-smoke.json). work-item.json status is `planned` before this review."
+        tier: inspection
+        source: repository
+    limitations:
+      - This sdlc build registers `task data`, `work-item data`, and the collection list commands, but no `work-item trace` or `work-item merge-check`; the trace join was done by hand from the task records, the committed markers, and the reviewer's test results, and no merge-check was run.
+      - "The branch is not rebased onto current master 86ce0d0; a rebase must resolve the SKILL.md conflict (FIND-004) and leads to a re-review. The combined tree was not tested."
+      - The pre-commit trace hook was not rerun over the branch diff; the committed markers were checked by the trace join instead.
+      - Termination of the selection walk is shown for the fixture graphs and by reading the code (one pass over the discovered items, no edge following), not proven for every graph.
+      - The registry schema gate cannot pass until WI-0071/WI-0075 fix the 19 pre-existing failures (FIND-002).
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+    nonClaims:
+      - This review is not an approval for deployment, remote publication, or production readiness.
+      - The test strategy was not re-reviewed beyond the case added during implementation and its status change.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0064-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T00:45:00Z
+      finishedAt: 2026-11-29T01:10:00Z
