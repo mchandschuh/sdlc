@@ -108,7 +108,7 @@ task:
   result:
     status: complete
     decision: accepted
-    summary: "Round 1 review of branch tip b9f0e82 (WI-0097-primary-gate-status; merge base e3dbaac). The decision is accepted: no high finding. `primary-gates [--primary <branch>]` resolves the primary tip (the classification's master-else-main rule, now exported as defaultPrimaryBranch), returns the recorded result with the same exit status while it names that tip, otherwise adds a detached temporary worktree of the tip under a fresh mkdtemp directory of the system temporary directory, links installed node_modules only when the checkout has a package.json, runs every `loadConfig(root).gates` command (exactly what `STATE gates` prints) in order with output captured to a file, removes the checkout in a finally block, then writes `{ branch, commit, passed, gates: [{ command, passed, exitCode, summary }], at }` atomically to `<git-common-dir>/sdlc-orchestrator/primary-gates/<branch>.json`; exit 0 or 3 by the result, 1 with nothing recorded for a missing branch or a checkout that cannot be created or prepared. `primary-gates-show` prints `{ branch, tip, current, result }` and writes nothing. classifyRepository calls holdIntegrationsWhilePrimaryFails after the re-review hold and before the locks, counts and start list: for a failing record that names the current tip it pushes one `primary-gates-failed` needs-user attention entry per branch and changes only `integrate` items of that branch to `blocked` with the same reason; it only reads the record. The reviewer reran every gate fresh (yarn typecheck 0, yarn build 0, yarn test 0 with 34 files, 592 passed, 1 skipped, all 11 WI-0097 tests passed; work-item validate 0; task validate 0 for all three tasks; task linearize 0; work-item trace 0 with 44 rows, 0 gaps, 0 unresolved), reproduced TC-REAL-GATES on a temporary clone at b9f0e82 (exit 0, all three real gates passed, checkout removed), exercised the untested exit-1 preparation failure, and ran nine valid mutations, each failing the WI-0097 test aimed at it. Lesser findings: FIND-001 (no way to rerun the gates on an unchanged tip, so a load-induced false failure holds every integration, including a fix; filed as WI-0144), FIND-002 (sdlc-status, the dispatch watcher and the dispatcher definition do not present the new entry well; filed as WI-0145), FIND-003 (linked node_modules; not pursued), FIND-004 (no assertion that a hold leaves other stages unchanged; not pursued), FIND-005 (no time limit on a gate; not pursued). Master moved during the review: WI-0073 (c23362d) and WI-0091 (1f4e8ca, 7c038d1) changed files this branch changes, and `git merge-tree` reports conflicts in .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs and tests/claude-entry-dispatch.test.ts; that is the rebase's and the re-review's to cover, not a defect of this branch. The strategy, implementation and review tasks and the work item are set complete."
+    summary: "Round 1 re-review, after the integrator rebased WI-0097-primary-gate-status onto master ce1a8a2, of branch tip 4a45ed1 (feature commit bc89ed7, rebased from b9f0e82; this review commit replaces the round-1 review record of 323356b, whose decision was also accepted). The decision is accepted: no high finding. Master changed four files this branch also changes. .claude/scripts/sdlc-dispatch-preview.mjs: WI-0073 (c23362d, REQ_003, start list ordered by priority, then stage, then id) and WI-0091 (7c038d1, REQ_001 and REQ_002, fewer Git processes through CommittedObjects and withCommonDirectoryMemo, with results unchanged). .claude/scripts/sdlc-orchestrator-lib.mjs: WI-0091 (withCommonDirectoryMemo). .claude/scripts/sdlc-orchestrator-state.mjs: WI-0091 (fallbackPrimaryBranch exported from the preview) and WI-0096 (56f9f0d, the `usage` command and a shared primaryBranch(root, options)). tests/claude-entry-dispatch.test.ts: WI-0073, WI-0091 (1f4e8ca), WI-0095 (01ef414, round limits pinned in each fixture's .git/sdlc-orchestrator/config.json) and WI-0096. The resolution (integrator-resolve.py) drops WI-0097's defaultPrimaryBranch and its own primaryBranch for master's fallbackPrimaryBranch and primaryBranch, which behave the same (master when it exists, else main; --primary first; master's form also loads the configuration first); keeps holdIntegrationsWhilePrimaryFails, now called inside classify() under withCommonDirectoryMemo after the re-review hold and before the locks, the priority-sorted start list and the counts; and appends the WI-0097 tests after WI-0096's block, so the test-file diff against master is now append-only. No competing demand remains: held items become `blocked` before WI-0073's sort, so they are never candidates; WI-0091's equality and freshness tests have no primary-gates record, so their reports are unchanged, and readPrimaryGates uses the memoized common directory, so classification adds a Git process (one rev-parse per primary branch) only while a failing record exists; WI-0095_REQ_002 (every classifying test takes its round limits from a configuration the test supplies) holds because setGates writes a full configuration (DEFAULT_CONFIG has reviewRounds 3 and strategyRounds 3) and passes it to classifyRepository, so no WI-0097 test reads the live limits; WI-0096's `usage` does not read the event log, so the new `primary-gates` event does not reach it. The reviewer reran every gate on 4a45ed1 (yarn typecheck 0, yarn build 0, yarn test 0 with 34 files, 633 passed, 1 skipped, all eleven WI-0097 tests passed; work-item validate 0; task validate 0 for all three tasks; task linearize 0; work-item trace 0 with 44 rows, 0 gaps, 0 unresolved), reproduced TC-REAL-GATES on a scratch clone (third run passed; the first two failed on two different existing tests under load, see EVID-010), and ran five mutations on a scratch copy of 4a45ed1. Lesser findings: FIND-001 (filed as WI-0144, confirmed again by EVID-010), FIND-002 (filed as WI-0145), FIND-003, FIND-004 (confirmed by mutation M4), FIND-005, and the new FIND-006 (duplicate main-checkout helper after the rebase) and FIND-007 (the implementation result still describes the pre-rebase commit), none pursued further in this work item. The strategy, implementation and review tasks and the work item stay complete."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -116,54 +116,56 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "primary-gates reads the gate list with loadConfig(root).gates, the same list the `gates` command prints, and never writes the configuration. The checkout is `git worktree add --detach --quiet <mkdtemp>/checkout <tip>` (no branch ref is created), the gates run with cwd at that checkout and the caller's GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, GIT_PREFIX and GIT_OBJECT_DIRECTORY removed, and every gate runs even after a failure (runGates maps over the whole list). The record is written only after every gate ran, with writeJsonFile (temporary file and rename), and names that commit; a record naming the current tip is printed and returned with 0 or 3 without running a gate. The missing branch throws before any checkout, and prepareCheckout throws when a package.json declares dependencies with no node_modules to link; both end with exit 1 and nothing recorded, and the finally block removes the checkout. primary-gates-show reads the record and the tip and calls neither writeJsonFile nor logEvent. Tests TC-RUN-PASS, TC-RUN-FAIL, TC-CLEAN-CHECKOUT, TC-NO-PRIMARY, TC-REUSE, TC-NEW-TIP and TC-SHOW pass and assert WI-0097_REQ_001_AC_001 to AC_004, REQ_002_AC_001 and AC_002, and REQ_005_AC_001; mutations M2b, M3, M4, M5b, M6 and M8 each fail the test aimed at them (EVID-004). The reviewer's run of the real gates on a clone (EVID-005) and of the preparation failure (EVID-006) reproduce the paths the tests do not run."
+        summary: "Re-read at 4a45ed1. primary-gates takes the branch from master's primaryBranch(root, options) (--primary, else loadConfig then fallbackPrimaryBranch), resolves the tip with `git rev-parse --verify`, returns a record naming that tip with exit 0 or 3 without running a gate, else adds `git worktree add --detach` of the tip under a fresh mkdtemp directory, links node_modules only for a package.json checkout, runs every loadConfig(root).gates command in order with the caller's Git variables removed, removes the checkout in a finally block, writes { branch, commit, passed, gates, at } atomically and exits 0 or 3; a missing branch or an unpreparable checkout exits 1 with nothing recorded. primary-gates-show prints { branch, tip, current, result } and calls neither writeJsonFile nor logEvent. The rebase changed only the imports and the primary-branch helpers of this code. TC-RUN-PASS, TC-RUN-FAIL, TC-CLEAN-CHECKOUT, TC-NO-PRIMARY, TC-REUSE, TC-NEW-TIP and TC-SHOW pass on 4a45ed1 (EVID-008); mutation M3 (no reuse) fails TC-REUSE (EVID-009); the real gate list runs in the checkout and passes (EVID-010)."
         evidenceRefs:
-          - EVID-001
-          - EVID-002
-          - EVID-004
-          - EVID-005
-          - EVID-006
+          - EVID-007
+          - EVID-008
+          - EVID-009
+          - EVID-010
         findingRefs:
           - "#finding/WI-0097-30000000_FIND-001"
           - "#finding/WI-0097-30000000_FIND-003"
           - "#finding/WI-0097-30000000_FIND-005"
+          - "#finding/WI-0097-30000000_FIND-006"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "holdIntegrationsWhilePrimaryFails reads readPrimaryGates for the fallback primary and the primary branch of every `integrate` item, skips a missing or passing record and a record whose commit is not the branch's current tip, and for each remaining branch pushes exactly one attention entry `{ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit, gates, reason }` (gates are the failing commands; the reason names the full commit and those commands). It then sets `stage: 'blocked'` and that reason on items whose stage is `integrate` and whose primary branch failed, and touches no other item or field; it runs before the start list and the counts are computed, so held items are neither started nor counted as `integrate`, and they stay in `items`. `plan-integrate` is not held. No gate runs during classification (TC-HOLD, TC-STALE-FAILURE and TC-SHOW-NONE count gate runs). TC-HOLD, TC-RELEASE-PASS, TC-STALE-FAILURE and TC-SHOW-NONE pass and assert WI-0097_REQ_003_AC_001 to AC_003, REQ_004_AC_001 and AC_002 and REQ_006_AC_001; mutations M1 (the tip check removed) and M7 (one entry per held item) fail TC-STALE-FAILURE and TC-HOLD (EVID-004). `git diff --name-only master...HEAD` lists only .claude/scripts/sdlc-dispatch-preview.mjs, sdlc-orchestrator-lib.mjs, sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts and the WI-0097 strategy and implementation records: no hook, agent definition, .claude/hooks/ file, .claude/sdlc-orchestrator.json, src/ or schemas/ path changed."
+        summary: "holdIntegrationsWhilePrimaryFails is byte-identical to the round-1 version and is called once in classify() after holdIntegrationsDuringReReview and before the locks, the start list (WI-0073's priority sort filters on START_ORDER, which excludes `blocked`) and the counts. For a failing record naming the current tip of a primary branch it pushes one `primary-gates-failed` needs-user entry with branch, commit, failing gates and a reason naming both, and changes only `integrate` items of that branch to `blocked` with that reason; it only reads the record. TC-HOLD, TC-RELEASE-PASS, TC-STALE-FAILURE and TC-SHOW-NONE pass on 4a45ed1 (EVID-008); mutations M1 (hold call removed: TC-HOLD and TC-RELEASE-PASS fail), M2 (tip check removed: TC-STALE-FAILURE fails) and M5 (attention entry pushed twice: TC-HOLD fails) are caught; M4 (every stage held) survives, the gap FIND-004 records, while the code keeps the `item.stage === 'integrate'` guard (EVID-009). `git diff --name-only master...HEAD` lists only the three scripts, tests/claude-entry-dispatch.test.ts and WI-0097 records: no hook, agent definition, .claude/hooks/ file, .claude/sdlc-orchestrator.json, src/ or schemas/ path, and every changed path is in the implementation task's ownedPaths or the work item's own directory (EVID-007)."
         evidenceRefs:
-          - EVID-001
-          - EVID-002
-          - EVID-004
+          - EVID-007
+          - EVID-008
+          - EVID-009
         findingRefs:
           - "#finding/WI-0097-30000000_FIND-002"
           - "#finding/WI-0097-30000000_FIND-004"
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
-        summary: "Eleven executable test cases, eleven testImplementations entries, and eleven `SDLC-TEST-CASE: WI-0097-10000000_TC-*` markers in tests/claude-entry-dispatch.test.ts, each directly above an `it(` whose title starts with the id and equals the recorded selector; no other WI-0097 marker exists in the committed tree, and `work-item trace` reports 0 gaps. The operational cases TC-REAL-GATES and TC-QUALITY-GATES have verification.tests entries EXEC-005 and EXEC-004, which the reviewer reproduced (EVID-002, EVID-005). Every WI-0097 test builds gatesFixture() from the file's fixture() in a temporary repository, writes its own gate list of committed fixture scripts into that repository's `.git/sdlc-orchestrator/config.json`, passes the same configuration to classifyRepository, keeps counter files in a temporary directory removed by afterEach, and never reads the repository's .docs data, live orchestrator state or real gates. The test-file diff changes one existing line (the node:fs/promises import gains readdir, readFile and stat) and otherwise only appends; no existing test or assertion changed. All gates pass (EVID-002, EVID-003)."
+        summary: "Eleven executable test cases, eleven testImplementations entries and eleven `// SDLC-TEST-CASE: WI-0097-10000000_TC-*` markers (exact-line count one each; trace markers.count 1 each), each directly above an `it(` whose title equals the recorded selector at tests/claude-entry-dispatch.test.ts, and each title passed in the reviewer's JSON run (EVID-008). The two operational cases have verification.tests entries: TC-QUALITY-GATES was reproduced (EVID-008) and TC-REAL-GATES was reproduced (EVID-010). The test-file diff against master is one appended hunk (@@ -2225,3 +2225,388 @@): no existing line, test or assertion of WI-0073, WI-0091, WI-0095 or WI-0096 changed. Every WI-0097 test builds gatesFixture() on the file's fixture() in a temporary repository, sets its own gate list of committed fixture scripts with setGates (a full configuration, so the WI-0095 round-limit pin is replaced by the same 3/3 defaults), passes that configuration to classifyRepository, keeps counters in a temporary directory, and never reads the repository's .docs data, live orchestrator state or real gates. All gates pass (EVID-008)."
         evidenceRefs:
-          - EVID-002
-          - EVID-003
-          - EVID-005
+          - EVID-007
+          - EVID-008
+          - EVID-010
         findingRefs:
           - "#finding/WI-0097-30000000_FIND-004"
+          - "#finding/WI-0097-30000000_FIND-007"
     findings:
       - id: WI-0097-30000000_FIND-001
         severity: advisory
         status: open
-        message: "Priority lesser. A recorded result is reused until the primary tip changes, as WI-0097_REQ_002 requires, and nothing but deleting `<git-common-dir>/sdlc-orchestrator/primary-gates/<branch>.json` by hand reruns the gates on the same tip. The implementation record (EXEC-005, limitations) shows the real `yarn test` gate failing on 5000 ms timeouts in existing tests in four of five runs under normal orchestrator load, so a false failure that holds every integration is likely once the command is used; a work item that fixes a real failure is itself held at `integrate`; and the dispatcher carries out answers only with the state script, which has no rerun or clear command. The code meets the request as written, so this is an improvement beyond its scope, but worthwhile before a hook or agent runs the command routinely: filed as WI-0144 (medium)."
-        requestedChange: "None in this work item; WI-0144 adds a user-requested rerun on an unchanged tip and decides how a fixing work item can land."
+        message: "Priority lesser. A recorded result is reused until the primary tip changes, as WI-0097_REQ_002 requires, and only deleting `<git-common-dir>/sdlc-orchestrator/primary-gates/<branch>.json` by hand reruns the gates on the same tip. The re-review saw it again: two of three real-gate runs of 4a45ed1 at a load average near 30 recorded a failure from an existing test unrelated to WI-0097 (EVID-010), and such a record would hold every integration until the next primary commit. The code meets the request as written; filed in round 1 as WI-0144 (medium), which covers a user-requested rerun."
+        requestedChange: "None in this work item; WI-0144."
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - .claude/scripts/sdlc-orchestrator-state.mjs
           - .claude/scripts/sdlc-dispatch-preview.mjs
         evidenceRefs:
-          - EVID-001
+          - EVID-007
+          - EVID-010
       - id: WI-0097-30000000_FIND-002
         severity: advisory
         status: open
-        message: "Priority lesser. The new attention entry has neither `workItemId` nor `lock`: .claude/scripts/sdlc-status.mjs shows it as 'undefined lock', .claude/scripts/sdlc-dispatch-watch.mjs signs it `primary-gates-failed:` without branch or commit, and .claude/agents/sdlc-claude-entry.md describes needs-user attention entries as stale locks and claims only (it still asks about every needs-user entry, so the question is asked). These paths are outside the ownedPaths and agent definitions are a non-goal; the implementer recorded the first two as limitations. Filed as WI-0145 (low)."
-        requestedChange: "None in this work item; WI-0145 presents the entry by branch and commit."
+        message: "Priority lesser. The new attention entry has neither `workItemId` nor `lock`, so .claude/scripts/sdlc-status.mjs and .claude/scripts/sdlc-dispatch-watch.mjs present it poorly and .claude/agents/sdlc-claude-entry.md does not describe it; those paths are outside the ownedPaths and agent definitions are a non-goal. Unchanged by the rebase. Filed in round 1 as WI-0145 (low)."
+        requestedChange: "None in this work item; WI-0145."
         criterionRefs:
           - "#criterion/CRIT-002"
         affectedRefs:
@@ -171,22 +173,22 @@ task:
           - .claude/scripts/sdlc-dispatch-watch.mjs
           - .claude/agents/sdlc-claude-entry.md
         evidenceRefs:
-          - EVID-001
+          - EVID-007
       - id: WI-0097-30000000_FIND-003
         severity: advisory
         status: open
-        message: "Priority lesser. The checkout links the caller's installed node_modules (else the main checkout's) instead of installing the tip's lockfile, and vitest writes its results cache through that link into the linked, Git-ignored node_modules. WI-0097_REQ_001_AC_003 defines an unchanged main checkout as HEAD, index, working-tree status and branch refs, which the reviewer's clone run left unchanged, so no criterion is violated; the implementer disclosed both effects. Not pursued: installing dependencies per run would make every run slow and network-dependent, and a dependency change on the primary tip is rare and visible in its diff."
+        message: "Priority lesser. The checkout links the caller's installed node_modules (else the main checkout's) instead of installing the tip's lockfile, and vitest writes its cache through the link. WI-0097_REQ_001_AC_003's measures (HEAD, index, status, branch refs) are unchanged. Not pursued: installing per run would be slow and network-dependent, and a dependency change on the primary tip is rare and visible in its diff."
         requestedChange: "None; not pursued."
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - .claude/scripts/sdlc-orchestrator-state.mjs
         evidenceRefs:
-          - EVID-005
+          - EVID-010
       - id: WI-0097-30000000_FIND-004
         severity: advisory
         status: open
-        message: "Priority lesser. Invariant WI-0097-10000000_INV-001 (the classification changes only the stage of items that would be `integrate`) is met by the code, which tests `item.stage === 'integrate'` before changing an item, but no test asserts the other fixture items' stages while a hold applies; TC-SHOW-NONE checks them only without a record. Not pursued: the guard is one comparison, read in review, and no acceptance criterion requires the assertion."
+        message: "Priority lesser. Invariant WI-0097-10000000_INV-001 (only items that would be `integrate` change stage) is met by the code's `item.stage === 'integrate'` guard, but no test asserts the other items' stages while a hold applies: mutation M4 of the re-review, which holds items of every stage, passes all eleven WI-0097 tests (EVID-009). No acceptance criterion requires the assertion, and the guard is one comparison read in review. Not pursued."
         requestedChange: "None; not pursued."
         criterionRefs:
           - "#criterion/CRIT-002"
@@ -194,60 +196,72 @@ task:
         affectedRefs:
           - tests/claude-entry-dispatch.test.ts
         evidenceRefs:
-          - EVID-001
+          - EVID-007
+          - EVID-009
       - id: WI-0097-30000000_FIND-005
         severity: advisory
         status: open
-        message: "Priority lesser. runGates runs each gate with spawnSync and no time limit, so a gate that hangs keeps `primary-gates` running indefinitely and records nothing. The agents' own gate runs have no limit either, and the request names none. Not pursued: a limit would need a value per gate list and belongs with a hook or scheduled run of the command, which the request defers."
+        message: "Priority lesser. runGates runs each gate with spawnSync and no time limit, so a hanging gate keeps `primary-gates` running and records nothing. The agents' own gate runs have no limit either, and the request names none. Not pursued: a limit belongs with a hook or scheduled run, which the request defers."
         requestedChange: "None; not pursued."
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - .claude/scripts/sdlc-orchestrator-state.mjs
         evidenceRefs:
-          - EVID-001
+          - EVID-007
+      - id: WI-0097-30000000_FIND-006
+        severity: advisory
+        status: open
+        message: "Priority lesser, new in the re-review. After the rebase .claude/scripts/sdlc-orchestrator-state.mjs has two helpers for the main checkout's working tree: WI-0097's mainCheckout(root) (undefined when `git worktree list` fails) and WI-0096's imported mainWorkingTree(root) from sdlc-run-usage.mjs (root when it fails). They landed in parallel and differ only in the failure value, which prepareCheckout handles with filter(Boolean). (WI-0097's exists(), an lstat test that is true for any path including a dangling link, is not a duplicate of the imported isDirectory().) Not pursued: a style duplication with no behaviour difference, cheaper to fold into the next change to either helper than to track as its own work item."
+        requestedChange: "None; not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-007
+      - id: WI-0097-30000000_FIND-007
+        severity: advisory
+        status: open
+        message: "Priority lesser, new in the re-review. The implementation result describes the pre-rebase commit b9f0e82: its implementation summary and its sdlc-dispatch-preview.mjs change say defaultPrimaryBranch is exported and used, its test-file change and its TC-QUALITY-GATES result say the node:fs/promises import line changed, and its counts are 592 passed. After the rebase master's fallbackPrimaryBranch and primaryBranch are used, the test-file diff is append-only, and the suite has 633 passed. The behaviour the record describes is unchanged, and this review records the rebased facts (EVID-007, EVID-008). Not pursued: the record is the implementer's evidence of its own run, and rewriting it would misdate that evidence."
+        requestedChange: "None; not pursued."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0097/steps/WI-0097-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-007
+          - EVID-008
     evidence:
-      - id: EVID-001
+      - id: EVID-007
         kind: diff
         ref: WI-0097-20000000#result/implementation
-        claim: "The reviewer read `git diff master...HEAD` at b9f0e82 (6 files) and the changed code in context: the new commands and helpers of .claude/scripts/sdlc-orchestrator-state.mjs and its entry point, primaryGatesPath and readPrimaryGates with stateDirectory, readJsonFile, writeJsonFile and loadConfig of sdlc-orchestrator-lib.mjs, holdIntegrationsWhilePrimaryFails and the rest of classifyRepository (holds, locks, start list, counts) of sdlc-dispatch-preview.mjs, the consumers of `attention` (sdlc-status.mjs, sdlc-dispatch-watch.mjs, .claude/agents/sdlc-claude-entry.md), and the helpers and new describe block of tests/claude-entry-dispatch.test.ts."
+        claim: "The reviewer read `git diff master...HEAD` at 4a45ed1 (merge base ce1a8a2, 8 files), `git range-diff e3dbaac..323356b ce1a8a2..4a45ed1` (.claude/.scratch/WI-0097/rereviewer-range-diff.txt: the feature commit differs only in imports, the primary-branch helpers, the placement inside classify() and the test hunk position; the review commit is unchanged), the integrator's resolution script (.claude/.scratch/WI-0097/integrator-resolve.py), the master commits that changed the four named files since e3dbaac (c23362d WI-0073, 1f4e8ca and 7c038d1 WI-0091, 01ef414 WI-0095, 56f9f0d WI-0096) with the requirements of WI-0073, WI-0091, WI-0095 and WI-0096 from their work-item.json records, classify() of the preview in full, CommittedObjects, withCommonDirectoryMemo, DEFAULT_CONFIG and loadConfig of the library, sdlc-run-usage.mjs for event-log reads, and the eleven WI-0097 test bodies and their helpers."
         tier: inspection
         source: repository
-      - id: EVID-002
+      - id: EVID-008
         kind: test
         ref: tests/claude-entry-dispatch.test.ts
-        claim: "`yarn test --reporter=json --reporter=default` (the script is `vitest run`) at b9f0e82 exited 0: 34 files, 593 tests, 592 passed, 0 failed, 1 skipped (the opt-in WI-0056 live-data case); all eleven WI-0097 tests passed, in 0.37 to 0.97 s each (.claude/.scratch/WI-0097/reviewer-suite-run-1.json, reviewer-suite-run-1.txt)."
+        claim: "On 4a45ed1, `STATE gates` prints yarn typecheck, yarn build, yarn test. yarn typecheck 0 (rereviewer-typecheck.txt); yarn build 0 (rereviewer-build.txt); `yarn test --reporter=json --reporter=default` 0: 34 files, 634 tests, 633 passed, 0 failed, 1 skipped (the opt-in WI-0056 live-data case), every WI-0073, WI-0091, WI-0095, WI-0096 and WI-0097 test passed (rereviewer-suite-run-1.json, rereviewer-suite-run-1.txt); work-item validate WI-0097 0, valid, 0 findings, 0 pending (rereviewer-validate.json); task validate 0 for WI-0097-10000000, -20000000 and -30000000; task linearize 0; work-item trace 0, valid, 44 rows, 0 gaps, 0 unresolved (rereviewer-trace.json); the eleven testImplementations selectors matched the `it(` titles directly below their single markers and the passing titles of the JSON run (rereviewer-testimpls.json). `work-item merge-check` is not registered in this build. Validation and trace were rerun after this record was written. All files under .claude/.scratch/WI-0097/."
         tier: unit
         source: host
-      - id: EVID-003
-        kind: command
-        ref: .docs/work-items/WI-0097/work-item.json
-        claim: "`STATE gates` prints yarn typecheck, yarn build, yarn test. yarn typecheck 0 (reviewer-typecheck.txt); yarn build 0 (reviewer-build.txt); node ./bin/cli.js work-item validate --work-item WI-0097 --json 0, valid, 0 findings, 0 pending (reviewer-validate.json); task validate 0 for WI-0097-10000000, -20000000 and -30000000 (reviewer-task-validate-*.json); task linearize 0 (reviewer-linearize.json); work-item trace 0, valid, 44 rows, 0 gaps, 0 unresolved (reviewer-trace.json). `work-item merge-check` is not registered in this build. The validations were rerun after this record was written."
-        tier: cli-audit
-        source: host
-      - id: EVID-004
+      - id: EVID-009
         kind: test
-        ref: .claude/.scratch/WI-0097/reviewer-mutation-results.txt
-        claim: "Mutations in a git-archive copy of b9f0e82 under .claude/.scratch/WI-0097 (removed afterwards), running only the WI-0097 tests: M0 baseline 11 passed; M1 hold without the current-tip check fails TC-STALE-FAILURE; M2b stop after the first failing gate fails TC-RUN-FAIL; M3 summary from the start of the output fails TC-RUN-FAIL; M4 no reuse fails TC-REUSE; M5b gates run in the main checkout (runGates given root) fails TC-CLEAN-CHECKOUT; M6 primary-gates-show logs an event fails TC-SHOW and TC-SHOW-NONE; M7 one attention entry per held item fails TC-HOLD; M8 a record written for a missing branch fails TC-NO-PRIMARY. Two attempts are void and marked so in the results file: M2 did not change behaviour, and M5 threw a ReferenceError (root is not in scope of runGates). This agrees with the implementer's fail-without-change records EXEC-002 and EXEC-003."
+        ref: .claude/.scratch/WI-0097/rereviewer-mutation-results.txt
+        claim: "Mutations in a git-archive copy of 4a45ed1 under .claude/.scratch/WI-0097/rereviewer-mut (removed afterwards), running only the WI-0097 tests: M0 baseline exit 0; M1 the holdIntegrationsWhilePrimaryFails call removed from classify() fails TC-HOLD and TC-RELEASE-PASS; M2 the current-tip check removed fails TC-STALE-FAILURE; M3 the reuse branch disabled fails TC-REUSE; M4 every stage of a failing branch held (the `integrate` guard replaced by true) passes all eleven tests (FIND-004); M5 the attention entry pushed twice fails TC-HOLD. The round-1 mutations M2b, M5b, M6 and M8 (reviewer-mutation-results.txt) target code the rebase did not change."
         tier: unit
         source: agent
-      - id: EVID-005
+      - id: EVID-010
         kind: command
-        ref: .claude/.scratch/WI-0097/reviewer-real-gates.json
-        claim: "TC-REAL-GATES reproduced: `git clone --no-checkout` of this worktree into .claude/.scratch/WI-0097/reviewer-real-gates-clone, master checked out at b9f0e82, node_modules linked from this worktree, then `node .claude/scripts/sdlc-orchestrator-state.mjs primary-gates --repository <clone>` with the clone's configuration (the real gate list): exit 0 in 41 s at a load average of 16, result commit b9f0e8207dc5ddc86bed6339e94f9885a647cf72, passed true, gates yarn typecheck, yarn build, yarn test in that order, each passed with exitCode 0, matching the direct runs of EVID-002 and EVID-003. Afterwards the clone's `git worktree list` shows only its main checkout and no sdlc-primary-gates-* directory remains in the system temporary directory; the clone was removed."
-        tier: integration
-        source: host
-      - id: EVID-006
-        kind: command
-        ref: .claude/.scratch/WI-0097/reviewer-prepare-fail.out
-        claim: "The untested preparation failure: a scratch repository whose committed package.json declares a devDependency, with no node_modules in it or its main checkout and a gate list whose only gate writes a marker file. primary-gates exited 1 with 'cannot prepare the checkout: package.json declares dependencies, but neither ... nor the main checkout has node_modules installed'; the gate's marker file was not written, the orchestrator state directory held only config.json (no record), `git worktree list` showed only the main checkout, and no sdlc-primary-gates-* directory remained. The repository was removed."
+        ref: .claude/.scratch/WI-0097/rereviewer-real-gates-run3.json
+        claim: "TC-REAL-GATES reproduced on 4a45ed1: `git clone --no-checkout` of this worktree into .claude/.scratch/WI-0097/rereviewer-real-gates-clone, master checked out at 4a45ed1, node_modules linked from this worktree, then `node .claude/scripts/sdlc-orchestrator-state.mjs primary-gates --repository <clone>` with the real gate list. Run 1 (load average about 30, rereviewer-real-gates.json): exit 3, yarn typecheck and yarn build passed, yarn test failed on tests/git.test.ts `cleans the temporary index when isolated client setup fails` (another process's git-index-* directory in the shared temporary directory, the flake WI-0105 fixes); rerunning on the same tip returned the identical record with exit 3 and ran no gate (rereviewer-real-gates-reuse.json). Run 2, after deleting the record (rereviewer-real-gates-run2.json): exit 3, yarn test failed on tests/git-config-isolation.test.ts WI-0068-10000000_TC-HOSTILE-GUARD, whose child run names no failing test (WI-0115 asks for that diagnosis). Run 3 at load average 18 (rereviewer-real-gates-run3.json): exit 0, commit 4a45ed12fd92d128eaa360a63e8e3de35c5c89d0, passed true, yarn typecheck, yarn build, yarn test in order, each exit 0, matching the direct runs of EVID-008. The two failures are different existing tests outside the diff and the same checkout procedure passed, so they are load flakes, not failures of the checkout. After runs 1 and 2 the clone's `git worktree list` showed only its main checkout and no sdlc-primary-gates-* directory remained in the system temporary directory (/tmp); after run 3 and the clone's removal /tmp still held no sdlc-primary-gates-* directory."
         tier: integration
         source: host
     limitations:
-      - "Master moved during the review. Since the merge base e3dbaac, WI-0073 (c23362d, priority order of the start list) changed .claude/scripts/sdlc-dispatch-preview.mjs and tests/claude-entry-dispatch.test.ts, and WI-0091 (1f4e8ca, 7c038d1, fewer Git processes in dispatch) changed the dispatch preview and the state script; `git merge-tree --write-tree master HEAD` reports content conflicts in .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs and tests/claude-entry-dispatch.test.ts. This review covers b9f0e82 only; the WI-0097 tests were not run against the priority sort or WI-0091's changes. The rebase and its re-review cover the shared files."
-      - "`work-item merge-check` is not registered in this build, so no merge-check result exists; `work-item trace` was run, and marker position and titles were checked by reading the file."
+      - "This re-review covers branch tip 4a45ed1 on master ce1a8a2. Round-1 evidence EVID-001 to EVID-006 (tip b9f0e82) was replaced by EVID-007 to EVID-010; the round-1 preparation-failure run was not repeated because prepareCheckout and its caller did not change in the rebase."
+      - "`work-item merge-check` is not registered in this build, so no merge-check result exists; `work-item trace` was run and marker position and titles were checked by reading the file."
+      - "The flaky TC-HOSTILE-GUARD failure of EVID-010 was not diagnosed: its child run reports only the JSON report path, which WI-0115 addresses. Not filed separately: it is outside WI-0097, its cause cannot be named until WI-0115 makes it visible, and WI-0144 covers its effect on a primary-gates record."
       - "The tests run the state script and classify temporary repositories in process; no dispatcher, watcher, agent or live orchestrator session was run, and no run with the repository's managed Git hooks installed was made."
-      - "The real-gates run was made at a moderate load average (16); the implementer's runs at higher load failed on existing test timeouts (FIND-001)."
       - "The reproducibility digests are placeholders; no host computed them."
       - "This review does not establish deployment, remote publication, or production readiness."
     nonClaims:
@@ -258,7 +272,7 @@ task:
       agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0097-30000000_EXEC-REVIEW-R1
+      executionId: WI-0097-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
-      startedAt: 2026-11-29T16:32:00Z
-      finishedAt: 2026-11-29T16:45:00Z
+      startedAt: 2026-11-29T17:28:00Z
+      finishedAt: 2026-11-29T17:45:00Z
