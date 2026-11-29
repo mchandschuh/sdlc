@@ -1116,3 +1116,151 @@ describe('pre-commit request-only work items', { timeout: 60_000 }, () => {
     }
   });
 });
+
+// WI-0187: pre-commit in the sdlc repository validates staged work items with the schemas of the tree being
+// committed. The fixture is the sdlc repository in miniature: the real CLI, dist/ and schemas/ on master with the
+// installed hooks, and WI-0032 started into a linked worktree, so a commit there runs the main checkout's
+// dispatcher and CLI, as every worktree of the sdlc repository does.
+const TREE_SCHEMAS_NOTICE = 'schemas of the tree being committed';
+const TREE_SCHEMAS_WORK_ITEM = 'WI-0032';
+const TREE_SCHEMAS_BRANCH = 'WI-0032-hook-delivery-tests';
+const TREE_SCHEMAS_RECORD = '.docs/work-items/WI-0032/work-item.json';
+const TREE_SCHEMAS_SCHEMA = 'schemas/work-item/v3/work-item.schema.json';
+
+interface TreeSchemasRepository {
+  readonly root: string;
+  readonly worktree: string;
+  readonly home: string;
+}
+
+async function createTreeSchemasRepository(): Promise<TreeSchemasRepository> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-tree-schemas-')));
+  temporaryDirectories.push(root);
+  const worktree = `${root}-${TREE_SCHEMAS_BRANCH}`;
+  temporaryDirectories.push(worktree);
+  const home = join(root, 'home');
+  await mkdir(join(root, 'bin'), { recursive: true });
+  await cp(cliSource, join(root, 'bin/cli.js'));
+  await chmod(join(root, 'bin/cli.js'), 0o755);
+  await cp(distSource, join(root, 'dist'), { recursive: true });
+  await cp(schemasSource, join(root, 'schemas'), { recursive: true });
+  await cp(packageSource, join(root, 'package.json'));
+  await symlink(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'dir');
+  await writeFile(join(root, '.gitignore'), 'node_modules\nhome/\n');
+  await copyStoredWorkItemFixture(root, TREE_SCHEMAS_WORK_ITEM);
+  await defineReferencedTestCases(root, TREE_SCHEMAS_WORK_ITEM);
+  const workItemPath = join(root, TREE_SCHEMAS_RECORD);
+  const workItem = JSON.parse(await readFile(workItemPath, 'utf8')) as { status: string; context: { mergeTarget: { branch: string }; branch: { created: boolean } } };
+  workItem.status = 'planned';
+  workItem.context.mergeTarget.branch = 'master';
+  workItem.context.branch.created = false;
+  await writeFile(workItemPath, `${JSON.stringify(workItem, null, 2)}\n`);
+  await mkdir(join(root, 'scripts'), { recursive: true });
+  await writeFile(join(root, 'scripts/install.mjs'), await readFile(installerSource));
+  await writeFile(join(root, 'scripts/git_hooks.mjs'), await readFile(dispatcherSource));
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
+  await git(root, ['config', 'user.name', 'sdlc tests']);
+  await execFileAsync(process.execPath, [join(root, 'scripts/install.mjs'), '--hooks'], { cwd: root, env: { ...process.env, HOME: home, SDLC_CONFIG: undefined } });
+  await commitFixture(root, ['.docs/work-items/WI-0032', '.gitignore', 'bin/cli.js', 'dist', 'package.json', 'schemas', 'scripts'], 'tree schemas fixture baseline');
+  const start = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'start', '--work-item', TREE_SCHEMAS_WORK_ITEM, '--json'], { cwd: root, env: { HOME: home, SDLC_CONFIG: undefined } });
+  expect(start.code, start.output).toBe(0);
+  expect(JSON.parse(start.output).worktreePath).toBe(worktree);
+  return { root, worktree, home };
+}
+
+/** Commit through the installed hooks with the fixture's HOME and no caller configuration layer. */
+async function treeSchemasCommit(repository: TreeSchemasRepository, cwd: string, message: string): Promise<{ code: number | null; output: string }> {
+  return runProcess('git', ['-C', cwd, 'commit', '-m', message], { cwd, env: { HOME: repository.home, SDLC_CONFIG: undefined } });
+}
+
+/** Rewrite a JSON file of a checkout with a change, and return the new content. */
+async function editJson(path: string, change: (value: Record<string, unknown>) => void): Promise<string> {
+  const value = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  change(value);
+  const content = `${JSON.stringify(value, null, 2)}\n`;
+  await writeFile(path, content);
+  return content;
+}
+
+function withoutRequired(property: string): (schema: Record<string, unknown>) => void {
+  return (schema) => {
+    const required = schema.required as string[];
+    expect(required).toContain(property);
+    schema.required = required.filter((name) => name !== property);
+  };
+}
+
+function noticeLines(output: string): string[] {
+  return output.split('\n').filter((line) => line.includes(TREE_SCHEMAS_NOTICE));
+}
+
+describe('WI-0187 pre-commit validates with the schemas of the tree being committed', { timeout: 90_000 }, () => {
+  // SDLC-TEST-CASE: WI-0187-10000000_TC-BRANCH-SCHEMA-ACCEPTED
+  it('WI-0187-10000000_TC-BRANCH-SCHEMA-ACCEPTED accepts a context-branch record that conforms to a schema change staged with it, and refuses it on master', async () => {
+    const repository = await createTreeSchemasRepository();
+    const { root, worktree } = repository;
+
+    await editJson(join(worktree, TREE_SCHEMAS_SCHEMA), withoutRequired('objective'));
+    const record = await editJson(join(worktree, TREE_SCHEMAS_RECORD), (workItem) => { delete workItem.objective; });
+    await git(worktree, ['add', '--', TREE_SCHEMAS_SCHEMA, TREE_SCHEMAS_RECORD]);
+    const branchHead = await git(worktree, ['rev-parse', 'HEAD']);
+
+    const accepted = await treeSchemasCommit(repository, worktree, 'drop objective from the work-item schema');
+
+    expect(accepted.code, accepted.output).toBe(0);
+    expect(await git(worktree, ['rev-parse', 'HEAD~1'])).toBe(branchHead);
+    expect(JSON.parse(await git(worktree, ['show', `HEAD:${TREE_SCHEMAS_RECORD}`]))).not.toHaveProperty('objective');
+    expect((JSON.parse(await git(worktree, ['show', `HEAD:${TREE_SCHEMAS_SCHEMA}`])) as { required: string[] }).required).not.toContain('objective');
+    expect(noticeLines(accepted.output), accepted.output).toHaveLength(1);
+
+    // The main checkout's index holds the schemas of master, the same as its schemas/ directory.
+    await writeFile(join(root, TREE_SCHEMAS_RECORD), record);
+    await git(root, ['add', '--', TREE_SCHEMAS_RECORD]);
+    const masterHead = await git(root, ['rev-parse', 'HEAD']);
+
+    const refused = await treeSchemasCommit(repository, root, 'drop objective on master');
+
+    expect(refused.code, refused.output).not.toBe(0);
+    expect(refused.output).toContain("must have required property 'objective'");
+    expect(refused.output).toContain(`Work-item validation failed for ${TREE_SCHEMAS_WORK_ITEM}. Commit blocked.`);
+    expect(noticeLines(refused.output), refused.output).toHaveLength(0);
+    expect(await git(root, ['rev-parse', 'HEAD'])).toBe(masterHead);
+    expect(await git(root, ['branch', '--show-current'])).toBe('master');
+  });
+
+  // SDLC-TEST-CASE: WI-0187-10000000_TC-BRANCH-SCHEMA-REFUSED
+  it('WI-0187-10000000_TC-BRANCH-SCHEMA-REFUSED refuses a record that violates the branch schemas in the index, whatever the working tree holds', async () => {
+    const repository = await createTreeSchemasRepository();
+    const { worktree } = repository;
+    await editJson(join(worktree, TREE_SCHEMAS_SCHEMA), withoutRequired('objective'));
+    await git(worktree, ['add', '--', TREE_SCHEMAS_SCHEMA]);
+    const schemaChange = await treeSchemasCommit(repository, worktree, 'drop objective from the work-item schema');
+    expect(schemaChange.code, schemaChange.output).toBe(0);
+    const head = await git(worktree, ['rev-parse', 'HEAD']);
+
+    // The branch's committed schemas still require title.
+    await editJson(join(worktree, TREE_SCHEMAS_RECORD), (workItem) => { delete workItem.title; });
+    await git(worktree, ['add', '--', TREE_SCHEMAS_RECORD]);
+
+    const refused = await treeSchemasCommit(repository, worktree, 'drop title');
+
+    expect(refused.code, refused.output).not.toBe(0);
+    expect(refused.output).toContain("must have required property 'title'");
+    expect(refused.output).toContain(`Work-item validation failed for ${TREE_SCHEMAS_WORK_ITEM}. Commit blocked.`);
+    expect(noticeLines(refused.output), refused.output).toHaveLength(1);
+    expect(await git(worktree, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await git(worktree, ['status', '--short'])).toBe(`M  ${TREE_SCHEMAS_RECORD}`);
+
+    // An unstaged working-tree schema that would accept the record changes nothing: the index decides.
+    await editJson(join(worktree, TREE_SCHEMAS_SCHEMA), withoutRequired('title'));
+
+    const stillRefused = await treeSchemasCommit(repository, worktree, 'drop title again');
+
+    expect(stillRefused.code, stillRefused.output).not.toBe(0);
+    expect(stillRefused.output).toContain("must have required property 'title'");
+    expect(stillRefused.output).toContain(`Work-item validation failed for ${TREE_SCHEMAS_WORK_ITEM}. Commit blocked.`);
+    expect(await git(worktree, ['rev-parse', 'HEAD'])).toBe(head);
+    expect((await git(worktree, ['status', '--short'])).split('\n').sort()).toEqual([` M ${TREE_SCHEMAS_SCHEMA}`, `M  ${TREE_SCHEMAS_RECORD}`].sort());
+  });
+});
