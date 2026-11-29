@@ -4,7 +4,7 @@ import { chmod, lstat, mkdir, readFile, readlink, symlink, unlink, writeFile } f
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
-import { ALL_GIT_HOOKS } from './git_hooks.mjs';
+import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
 const END = '# <<< sdlc managed hook <<<';
@@ -54,7 +54,14 @@ function removeManaged(content, name) {
 // sdlc hooks do not contain sdlc scripts.
 const DISPATCHER = resolve(import.meta.dirname, 'git_hooks.mjs');
 
+// WI-0088: a hook whose handler does nothing gets a block that starts no Node process. It still
+// reads its stdin to the end, as the dispatcher does, so Git or another writer never fails writing
+// to it. The shell builtin read returns at once when stdin is empty; only when there is input does
+// cat drain the rest. The block always ends with status 0, so unmanaged content after it still runs.
+const NO_OP_BLOCK_BODY = ['IFS= read -r _ && cat >/dev/null', ':'];
+
 function managedBlock(name) {
+  if (!DISPATCHING_GIT_HOOKS.includes(name)) return [START, ...NO_OP_BLOCK_BODY, END].join('\n');
   return [
     START,
     `node "${DISPATCHER}" dispatch "${name}" "$@"`,

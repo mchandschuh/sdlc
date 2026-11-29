@@ -35,6 +35,12 @@ export const ALL_GIT_HOOKS = [
   'post-index-change',
 ];
 
+/**
+ * WI-0088: the hooks whose handler does work. Only their installed wrappers start the dispatcher;
+ * the wrappers of the other hooks in ALL_GIT_HOOKS read their stdin and start no Node process.
+ */
+export const DISPATCHING_GIT_HOOKS = ['pre-commit', 'post-merge', 'pre-push'];
+
 const WORK_ITEM_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)(?:\/|$)/u;
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
 const TASK_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/steps\/[^/]+\.(?:ya?ml|json)$/u;

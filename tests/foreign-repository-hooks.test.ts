@@ -18,6 +18,8 @@ const START = '# >>> sdlc managed hook >>>';
 const END = '# <<< sdlc managed hook <<<';
 const WORK_ITEM_ID = 'WI-0099';
 const WORK_ITEM_PATH = `.docs/work-items/${WORK_ITEM_ID}/work-item.json`;
+// WI-0088: only these hooks' installed wrappers call the dispatcher; the other 25 get a no-op block.
+const DISPATCHING_HOOKS: readonly string[] = ['pre-commit', 'post-merge', 'pre-push'];
 const createdParents: string[] = [];
 
 // Fixture teardown: delete every temporary parent created by a test.
@@ -159,7 +161,11 @@ describe('WI-0053 hooks installed into a foreign repository', () => {
       expect((await stat(hookPath(layout, name))).mode & 0o111, name).not.toBe(0);
       const blocks = managedBlocks(content);
       expect(blocks, name).toHaveLength(1);
-      expect(blocks[0]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
+      if (DISPATCHING_HOOKS.includes(name)) expect(blocks[0]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
+      else {
+        expect(blocks[0], name).not.toContain('node');
+        expect(blocks[0], name).not.toContain('git_hooks.mjs');
+      }
       expect(content, name).not.toContain(join(layout.consumer, 'scripts'));
     }
   });
@@ -362,7 +368,12 @@ describe('WI-0053 hooks installed into a foreign repository', () => {
     }
     for (const snapshot of snapshots) expect(snapshot).toEqual(snapshots[0]);
     for (const [index, name] of ALL_GIT_HOOKS.entries()) {
-      expect(snapshots[0]![index]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
+      if (DISPATCHING_HOOKS.includes(name)) expect(snapshots[0]![index]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
+      else {
+        expect(managedBlocks(snapshots[0]![index]!), name).toHaveLength(1);
+        expect(snapshots[0]![index], name).not.toContain('node');
+        expect(snapshots[0]![index], name).not.toContain('git_hooks.mjs');
+      }
       expect(snapshots[0]![index], name).not.toContain(unrelated);
       expect(snapshots[0]![index], name).not.toContain(join(layout.consumer, 'scripts'));
     }
