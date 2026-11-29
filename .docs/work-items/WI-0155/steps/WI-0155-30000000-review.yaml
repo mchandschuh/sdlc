@@ -1,0 +1,108 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0155
+taskUid: WI-0155-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0155-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the trace test-location checks
+objective: Independently review the WI-0155 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0155/work-item.json
+    - .docs/work-items/WI-0155/steps/WI-0155-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0155/steps/WI-0155-20000000-implementation.yaml
+    - src/core/work-item-trace.ts
+    - tests/work-item-trace.test.ts
+    - schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json
+  informational:
+    - .claude/agents/sdlc-reviewer.md
+    - .docs/work-items/WI-0065/steps/WI-0065-30000000-review.yaml
+dependsOn:
+  - WI-0155-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0155/steps/WI-0155-30000000-review.yaml
+  commitSubject: "WI-0155: review(work-item): inspect the trace test-location checks"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0155
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the four per-entry trace checks, the selector and marker-position rules, the v2 response schema, the new and re-pinned tests, read-only behavior, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0155-20000000
+      result:
+        ref: WI-0155-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The trace reports TEST_PATH_MISSING, TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING, and MARKER_NOT_ABOVE_TEST exactly as the acceptance criteria of REQ_001 to REQ_004 state, reading only HEAD, with the selector rule (equal to title or full name) and the call-start anchor; and the WI-0051 FIND-006 and FIND-012 and WI-0088 FIND-001 shapes are reported.
+        purpose: Verify the four checks.
+        required: true
+        evidenceRefs:
+          - WI-0155-20000000#result/implementation
+      - id: CRIT-002
+        statement: Text and JSON output carry every new gap with remediation and exit 1, the command emits cli-work-item-trace/v2, the v2 schema is closed with the four codes, and v1 is unchanged.
+        purpose: Verify output and schema.
+        required: true
+        evidenceRefs:
+          - WI-0155-20000000#result/implementation
+      - id: CRIT-003
+        statement: A test that keeps another work item's marker and title, or has no marker, gives no gap; the command writes nothing and runs no test; the WI-0065 tests change only in re-pinned expected values with no title, marker, or fixture change; the diff stays in ownedPaths; and the gates pass.
+        purpose: Verify the pinned-list rule, read-only behavior, and scope.
+        required: true
+        evidenceRefs:
+          - WI-0155-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0155-20000000#result/implementation
+        purpose: Inspect the trace and schema changes, the new and re-pinned tests, and the recorded fail-without-change runs.
+        required: true
+        minimumTier: integration
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0155/steps/WI-0155-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

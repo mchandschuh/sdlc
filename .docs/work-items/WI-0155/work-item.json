@@ -1,0 +1,209 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0155",
+  "status": "planned",
+  "title": "Report trace gaps for a marker that is not directly above its test or a selector that matches no test",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Make `sdlc work-item trace` check, for every testImplementations entry of an executable test case and in the committed tree (HEAD), the three things WI-0065 left to later work items: that the recorded path is a file (TEST_PATH_MISSING), that the recorded selector selects a test in it (TEST_SELECTOR_UNMATCHED), that the selected test's title contains the test-case id (TEST_TITLE_ID_MISSING), and that the test case's one marker is on the line directly before the line where that test's call starts (MARKER_NOT_ABOVE_TEST). Each gap is printed with its remediation and makes the command exit 1, so a branch with WI-0051 FIND-006 or FIND-012 or WI-0088 FIND-001 no longer passes it. A selector selects a test when it equals the test's title or its full name with the enclosing describe titles; tests are found in the file text, nothing is compiled or run. The JSON response moves to a closed cli-work-item-trace/v2 schema with the four codes; v1 stays as it is. A test that keeps another work item's marker and title, or has no marker, as the pinned-list (WI-0084) and re-pin (WI-0121) rules allow, is not a gap. The command stays read-only; no hook, agent definition, or pre-commit check changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0155-trace-test-position",
+      "created": false,
+      "rationale": "Isolates the trace checks, the v2 response schema, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\n`sdlc work-item trace` (WI-0065) reports a gap when a test case lacks a testImplementations entry, a marker\nin the committed tree, or a recorded execution. WI-0065's non-goals left three checks to \"later work items\":\nthat the recorded path exists, that the selector or the test title matches, and that the marker sits above\nthe test. The reviewer definition's trace gate requires all three, so every reviewer establishes them by hand,\nand a branch can pass the command while it fails the gate.\n\nEvidence in the sdlc repository, from the review records on master:\n\n- WI-0051, review round 3 at 5916761 (`.docs/work-items/WI-0051/steps/WI-0051-30000000-review.yaml`):\n  `work-item trace` exited 0 with 207 rows and 0 gaps. The reviewer's own join found FIND-012 (required): on\n  two tests a WI-0051 marker was stacked above another work item's marker, so it was not directly above the\n  test, and the title of the other work item's test carried a WI-0051 suffix. The round requested changes for\n  this finding. It cost one more implementer rework and a re-review (2026-11-29, 04:59Z to 05:05Z) on a work\n  item that was already past its review-round limit.\n- WI-0051, round 1, FIND-006 (required): a rebase put WI-0051's marker between WI-0045's marker and the shared\n  test and inserted an id into the middle of the title, so WI-0045's recorded selector selected no test. It was\n  found by hand before the trace command existed. The command as built would not report it.\n- WI-0088, FIND-001: the marker of TC-WRAPPER-CONTRACT sits above a test whose title does not contain the\n  test-case id. `work-item trace` reported 24 rows and 0 gaps.\n- The five work items merged between 2026-11-29T05:06Z and 16:36Z (WI-0051, WI-0088, WI-0073, WI-0075,\n  WI-0085) each ran `work-item trace` with exit 0 on their own build. Their review records state that marker\n  position and titles were checked separately (\"the reviewer's join\", \"checked by git grep and reading the\n  tests\").\n\n## Required behavior\n\nFor an executable test case with a testImplementations entry, `sdlc work-item trace` reports a gap with its\nremediation, and exits 1, when in the committed tree (HEAD):\n\n- the recorded test path does not exist;\n- no test at that path has a title that the recorded selector selects;\n- the title of that test does not contain the test-case id;\n- the marker of the test case is not directly above that test.\n\nWhat the rule for pinned lists (WI-0084) allows is not a gap. If WI-0121 has defined a rule for re-pinned\ntests by then, the same holds for it.\n\n## Scope limits\n\nThe command stays read-only: it writes no file, index entry, ref, or record, and runs no tests. No hook\nwiring: that is a separate later work item after a soak period, as WI-0065 states. Changed tests without a\nmarker and the severity of gaps are not part of this work item. The pre-commit testCase hook is unchanged.\nTests never read the repository's live `.docs` data.",
+    "sha256": "9d1a68773cfab377314371cf1b9dcf4e6cb0c32121ccc2330466ef8d7a45a862"
+  },
+  "dependsOn": [
+    "WI-0121"
+  ],
+  "scope": [
+    {
+      "name": "trace-test-location-checks",
+      "description": "In src/core/work-item-trace.ts (and, if the implementer prefers, a new src/core/test-declarations.ts for finding test declarations in file text), add the per-entry path, selector, title, and marker-position checks and the four gap codes, read from HEAD only.",
+      "reason": "The four bullets of the request's Required behavior."
+    },
+    {
+      "name": "trace-response-v2",
+      "description": "Add the closed schema schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json with the four codes and emit its id.",
+      "reason": "The request requires the gaps in the command's output; the closed v1 enum cannot carry them."
+    },
+    {
+      "name": "trace-tests",
+      "description": "Extend tests/work-item-trace.test.ts with marked tests for the new gaps, and re-pin the expected values of the WI-0065 tests the new gaps change, under WI-0121's re-pin rule.",
+      "reason": "The request's Required behavior and its scope limit that tests never read the live .docs data."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-hook-wiring",
+      "description": "Do not call the trace from any Git hook, the hook dispatcher, or `sdlc hook` commands, and do not change the pre-commit testCase hook.",
+      "reason": "Scope limits: \"No hook wiring: that is a separate later work item after a soak period, as WI-0065 states.\" and \"The pre-commit testCase hook is unchanged.\"",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "src/cli/commands/hook.command.ts",
+        "src/cli/commands/hook/",
+        "src/core/test-case-correlation.ts",
+        "src/core/staged-test-case-markers.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "read-only",
+      "description": "The command writes no file, index entry, ref, or record, changes no status, and runs no tests; it reads files from HEAD with read-only Git queries.",
+      "reason": "Scope limits: \"The command stays read-only: it writes no file, index entry, ref, or record, and runs no tests.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "unmarked-tests-and-severity",
+      "description": "Do not report changed tests without a marker, and do not add severities or levels to gaps.",
+      "reason": "Scope limits: \"Changed tests without a marker and the severity of gaps are not part of this work item.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "v1-response-schema-unchanged",
+      "description": "Leave the v1 response schema exactly as it is; only the v2 schema is added.",
+      "reason": "Existing contracts are versioned, as WI-0059 kept its v1 and v2 response schemas.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-trace/v1/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-and-process",
+      "description": "Do not edit agent definitions, agent hooks, or orchestrator scripts; the reviewer's trace gate already requires these checks. SKILL.md is not owned either: its row for the command stays true.",
+      "reason": "Gates roll out as a CLI command first; the request asks only for the command.",
+      "forbiddenFileWrites": [
+        ".claude/",
+        ".cline/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "tests-isolation",
+      "description": "Tests never read the repository's own .docs data, HOME, global or system Git configuration, the network, or real providers.",
+      "reason": "Scope limits: \"Tests never read the repository's live `.docs` data.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0155_REQ_001",
+        "name": "recorded-path-exists",
+        "description": "For each testImplementations entry of an executable test case, `sdlc work-item trace` must report gap TEST_PATH_MISSING when the entry's recorded path is not a file in the committed tree (HEAD).",
+        "reason": "Request, Required behavior: \"For an executable test case with a testImplementations entry, `sdlc work-item trace` reports a gap with its remediation, and exits 1, when in the committed tree (HEAD): the recorded test path does not exist;\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0155_REQ_001_AC_001",
+            "description": "An entry whose path is not a file in HEAD, including a path that exists only in the working tree and index, gives its row gap TEST_PATH_MISSING and no TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING, or MARKER_NOT_ABOVE_TEST gap for that entry, and the command exits 1; an entry whose path is a file in HEAD gets no TEST_PATH_MISSING gap."
+          }
+        ]
+      },
+      {
+        "id": "WI-0155_REQ_002",
+        "name": "selector-selects-a-test",
+        "description": "For each entry whose path is a file in HEAD, the trace must report gap TEST_SELECTOR_UNMATCHED when no test in that file has a title or full name that the recorded selector selects. A test is a call of `it` or `test`, directly or through a chain of property accesses and calls such as `it.each(table)`, `it.skip`, or `it.runIf(condition)`, whose first argument is a string literal or a template literal without substitutions. Its title is that literal's text as written in the source, so an `it.each` title keeps its `%s` or `$name` placeholders; its full name is the titles of the `describe` calls that enclose it, outermost first, followed by its title, joined by single spaces. A selector selects a test when it equals the test's title or its full name. An entry without a selector selects no test. Tests are found in the text of the HEAD blob; no file is compiled, imported, or run.",
+        "reason": "Request, Required behavior: \"no test at that path has a title that the recorded selector selects;\". Evidence: WI-0051 FIND-006, where an id inserted into the middle of a title made WI-0045's recorded selector select no test.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0155_REQ_002_AC_001",
+            "description": "A selector that equals no test's title or full name in the file at the recorded path, such as the former title of a test into whose middle another id was inserted, or a proper prefix of a title, gives the row gap TEST_SELECTOR_UNMATCHED, as does an entry without a selector; the row then has no TEST_TITLE_ID_MISSING or MARKER_NOT_ABOVE_TEST gap for that entry, and the command exits 1."
+          },
+          {
+            "id": "WI-0155_REQ_002_AC_002",
+            "description": "A selector that equals a test's title, one that equals the full name of a test inside nested `describe` calls, and one that equals the placeholder title of an `it.each` test whose title is on a line after the `it.each(...)(` call start each select that test, so a correctly marked and titled test case recorded with any of them has no TEST_SELECTOR_UNMATCHED gap and no other gap of this work item."
+          }
+        ]
+      },
+      {
+        "id": "WI-0155_REQ_003",
+        "name": "title-contains-test-case-id",
+        "description": "For each entry whose selector selects at least one test, the trace must report gap TEST_TITLE_ID_MISSING when the title of no selected test contains the test-case id.",
+        "reason": "Request, Required behavior: \"the title of that test does not contain the test-case id;\". Evidence: WI-0088 FIND-001, whose marked test title lacks the id while `work-item trace` reported 0 gaps (reproduced during planning).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0155_REQ_003_AC_001",
+            "description": "An entry whose selector selects a test whose own title does not contain the test-case id, with the marker directly above that test, gives the row gap TEST_TITLE_ID_MISSING and the command exits 1; an id that appears only in an enclosing `describe` title does not count; a title that contains the id anywhere gets no such gap."
+          }
+        ]
+      },
+      {
+        "id": "WI-0155_REQ_004",
+        "name": "marker-directly-above-test",
+        "description": "For each entry whose selector selects at least one test, when the test case has exactly one marker in HEAD, the trace must report gap MARKER_NOT_ABOVE_TEST unless that marker is in the file at the recorded path on the line directly before the line on which a selected test's call starts (the line of `it` or `test`, not of its title).",
+        "reason": "Request, Required behavior: \"the marker of the test case is not directly above that test.\" Evidence: WI-0051 FIND-012, where a WI-0051 marker was stacked above another work item's marker, so it was not directly above the test.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0155_REQ_004_AC_001",
+            "description": "A marker separated from the selected test by another work item's marker line (a stacked marker), a marker separated from it by a blank line, and a marker in a file other than the recorded path each give the row gap MARKER_NOT_ABOVE_TEST and the command exits 1; a marker on the line directly before the line where the selected test's call starts gets no such gap."
+          }
+        ]
+      },
+      {
+        "id": "WI-0155_REQ_005",
+        "name": "gap-reporting-and-response-schema",
+        "description": "Each new gap must be reported with its message and remediation in text and JSON output and must make the command exit 1, and the JSON response must use a new closed response schema version that adds the four gap codes, because the closed v1 gap-code enum cannot carry them.",
+        "reason": "Request, Required behavior: \"reports a gap with its remediation, and exits 1\". The v1 response schema (schemas/sdlc-cli-work-item-trace/v1) is closed and rejects an unknown gap code, so the new codes need a new version, as WI-0059 and WI-0064 did for their responses.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0155_REQ_005_AC_001",
+            "description": "Each new gap has a non-empty message and remediation; text mode prints it as the existing gap line (`gap <code> <ac or -> <tc> <message> Remediation: <remediation>`) and counts it in the summary line, the text gap lines match the JSON gaps, and a report with any new gap exits 1 in text and JSON mode."
+          },
+          {
+            "id": "WI-0155_REQ_005_AC_002",
+            "description": "With --json the command prints one document whose `schema` is `https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v2` and which validates against the new closed schema schemas/sdlc-cli-work-item-trace/v2/sdlc-cli-work-item-trace.schema.json; that schema has the same shape as v1, its gap-code enum is the nine v1 codes plus TEST_PATH_MISSING, TEST_SELECTOR_UNMATCHED, TEST_TITLE_ID_MISSING, and MARKER_NOT_ABOVE_TEST, and it rejects an unknown gap code; the v1 schema file is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0155_REQ_006",
+        "name": "pinned-list-and-re-pin-tests-are-not-gaps",
+        "description": "What the pinned-list rule of WI-0084 allows, and what the re-pin rule of WI-0121 allows, must not be a gap: the new checks look only at a test case's own entries, the tests their selectors select, and the test case's own marker, so a test that keeps another work item's marker and title, or has no marker, gives no gap to a work item that changed it.",
+        "reason": "Request, Required behavior: \"What the rule for pinned lists (WI-0084) allows is not a gap. If WI-0121 has defined a rule for re-pinned tests by then, the same holds for it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0155_REQ_006_AC_001",
+            "description": "In a repository holding two work items, where the file of the traced work item's marked tests also holds a test that carries the other work item's marker and an id of the other work item in its title, and a test without any marker, the traces of both work items report none of the four new gaps for those tests and exit 0 when nothing else is missing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0155_REQ_007",
+        "name": "read-only-and-otherwise-unchanged",
+        "description": "The command must stay read-only and run no tests, and its behavior must otherwise stay as WI-0065 built it.",
+        "reason": "Request, Scope limits: \"The command stays read-only: it writes no file, index entry, ref, or record, and runs no tests. No hook wiring ... The pre-commit testCase hook is unchanged.\"; and the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0155_REQ_007_AC_001",
+            "description": "Text and JSON runs on a repository with all four new gaps leave the working-tree files, the index, the refs, and HEAD as they were, and a recorded test file whose top-level code would create a file when it is loaded or run leaves no such file."
+          },
+          {
+            "id": "WI-0155_REQ_007_AC_002",
+            "description": "The existing WI-0065 tests pass, and each change to them changes only expected values that follow from the four new gaps (gap codes, gap lines, gap counts) or replaces the v1 response schema id and path with v2, with no WI-0065 test title, marker, or fixture changed; the diff leaves the v1 schema, the hooks, scripts/, the pre-commit testCase modules, and the agent definitions unchanged; and the quality gates pass after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0155/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds four gap codes and a v2 response schema to `sdlc work-item trace`, so branches that passed it may now report gaps; no record schema, hook, or other command changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
