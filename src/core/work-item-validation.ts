@@ -1,11 +1,12 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { format, promisify } from 'node:util';
 import YAML from 'yaml';
 import { discoverTasks, DiscoveryError, type TaskSummary } from './discovery.js';
 import { validateReference } from './reference.js';
@@ -285,11 +286,156 @@ async function validateTaskPayload(
   return validateDocument(relaxedRegistry, schemaPath, documentPath, cwd);
 }
 
-async function validateDocument(schemaRoot: string, schemaPath: string, documentPath: string, cwd: string): Promise<string[]> {
+/** The part of the schema-validate package's public API that validates one instance the way its CLI does. */
+interface SchemaValidatePackage {
+  readonly SchemaRegistryConfiguration: new (options: {
+    readonly cwd: string;
+    readonly homeDirectory: string;
+    readonly environment: Readonly<Record<string, string | undefined>>;
+  }) => { list(selection: 'all'): Promise<readonly { readonly directory: string }[]> };
+  readonly CachedRegistrySchemaResolver: new (options: { readonly registryConfiguration: unknown }) => unknown;
+  readonly SchemaInstanceValidator: new (options: { readonly schemaResolver: unknown }) => {
+    validateAsync(schema: unknown, instance: unknown, options: { readonly documentPath: string; readonly schemaRoots: readonly string[] }): Promise<{
+      readonly valid: boolean;
+      readonly errors: readonly { readonly instancePath: string; readonly keyword: string; readonly message: string }[];
+    }>;
+  };
+}
+
+/** Loaded schema-validate packages by the real path of the validator executable; undefined when it cannot be used in process. */
+const schemaValidatePackages = new Map<string, Promise<SchemaValidatePackage | undefined>>();
+
+/** The file execFile would run for `executable`: a path is taken relative to cwd, a bare name is looked up on PATH. */
+function executableFile(executable: string, cwd: string, environment: NodeJS.ProcessEnv): string | undefined {
+  const candidates = executable.includes('/')
+    ? [resolve(cwd, executable)]
+    : (environment.PATH ?? '').split(delimiter).map((directory) => resolve(cwd, directory || '.', executable));
+  for (const candidate of candidates) {
+    try {
+      accessSync(candidate, constants.X_OK);
+      if (statSync(candidate).isFile()) return realpathSync(candidate);
+    } catch {
+      // Not an executable file; try the next candidate.
+    }
+  }
+  return undefined;
+}
+
+function packageExport(entry: unknown): string | undefined {
+  if (typeof entry === 'string') return entry;
+  if (!entry || typeof entry !== 'object') return undefined;
+  const conditions = entry as { readonly import?: unknown; readonly default?: unknown };
+  return typeof conditions.import === 'string' ? conditions.import : typeof conditions.default === 'string' ? conditions.default : undefined;
+}
+
+/**
+ * Load the schema-validate package whose CLI is `executableRealPath`, through its declared exports. Any other
+ * executable (a wrapper, a stub, a different tool) yields undefined, and the validator then runs as a process.
+ */
+async function loadSchemaValidatePackage(executableRealPath: string): Promise<SchemaValidatePackage | undefined> {
+  let directory = dirname(executableRealPath);
+  while (!existsSync(join(directory, 'package.json'))) {
+    if (dirname(directory) === directory) return undefined;
+    directory = dirname(directory);
+  }
+  const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as {
+    readonly name?: unknown;
+    readonly bin?: unknown;
+    readonly exports?: Readonly<Record<string, unknown>>;
+  };
+  const bin = typeof manifest.bin === 'string' ? manifest.bin : (manifest.bin as Readonly<Record<string, unknown>> | undefined)?.['schema-validate'];
+  if (manifest.name !== 'schema-validate' || typeof bin !== 'string' || realpathSync(resolve(directory, bin)) !== executableRealPath) return undefined;
+  const indexExport = packageExport(manifest.exports?.['.']);
+  const registryExport = packageExport(manifest.exports?.['./registry']);
+  if (!indexExport || !registryExport) return undefined;
+  const index = await import(pathToFileURL(resolve(directory, indexExport)).href) as Partial<SchemaValidatePackage>;
+  const registry = await import(pathToFileURL(resolve(directory, registryExport)).href) as Partial<SchemaValidatePackage>;
+  const loaded = {
+    SchemaRegistryConfiguration: registry.SchemaRegistryConfiguration,
+    CachedRegistrySchemaResolver: index.CachedRegistrySchemaResolver,
+    SchemaInstanceValidator: index.SchemaInstanceValidator,
+  };
+  return Object.values(loaded).every((value) => typeof value === 'function') ? loaded as SchemaValidatePackage : undefined;
+}
+
+/** Console output written by the in-process validator, by the stream the CLI process would have written it to. */
+interface ValidatorOutput {
+  stdout: string;
+  stderr: string;
+}
+
+const validatorOutput = new AsyncLocalStorage<ValidatorOutput>();
+const VALIDATOR_CONSOLE_STREAMS = { log: 'stdout', info: 'stdout', debug: 'stdout', warn: 'stderr', error: 'stderr' } as const;
+const capturesValidatorOutput = Symbol('captures schema-validate output');
+
+/**
+ * Make the current console's output methods record what is written inside a validatorOutput context (for example
+ * Ajv's `unknown format ... ignored` warnings) instead of printing it, as the CLI process's own streams did. Outside
+ * such a context every method passes its arguments to the method it wraps unchanged. Idempotent per console method.
+ */
+function captureValidatorConsoleOutput(): void {
+  const target = console as unknown as Record<string, ((...args: unknown[]) => void) & { [capturesValidatorOutput]?: true }>;
+  for (const [method, stream] of Object.entries(VALIDATOR_CONSOLE_STREAMS)) {
+    const wrapped = target[method];
+    if (typeof wrapped !== 'function' || wrapped[capturesValidatorOutput]) continue;
+    const wrapper = Object.assign(function (this: unknown, ...args: unknown[]): void {
+      const output = validatorOutput.getStore();
+      if (output) output[stream] += `${format(...args)}\n`;
+      else wrapped.apply(this, args);
+    }, { [capturesValidatorOutput]: true as const });
+    target[method] = wrapper;
+  }
+}
+
+/**
+ * Validate one document in this process with the schema-validate package that the selected validator executable
+ * belongs to, reproducing what its `--root --schema --document` command does in a process started with `cwd` and
+ * `environment`: the registry locations it reads (app under cwd, home under HOME, env from SDLC_CONFIG), a fresh
+ * schema resolver and Ajv instance per document, and its output, where anything the package writes to the console
+ * comes before the `FAIL` report, standard output before standard error. Returns undefined, so that the
+ * validator runs as a process instead, whenever the result could differ from the CLI's: the executable is not
+ * that package's CLI, the package cannot be loaded, or a path, the registry, the schema, or the document is not
+ * one the in-process route handles.
+ */
+async function validateDocumentInProcess(schemaRoot: string, schemaFile: string, documentPath: string, cwd: string, environment: NodeJS.ProcessEnv): Promise<string[] | undefined> {
   try {
-    const environment = { ...process.env };
-    delete environment.SDLC_CONFIG;
-    environment.HOME = join(dirname(documentPath), '.schema-validate-home');
+    if (![schemaRoot, schemaFile, documentPath, cwd].every(isAbsolute) || extname(documentPath).toLowerCase() !== '.json') return undefined;
+    const executable = executableFile(validatorExecutable(), cwd, environment);
+    if (!executable) return undefined;
+    let loading = schemaValidatePackages.get(executable);
+    if (!loading) {
+      loading = loadSchemaValidatePackage(executable).catch(() => undefined);
+      schemaValidatePackages.set(executable, loading);
+    }
+    const schemaValidate = await loading;
+    if (!schemaValidate) return undefined;
+    captureValidatorConsoleOutput();
+    const output: ValidatorOutput = { stdout: '', stderr: '' };
+    const report = await validatorOutput.run(output, async () => {
+      const registryConfiguration = new schemaValidate.SchemaRegistryConfiguration({ cwd, homeDirectory: environment.HOME!, environment });
+      const configured = await registryConfiguration.list('all');
+      const registeredRoots = [...new Set(configured.map((entry) => entry.directory))];
+      const [schemaSource, documentSource] = await Promise.all([readFile(schemaFile, 'utf8'), readFile(documentPath, 'utf8')]);
+      const schema = JSON.parse(schemaSource) as unknown;
+      const document = JSON.parse(documentSource) as unknown;
+      const validator = new schemaValidate.SchemaInstanceValidator({ schemaResolver: new schemaValidate.CachedRegistrySchemaResolver({ registryConfiguration }) });
+      return validator.validateAsync(schema, document, { documentPath: schemaFile, schemaRoots: [schemaRoot, ...registeredRoots] });
+    });
+    if (report.valid) return [];
+    const failure = [`FAIL ${documentPath}`, ...report.errors.map((error) => `  ${error.instancePath} [${error.keyword}] ${error.message}`)].join('\n');
+    return [`${output.stdout}${output.stderr}${failure}`.trim()];
+  } catch {
+    return undefined;
+  }
+}
+
+async function validateDocument(schemaRoot: string, schemaPath: string, documentPath: string, cwd: string): Promise<string[]> {
+  const environment = { ...process.env };
+  delete environment.SDLC_CONFIG;
+  environment.HOME = join(dirname(documentPath), '.schema-validate-home');
+  const inProcess = await validateDocumentInProcess(schemaRoot, join(schemaRoot, schemaPath), documentPath, cwd, environment);
+  if (inProcess) return inProcess;
+  try {
     await execFileAsync(validatorExecutable(), ['--root', schemaRoot, '--schema', join(schemaRoot, schemaPath), '--document', documentPath], {
       cwd,
       env: environment,

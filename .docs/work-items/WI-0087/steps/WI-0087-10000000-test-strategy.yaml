@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -327,6 +327,24 @@ task:
         fixtureRefs:
           - FIX-REQUEST-TEXT-REPO
         limitations: []
+      - id: WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
+        title: Keep the validator's console output inside the finding and off the console
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive and negative case for WI-0087_REQ_002_AC_001. The schema-validate CLI writes Ajv warnings such as `unknown format \"date-time\" ignored` to its standard error before its FAIL report, so they open the finding of a nonconforming document and are discarded for a conforming one; a validator run in process must reproduce that and must not print them to the calling process's console (the first in-process version printed them on the sdlc CLI's standard error and left them out of the finding)."
+        procedure:
+          executionMode: executable
+          target: "`validateAgainstSchema` on a schema root whose schema declares a format the validator does not know, compared with the `schema-validate --root --schema --document` CLI"
+          steps:
+            - "Run the CLI on a conforming and a nonconforming document against a FIX-SCHEMA-ROOTS root whose referenced schema declares `format: date-time`."
+            - Validate the same documents with `validateAgainstSchema` while observing the console's output methods.
+        expectedOutcome: The nonconforming finding equals the CLI's output, warnings first; the conforming document yields no findings; nothing is written to the console.
+        passCriteria: "The CLI exits 1 for the nonconforming document and its trimmed output starts with `unknown format \"date-time\" ignored`; it exits 0 for the conforming one. `validateAgainstSchema` returns `[]` for the conforming document and, for the nonconforming one, a one-element array equal to the CLI's trimmed standard output plus standard error after replacing the document path on the `FAIL` line on both sides; no console output method (log, info, debug, warn, error) is called while the two calls run. A warning printed to the console, missing from the finding, or placed after the FAIL report fails the case."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-SCHEMA-ROOTS
+        limitations:
+          - Unchanged code passes this case, because the CLI process writes the warnings to its own standard error; it guards the in-process route, and failed on the first in-process version without output capture.
       - id: WI-0087-10000000_TC-MEMBER-TESTS-KEPT
         title: Keep every member test's lines and pass every member test
         type: operational
@@ -441,7 +459,8 @@ task:
         testCaseRefs:
           - WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
           - WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
-        rationale: Findings of both entry points are compared with the CLI's output, including two roots in one process and a missing validator.
+          - WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
+        rationale: Findings of both entry points are compared with the CLI's output, including two roots in one process, a missing validator, and warnings the validator prints before its report.
       - id: COV-003
         requirementRefs:
           - REQ-003
@@ -472,6 +491,7 @@ task:
       - WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES
       - WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
       - WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
+      - WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
       - WI-0087-10000000_TC-MEMBER-TESTS-KEPT
       - WI-0087-10000000_TC-MEASUREMENT
       - WI-0087-10000000_TC-SCOPE-AND-GATES
