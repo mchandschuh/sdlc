@@ -4,7 +4,7 @@ taskUid: WI-0142-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0142-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review global work-item references in dependsOn
 objective: Independently review the WI-0142 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,132 @@ task:
         ref: .docs/work-items/WI-0142/steps/WI-0142-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip 8d34ade (WI-0142-global-depends-on, merge base cbe838d; one implementation commit 8d34ade on top of the start commit). The decision is changes_requested because of one high finding, FIND-001. The v4 schema, the entry classifier, the identity-keyed duplicate, self and cycle checks, the current-repository resolution through the bare ID, the pending rule for another repository, the traversal finding for an invalid entry of a dependency record, the interim `work-item next` handling, the SKILL.md text and the twelve marked tests do what the plan says, and every gate passes. But `work-item validate` still drops one class of root `dependsOn` entry silently: a global work-item reference whose repository segment has a percent-escape that does not decode (for example `sdlc://repo/%C3/WI-0002#work-item.json%23work-item/WI-0002`). The v4 schema accepts it, `classifyDependency` returns `invalid`, the root loop skips invalid entries because it leaves them to the schema, and the new exclusion keeps the generic reference discovery away from `$.dependsOn[<index>]`. The report is valid, with no finding and no reference for the entry, while `work-item next` refuses the same item and the traversal reports the same string in a dependency record. That breaks WI-0142_REQ_002 and invariant WI-0142-10000000_INV-001. Gates at 8d34ade: yarn typecheck 0, yarn build 0, yarn test 0 (104 suites, 635 tests: 634 passed, 1 skipped, the pre-existing opt-in WI-0056 live-data guard, 0 failed); work-item validate valid with 0 findings; work-item trace 13 rows, 0 gaps, 0 unresolved references; the schema-tree gate passes 75 schemas, including schemas/work-item/v4/work-item.schema.json. One lesser finding (FIND-002, human `work-item next` output hides `findings`) is worth filing. Filing was refused in this session, so the request is recorded in the finding. Two other lesser findings are not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: unsatisfied
+        summary: "Unsatisfied because of FIND-001; everything else in the criterion holds. Schema: v4 `dependsOn.items` is an `anyOf` of the bare pattern and a `$ref` to reference/v1 narrowed by `/([A-Z]{1,10}-[0-9]+)#work-item\\.json%23work-item/\\1$`. Since reference/v1 allows exactly one `#`, the backreference makes the selector equal the path's work item. schema-validate (not only ajv) passes WI-0142's own record and a global entry. It rejects a selector mismatch and a task reference at /dependsOn/<index> (EVID-004). Classification: `GLOBAL_WORK_ITEM` in src/core/work-item-dependencies.ts accepts the same strings as the schema, except that it also requires the repository segment to percent-decode. Identity: the key is JSON.stringify([decoded repository ID, work-item ID]). A duplicate written differently is a `Dependency policy:` finding at the later index, and equal strings are left to `uniqueItems`. The self check and the target reference go through the bare ID. Another repository's entry is one `pending` reference with `resolved: false`. The traversal uses only current-repository edges and reports invalid entries of dependency records. src/core/work-item-validation.ts excludes `$.dependsOn[<index>]` from generic discovery, so each entry is listed once. src/core/work-item-next.ts evaluates current-repository entries by the bare ID, never selects an item with an invalid or foreign entry, and adds one finding per such item. The reviewer's probe confirms: lowercase `%2f` and over-encoded `%6C` forms of the current repository resolve as the bare ID. But the undecodable `%C3` entry gives a valid report with no finding and no reference (EVID-003): FIND-001."
+        evidenceRefs:
+          - WI-0142-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0142-30000000_FIND-001"
+          - "#finding/WI-0142-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "SKILL.md section 5 adds a paragraph on both forms, the repository ID, the rejected forms, v3 bare-only and the identity. The validate list now covers duplicate identities, current-repository resolution as the bare ID, the pending rule and the traversed invalid-entry finding, and a new paragraph covers the interim `next` handling. TC-SKILL-GUIDANCE asserts each point, and the WI-0055 and WI-0057 guidance tests still pass. `git diff --name-only master...HEAD` lists only the seven owned source, schema, guidance and test files plus two WI-0142 task records. It lists nothing under schemas/work-item/v2 or v3, schemas/common, src/core/reference-resolution.ts, global-reference.ts, configuration.ts, dependency-graph.ts, work-item-dispatch.ts, .claude/, scripts/, tests/fixtures/, or the next and dispatch contract schemas. `repositoryIdentifier` is imported, not changed. The existing-test changes are exactly the two the plan allows: one `dependsOn` skip with a comment in the WI-0085 TC-V4-CONTRACT loop, with no marker or title change, and the WI-0064 TC-DECLARED-EDGES rows re-pinned with the same title, row names and marker. The test-strategy record's status line (defined to awaiting-review) is outside the implementation task's ownedPaths, but sdlc-implementer.md sets that status by convention. One limitation is recorded as FIND-002: the human `next` output does not print the new findings."
+        evidenceRefs:
+          - WI-0142-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0142-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Thirteen test cases, all in minimumRequiredTestCaseRefs. Each of the twelve executable cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker directly above an `it` whose title equals its selector: tests/work-item-dependencies.test.ts lines 467, 479, 501, 514, 525, 549, 570, 592, 615 and 628, and tests/work-item-next.test.ts lines 634 and 647. No other WI-0142 marker exists in the tree. The operational TC-SCOPE-AND-GATES has verification entry EXEC-002, which the reviewer reproduced (EVID-001, EVID-002). `work-item trace` gives 13 rows, 0 gaps, 0 unresolved references. All twelve tests and the four TC-DECLARED-EDGES rows passed in the reviewer's full run. The recorded runs before the change support the fail-without-change claims. With tests only, 13 of 49 fail. With the schema changed only, 11 fail. With the validation exclusion reverted, five fail. TC-OTHER-GLOBAL-FORMS-REJECTED and TC-V3-UNCHANGED pass on master too, as the strategy states. They guard against accepting too much: dropping the narrowing pattern or the backreference would make them fail, because the classifier leaves invalid root entries to the schema. No test case catches FIND-001; its fix needs one."
+        evidenceRefs:
+          - WI-0142-20000000#result/verification
+        findingRefs:
+          - "#finding/WI-0142-30000000_FIND-003"
+    findings:
+      - id: WI-0142-30000000_FIND-001
+        severity: required
+        status: open
+        message: "Priority high: a requirement is unmet. WI-0142_REQ_002 says `declaredDependencies` and every caller must stop dropping `dependsOn` entries silently, and invariant WI-0142-10000000_INV-001 says every entry is a dependency, a finding, or both. `work-item validate` breaks this for root entries that the v4 schema accepts but `classifyDependency` returns as `invalid`. The only members of that class are global work-item references whose repository segment holds a percent-escape that does not decode as UTF-8 (`decodeURIComponent` throws), such as `sdlc://repo/%C3/WI-0002#work-item.json%23work-item/WI-0002`. reference/v1 and the narrowing pattern accept it (schema-validate PASS, EVID-004). `validateWorkItemDependencies` skips invalid root entries (`if (dependency.kind === 'invalid') continue;`, with the doc comment saying 'Invalid root entries are left to schema validation'). The new `workItemExcludedReferencePaths` keeps generic discovery from listing it. Result: a v4 record with only that entry validates as valid, with 0 findings, 0 `$.dependsOn` references and pendingReferenceCount 0 (EVID-003). The pre-commit hook would accept it. On master the bare-ID pattern rejected it, so this is new. The behavior is also inconsistent: `work-item next` over the same repository refuses the item and reports `neither a work-item ID nor a global work-item reference`. The traversal reports the same string as a `Dependency policy:` finding when it sits in a dependency record."
+        requestedChange: "Make `work-item validate` report every root `dependsOn` entry that the classifier finds invalid and that the schema did not already reject. The result is a finding at `$.dependsOn[<index>]` that names the entry, and an invalid report. One way is a `Dependency policy:` finding for a string entry that matches the reference/v1 work-item shape but cannot be classified. Do not report an entry twice where the schema already rejects it. Add a negative executable test case to the strategy, with coverage under REQ-002 (it could fit beside WI-0142_REQ_002_AC_001), its marker, and its testImplementations entry. Record that it fails without the fix. Check that the SKILL.md bullet 'the schema rejects a non-array value, non-string or malformed entries' stays true, or name the new finding there. Then rerun the gates."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-dependencies.ts
+          - src/core/work-item-validation.ts
+          - schemas/work-item/v4/work-item.schema.json
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0142-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser; worth filing, but the filing could not be completed in this session. Without `--json`, `sdlc work-item next` (src/cli/commands/work-item/next.command.ts, outside the ownedPaths and unchanged) never prints `findings`. It exits 1 when there are any. With WI-0142, a lone non-complete item whose `dependsOn` has an entry `next` cannot evaluate gives `No incomplete work item found.` and exit 1, which is wrong and gives no reason. Discovery findings already had this gap. The implementer recorded it as a limitation. WI-0152 (new next contract), WI-0139 (help text) and no other request cover it. `sdlc work-item new` from the worktree was refused because master is checked out in another worktree, and the run from the main checkout was denied by the session's permission classifier, so nothing was committed. Request to file (title 'work-item next: print findings in human output', priority low): without `--json`, print every `findings` entry on its own line to stderr; do not claim that no incomplete work item exists when one was passed over only because of a finding; leave `--json` and `sdlc-cli-work-item-next/v2` unchanged; test it with a discovery finding and an unevaluable dependsOn entry."
+        requestedChange: None in this work item. The dispatcher or the user files the request above as a separate work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/cli/commands/work-item/next.command.ts
+        evidenceRefs:
+          - WI-0142-20000000#result/limitations
+      - id: WI-0142-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. TC-OTHER-GLOBAL-FORMS-REJECTED and TC-V3-UNCHANGED also pass on master, because master's bare-only pattern rejects every global form. The strategy and the implementation result say so. Both can fail: removing the narrowing pattern, or its backreference, from the v4 schema makes the former fail, and extending the change to v3 makes the latter fail. They guard against accepting too much, which is their stated purpose. No change needed."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/work-item-dependencies.test.ts
+        evidenceRefs:
+          - WI-0142-20000000#result/verification
+      - id: WI-0142-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The traversal classifies a traversed dependency record's entries with the v4 rules whatever that record's schema. A global current-repository entry in a v3 dependency record is therefore followed as an edge, although the v3 schema rejects it. The implementer records this as a limitation. That record's own validation, and the pre-commit hook on it, report the entry. Following the edge only adds cycle detection and never hides a finding. Low value."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-dependencies.ts
+        evidenceRefs:
+          - WI-0142-20000000#result/limitations
+    evidence:
+      - id: EVID-001
+        kind: test
+        ref: .claude/.scratch/WI-0142/reviewer-suite-run-1.json
+        claim: "Reviewer run at 8d34ade, after yarn typecheck (exit 0) and yarn build (exit 0): `npx vitest run --reporter=json` exit 0, 635 tests, 634 passed, 1 skipped (the pre-existing opt-in WI-0056 TC-SUITE-WITHOUT-LIVE-DATA), 0 failed. All twelve WI-0142 tests, the four WI-0064 TC-DECLARED-EDGES rows and WI-0085 TC-V4-CONTRACT passed. The scratch file is deleted with the worktree."
+        tier: integration
+        source: agent
+      - id: EVID-002
+        kind: command
+        ref: WI-0142-20000000#result/verification
+        claim: "Reviewer runs at 8d34ade. `node ./bin/cli.js work-item validate --work-item WI-0142 --json`: exit 0, valid, 0 findings. `node ./bin/cli.js work-item trace --work-item WI-0142 --json`: valid, 13 rows, 0 gaps, 0 unresolved references. The SKILL.md section 8 schema-tree gate (isolated HOME, SDLC_CONFIG unset): exit 0, 75 PASS lines including schemas/work-item/v4/work-item.schema.json, and no finding. `git diff --name-only master...HEAD`: only the seven owned files and two WI-0142 task records. `sdlc work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0142/reviewer-probe-output.json
+        claim: "reviewer-probe.mjs builds a temporary repository under the scratch directory from the stored WI-0055 fixture, with WI-0001 on work-item/v4, and runs the built validateWorkItem and nextWorkItem. dependsOn [`sdlc://repo/%C3/WI-0002#work-item.json%23work-item/WI-0002`] gives valid true, 0 schema findings, 0 findings, 0 `$.dependsOn` references and pendingReferenceCount 0, while `next` reports WI-0001 as not selected. The current repository written with `%2f` or `%6C` resolves as a target, resolved true, and blocks in `next` as the bare ID."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0142/reviewer-schema-validate-probe.log
+        claim: "`schema-validate --root schemas --schema schemas/work-item/v4/work-item.schema.json` (isolated HOME) passes WI-0142's own work-item.json. It passes a copy with a foreign global entry and a copy with the undecodable `%C3` entry. It fails a copy whose selector names another work item and a copy with a global task reference, both at /dependsOn/<index>. The backreference works in the repository's schema tool, not only in ajv."
+        tier: static
+        source: agent
+      - id: EVID-005
+        kind: diff
+        ref: WI-0142-20000000#result/implementation
+        claim: "Inspection of `git diff master...HEAD` (schema, three source files, SKILL.md, two test files) and of the implementer's recorded runs (implementer-before-change.json: 13 of 49 fail; implementer-schema-only.json: 11 fail; implementer-no-exclusion.log: 5 fail). Each run's failing tests match the implementation result's fail-without-change account."
+        tier: inspection
+        source: agent
+    limitations:
+      - "The review reads master at the time of review. Master has moved past the merge base cbe838d, and SKILL.md has changed there since. The integrator's rebase and any re-review must check that file again."
+      - "Scratch evidence under .claude/.scratch/WI-0142/ is deleted with the worktree; this record carries the results."
+      - "The fail-without-change proof was checked against the implementer's recorded runs and by reasoning, not by a fresh mutation run on a copy outside the worktree."
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+      - "No real second repository was used; foreign references are evaluated only as pending, as this slice intends."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+      - This decision does not change the implementation or test-strategy task lifecycle.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0142-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: "2026-11-29T17:55:00Z"
+      finishedAt: "2026-11-29T18:10:00Z"
