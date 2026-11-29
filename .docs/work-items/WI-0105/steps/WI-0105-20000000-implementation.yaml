@@ -1,0 +1,125 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0105
+taskUid: WI-0105-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Assert the cleanup of the temporary index directory the failing call created
+objective: Rewrite the tests/git.test.ts test `cleans the temporary index when isolated client setup fails` so it captures the temporary index directory of its own failing commitToBranch call and asserts that exactly that directory is gone, instead of comparing the git-index entries of the shared temp directory, and prove that it fails when the cleanup is removed.
+references:
+  required:
+    - .docs/work-items/WI-0105/work-item.json
+    - .docs/work-items/WI-0105/steps/WI-0105-10000000-test-strategy.yaml
+    - tests/git.test.ts
+    - src/git/git.ts
+  informational:
+    - .docs/work-items/WI-0061/work-item.json
+    - .docs/work-items/WI-0093/steps/WI-0093-20000000-implementation.yaml
+    - schemas/sdlc-task-implementation/v1/sdlc-task-implementation.schema.json
+dependsOn:
+  - WI-0105-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0105/steps/WI-0105-20000000-implementation.yaml
+    - tests/git.test.ts
+  commitSubject: "WI-0105: test(git): assert the cleanup of the call's own index directory"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0105
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: One rewritten, marked test in tests/git.test.ts, a recorded mutation run, an inspection, and the gates.
+    changeTypes:
+      - test-code
+    changeIntent: maintenance
+    inputs:
+      - id: WI-0105-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0105#work-item.json#requirement/WI-0105_REQ_001
+        purpose: Assert the cleanup of the call's own directory without observing the shared temp directory.
+        required: true
+      - id: WI-0105-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0105#work-item.json#requirement/WI-0105_REQ_002
+        purpose: The assertion fails when the cleanup is removed.
+        required: true
+      - id: WI-0105-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0105#work-item.json#requirement/WI-0105_REQ_003
+        purpose: Scope limits, no retries, and gates.
+        required: true
+    objectives:
+      - id: WI-0105-20000000_OBJ-001
+        statement: The rewritten test asserts that the directory its own failing commitToBranch call created existed during the call and is gone afterwards, and no test reads the git-index entries of the shared temp directory.
+        inputRefs:
+          - WI-0105-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0105-10000000#test-case/WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED
+          - WI-0105-10000000#test-case/WI-0105-10000000_TC-NO-SHARED-TEMP-LISTING
+      - id: WI-0105-20000000_OBJ-002
+        statement: The rewritten test fails when the temporary-directory removal is taken out of commitToBranch.
+        inputRefs:
+          - WI-0105-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0105-10000000#test-case/WI-0105-10000000_TC-FAILS-WITHOUT-CLEANUP
+      - id: WI-0105-20000000_OBJ-003
+        statement: Only tests/git.test.ts changes, no retry is added, and the gates pass.
+        inputRefs:
+          - WI-0105-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0105-10000000#test-case/WI-0105-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - tests/git.test.ts
+    nonGoals:
+      - Do not change the behavior of commitToBranch or commit any change to src/git/git.ts; the mutation run edits it in the working tree only and restores it.
+      - Do not add retries (vitest `retry`, repeated attempts) to the test, the file, or the test configuration.
+      - Do not change any other test of tests/git.test.ts or any other test file.
+      - Do not create `git-index-*` directories in the shared system temp directory from a test; other worktrees still run the old listing test.
+      - Do not read or copy the repository's own .docs/work-items data, the user's HOME, or the user's Git configuration in tests.
+    steps:
+      - "Rebase the context branch onto current master first (never merge master into it). Planned WI-0093 also owns tests/git.test.ts and src/git/git.ts (add-lines-only to the test file), and planned WI-0051 owns src/git/git.ts; if either lands first, expect to rebase over it."
+      - "Fact checked during planning (src/git/git.ts at master 2b33583): commitToBranch creates the directory with mkdtemp(join(tmpdir(), 'git-index-')), sets indexPath to join(directory, 'index'), and inside the try block calls `this.#clientFactory(repositoryPath, { allowEnvironment }).env(isolatedIndexEnvironment(indexPath))`; the finally block removes the directory. The factory receives no path, but the `.env()` call receives GIT_INDEX_FILE, so a factory that returns a client whose `.env()` records dirname(GIT_INDEX_FILE) and then throws fails the isolated client setup inside the same try block, before any isolated git command. No src seam is needed. The existing test at line 207 already asserts that `.env()` receives GIT_INDEX_FILE. A planning script confirmed this against the compiled module (.claude/.scratch/WI-0105/planner-repro.mjs in the planning worktree)."
+      - "Rewrite the test `cleans the temporary index when isolated client setup fails` in the `standalone Git library` describe block of tests/git.test.ts, using its fakeGit helper: capture the directory as above, assert the rejection with the setup error, that the directory existed during the call, and that it does not exist after the rejection. Remove its two `readdir(tmpdir())` listings, and drop the `readdir` import if nothing else uses it. Register the captured directory with the file's temporaryDirectories cleanup so a failing run leaves nothing behind. Put the canonical id WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED in the test title and add exactly one `// SDLC-TEST-CASE: WI-0105-10000000_TC-OWN-INDEX-DIRECTORY-REMOVED` line above it."
+      - "Make the mutation run of TC-FAILS-WITHOUT-CLEANUP: take the rm of the temporary directory out of the finally block of commitToBranch in the working tree, run the rewritten test alone, restore src/git/git.ts, run it again, and confirm `git diff -- src/git/git.ts` is empty. Never stage src/git/git.ts."
+      - "Run the gates after the final edit. Record verification.tests entries for TC-OWN-INDEX-DIRECTORY-REMOVED (unit), TC-NO-SHARED-TEMP-LISTING (inspection), and TC-FAILS-WITHOUT-CLEANUP and TC-SCOPE-AND-GATES (operational), citing the output files under .claude/.scratch/WI-0105/."
+  result: null
