@@ -4,7 +4,7 @@ taskUid: WI-0122-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0122-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review re-reviewing a rebased work item only after a conflict
 objective: Independently review the WI-0122 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -120,4 +120,148 @@ task:
       ref: .docs/work-items/WI-0122/steps/WI-0122-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: "complete"
+    decision: "accepted"
+    summary: "Round 1 review of branch tip 01b9344 (WI-0122-rereview-only-after-conflict, merge base 55e7c0c, one commit). Gate step 3 of the integrator's stage `integrate` now defines the shared files as the files in both `git diff --name-only <old base> <primary>` and `git diff --name-only <primary>...HEAD`, sends a rebase that finished without stopping on a conflict to step 4 and the merge without `STATE rereview` also when there are shared files, and records a rebase that stopped on a conflict, however resolved, with `STATE rereview` naming the shared files and every other resolved file, then releases the lock, reports `re-review-required`, and does not merge. The Merge subsection adds a `Shared files:` paragraph between the subject and the trailer. SKILL.md section 7, the reviewer's Re-review section, the state script's `rereview` usage text and refusal message, and the `reReviewFiles` doc comment state the same rule; `classifyBranch` gives a request-derived re-review the reason naming the conflict and keeps the merge-derived reason. The reviewer's full JSON suite run passed (715 tests, 714 passed, 0 failed, 1 opt-in skip), typecheck, build, validate and trace pass, and the recorded fail-without-change proof was reproduced on a copy outside the worktree (6 failed, 1 passed by design). No high finding; four lesser findings are recorded and not pursued."
+    actor:
+      id: "sdlc-reviewer"
+      role: "code-reviewer"
+      authorityRef: "repository-local-review-policy"
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: "satisfied"
+        summary: "Read in .claude/agents/sdlc-integrator.md, whole file, not the result summary. Gate step 3 (lines 133-144) has two bullets: a clean rebase 'needs no re-review, also when there are shared files: go on to step 4, and when every gate passes, merge. Do not run `STATE rereview`.' Step 4 runs every `STATE gates` command, `sdlc work-item validate` and `sdlc hook precommit testCase`; step 5 the merge-check. The sentence 'If any file is in both, the accepted review no longer covers the branch' is gone, and no other sentence of the definition (frontmatter, 'Bringing a context branch up to date', plan-integrate, Merge, Clean up, Report) makes a shared file alone a reason for a re-review; the only `STATE rereview` is under the conflict bullet. Classification: TC-CLEAN-REBASE-INTEGRATES builds a real clean rebase of W onto a master commit that changed src/lines.ts in another hunk, asserts the rebase did not stop and that the file is in both diff lists, records no request, and gets `integrate` with no `reReview`. In code, `reReviewFiles` derives files only from a recorded request or from `mergedOverlap`, so a rebase alone yields `integrate`."
+        evidenceRefs:
+          - "WI-0122-20000000#result/implementation"
+          - "EVID-001"
+          - "EVID-002"
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: "satisfied"
+        summary: "The Merge subsection gives the message one `-m` per paragraph: the subject `Merge branch '<branch>'`, then, when the Gate found shared files (the files in both lists of its step 3), a `Shared files:` paragraph naming each of them, then the trailer. When step 1 skips the rebase (the primary branch is already an ancestor) there are no shared files and no paragraph, which is consistent. TC-MERGE-NAMES-SHARED-FILES pins the sentence and fails on master's definition (EVID-003)."
+        evidenceRefs:
+          - "WI-0122-20000000#result/implementation"
+          - "EVID-001"
+          - "EVID-003"
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: "satisfied"
+        summary: "The conflict bullet says a rebase that stopped on a conflict needs a re-review however resolved (by the integrator alone or after consulting the advisor); once the suite passes it runs `STATE rereview --work-item <ID> --tip \"$(git rev-parse HEAD)\" --by sdlc-integrator --file <f> [--file <f> ...]` naming the shared files and every other file whose conflict was resolved, releases the lock, reports `re-review-required`, stops, and does not merge; 'When no merge landed' still keeps the branch when 'a re-review is required'. In .claude/scripts/sdlc-dispatch-preview.mjs `reReviewFiles` now returns `{ files, source }`; precedence (request first, then `mergedOverlap`) and every condition are unchanged; `classifyBranch` gives source `request` the reason 'its rebase onto the primary branch stopped on a conflict after its last review' and source `merge` the old reason. TC-CONFLICT-CLASSIFIED asserts stage `review`, `reReview` true, `sharedFiles` ['src/shared.ts'], the reason, and a `Re-review:` prompt line naming the file; the WI-0091 characterization pins both reasons exactly (WI-0007 request-derived, WI-0011 merge-derived, unchanged), which also closes strategy-review SR-3. The implementer's handoff `STATE rereview` (sdlc-implementer.md, forbidden path, unchanged) always follows resolved conflicts, so the new reason fits it."
+        evidenceRefs:
+          - "WI-0122-20000000#result/implementation"
+          - "EVID-001"
+          - "EVID-002"
+        findingRefs:
+          - "#finding/WI-0122-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-004"
+        status: "satisfied"
+        summary: "SKILL.md section 7 replaces the old bullet with the rule: a clean rebase with every gate passing is merged without a re-review also with shared files, the merge commit names them, and a rebase that stopped on a conflict requires a re-review however resolved, recorded with `STATE rereview`, and is not merged; the old sentence is gone. The reviewer's Re-review section names a rebase that stopped on a conflict (or a merge of the primary branch) as the reason, says a clean rebase is merged without one, and keeps every check (each named file, competing demands, whole trace gate and review criteria, same round, record as re-review, `STATE clear --key rereview`). The state script's usage entry and refusal message (exit 1, nothing recorded; TC-STATE-REREVIEW-USAGE reads stderr and the item state) state the rule; the `reReviewFiles` doc comment does too. Wording agrees across all five texts."
+        evidenceRefs:
+          - "WI-0122-20000000#result/implementation"
+          - "EVID-001"
+          - "EVID-003"
+        findingRefs:
+          - "#finding/WI-0122-30000000_FIND-002"
+          - "#finding/WI-0122-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-005"
+        status: "satisfied"
+        summary: "`git diff --name-only master...HEAD` lists only the seven implementation ownedPaths and the WI-0122 strategy and implementation records (the strategy status change to awaiting-review follows the implementer's process); no forbiddenFileWrites path (sdlc-implementer.md, sdlc-claude-entry.md, sdlc-orchestrator.json, sdlc-orchestrator-lib.mjs, .claude/hooks/, src/, schemas/, tests/work-item-dispatch.test.ts) changed, so the handoff, gates, round limits, `mergedOverlap` and the WI-0086 hold are unchanged. tests/agent-definitions.test.ts: 73 insertions, 0 deletions; tests/claude-entry-dispatch.test.ts: 80 insertions, 1 deletion, the one deletion being the WI-0007 reason literal in WI0091_EXPECTED (FIND-001). No test removed. Trace: `work-item trace` exit 0, valid, 16 rows, 0 gaps; each of the seven executable cases has exactly one testImplementations entry and exactly one marker at HEAD directly above an `it(` whose title equals the recorded selector; no orphan or duplicate WI-0122 marker; the operational TC-GATES case (EXEC-003) was reproduced. Every added test is marked; the modified WI-0091 test keeps its own marker and title. Gates: EVID-002."
+        evidenceRefs:
+          - "WI-0122-20000000#result/implementation"
+          - "EVID-001"
+          - "EVID-002"
+          - "EVID-004"
+        findingRefs:
+          - "#finding/WI-0122-30000000_FIND-001"
+          - "#finding/WI-0122-30000000_FIND-004"
+    findings:
+      - id: "WI-0122-30000000_FIND-001"
+        severity: "informational"
+        status: "waived"
+        message: "Priority lesser; not pursued. Planning contradiction, disclosed by the implementer: WI-0122_REQ_005_AC_001 (and TC-GATES, CRIT-005) require every existing test of tests/claude-entry-dispatch.test.ts to pass 'with its assertions unchanged', but WI-0091-10000000_TC-REPORT-REREVIEW pins the exact reason of WI-0007, a re-review taken from a recorded `rereview` request (line 1042 of the test), which WI-0122_REQ_003_AC_002 requires to name the conflict. No implementation satisfies both literally. The reviewer verified that the only change to existing test content is that one expected literal (WI0091_EXPECTED['rereview']['WI-0007'].item.reason), that the WI-0011 merge-derived reason is unchanged and still pinned, and that the test's code, title and marker are unchanged. The request puts 'the tests that pin them' in scope, so the update is authorised; the intent of REQ_005_AC_001 (no weakened test, no behavior change beyond the rule) holds. The reviewer judged this not `high`: it is a defect in the plan's wording, not in the implementation, and no rework could resolve it. Strategy review SR-3 was wrong that no test pins the literal."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - "tests/claude-entry-dispatch.test.ts"
+          - ".docs/work-items/WI-0122/work-item.json"
+        evidenceRefs:
+          - "EVID-001"
+          - "EVID-002"
+      - id: "WI-0122-30000000_FIND-002"
+        severity: "informational"
+        status: "waived"
+        message: "Priority lesser; not pursued. The reviewer prompt line stays 'Re-review: the primary branch also changed <files>' for both sources (.claude/scripts/sdlc-dispatch-preview.mjs line 620), as the plan requires; for a conflicted rebase the recorded files may include resolved files the primary branch did not change, so the line slightly overstates. The reviewer definition now says the line names the shared files and the files whose conflict was resolved, so a reviewer is not misled; changing the line would also change the WI-0091 characterization prompt literals. Low value, low risk."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - ".claude/scripts/sdlc-dispatch-preview.mjs"
+        evidenceRefs:
+          - "EVID-001"
+      - id: "WI-0122-30000000_FIND-003"
+        severity: "informational"
+        status: "waived"
+        message: "Priority lesser; not pursued. .docs/work-item-statuses/recommended-statuses.md line 107 (WI-0081) still describes the old rule ('After its rebase, files changed by both the primary branch and the item need a re-review'). It is outside this work item's ownedPaths and is a recommendation document that nothing adopts; WI-0182 (planned) reviews every document under .docs/work-item-statuses/ for a new roadmap, which is where a stale recommendation is caught. Filing a separate item would duplicate that."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - ".docs/work-item-statuses/recommended-statuses.md"
+        evidenceRefs:
+          - "EVID-001"
+      - id: "WI-0122-30000000_FIND-004"
+        severity: "informational"
+        status: "waived"
+        message: "Priority lesser; predates this work item; not pursued. The full suite skips one marked test, WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which is opt-in by design (it runs only when explicitly enabled); every WI-0122 test and every other marked test ran and passed."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - "tests/live-work-items-guard.test.ts"
+        evidenceRefs:
+          - "EVID-002"
+    evidence:
+      - id: "EVID-001"
+        kind: "diff"
+        ref: "WI-0122-20000000#result/implementation"
+        claim: "The reviewer read `git diff master...HEAD` at 01b9344 (merge base 55e7c0c), the whole of .claude/agents/sdlc-integrator.md, the Re-review section of sdlc-reviewer.md, SKILL.md section 7, the usage text and `rereview` command of sdlc-orchestrator-state.mjs, `reReviewFiles`, `classifyBranch` and `buildPrompt` of sdlc-dispatch-preview.mjs, the handoff text of sdlc-implementer.md, the seven new tests, `rereviewFixture`, `commitReview`, `requestReReview`, and the WI-0091 TC-REPORT-REREVIEW test and its expected data. `git grep` outside .docs shows the old reason literal only in the merge branch of classifyBranch and the WI-0011 expectation, and the new one only in the request branch and the WI-0007 expectation."
+        tier: "inspection"
+        source: "repository"
+      - id: "EVID-002"
+        kind: "command"
+        ref: ".claude/.scratch/WI-0122/reviewer-suite-run-1.json"
+        claim: "Every `STATE gates` command at 01b9344: yarn typecheck exit 0, yarn build exit 0, `npx vitest run --reporter=json` exit 0 with 715 tests, 714 passed, 0 failed, 1 skipped (the opt-in WI-0056 case); all seven WI-0122 tests and WI-0091-10000000_TC-REPORT-REREVIEW passed. `node ./bin/cli.js work-item validate --work-item WI-0122 --json` exit 0, valid, 0 findings, 0 pending (.claude/.scratch/WI-0122/reviewer-validate.json). This reproduces EXEC-002 and EXEC-003 (TC-GATES)."
+        tier: "cli-audit"
+        source: "host"
+      - id: "EVID-003"
+        kind: "test"
+        ref: ".claude/.scratch/WI-0122/reviewer-fail-before.txt"
+        claim: "Fail-without-change reproduced on a copy of HEAD outside the worktree with master's versions of the five production files: `vitest run tests/agent-definitions.test.ts tests/claude-entry-dispatch.test.ts -t WI-0122` gave 6 failed, 1 passed, matching EXEC-001; TC-CLEAN-REBASE-INTEGRATES passes either way by design (the classifier never derived a re-review from a rebase; any such derivation makes its stage `review` and fails it)."
+        tier: "unit"
+        source: "host"
+      - id: "EVID-004"
+        kind: "command"
+        ref: ".claude/.scratch/WI-0122/reviewer-trace.json"
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0122 --json` exit 0: valid, 16 rows, 0 gaps, 0 unresolved references. `git grep 'SDLC-TEST-CASE: WI-0122' HEAD` outside .docs finds exactly seven markers (four in tests/agent-definitions.test.ts, three in tests/claude-entry-dispatch.test.ts), each directly above an `it(` whose title equals its recorded selector."
+        tier: "cli-audit"
+        source: "host"
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The definition, guide and reviewer cases are text pins: they prove what the texts instruct, not that an integrator or reviewer run follows them. The classification cases run in process on temporary repositories, not in a live dispatcher session."
+      - "Master (66bcee9) has moved since the merge base and changed .claude/scripts/sdlc-orchestrator-state.mjs, tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts, which this branch also changes; `git merge-tree --write-tree master HEAD` is clean. The integrator's rebase and gates on the rebased tip are not covered by this review."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      renderedPromptDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      agentConfigurationDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      executionReceiptDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    executionReceipt:
+      executionId: "WI-0122-30000000_EXEC-REVIEW-R1"
+      status: "succeeded"
+      startedAt: "2026-11-29T19:18:00Z"
+      finishedAt: "2026-11-29T19:26:23Z"
