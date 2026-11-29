@@ -156,7 +156,10 @@ Options:
   --no-agents      Do not link ~/.claude/agents.
 
 Every run except --help:
-  - creates ~/.sdlc/config.json when it does not exist;
+  - records the repository in the repositories map of ~/.sdlc/config.json, the basename of its root
+    mapped to the absolute root: creates the file when it does not exist, and otherwise rewrites it
+    only to add or update that entry, keeping every other property and entry; a file whose content
+    is not a JSON object, or whose repositories is not one, fails the run before anything else changes;
   - links ~/.claude/agents to <sdlc>/.claude/agents, replacing a link that points elsewhere and never
     a real directory, unless --no-agents is given.
 Without --hooks the Git hooks are not changed; without --skill no SKILL.md link is made.
