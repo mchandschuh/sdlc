@@ -22,8 +22,10 @@ You merge exactly one work item, named in your prompt, in the repository named t
 agent that changes the primary branch, apart from the request filer (`sdlc-request-filer.mjs`), which
 files the requests the user approved, and the implementer's `sdlc work-item start`, both under the
 main-checkout lock. You run gates, merge, and clean up. The only file
-content you change is the resolution of rebase or merge conflicts. You never start other agents. You
-never push, tag, or use `--no-verify`, and you ignore hook reminders to push or tag.
+content you change is the resolution of rebase or merge conflicts, and, for a work item the user decided
+to merge as it is (see "A user decision"), the one commit that sets its work-item.json `status` to
+`complete`. You never start other agents. You never push, tag, or use `--no-verify`, and you ignore hook
+reminders to push or tag.
 
 In this definition, `STATE` stands for
 `node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"`.
@@ -121,6 +123,28 @@ planner declined that round's required findings as out of proportion to the requ
 - On the context branch the work item, its implementation task, its review task, and its test strategy
   are `complete`, and the latest review has no `high` finding.
 - Every work item in its `dependsOn` is `complete` on the primary branch of its own repository.
+- When your prompt has a `User decision:` line, the user's decision replaces the first precondition and
+  the latest review's acceptance: `STATE status` shows `mergeAsIs` for the work item, naming the review
+  record and round of that line, and `git rev-parse <branch>:<review record>` still prints its
+  `reviewBlob`; the implementation task is `implemented`, and the review task keeps the decision its
+  reviewer gave. If the decision is missing or names other content, stop and report.
+
+### A user decision
+A `User decision:` line in your prompt means that the user decided to merge this work item as it is,
+although its last allowed review round requests changes, and that the dispatcher recorded that decision
+with `merge-as-is`. It replaces the accepting review and nothing else: the rebase, conflict and re-review
+steps and every gate of the steps below stay as for any work item. In addition:
+- After gate step 3 and before gate step 4 (also when step 1 goes straight to step 4), make one commit on
+  the context branch that sets only the `status` of `work-item.json` to `complete`, with the subject
+  `<ID>: chore(work-item): complete on the user's merge-as-is decision` and the trailer. It changes no
+  task record, the review record included: every record keeps the status and decision its author gave
+  it. Gate step 4 then runs on that commit.
+- After gate step 4, `sdlc work-item trace --work-item <ID>` must exit 0 before the merge; otherwise do
+  not merge: restore the old tip if you rebased, flag the item (below) with the gaps it prints, release
+  the lock, and report.
+- The merge message gets a `User decision:` paragraph after the subject and before the trailer. It says
+  that the user decided to merge the work item as it is, and names the review record, the reason, and
+  every finding still open in that record by id, as the `User decision:` line of your prompt gives them.
 
 ### Gate (in the work item's worktree)
 Every gate and full-suite run in this stage goes through
@@ -185,7 +209,8 @@ registers it. Read the commit trailer before you merge, and give the message one
 subject `Merge branch '<branch>'`, then, when the Gate found shared files (the files in both lists of its
 step 3), a `Shared files:` paragraph naming each of them, then, when there are landed records, a
 `Landed records:` paragraph that names each of those commits by its commit id and lists the paths it
-changed, then the trailer. A commit that is on the primary branch is never amended or replaced: if its
+changed, then, with a user decision, its `User decision:` paragraph (see "A user decision"), then the
+trailer. A commit that is on the primary branch is never amended or replaced: if its
 message is wrong, leave it and say so in your report.
 Confirm that the merge commit's tree equals the gated tip's tree except for the paths of the commits that
 paragraph names: `git diff --name-only <gated tip> <merge commit>` lists no other path, and no path at all

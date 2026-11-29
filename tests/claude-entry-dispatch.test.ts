@@ -6006,3 +6006,326 @@ describe('sdlc-claude-entry dispatch reads the dependsOn of a request that state
     expect((await rank(root)).item('WI-0851')?.stage, 'plan once WI-0852 is planned').toBe('plan');
   }, WI0233_TIMEOUT);
 });
+
+// WI-0131: the user's decision to merge a work item past its review-round limit, recorded with the state
+// script's merge-as-is and carried to the integrator by the classification.
+
+const DECIDED = 'WI-0020';
+const ALSO_AT_LIMIT = 'WI-0021';
+const BELOW_LIMIT = 'WI-0022';
+const ACCEPTED = 'WI-0023';
+const DECISION_ROUNDS = 2;
+const DECISION_TIMEOUT = 60_000;
+const USER_REASON = 'the user accepts FIND-001; it is tracked as a separate work item';
+
+interface DecisionFinding {
+  readonly id: string;
+  readonly severity: string;
+  readonly status: string;
+  readonly message: string;
+}
+
+const DECIDED_FINDINGS: readonly DecisionFinding[] = [
+  { id: 'FIND-001', severity: 'required', status: 'open', message: 'an open required finding' },
+  { id: 'FIND-002', severity: 'advisory', status: 'open', message: 'an open advisory finding' },
+  { id: 'FIND-003', severity: 'required', status: 'resolved', message: 'a resolved required finding' },
+];
+
+interface DecisionItem {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly round?: number;
+  readonly reason?: string;
+  readonly reReview?: boolean;
+}
+
+interface DecisionStart {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly agent: string;
+  readonly prompt: string;
+}
+
+interface DecisionReport {
+  readonly items: readonly DecisionItem[];
+  readonly start: readonly DecisionStart[];
+}
+
+interface DecisionFixture {
+  readonly root: string;
+  /** A linked worktree of the decided work item's context branch. */
+  readonly worktree: string;
+}
+
+function reviewPath(id: string): string {
+  return `${ITEMS}/${id}/steps/${id}-30000000-review.yaml`;
+}
+
+function implementationPath(id: string): string {
+  return `${ITEMS}/${id}/steps/${id}-20000000-implementation.yaml`;
+}
+
+/**
+ * Commits one implementation-then-review round per entry of `decisions` on the context branch of `id`,
+ * created from master; the last review record carries `findings`.
+ */
+async function reviewRoundsOn(root: string, id: string, decisions: readonly string[], findings: readonly DecisionFinding[]): Promise<void> {
+  for (const [index, decision] of decisions.entries()) {
+    const round = index + 1;
+    await commitOn(root, `${id}-branch`, { [implementationPath(id)]: task('implementation', 'implemented', null, `round ${round}`) }, `${id} implemented (round ${round})`, round === 1 ? 'master' : undefined);
+    const last = round === decisions.length;
+    const result = { decision, findings: last ? findings : [] };
+    await commitOn(root, `${id}-branch`, { [reviewPath(id)]: task('review', decision === 'accepted' ? 'complete' : 'reviewed', result) }, `${id} review round ${round} (${decision})`);
+  }
+}
+
+/**
+ * FIX-DECISION-REPO: the base fixture with the review-round limit pinned to 2 and four more work items.
+ * WI-0020 (priority high, so it takes the integrator slot before WI-0007) and WI-0021 ended round 2 with
+ * changes requested; WI-0020's last record has an open required, an open advisory and a resolved
+ * required finding. WI-0022 ended round 1 with changes requested, below the limit; WI-0023's latest
+ * review accepted. WI-0020's context branch has a linked worktree.
+ */
+async function decisionFixture(): Promise<DecisionFixture> {
+  const root = await fixture();
+  await rm(join(root, ITEMS, 'WI-0001', 'work-item.json'));
+  await pinRoundLimits(root, { reviewRounds: DECISION_ROUNDS });
+  for (const id of [DECIDED, ALSO_AT_LIMIT, BELOW_LIMIT, ACCEPTED]) {
+    await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'active', id === DECIDED ? { priority: 'high' } : {}));
+    await write(root, implementationPath(id), task('implementation', 'planned'));
+    await write(root, reviewPath(id), task('review', 'planned'));
+  }
+  await commitAll(root, 'WI-0020 to WI-0023 active');
+  await reviewRoundsOn(root, DECIDED, ['changes_requested', 'changes_requested'], DECIDED_FINDINGS);
+  await reviewRoundsOn(root, ALSO_AT_LIMIT, ['changes_requested', 'changes_requested'], [DECIDED_FINDINGS[0]]);
+  await reviewRoundsOn(root, BELOW_LIMIT, ['changes_requested'], [DECIDED_FINDINGS[0]]);
+  await reviewRoundsOn(root, ACCEPTED, ['changes_requested', 'accepted'], [{ ...DECIDED_FINDINGS[0], status: 'resolved' }]);
+  const parent = await mkdtemp(join(tmpdir(), 'sdlc-merge-as-is-worktree-'));
+  temporaryDirectories.push(parent);
+  const worktree = join(parent, DECIDED);
+  await git(root, ['worktree', 'add', '--quiet', worktree, `${DECIDED}-branch`]);
+  return { root, worktree };
+}
+
+async function decisionReport(root: string): Promise<DecisionReport & { item(id: string): DecisionItem | undefined; startOf(id: string): DecisionStart | undefined }> {
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string): DecisionReport };
+  const report = classifyRepository(root);
+  return {
+    ...report,
+    item: (id) => report.items.find((entry) => entry.workItemId === id),
+    startOf: (id) => report.start.find((entry) => entry.workItemId === id),
+  };
+}
+
+interface DecisionRun {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Runs `merge-as-is` from inside the fixture repository, whose relative review record paths it names. */
+async function mergeAsIs(root: string, args: readonly string[]): Promise<DecisionRun> {
+  try {
+    const { stdout, stderr } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), 'merge-as-is', ...args, '--repository', root], { cwd: root, encoding: 'utf8', env: gitEnvironment });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string; stderr?: string };
+    return { status: failed.code ?? 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+}
+
+/** The arguments that record the user's decision for WI-0020's latest review record. */
+const DECISION_ARGS = ['--work-item', DECIDED, '--review', reviewPath(DECIDED), '--finding', 'FIND-001', '--reason', USER_REASON];
+
+async function itemState(root: string, id: string): Promise<string | null> {
+  try {
+    return await readFile(join(root, '.git', 'sdlc-orchestrator', 'items', `${id}.json`), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+async function eventLines(root: string): Promise<string[]> {
+  try {
+    return (await readFile(join(root, '.git', 'sdlc-orchestrator', 'events.jsonl'), 'utf8')).split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** The working-tree status of both checkouts, the refs, and the review record's bytes in the worktree. */
+async function gitSnapshot(fixtureRepo: DecisionFixture): Promise<Record<string, string>> {
+  return {
+    mainStatus: await git(fixtureRepo.root, ['status', '--porcelain', '--untracked-files=all']),
+    worktreeStatus: await git(fixtureRepo.worktree, ['status', '--porcelain', '--untracked-files=all']),
+    refs: await git(fixtureRepo.root, ['for-each-ref', '--format=%(refname) %(objectname)']),
+    reviewRecord: await readFile(join(fixtureRepo.worktree, reviewPath(DECIDED)), 'utf8'),
+  };
+}
+
+function userDecisionLine(prompt: string | undefined): string | undefined {
+  return prompt?.split('\n').find((line) => line.startsWith('User decision:'));
+}
+
+describe('WI-0131 merge-as-is decision', () => {
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-RECORD-DECISION
+  it('WI-0131-10000000_TC-RECORD-DECISION merge-as-is records the decision for the latest review record at the round limit and changes no file or ref', async () => {
+    const repo = await decisionFixture();
+    const before = await gitSnapshot(repo);
+    const eventsBefore = await eventLines(repo.root);
+
+    const run = await mergeAsIs(repo.root, DECISION_ARGS);
+    expect(run.status, run.stderr).toBe(0);
+    const printed = JSON.parse(run.stdout) as Record<string, unknown>;
+    const stored = JSON.parse(await itemState(repo.root, DECIDED) ?? '{}') as { mergeAsIs?: Record<string, unknown> };
+    for (const [label, decision] of [['printed', printed], ['stored', stored.mergeAsIs]] as const) {
+      expect(decision, label).toMatchObject({
+        workItemId: DECIDED,
+        review: reviewPath(DECIDED),
+        round: DECISION_ROUNDS,
+        acceptedFindings: ['FIND-001'],
+        reason: USER_REASON,
+        decidedBy: 'user',
+      });
+      expect(String(decision?.at), `${label} time`).toMatch(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/u);
+    }
+    expect(stored.mergeAsIs, 'the printed decision is the stored one').toEqual(printed);
+
+    const eventsAfter = await eventLines(repo.root);
+    expect(eventsAfter.slice(0, eventsBefore.length), 'earlier events kept').toEqual(eventsBefore);
+    const added = eventsAfter.slice(eventsBefore.length).map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(added, 'one new event').toHaveLength(1);
+    expect(added[0]).toMatchObject({ type: 'merge-as-is', workItemId: DECIDED });
+
+    expect(await gitSnapshot(repo), 'no working tree, index, ref or review record changed').toEqual(before);
+  }, DECISION_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-RECORD-REFUSED
+  it('WI-0131-10000000_TC-RECORD-REFUSED merge-as-is refuses a work item off the round limit, a wrong record, a wrong or missing finding, and a missing reason, and records nothing', async () => {
+    const repo = await decisionFixture();
+    const ids = [DECIDED, BELOW_LIMIT, ACCEPTED];
+    const statesBefore = await Promise.all(ids.map((id) => itemState(repo.root, id)));
+    const refusals: Array<[string, string[]]> = [
+      ['below the round limit', ['--work-item', BELOW_LIMIT, '--review', reviewPath(BELOW_LIMIT), '--finding', 'FIND-001', '--reason', USER_REASON]],
+      ['latest review accepted', ['--work-item', ACCEPTED, '--review', reviewPath(ACCEPTED), '--finding', 'FIND-001', '--reason', USER_REASON]],
+      ['not the latest review record', ['--work-item', DECIDED, '--review', implementationPath(DECIDED), '--finding', 'FIND-001', '--reason', USER_REASON]],
+      ['a resolved finding', ['--work-item', DECIDED, '--review', reviewPath(DECIDED), '--finding', 'FIND-001', '--finding', 'FIND-003', '--reason', USER_REASON]],
+      ['a finding not in the record', ['--work-item', DECIDED, '--review', reviewPath(DECIDED), '--finding', 'FIND-001', '--finding', 'FIND-999', '--reason', USER_REASON]],
+      ['an open required finding not named', ['--work-item', DECIDED, '--review', reviewPath(DECIDED), '--finding', 'FIND-002', '--reason', USER_REASON]],
+      ['no reason', ['--work-item', DECIDED, '--review', reviewPath(DECIDED), '--finding', 'FIND-001']],
+      ['an empty reason', ['--work-item', DECIDED, '--review', reviewPath(DECIDED), '--finding', 'FIND-001', '--reason', '']],
+    ];
+    for (const [label, args] of refusals) {
+      const run = await mergeAsIs(repo.root, args);
+      expect(run.status, label).toBe(1);
+      expect(`${run.stderr}${run.stdout}`.trim(), `${label}: a message`).not.toBe('');
+    }
+    expect(await Promise.all(ids.map((id) => itemState(repo.root, id))), 'no item state changed').toEqual(statesBefore);
+    expect((await decisionReport(repo.root)).item(DECIDED)?.stage, 'WI-0020 still needs the user').toBe('needs-user');
+  }, DECISION_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-DECISION-INTEGRATES
+  it('WI-0131-10000000_TC-DECISION-INTEGRATES a recorded decision lists the work item integrate and gives the integrator the decision in its prompt', async () => {
+    const repo = await decisionFixture();
+    const before = await decisionReport(repo.root);
+    expect(before.item(DECIDED)?.stage).toBe('needs-user');
+    expect(before.startOf(DECIDED), 'not started without a decision').toBeUndefined();
+
+    expect((await mergeAsIs(repo.root, DECISION_ARGS)).status).toBe(0);
+    const after = await decisionReport(repo.root);
+    expect(after.item(DECIDED)?.stage).toBe('integrate');
+    const entry = after.startOf(DECIDED);
+    expect(entry?.agent).toBe('sdlc-integrator');
+    const line = userDecisionLine(entry?.prompt);
+    expect(line, 'a User decision: line').toBeDefined();
+    expect(line).toContain(reviewPath(DECIDED));
+    expect(line).toContain(USER_REASON);
+    expect(line).toContain('FIND-001');
+    expect(line).toContain('FIND-002');
+    expect(line, 'a resolved finding is not open').not.toContain('FIND-003');
+  }, DECISION_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-DECISION-AFTER-REBASE
+  it('WI-0131-10000000_TC-DECISION-AFTER-REBASE the decision still covers the review record after the context branch is rebased onto a moved primary branch', async () => {
+    const repo = await decisionFixture();
+    expect((await mergeAsIs(repo.root, DECISION_ARGS)).status).toBe(0);
+    const reviewCommit = async () => git(repo.root, ['log', '-1', '--format=%H', `${DECIDED}-branch`, '--', reviewPath(DECIDED)]);
+    const commitBefore = await reviewCommit();
+    const contentBefore = await git(repo.root, ['show', `${DECIDED}-branch:${reviewPath(DECIDED)}`]);
+
+    await write(repo.root, 'notes.txt', 'the primary branch moved\n');
+    await commitAll(repo.root, 'master moves');
+    await git(repo.worktree, ['rebase', '--quiet', 'master']);
+
+    expect(await reviewCommit(), 'the review commit id changed').not.toBe(commitBefore);
+    expect(await git(repo.root, ['show', `${DECIDED}-branch:${reviewPath(DECIDED)}`]), 'the record content is the same').toBe(contentBefore);
+    const after = await decisionReport(repo.root);
+    expect(after.item(DECIDED)?.stage).toBe('integrate');
+    expect(userDecisionLine(after.startOf(DECIDED)?.prompt), 'a User decision: line').toBeDefined();
+  }, DECISION_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-NO-DECISION-NAMES-COMMAND
+  it('WI-0131-10000000_TC-NO-DECISION-NAMES-COMMAND without a decision the work item stays needs-user, and its reason names the merge-as-is command that records one', async () => {
+    const repo = await decisionFixture();
+    const before = await decisionReport(repo.root);
+    const item = before.item(DECIDED);
+    expect(item?.stage).toBe('needs-user');
+    expect(item?.round).toBe(DECISION_ROUNDS);
+    const reason = item?.reason ?? '';
+    expect(reason.startsWith(`review round ${DECISION_ROUNDS} still requests changes`), reason).toBe(true);
+    for (const part of ['merge-as-is', `--work-item ${DECIDED}`, `--review ${reviewPath(DECIDED)}`, '--finding FIND-001']) expect(reason, part).toContain(part);
+    expect(reason, 'an advisory finding need not be accepted').not.toContain('--finding FIND-002');
+    expect(before.startOf(DECIDED), 'not started').toBeUndefined();
+
+    const named = /merge-as-is((?: --(?!reason\b)[a-z-]+ \S+)+)/u.exec(reason)?.[1].trim().split(/\s+/u) ?? [];
+    expect(named.length, 'options named in the reason').toBeGreaterThan(0);
+    const run = await mergeAsIs(repo.root, [...named, '--reason', USER_REASON]);
+    expect(run.status, run.stderr).toBe(0);
+    expect((await decisionReport(repo.root)).item(DECIDED)?.stage).toBe('integrate');
+  }, DECISION_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-LATER-REVIEW-NOT-COVERED
+  it('WI-0131-10000000_TC-LATER-REVIEW-NOT-COVERED a later review record that requests changes, and another work item, are not covered by the decision', async () => {
+    const repo = await decisionFixture();
+    expect((await mergeAsIs(repo.root, DECISION_ARGS)).status).toBe(0);
+    const before = await decisionReport(repo.root);
+    expect(before.item(DECIDED)?.stage).toBe('integrate');
+    expect(before.item(ALSO_AT_LIMIT)?.stage, 'another work item at the limit').toBe('needs-user');
+
+    // A re-review in the same round: the record changes and still requests changes.
+    await write(repo.worktree, reviewPath(DECIDED), task('review', 'reviewed', { decision: 'changes_requested', findings: DECIDED_FINDINGS }, 're-review'));
+    await commitAll(repo.worktree, `${DECIDED} re-review (changes_requested)`);
+    const after = await decisionReport(repo.root);
+    expect(after.item(DECIDED)?.stage, 'the changed record is not covered').toBe('needs-user');
+    expect(after.startOf(DECIDED), 'not started').toBeUndefined();
+    expect(after.item(ALSO_AT_LIMIT)?.stage).toBe('needs-user');
+  }, DECISION_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-DECISION-REREVIEW
+  it('WI-0131-10000000_TC-DECISION-REREVIEW an open re-review request still sends a work item with a decision to review', async () => {
+    const repo = await decisionFixture();
+    expect((await mergeAsIs(repo.root, DECISION_ARGS)).status).toBe(0);
+    expect((await decisionReport(repo.root)).item(DECIDED)?.stage).toBe('integrate');
+
+    const tip = await git(repo.root, ['rev-parse', `${DECIDED}-branch`]);
+    expect((await state(repo.root, ['rereview', '--work-item', DECIDED, '--tip', tip, '--by', 'sdlc-integrator', '--file', 'src/shared.ts'])).status).toBe(0);
+    const after = await decisionReport(repo.root);
+    expect(after.item(DECIDED)).toMatchObject({ stage: 'review', reReview: true });
+    expect(after.start.find((entry) => entry.workItemId === DECIDED && entry.agent === 'sdlc-integrator'), 'no integrator').toBeUndefined();
+  }, DECISION_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-GUARD-INTEGRATOR-WRITE
+  it('WI-0131-10000000_TC-GUARD-INTEGRATOR-WRITE the guard lets the integrator write the work item\'s work-item.json only while a decision is recorded, and never its task records', async () => {
+    const repo = await decisionFixture();
+    const guard = await import(resolve(import.meta.dirname, '..', '.claude', 'hooks', 'sdlc-agent-guard.mjs')) as { decide(role: string, input: unknown): string | undefined };
+    const edit = (path: string) => (guard.decide('integrator', { tool_name: 'Edit', tool_input: { file_path: join(repo.worktree, path) }, cwd: repo.worktree }) === undefined ? 0 : 2);
+    const record = `${ITEMS}/${DECIDED}/work-item.json`;
+    expect(edit(record), 'work-item.json without a decision').toBe(2);
+
+    expect((await mergeAsIs(repo.root, DECISION_ARGS)).status).toBe(0);
+    expect(edit(record), 'work-item.json with a decision').toBe(0);
+    expect(edit(reviewPath(DECIDED)), 'the review record').toBe(2);
+    expect(edit(implementationPath(DECIDED)), 'the implementation record').toBe(2);
+    expect(edit(`${ITEMS}/${ALSO_AT_LIMIT}/work-item.json`), 'another work item\'s record').toBe(2);
+  }, DECISION_TIMEOUT);
+});

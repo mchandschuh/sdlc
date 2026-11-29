@@ -1050,6 +1050,43 @@ describe('sdlc agent definitions', () => {
     expect(sentences[0], 'the record is in the worktree and not committed').toMatch(/\byour record is in the worktree and not committed\b/u);
     expect(sentences[0], 'and why').toMatch(/\bwhy the commit was blocked\b/u);
   });
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-INTEGRATOR-USER-DECISION
+  it('WI-0131-10000000_TC-INTEGRATOR-USER-DECISION has the integrator complete, gate and merge a work item with a user decision as the request requires', async () => {
+    const integrate = markdownSection(await integratorBody(), '## Stage `integrate`');
+    expect(integrate, 'stage integrate section').not.toBe('');
+    expect(integrate, 'names the prompt line').toContain('`User decision:`');
+    expect(integrate, 'one completion commit on the context branch').toMatch(/one commit on the context branch that sets only the `status` of `?work-item\.json`? to `complete`/u);
+    expect(integrate, 'no task record changes').toMatch(/changes? no task record, the review record included/u);
+    expect(integrate, 'rebase, conflict and re-review steps and every gate stay').toMatch(/rebase, conflict and re-review steps and every gate[^.]*stay as for any work item/u);
+    expect(integrate, 'trace gate').toMatch(/`sdlc work-item trace --work-item <ID>` must exit 0 before the merge[^.]*otherwise[^.]*do not merge[^.]*flag the item/u);
+    expect(integrate, 'merge paragraph before the trailer').toMatch(/a `User decision:` paragraph after the subject and before the trailer/u);
+    expect(integrate, 'merge paragraph names the decision').toMatch(/the user decided to merge the work item as it is/u);
+    for (const part of ['the review record', 'the reason', 'every finding still open in that record by id']) {
+      expect(integrate, `merge paragraph names ${part}`).toContain(part);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS
+  it('WI-0131-10000000_TC-DISPATCHER-MERGE-AS-IS has the dispatcher run merge-as-is only to carry out the user\'s answer', async () => {
+    const section = markdownSection(await agentBody('sdlc-claude-entry.md'), '## Ask the user');
+    const carryOut = /Carry out the user's answer with the state script, and only with it:(.*?)Anything the answer requires beyond these/u.exec(section)?.[1] ?? '';
+    expect(carryOut, 'the list of commands that carry out an answer').not.toBe('');
+    expect(carryOut).toContain('`merge-as-is');
+    expect(carryOut, 'only on the user\'s answer').toMatch(/only to carry out an answer the user gave to merge (?:that|the) work item as it is/u);
+    expect(carryOut, 'only when the reason names it').toMatch(/`needs-user` reason names `merge-as-is`/u);
+    expect(carryOut, 'with the user\'s reason').toContain('the user\'s reason');
+    expect(carryOut, 'never on its own judgment').toMatch(/never on your own judgment/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-SKILL-MERGE-RULE
+  it('WI-0131-10000000_TC-SKILL-MERGE-RULE has the SKILL.md merge rule name the user decision as the one replacement for an accepting review', async () => {
+    const skill = await readFile(join(repositoryRoot, 'SKILL.md'), 'utf8');
+    const paragraph = skill.split(/\n\s*\n/u).map(flat).find((text) => text.startsWith('Merge only after the implementation, review, and validation gates pass.')) ?? '';
+    expect(paragraph, 'the merge rule paragraph').not.toBe('');
+    expect(paragraph, 'the exception').toMatch(/a work item whose last allowed review round requested changes may be merged on the user's recorded `merge-as-is` decision instead of an accepting review/u);
+    expect(paragraph, 'every other gate').toMatch(/every other gate still applies/u);
+  });
 });
 
 /** The sentences of a one-line step: split after a period that a capital letter or backtick follows. */
@@ -1510,6 +1547,24 @@ describe('sdlc agent guard', () => {
     expect((await merge()).status, 'merge into master without the integrator lock').toBe(2);
     await mkdir(join(main, '.git', 'sdlc-integrator.lock'));
     expect((await merge()).status, 'merge into master with the integrator lock').toBe(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0131-10000000_TC-GUARD-DISPATCHER-ONLY
+  it('WI-0131-10000000_TC-GUARD-DISPATCHER-ONLY blocks merge-as-is for every role except the dispatcher', async () => {
+    const { main } = await fixtureRepository();
+    const bash = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    const options = '--work-item WI-0001 --review .docs/work-items/WI-0001/steps/WI-0001-30000000-review.yaml --finding FIND-001 --reason "the user decided"';
+    const stateForm = 'node "$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/sdlc-orchestrator-state.mjs"';
+    const plainForm = `node ${join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs')}`;
+    for (const role of ['read-only', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward']) {
+      for (const script of [stateForm, plainForm]) {
+        expect((await bash(role, `${script} merge-as-is ${options}`)).status, `${role}: ${script} merge-as-is`).toBe(2);
+      }
+      expect((await bash(role, `${stateForm} status`)).status, `${role}: status`).toBe(0);
+    }
+    for (const script of [stateForm, plainForm]) {
+      expect((await bash('dispatcher', `${script} merge-as-is ${options}`)).status, `dispatcher: ${script} merge-as-is`).toBe(0);
+    }
   });
 
   it('limits the steward to agent definitions, hooks, and process reviews in the sdlc repository', async () => {

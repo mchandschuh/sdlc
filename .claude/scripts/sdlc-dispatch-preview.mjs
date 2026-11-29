@@ -34,7 +34,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import {
-  effectiveUrgentCaps, entryOwner, git, isStale, listClaims, listRequestDrafts, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
+  effectiveUrgentCaps, entryOwner, git, isStale, listClaims, listRequestDrafts, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
   readJsonFile, readPrimaryGates, readRequestDraft, reloadConfig, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
@@ -735,8 +735,12 @@ function mergedOverlap(objects, primary, branch, lastReview) {
   return [...shared].sort();
 }
 
-function classifyBranch(objects, primary, workItemId, record, branch, state, config) {
-  const workItem = readJson(objects, branch, `${WORK_ITEMS}/${workItemId}/work-item.json`) ?? record;
+/**
+ * The review history of `workItemId` on its context branch `branch`: the round count, whether the last
+ * implementation or review commit is a review, the last review commit, and the review record committed
+ * last with its normalized decision. The classification and `merge-as-is` read the same facts from here.
+ */
+function reviewState(objects, primary, workItemId, branch) {
   const tasks = tasksAt(objects, branch, workItemId);
   const implementations = [...(tasks.get('implementation') ?? []), ...(tasks.get('rework') ?? [])];
   const reviews = tasks.get('review') ?? [];
@@ -756,12 +760,83 @@ function classifyBranch(objects, primary, workItemId, record, branch, state, con
     }
   }
   const decision = normalizeDecision(review?.envelope?.task?.result?.decision);
+  return { implementations, reviewCommits, rounds, reviewedAfterImplementation, lastReview, review, decision };
+}
+
+const BLOCKING_SEVERITIES = ['blocker', 'required'];
+
+/**
+ * The findings of a review record that are still `open`, and of those the `blocker` and `required` ones a
+ * user decision must name. Finding ids keep the record's order.
+ */
+function openFindings(review) {
+  const findings = review?.envelope?.task?.result?.findings;
+  const open = (Array.isArray(findings) ? findings : [])
+    .filter((finding) => typeof finding?.id === 'string' && String(finding.status ?? '').trim().toLowerCase() === 'open');
+  return {
+    open: open.map((finding) => finding.id),
+    blocking: open.filter((finding) => BLOCKING_SEVERITIES.includes(String(finding.severity ?? '').trim().toLowerCase())).map((finding) => finding.id),
+  };
+}
+
+/** The id of the blob `path` holds at `branch`: the committed content a user decision is tied to. */
+function recordBlob(objects, branch, path) {
+  return objects.run(['rev-parse', '--verify', '--quiet', `${branch}:${path}`])?.trim() || undefined;
+}
+
+/**
+ * The user's recorded merge-as-is decision (`merge-as-is` of sdlc-orchestrator-state.mjs) when it covers
+ * the latest review record: it names this work item and that record's path, and the content it was
+ * recorded for is the record's committed content now. A rebase that keeps the content keeps the decision;
+ * any change of the record, such as a later review, ends it.
+ */
+function coveringDecision(objects, workItemId, branch, review, state) {
+  const decision = state.mergeAsIs;
+  if (typeof decision !== 'object' || decision === null || !review) return undefined;
+  if (decision.workItemId !== workItemId || decision.review !== review.path) return undefined;
+  const blob = recordBlob(objects, branch, review.path);
+  return blob !== undefined && decision.reviewBlob === blob ? decision : undefined;
+}
+
+/** A shell word as the state script receives it: quoted only when it holds anything but plain path characters. */
+function shellWord(value) {
+  return /^[A-Za-z0-9_./:@%+=-]+$/u.test(value) ? value : `'${value.replace(/'/gu, `'\\''`)}'`;
+}
+
+/**
+ * The reason of a work item whose last allowed review round still requests changes. When the latest
+ * record has open `blocker` or `required` findings, it names the `merge-as-is` command, filled in, that
+ * records the user's decision to merge the work item as it is; the user's reason is the one value left.
+ */
+function roundLimitReason(workItemId, rounds, review) {
+  const reason = `review round ${rounds} still requests changes`;
+  const { blocking } = openFindings(review);
+  if (!review || blocking.length === 0) return reason;
+  const options = [`--work-item ${workItemId}`, `--review ${shellWord(review.path)}`, ...blocking.map((id) => `--finding ${shellWord(id)}`)];
+  return `${reason}; if the user decides to merge it as it is, carry out that answer with node SCRIPTS/sdlc-orchestrator-state.mjs merge-as-is ${options.join(' ')} --reason "<the user's reason>"`;
+}
+
+function classifyBranch(objects, primary, workItemId, record, branch, state, config) {
+  const workItem = readJson(objects, branch, `${WORK_ITEMS}/${workItemId}/work-item.json`) ?? record;
+  const { implementations, reviewCommits, rounds, reviewedAfterImplementation, lastReview, review, decision } = reviewState(objects, primary, workItemId, branch);
 
   if (state.handoff) {
     return { stage: 'rework', round: Math.max(rounds, 1), record: state.handoff.briefPath, reason: `handed to an implementer: ${state.handoff.reason ?? 'no reason recorded'}` };
   }
   if (reviewedAfterImplementation && decision === 'changes_requested') {
-    if (rounds >= config.reviewRounds) return { stage: 'needs-user', round: rounds, reason: `review round ${rounds} still requests changes` };
+    if (rounds >= config.reviewRounds) {
+      const userDecision = coveringDecision(objects, workItemId, branch, review, state);
+      if (!userDecision) return { stage: 'needs-user', round: rounds, reason: roundLimitReason(workItemId, rounds, review) };
+      // The user's decision stands in for an accepting review; the re-review after a rebase still applies.
+      const { files: shared, source } = reReviewFiles(objects, primary, branch, lastReview, state.reReview, reviewCommits);
+      if (shared.length > 0) {
+        const reason = source === 'request'
+          ? 'its rebase onto the primary branch stopped on a conflict after its last review'
+          : 'the primary branch changed files this work item also changed after its last review';
+        return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason };
+      }
+      return { stage: 'integrate', userDecision, reason: `the user decided to merge it as it is although review round ${rounds} requests changes` };
+    }
     return { stage: 'rework', round: rounds + 1, record: review.path, reason: `review round ${rounds} requested changes` };
   }
   if (workItem?.status === 'complete') {
@@ -985,6 +1060,15 @@ export function scopeRequestCheck(root, primary, workItemId, taskUid, paths) {
   return { branch, taskPath: task?.path, paths: requested, problems, overlaps, forbidden };
 }
 
+/** One line: the user's merge-as-is decision as the integrator copies it into the merge commit. */
+function userDecisionLine(decision) {
+  const list = (ids) => (Array.isArray(ids) && ids.length > 0 ? ids.join(', ') : 'none');
+  const reason = String(decision.reason ?? '').replace(/\s+/gu, ' ').trim();
+  return `User decision: the user decided to merge this work item as it is (recorded ${decision.at ?? 'at an unknown time'}); `
+    + `review record ${decision.review} (round ${decision.round}) requests changes; findings still open: ${list(decision.openFindings)}; `
+    + `accepted as open: ${list(decision.acceptedFindings)}; reason: ${reason}`;
+}
+
 function buildPrompt(root, primary, item) {
   const prompt = [`Repository: ${root}`, `Primary branch: ${primary}`, `Work item: ${item.workItemId}`, `Stage: ${item.stage}`];
   if (item.round !== undefined) prompt.push(`Round: ${item.round}`);
@@ -1001,6 +1085,7 @@ function buildPrompt(root, primary, item) {
     prompt.push(`Requested paths:\n${item.scopeRequest.paths.map((path) => `- ${path}`).join('\n')}`, `Reason: ${item.scopeRequest.reason}`);
   }
   if ((item.stage === 'plan-revise' || item.stage === 'rework') && !item.record) prompt.push(`Reason: ${item.reason}`);
+  if (item.stage === 'integrate' && item.userDecision) prompt.push(userDecisionLine(item.userDecision));
   return prompt.join('\n');
 }
 
@@ -1154,6 +1239,45 @@ function pendingRequests(root) {
     const draft = readRequestDraft(path);
     const values = draft.ok ? draft : draft.values;
     return { key, title: values.title ?? null, priority: values.priority ?? null, requestedBy: values.requestedBy ?? null, path };
+  });
+}
+
+/**
+ * What `merge-as-is` of sdlc-orchestrator-state.mjs needs to know about `workItemId`, read from committed
+ * objects as the classification reads them: its context branch, the review round and the configured limit,
+ * whether its latest review record requests changes in the last round the limit allows, that record's
+ * path, the id of its committed content, and its open and open blocking findings. `problem` says why a
+ * decision cannot be recorded for it; it is undefined when one can.
+ */
+export function reviewLimitState(root, workItemId, options = {}) {
+  return withCommonDirectoryMemo(() => {
+    const config = options.config ?? loadConfig(root);
+    const objects = new CommittedObjects(root);
+    const fallbackPrimary = options.primary ?? fallbackPrimaryBranch(root);
+    const record = readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${workItemId}/work-item.json`);
+    if (!record) return { workItemId, problem: `${workItemId} has no valid work-item.json on ${fallbackPrimary}` };
+    if (record.status !== 'planned' && record.status !== 'active') return { workItemId, problem: `${workItemId} is ${record.status} on ${fallbackPrimary}; only an open work item can be merged as it is` };
+    const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
+    const branch = record.context?.branch?.name;
+    const ref = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
+    if (!ref || !refExists(objects, ref) || lines(branchCommits(objects, primary, ref)).length === 0) {
+      return { workItemId, problem: `the context branch ${branch ?? '(none declared)'} of ${workItemId} does not exist or has no commits beyond ${primary}` };
+    }
+    const { rounds, reviewedAfterImplementation, review, decision } = reviewState(objects, primary, workItemId, ref);
+    const { open, blocking } = openFindings(review);
+    const facts = {
+      workItemId, branch, round: rounds, limit: config.reviewRounds, review: review?.path, decision,
+      reviewBlob: review ? recordBlob(objects, ref, review.path) : undefined, reviewCommit: review ? objects.run(['log', '-1', '--format=%H', ref, '--', review.path])?.trim() || undefined : undefined,
+      openFindings: open, blockingFindings: blocking,
+    };
+    if (!review || !reviewedAfterImplementation || decision !== 'changes_requested') {
+      return { ...facts, problem: `the latest review of ${workItemId} does not request changes after its last implementation commit (decision: ${decision ?? 'none'}); a decision to merge it as it is applies only at the review-round limit` };
+    }
+    if (rounds < config.reviewRounds) {
+      return { ...facts, problem: `${workItemId} is in review round ${rounds} of ${config.reviewRounds}; a decision to merge it as it is applies only when the last allowed round requests changes` };
+    }
+    if (!facts.reviewBlob) return { ...facts, problem: `cannot read ${review.path} on ${branch}` };
+    return facts;
   });
 }
 
