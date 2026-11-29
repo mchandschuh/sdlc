@@ -321,7 +321,65 @@ describe('sdlc agent definitions', () => {
     expect(body).toContain('`git merge --no-ff <branch>`');
     expect(body).toContain('Release it with `STATE unlock --name integrator` on every path out of this definition');
   });
+
+  // SDLC-TEST-CASE: WI-0084-10000000_TC-IMPLEMENTER-PINNED-LIST
+  it('WI-0084-10000000_TC-IMPLEMENTER-PINNED-LIST has the implementer add no marker or test case for a pinned-list entry', async () => {
+    const markers = definitionSection(await agentBody('sdlc-implementer.md'), 'Test cases and trace markers');
+    // The rule is its own bullet, so a marker sentence elsewhere in the section cannot satisfy it.
+    const rule = sectionBullets(markers).find((bullet) => /^Adding or removing an entry in a list an existing test pins\b/u.test(bullet)) ?? '';
+    expect(rule, 'pinned-list rule').not.toBe('');
+    expect(rule, 'command-discovery example').toMatch(/expected command modules in `tests\/command-discovery\.test\.ts`/u);
+    expect(rule, 'no marker and no test case').toMatch(/Add no marker and no test case for it/u);
+    expect(rule, 'leaves markers and title').toMatch(/leave that test's markers and title as they are, even when they name another work item/u);
+    expect(rule, 'own test cases prove the behavior').toMatch(/the work item's own test cases prove the behavior the entry stands for/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0084-10000000_TC-IMPLEMENTER-MARKER-RULE-KEPT
+  it('WI-0084-10000000_TC-IMPLEMENTER-MARKER-RULE-KEPT keeps one marker on every other test the implementer adds or modifies', async () => {
+    const markers = definitionSection(await agentBody('sdlc-implementer.md'), 'Test cases and trace markers');
+    // The whole general sentence, so the marker wording of the pinned-list bullet cannot stand in for it.
+    expect(markers, 'general marker rule').toMatch(
+      /every test this work item adds or modifies carries exactly one `\/\/ SDLC-TEST-CASE: <id>` marker directly above it, naming a test case defined in this work item's strategy, and its title contains that id\./iu,
+    );
+    expect(markers, 'no duplicated markers').toContain('Markers are never duplicated.');
+  });
+
+  // SDLC-TEST-CASE: WI-0084-10000000_TC-PLANNER-PINNED-LIST
+  it('WI-0084-10000000_TC-PLANNER-PINNED-LIST has the planner plan no test case for a pinned-list entry', async () => {
+    const plan = definitionSection(await agentBody('sdlc-planner.md'), '3. Plan');
+    // Only the rule sentence counts: step 5 already names tests/command-discovery.test.ts and pinning tests.
+    const rule = /Plan no test case for adding or removing an entry in a list an existing test pins\b.*?\.(?= [A-Z]|\s*$)/u.exec(plan)?.[0] ?? '';
+    expect(rule, 'planner pinned-list rule').not.toBe('');
+    expect(rule, 'own test cases prove the behavior').toMatch(/the work item's own test cases prove the behavior the entry stands for/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0084-10000000_TC-REVIEWER-PINNED-LIST
+  it('WI-0084-10000000_TC-REVIEWER-PINNED-LIST has the reviewer trace gate accept an unmarked pinned-list entry and still require other markers', async () => {
+    const gate = definitionSection(await agentBody('sdlc-reviewer.md'), 'Trace gate');
+    // Only the exception's own sentence counts, so "needs no marker" cannot come from another sentence.
+    const exception = /Adding or removing an entry in a list an existing test pins\b.*?\.(?= [A-Z]|\s*$)/u.exec(gate)?.[0] ?? '';
+    expect(exception, 'pinned-list exception').toMatch(/ needs no marker\b/u);
+    expect(gate, 'every other test is marked').toMatch(/Every other test the diff adds or modifies is marked\./u);
+  });
 });
+
+/** The body of one agent definition. */
+async function agentBody(file: string): Promise<string> {
+  return (await loadAgents()).find((agent) => agent.file === file)?.body ?? '';
+}
+
+/** The `## <heading>` section of a definition body, up to the next `## ` heading, with its line breaks kept. */
+function definitionSection(body: string, heading: string): string {
+  const start = body.indexOf(`\n## ${heading}\n`);
+  if (start < 0) return '';
+  const end = body.indexOf('\n## ', start + 1);
+  return body.slice(start, end < 0 ? undefined : end).replace(/[ \t]*\n[ \t]*(?!- |\d+\. )/gu, ' ');
+}
+
+/** The top-level `- ` bullets of a section, each on one line. */
+function sectionBullets(section: string): string[] {
+  return section.split(/\n- /u).slice(1).map((bullet) => bullet.trim());
+}
 
 describe('sdlc agent guard', () => {
   it('blocks pushing, hook bypass, stash, and tag creation for every role', async () => {

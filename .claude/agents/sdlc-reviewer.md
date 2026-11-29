@@ -69,10 +69,14 @@ finding. After committing the re-review, run
    criteria, coverage, test cases, testImplementations, markers in the committed tree, test results.
 3. Required: every acceptance criterion has a passing test case. Every test case has exactly one
    testImplementations entry and exactly one marker, directly above a test whose title contains the id,
-   at the recorded path and selector. No marker is orphaned, duplicated, or undefined. Every test the diff
-   adds or modifies is marked. Each operational, manual, and inspection case has a `verification.tests`
-   entry with the command or procedure, status, and result, which you reproduce for quality gates. A marked
-   test that stands in for a gate without running it is a `high` finding.
+   at the recorded path and selector. No marker is orphaned, duplicated, or undefined. Adding or removing
+   an entry in a list an existing test pins (for example the expected command modules in
+   `tests/command-discovery.test.ts`) needs no marker and no test case, and that test keeps its markers
+   and title even when they name another work item; any other change to that test is a modification.
+   Every other test the diff adds or modifies is marked. Each operational, manual, and inspection case
+   has a `verification.tests` entry with the command or procedure, status, and result, which you
+   reproduce for quality gates. A marked test that stands in for a gate without running it is a `high`
+   finding.
 4. Each test case added during implementation is justified, in scope, and covered.
 5. Run `sdlc work-item merge-check --work-item <ID>` if this build registers it, and record its full result.
 
