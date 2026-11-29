@@ -1,0 +1,131 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0129
+taskUid: WI-0129-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Add the schema-validation registry redirect tests
+objective: Add a WI-0129 describe block to tests/work-item-request-text.test.ts whose tests fail when validateAgainstSchema or validateWorkItem reads the caller's HOME registry or SDLC_CONFIG, on the in-process route and through an SDLC_SCHEMA_VALIDATE wrapper, and record the gate run.
+references:
+  required:
+    - .docs/work-items/WI-0129/work-item.json
+    - .docs/work-items/WI-0129/steps/WI-0129-10000000-test-strategy.yaml
+    - tests/work-item-request-text.test.ts
+    - src/core/work-item-validation.ts
+  informational:
+    - .docs/work-items/WI-0087/work-item.json
+    - .docs/work-items/WI-0087/steps/WI-0087-10000000-test-strategy.yaml
+    - tests/support/git-config-isolation.ts
+    - tests/support/work-item-fixture-repository.ts
+    - schemas/sdlc-task-delivery/v1/sdlc-task-delivery.schema.json
+    - schemas/sdlc-task-implementation/v1/sdlc-task-implementation.schema.json
+dependsOn:
+  - WI-0129-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0129/steps/WI-0129-20000000-implementation.yaml
+    - tests/work-item-request-text.test.ts
+  commitSubject: "WI-0129: test(validation): prove schema validation ignores the caller's registry"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0129
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Four marked tests in a new WI-0129 describe block of tests/work-item-request-text.test.ts and a recorded gate run; no production code changes unless a test exposes a defect.
+    changeTypes:
+      - test-code
+    changeIntent: maintenance
+    inputs:
+      - id: WI-0129-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0129#work-item.json#requirement/WI-0129_REQ_001
+        purpose: A test fails when validation reads the caller's HOME registry or SDLC_CONFIG, and restores the variables.
+        required: true
+      - id: WI-0129-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0129#work-item.json#requirement/WI-0129_REQ_002
+        purpose: Both validator routes are covered.
+        required: true
+      - id: WI-0129-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0129#work-item.json#requirement/WI-0129_REQ_003
+        purpose: Tests only, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0129-20000000_OBJ-001
+        statement: On the in-process route, a caller HOME registry and a caller SDLC_CONFIG registry with a colliding schema identifier leave the findings of validateAgainstSchema and validateWorkItem unchanged, and the tests restore the variables.
+        inputRefs:
+          - WI-0129-20000000_INPUT-REQ-001
+          - WI-0129-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0129-10000000#test-case/WI-0129-10000000_TC-HOME-IN-PROCESS
+          - WI-0129-10000000#test-case/WI-0129-10000000_TC-SDLC-CONFIG-IN-PROCESS
+      - id: WI-0129-20000000_OBJ-002
+        statement: The same holds on the process route forced through an SDLC_SCHEMA_VALIDATE wrapper script.
+        inputRefs:
+          - WI-0129-20000000_INPUT-REQ-001
+          - WI-0129-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0129-10000000#test-case/WI-0129-10000000_TC-HOME-WRAPPER
+          - WI-0129-10000000#test-case/WI-0129-10000000_TC-SDLC-CONFIG-WRAPPER
+      - id: WI-0129-20000000_OBJ-003
+        statement: The change is tests only and the gates pass after the final edit.
+        inputRefs:
+          - WI-0129-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0129-10000000#test-case/WI-0129-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - tests/work-item-request-text.test.ts
+    nonGoals:
+      - Do not change src/core/work-item-validation.ts unless a WI-0129 test fails against it; it is not an owned path, so a defect found that way is raised as a scope request naming the failing test.
+      - Do not change tests/support/git-config-isolation.ts, vitest.config.ts, the schema-validate package, node_modules, package.json, or yarn.lock.
+      - Do not change, delete, skip, re-mark, or rename an existing test of tests/work-item-request-text.test.ts; add new tests and helpers only.
+      - Do not read the user's real HOME, `~/.schema-validate/config.json`, SDLC_CONFIG, or the repository's own .docs/work-items data in tests.
+    steps:
+      - "Rebase the context branch onto current master first (never merge master into it). No other planned or active work item owns tests/work-item-request-text.test.ts. Active WI-0085 and planned WI-0117 change src/core/work-item-validation.ts, which these tests exercise; rerun the WI-0129 tests after rebasing over either."
+      - "Facts checked during planning (src/core/work-item-validation.ts at master 265f444): validateDocument copies process.env, deletes SDLC_CONFIG, and sets HOME to `.schema-validate-home` beside the document; it passes that environment to the in-process route (SchemaRegistryConfiguration homeDirectory and environment) and to the validator process. The in-process route is used only when the selected executable is the schema-validate package's CLI; any other executable named by SDLC_SCHEMA_VALIDATE, such as a wrapper script outside that package, runs as a process. The registry key is `schemaRegistry.directories`. A colliding registry changes the finding to `$ [schema] Duplicate local schema identifier ...` only when the validated schema resolves a reference to another schema: the writeSchemaRoot fixture schema does (it $refs its item schema), sdlc-task-delivery/v1 does, and work-item/v3 and the test-strategy and implementation payload schemas do not (.claude/.scratch/WI-0129/planner-inprocess-check.txt and planner-package-schema-check.txt in the planning worktree)."
+      - "Add a WI-0129 describe block after the WI-0087 block of tests/work-item-request-text.test.ts, reusing temporaryDirectory, writeSchemaRoot, schemaValidateCli, schemaValidateExecutable, countValidatorProcesses, normalizeFailLine, createRequestTextRepository, writeCandidate, fixtureTaskEnvelope, and fixtureTaskPath. Build FIX-COLLIDING-REGISTRY and FIX-VALIDATOR-WRAPPER as the strategy describes; the implementer chooses the documents, provided each function validates at least one document whose schema resolves a reference to another schema, which the CLI control of each case proves."
+      - "Add TC-HOME-IN-PROCESS, TC-SDLC-CONFIG-IN-PROCESS, TC-HOME-WRAPPER, and TC-SDLC-CONFIG-WRAPPER. Each sets only the variables its case names, compares with the findings of the same calls without the registry, runs the CLI control for each function, asserts the route, and restores every variable it set in a finally block before asserting the restored values. Each test has the canonical id in its title and exactly one `// SDLC-TEST-CASE: <id>` line above it."
+      - "If a WI-0129 test fails against the current src/core/work-item-validation.ts, stop and raise a scope request for that file naming the failing test and its output instead of weakening the test."
+      - "Run the gates after the final edit. Record verification.tests entries for the four executable cases (integration) and TC-SCOPE-AND-GATES (operational), citing output files under .claude/.scratch/WI-0129/."
+  result: null

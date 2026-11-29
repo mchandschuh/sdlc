@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0129",
+  "round": 1,
+  "commit": "f90888b59942a9524c921f167e13133345d46de1",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0129-10000000_TC-HOME-IN-PROCESS",
+      "problem": "The plan lists schemaValidateCli among the helpers to reuse, and every executable case needs a CLI control run 'with that HOME' or 'with that SDLC_CONFIG'. schemaValidateCli (tests/work-item-request-text.test.ts:303-305) always sets HOME to `.schema-validate-home` beside the document and deletes SDLC_CONFIG, so it cannot run the control with the caller's registry. The implementation nonGoals also allow only new tests and helpers, and TC-SCOPE-AND-GATES expects an add-only test diff.",
+      "fix": "In the implementation step that lists the reused helpers, say that the caller-registry control uses a new helper, for example one that runs schemaValidateExecutable() with an explicit environment, and that the existing schemaValidateCli stays unchanged."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "FIX-VALIDATOR-WRAPPER",
+      "problem": "The wrapper is to run 'the real schema-validate CLI (schemaValidateExecutable())'. schemaValidateExecutable() (line 288) returns process.env.SDLC_SCHEMA_VALIDATE when it is set, so it names the wrapper itself while the wrapper cases run. Resolving it at that point makes the wrapper call itself, and so does a CLI control run during the case. In the same way, a CLI control run inside the counted or logged span adds runs that are not the validator's.",
+      "fix": "In FIX-VALIDATOR-WRAPPER, say that the wrapper embeds the real executable path, resolved before SDLC_SCHEMA_VALIDATE is set. In TC-HOME-WRAPPER, say that the 'wrapper ran' assertion counts only the validateAgainstSchema and validateWorkItem calls and leaves out the CLI controls."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0129-10000000_TC-HOME-IN-PROCESS",
+      "problem": "The suite isolates HOME but not SDLC_CONFIG (tests/support/git-config-isolation.ts), and the HOME cases set only HOME. Suppose an operator runs the suite with an ambient SDLC_CONFIG whose registry lists the primary checkout's schemas, and the control environment copies process.env. The HOME control can then report `Duplicate local schema identifier` because of that SDLC_CONFIG and not the fixture's HOME registry, so the control no longer proves the fixture. The verdict on the code under test is not affected, because validateDocument deletes SDLC_CONFIG.",
+      "fix": "In TC-HOME-IN-PROCESS and TC-HOME-WRAPPER, state that the case removes SDLC_CONFIG for its duration and restores it in the finally block, which the AC_003 restore assertion already covers. In the SDLC_CONFIG cases, state that the control runs with HOME at the suite's isolated HOME."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0129_REQ_002_AC_001",
+      "problem": "For validateWorkItem, 'fewer schema-validate processes start than documents are validated' would still hold if only the one document whose schema resolves a reference (the delivery payload) fell back to a process. In that case the redirect for that document would be proven on the process route, not the in-process route. The M6-style mutant is still caught, because it returns the duplicate finding and does not fall back, so this is a weak proof of the route, not a gap in the redirect criterion.",
+      "fix": "In TC-HOME-IN-PROCESS and TC-SDLC-CONFIG-IN-PROCESS, assert that no schema-validate process starts during the validated calls (count 0, with the CLI controls outside the counted span), unless the implementer records why some document must fall back."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-COLLIDING-REGISTRY",
+      "problem": "The fixture purpose and the implementation steps cite .claude/.scratch/WI-0129/planner-inprocess-check.txt and planner-package-schema-check.txt as evidence. Scratch files are deleted with the planning worktree, so these citations will not resolve for the implementer or the reviewer. The facts themselves are stated in the record and were reproduced in this review.",
+      "fix": "Keep the stated facts and drop the scratch citations, or mark them as planning-time evidence that is not kept."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1", "SR-5"],
+    "5": "pass",
+    "6": ["SR-2"],
+    "7": "pass",
+    "8": ["SR-3"]
+  },
+  "unverified": [
+    "Did not run the in-process API with a caller SDLC_CONFIG: the planner's in-process script covers HOME only. The CLI output shows the SDLC_CONFIG collision, and validateDocument passes SDLC_CONFIG through the same `environment` it gives SchemaRegistryConfiguration, so a mutant is expected to be caught. A WI-0129 test failure there goes through the plan's scope-request path.",
+    "Did not run validateWorkItem on a fixture delivery task to confirm that its payload is validated in-process and reports the duplicate identifier under a colliding registry. The plan requires a per-function CLI control that would expose this at implementation time.",
+    "The planner's evidence under .claude/.scratch/WI-0129/ is uncommitted. This review read it in the shared planning worktree."
+  ]
+}

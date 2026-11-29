@@ -1,0 +1,129 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0129",
+  "status": "planned",
+  "title": "Test that schema validation ignores the caller's HOME registry and SDLC_CONFIG",
+  "type": "maintenance",
+  "priority": "medium",
+  "objective": "Add tests to tests/work-item-request-text.test.ts that fail when schema validation reads the caller's HOME registry (`~/.schema-validate/config.json`) or SDLC_CONFIG instead of the `.schema-validate-home` directory beside the document that `validateDocument` in src/core/work-item-validation.ts redirects to: with process.env.HOME, and separately SDLC_CONFIG, pointing at a registry that lists a schema root holding a schema with the same `$id` as one under the validated root, `validateAgainstSchema` and `validateWorkItem` return the same findings as without that registry, through the in-process validator route and through the process route forced by an `SDLC_SCHEMA_VALIDATE` wrapper script, and the variables are restored afterwards. Tests only; the validator and the suite's HOME isolation stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0129-registry-redirect-tests",
+      "created": false,
+      "rationale": "Isolates the new validation tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound in the WI-0087 review (round 1, finding WI-0087-30000000_FIND-002, branch WI-0087-fewer-validator-processes at ee1600d, review commit 59ac2c7).\n\n`validateDocument` in src/core/work-item-validation.ts validates every document with HOME pointed at a `.schema-validate-home` directory beside the document and with SDLC_CONFIG removed. Before WI-0087 it did this through the environment of the `schema-validate` child process; after WI-0087 it also does it for the in-process route, through the `homeDirectory` and `environment` options of `SchemaRegistryConfiguration`. The redirect matters. schema-validate adds every directory listed in `~/.schema-validate/config.json` (and in `$SDLC_CONFIG/config.json`) to the schema roots. When such a directory holds a schema whose `$id` collides with one under `--root`, the finding changes from the real validation errors to `$ [schema] Duplicate local schema identifier <id>: <path> and <path>`. That is the situation of every linked worktree on a machine whose home registry lists the primary checkout's `schemas` directory, which is the case on the operator's machine.\n\nNo test proves the redirect:\n\n- In the WI-0087 review, mutation M6 (the in-process route reading the real HOME and SDLC_CONFIG) passed all 15 tests of tests/work-item-request-text.test.ts, because tests/support/git-config-isolation.ts sets `process.env.HOME` to an empty temporary directory for every test file, so the mutant reads no registry.\n- Outside vitest, the same mutant with HOME pointing at a registry that lists a root with the same `$id`s returned the duplicate-identifier finding. The final WI-0087 code returned the real findings. Evidence: the WI-0087 review record, EVID-003 and the limitations.\n- `git grep schema-validate-home -- tests/` finds no test that asserts the redirect. tests/work-item-dependencies.test.ts only reproduces it for its own direct CLI start.\n\n## Required behavior\n\nAdd a test that fails when validation reads the caller's HOME registry or SDLC_CONFIG instead of the redirected ones. For example: set `process.env.HOME` (and, separately, SDLC_CONFIG) to a temporary directory whose `.schema-validate/config.json` lists a schema root holding a schema with the same `$id` as one under the validated root. Then assert that `validateAgainstSchema` and `validateWorkItem` return the same findings as without that registry. Restore the variables afterwards. Cover both validator routes: the in-process route, and the process route forced through an `SDLC_SCHEMA_VALIDATE` wrapper script.\n\n## Scope limits\n\nTests only, in tests/work-item-request-text.test.ts or a new test file. Do not change src/core/work-item-validation.ts unless the test exposes a defect, and do not change how the suite isolates HOME.",
+    "sha256": "3ea3d00b9c8324e784a5f069de71604203398d76698691fdd34a67d4f1d508ad"
+  },
+  "scope": [
+    {
+      "name": "registry-redirect-tests",
+      "description": "Add a WI-0129 describe block to tests/work-item-request-text.test.ts, beside the WI-0087 block whose helpers (temporaryDirectory, writeSchemaRoot, schemaValidateCli, countValidatorProcesses, normalizeFailLine, createRequestTextRepository, writeCandidate) it reuses, that sets process.env.HOME, and separately SDLC_CONFIG, to a temporary registry listing a schema root with a colliding `$id`, asserts that `validateAgainstSchema` and `validateWorkItem` return the same findings as without that registry on the in-process route and on the process route forced through an `SDLC_SCHEMA_VALIDATE` wrapper script, and restores the variables afterwards.",
+      "reason": "The request's required behavior; its scope limits name tests/work-item-request-text.test.ts or a new test file, and that file already holds the WI-0087 validator tests and their helpers."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "validator-and-isolation-unchanged",
+      "description": "Do not change src/core/work-item-validation.ts unless a WI-0129 test exposes a defect there, and do not change how the suite isolates HOME (tests/support/git-config-isolation.ts, vitest.config.ts). Do not change the schema-validate package or anything under node_modules.",
+      "reason": "The request's scope limits: tests only; do not change src/core/work-item-validation.ts unless the test exposes a defect, and do not change how the suite isolates HOME.",
+      "forbiddenFileWrites": [
+        "tests/support/git-config-isolation.ts",
+        "vitest.config.ts",
+        "node_modules/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-real-registry-or-repository-data",
+      "description": "Tests do not read the user's real HOME, `~/.schema-validate/config.json`, or SDLC_CONFIG, the repository's own .docs/work-items data, or the network; they use temporary directories and repositories.",
+      "reason": "Repository test policy; the test must not depend on the operator's registry, which is the situation it simulates.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0129_REQ_001",
+        "name": "caller-registry-ignored",
+        "description": "A test fails when schema validation reads the caller's HOME registry or SDLC_CONFIG instead of the redirected ones: with a caller registry that lists a schema root holding a schema with the same `$id` as one under the validated root, `validateAgainstSchema` and `validateWorkItem` return the same findings as without that registry, and the variables are restored afterwards.",
+        "reason": "The request: \"Add a test that fails when validation reads the caller's HOME registry or SDLC_CONFIG instead of the redirected ones. For example: set `process.env.HOME` (and, separately, SDLC_CONFIG) to a temporary directory whose `.schema-validate/config.json` lists a schema root holding a schema with the same `$id` as one under the validated root. Then assert that `validateAgainstSchema` and `validateWorkItem` return the same findings as without that registry. Restore the variables afterwards.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0129_REQ_001_AC_001",
+            "description": "With process.env.HOME set to a temporary directory whose `.schema-validate/config.json` lists a schema root holding a schema with the same `$id` as one under the validated root, `validateAgainstSchema` and `validateWorkItem` each return the same findings as the same call with HOME at the suite's isolated HOME, with only temporary document paths masked. The same test shows, for each of the two functions, that the registry changes the findings of a validator that reads it: the `schema-validate` CLI, run with that HOME on a document the function validates against the schema it validates it with, reports `Duplicate local schema identifier`."
+          },
+          {
+            "id": "WI-0129_REQ_001_AC_002",
+            "description": "Separately, with HOME at the suite's isolated HOME and SDLC_CONFIG set to a temporary directory whose `config.json` lists such a schema root, `validateAgainstSchema` and `validateWorkItem` each return the same findings as the same call without SDLC_CONFIG, with only temporary document paths masked; for each of the two functions, the `schema-validate` CLI, run with that SDLC_CONFIG on a document the function validates against the schema it validates it with, reports `Duplicate local schema identifier`."
+          },
+          {
+            "id": "WI-0129_REQ_001_AC_003",
+            "description": "Every WI-0129 test restores process.env.HOME, SDLC_CONFIG, and any SDLC_SCHEMA_VALIDATE it sets to their previous values (a variable that was unset is unset again), also when an assertion fails."
+          }
+        ]
+      },
+      {
+        "id": "WI-0129_REQ_002",
+        "name": "both-validator-routes",
+        "description": "The tests cover both validator routes: the in-process route, and the process route forced through an `SDLC_SCHEMA_VALIDATE` wrapper script.",
+        "reason": "The request: \"Cover both validator routes: the in-process route, and the process route forced through an `SDLC_SCHEMA_VALIDATE` wrapper script.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0129_REQ_002_AC_001",
+            "description": "WI-0129_REQ_001_AC_001 and WI-0129_REQ_001_AC_002 are asserted with the validator the code selects by default (SDLC_SCHEMA_VALIDATE unset), and the tests show that the in-process route was taken: fewer `schema-validate` processes start than documents are validated."
+          },
+          {
+            "id": "WI-0129_REQ_002_AC_002",
+            "description": "WI-0129_REQ_001_AC_001 and WI-0129_REQ_001_AC_002 are asserted again with SDLC_SCHEMA_VALIDATE naming a wrapper script that runs the real `schema-validate` CLI, and the tests show that the process route was taken: the wrapper ran for the validated documents."
+          }
+        ]
+      },
+      {
+        "id": "WI-0129_REQ_003",
+        "name": "tests-only",
+        "description": "The change is tests only: the validator and the suite's HOME isolation are unchanged unless a WI-0129 test exposes a defect, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, from the request's scope limits: \"Tests only, in tests/work-item-request-text.test.ts or a new test file. Do not change src/core/work-item-validation.ts unless the test exposes a defect, and do not change how the suite isolates HOME.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0129_REQ_003_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only tests/work-item-request-text.test.ts and paths under .docs/work-items/WI-0129/; src/core/work-item-validation.ts appears only if the implementation result names a WI-0129 test that failed against it; tests/support/git-config-isolation.ts and vitest.config.ts are unchanged; no existing test is changed, deleted, or skipped. `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0129 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0129/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Adds tests only; no command, option, schema, output, or behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
