@@ -522,6 +522,17 @@ describe('sdlc agent definitions', () => {
     expect(record, 'commits the process review in the sdlc repository').toContain(flat('Commit the process review in the sdlc repository.'));
     expect(body, 'no reference to the removed state.json').not.toContain('.docs/process-reviews/state.json');
   });
+
+  // SDLC-TEST-CASE: WI-0109-10000000_TC-REVIEWER-OMITS-REPRODUCIBILITY
+  it('WI-0109-10000000_TC-REVIEWER-OMITS-REPRODUCIBILITY tells the reviewer not to write reproducibility in the review result', async () => {
+    const record = definitionSection(await agentBody('sdlc-reviewer.md'), 'Decide and record');
+    expect(record, 'Decide and record section').not.toBe('');
+    // Only a sentence that names `reproducibility` counts, and its negation must govern the writing, so a
+    // clause such as "the schema does not require it" cannot satisfy the rule on its own.
+    const sentences = record.split(/(?<=\.)\s+(?=[A-Z-])/u).filter((sentence) => sentence.includes('`reproducibility`'));
+    expect(sentences, 'a sentence naming `reproducibility`').not.toEqual([]);
+    expect(sentences.some((sentence) => /\b(?:do not|never)\s+(?:write|record|add)\b[^.;:]*`reproducibility`/iu.test(sentence)), sentences.join(' | ')).toBe(true);
+  });
 });
 
 /** The guard roles whose definitions may run `sdlc work-item new`, and those the guard keeps read-only. */
