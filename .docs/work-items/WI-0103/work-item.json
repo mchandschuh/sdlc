@@ -1,0 +1,139 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0103",
+  "status": "planned",
+  "title": "BUG: work-item new reports failure and deletes the request after the request commit landed",
+  "type": "bugfix",
+  "priority": "medium",
+  "objective": "Make `sdlc work-item new` handle a staging failure that happens after its request commit reached master. Today `Git.commitToBranch` moves master to the request commit and then fails to stage the request in the master checkout (for example while another Git process holds `.git/index.lock`); `createWorkItemNew` treats that like any other commit failure, deletes the generated request, and exits 1, so master keeps the commit, the checkout shows the request as a staged deletion, and a retry files a duplicate under the next identifier. Planning reproduced all three on the code of master. On `CommittedButNotStagedError`, the command rolls the request commit back with a compare-and-swap, removes the generated request, and reports that nothing changed; when master moved again so the rollback cannot apply, it keeps the request and reports the commit and `git reset -- <request path>`. Other failures and successful runs behave as before.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0103-new-staging-rollback",
+      "created": false,
+      "rationale": "Isolates the work-item new rollback and its tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [
+    "WI-0061"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound while reviewing WI-0061 (review task WI-0061-30000000, finding WI-0061-30000000_FIND-009, raised in\nround 2 at branch tip 1ca3d2c and carried into the re-review of the rebased tip c9cf315). The defect predates\nWI-0061.\n\n`sdlc work-item new` commits the request with `Git.commitToBranch`, which moves `refs/heads/master` with\n`update-ref` first and then, when master is checked out in the invoking checkout, runs `git add` of the request\nthere. If that `git add` fails (for example because another Git process holds `.git/index.lock`, which happens\nwhen several agents share the main checkout), the request commit is already on master. `createWorkItemNew` in\nsrc/core/work-item-new.ts catches every commitToBranch error, deletes the generated request file and its\ndirectory, and reports `Unable to commit the WI-#### request to master: ...`.\n\nExpected result, from reading the code (the commitToBranch catch block in src/core/work-item-new.ts and\ncommitToBranch in src/git/git.ts; not reproduced):\n\n- master holds the request commit, but the command reports failure;\n- the main checkout's index and working tree lack the request, so `git status` shows it as a staged deletion,\n  and the next ordinary commit there would delete the request from master;\n- a retry allocates the next WI number and creates a duplicate request.\n\nWI-0061 fixed the same class of failure for `work-item start`: its commitToBranch throws\n`CommittedButNotStagedError` (carrying the commit and the branch) when the ref update succeeded and only the\nstaging failed, and start rolls the commit back. The WI-0061 implementation result records the gap in\n`work-item new` as a limitation.\n\n## Details\n\nMake `work-item new` handle a staging failure after the request commit reached master. Do not report failure\nand remove the request while the commit stays. Either keep the committed request and report the commit, naming\nthe index entry to fix (`git reset -- <request path>`), or roll the commit back with a compare-and-swap and\nreport that nothing changed. Add a test that holds the checkout's index lock while the command runs. Depends on\nWI-0061, which adds `CommittedButNotStagedError`.",
+    "sha256": "9e4c25b0385f955bc05015cde6dba7de662f52ff3a39e60a095ab7a87a57c841"
+  },
+  "scope": [
+    {
+      "name": "roll-back-unstaged-request-commit",
+      "description": "In src/core/work-item-new.ts, when `commitToBranch` throws `CommittedButNotStagedError`, move master from the request commit back to that commit's parent with a compare-and-swap (`update-ref` with the request commit as the expected old value), remove the generated request and the directories this run created, and fail with one line that says the request commit was rolled back.",
+      "reason": "The request: \"Make `work-item new` handle a staging failure after the request commit reached master. Do not report failure and remove the request while the commit stays. ... or roll the commit back with a compare-and-swap and report that nothing changed.\" Rolling back follows WI-0061, which rolls back the start commit on the same error, and gives the same answer the sibling WI-0125 requires for the request edit."
+    },
+    {
+      "name": "keep-request-when-rollback-fails",
+      "description": "When the compare-and-swap fails because master moved past the request commit, leave master and the generated request file in place and fail with one line that says the request is committed on master and names the work item, the request commit, and `git reset -- <request path>`.",
+      "reason": "The request: \"Do not report failure and remove the request while the commit stays\" and \"keep the committed request and report the commit, naming the index entry to fix (`git reset -- <request path>`)\". A compare-and-swap can fail, and then the commit stays."
+    },
+    {
+      "name": "index-lock-tests",
+      "description": "Add marked tests to tests/work-item-new.test.ts that hold the master checkout's `.git/index.lock` while `work-item new` runs.",
+      "reason": "The request: \"Add a test that holds the checkout's index lock while the command runs.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "commit-to-branch-and-other-callers",
+      "description": "Do not change `Git.commitToBranch`, `CommittedButNotStagedError`, `work-item start`, or the request edit of WI-0051. The fix uses the error WI-0061 added; the same flaw in the request edit is WI-0125.",
+      "reason": "The request asks only for `work-item new`, and names WI-0061's error as what it builds on.",
+      "forbiddenFileWrites": [
+        "src/git/git.ts",
+        "src/core/work-item-start.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "response-contract",
+      "description": "Do not change the success report, its cli-work-item-new/v1 schema, the request document format, or the messages of failures that happen before master moves.",
+      "reason": "The request concerns only the failure after the request commit reached master.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-new/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0103_REQ_001",
+        "name": "roll-back-unstaged-request-commit",
+        "description": "When the request commit has reached master but staging the request in the master checkout fails, `work-item new` must move master back to the request commit's parent with a compare-and-swap, remove the generated request, and report that nothing changed.",
+        "reason": "The request: \"Make `work-item new` handle a staging failure after the request commit reached master. Do not report failure and remove the request while the commit stays. Either keep the committed request ... or roll the commit back with a compare-and-swap and report that nothing changed.\" and \"Add a test that holds the checkout's index lock while the command runs.\" The expected results it lists (master holds the commit, a staged deletion in the checkout, a duplicate on retry) are what the criteria rule out.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0103_REQ_001_AC_001",
+            "description": "With `.git/index.lock` held in the master checkout while `work-item new` runs, the command exits 1 with exactly one stderr line that starts with `Unable to commit the WI-#### request to master` and says the request commit was `rolled back`; afterwards master points at the commit it pointed at before the run, `git status --porcelain` is as before the run, and the work item's directory does not exist."
+          },
+          {
+            "id": "WI-0103_REQ_001_AC_002",
+            "description": "Once the lock is released, running `work-item new` again exits 0 and allocates the same WI-#### identifier, so no duplicate request is filed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0103_REQ_002",
+        "name": "keep-request-when-rollback-fails",
+        "description": "When master has moved past the request commit so that the compare-and-swap fails, `work-item new` must keep the committed request and its generated file, and report the request commit and the index entry to fix.",
+        "reason": "The request: \"Do not report failure and remove the request while the commit stays.\" and \"keep the committed request and report the commit, naming the index entry to fix (`git reset -- <request path>`)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0103_REQ_002_AC_001",
+            "description": "With the index lock held and master moved to a later commit after the request commit and before the rollback, the command exits 1 with exactly one stderr line that names the WI-#### identifier, the request commit, and `git reset -- <request path>`, says the request is committed on master, and does not contain `Unable to commit`; master is not moved back and still contains the request commit; the request file stays in the working tree with the bytes committed on master; and once the lock is released, running the named `git reset` command leaves `git status --porcelain` with no entry for the request path."
+          }
+        ]
+      },
+      {
+        "id": "WI-0103_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Successful runs and failures that happen before master moves must behave as before, and the gates must pass.",
+        "reason": "The request limits the change to the staging failure after the commit; this is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0103_REQ_003_AC_001",
+            "description": "The context branch changes only src/core/work-item-new.ts, tests/work-item-new.test.ts, and files under .docs/work-items/WI-0103/; no existing test of tests/work-item-new.test.ts is removed or has an assertion changed, and all of them pass; `yarn typecheck`, `yarn build`, and `yarn test` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0103/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes an error path of `work-item new`; its success report, schema, options, and other messages are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
