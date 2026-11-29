@@ -1,0 +1,127 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0167",
+  "status": "planned",
+  "title": "work-item list --search needs improvement",
+  "priority": "medium",
+  "type": "feature",
+  "objective": "Make `sdlc work-item list --search <text>` match what a work item says, not the names of its fields. Today the option lists every work item that has any file under its directory containing the text, so `--search priority` lists every request-only item (its work-item-request.md front matter has a `priority:` key) and every work-item.json that has a `priority` property, whatever the item is about: on master it lists 94 of 176 items. After the change, the field names of a work item's files are not searched: the front-matter keys of its work-item-request.md, the property names of its JSON files, and the mapping keys of its YAML files. Everything else is searched as today, as a literal, case-sensitive substring: the front-matter values and the body of the request, the values in JSON and YAML files, the whole text of every other file, and the whole text of a JSON or YAML file that does not parse. The `--search` help says so. The options, the output format, the cli-work-item-list/v1 response, and the other filters stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0167-search-field-names",
+      "created": false,
+      "rationale": "Isolates the work-item list --search change and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nSearching for 'priority' yields way too many records, likely due to yaml frontmatter matches.\nMake the search better",
+    "sha256": "e809659db6119447b56ff8332f9d095f7518eed8a6090b7c8df93c6ccd0d2549"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "search-skips-field-names",
+      "description": "Change the `--search` filter of applyWorkItemListOptions (src/core/work-item-list-filter.ts) so that, for each file under a work-item directory, it searches the content without the field names: a work-item-request.md with front matter is searched in its front-matter values and its body, not its front-matter keys; a `.json` file in its values, not its property names; a `.yaml` or `.yml` file in its values, not its mapping keys. Every other file, and a JSON or YAML file that does not parse, is searched as whole text as today. Update the `--search` description in src/cli/commands/work-item/list.command.ts and the golden help file tests/fixtures/cli-help/work-item-list.txt to say that field names are not searched.",
+      "reason": "The request: \"Searching for 'priority' yields way too many records, likely due to yaml frontmatter matches. Make the search better\"."
+    },
+    {
+      "name": "search-tests",
+      "description": "Extend tests/work-item-list-filter.test.ts (WI-0042, WI-0078, WI-0158) with the WI-0167 cases in a describe block with a fixture repository of its own.",
+      "reason": "The change must be proven; the existing WI-0042 search tests stay unchanged and prove that value and text matches are kept."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "matching-rule-unchanged",
+      "description": "Do not change how text is compared: the match stays a literal, case-sensitive substring, with no case-insensitive mode, pattern syntax, word matching, ranking, or new option. Do not change the other options, the output format, the cli-work-item-list/v1 response or its schema, discovery, or the request document format.",
+      "reason": "The request asks to stop the over-matching it describes; it does not ask for another matching rule or output.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/discovery.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-documentation-change",
+      "description": "Do not edit SKILL.md, README.md, or .cline/README.md: none of them describes `--search`, which the command help documents.",
+      "reason": "The request asks for a better search, not for documentation.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        "README.md",
+        ".cline/README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0167_REQ_001",
+        "name": "search-skips-field-names",
+        "description": "`sdlc work-item list --search <text>` must not list a work item only because the text occurs in a field name of a file under its directory: a front-matter key of its work-item-request.md, a property name of a JSON file, or a mapping key of a YAML file.",
+        "reason": "The request: \"Searching for 'priority' yields way too many records, likely due to yaml frontmatter matches.\" On master the front-matter `priority:` key of every request and the `priority` property of every v4 work-item.json both match (.claude/.scratch/WI-0167/planner-reproduction.txt of the planning worktree), so the front matter is excluded together with the JSON and YAML field names.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0167_REQ_001_AC_001",
+            "description": "In a repository where the text `priority` occurs in one work item only as a front-matter key of its work-item-request.md, in another only as a property name of its work-item.json, and in a third only as a mapping key of a YAML task record under its steps directory, and in a fourth in the body of its request: `work-item list --search priority --json` exits 0 with no findings and lists only the fourth, and the plain `--search priority` output lists the same item in the existing line format."
+          }
+        ]
+      },
+      {
+        "id": "WI-0167_REQ_002",
+        "name": "search-keeps-content",
+        "description": "`--search` must still match the content of a work item's files, as a literal, case-sensitive substring: the front-matter values and the body of its work-item-request.md, the values in its JSON and YAML files, the whole text of its other files, and the whole text of a JSON or YAML file that does not parse; and the help of `--search` must say that field names are not searched.",
+        "reason": "\"Make the search better\": a search that drops field names must still find what the items say, including the request title kept in the front matter; the help describes the option, so it must describe the new rule.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0167_REQ_002_AC_001",
+            "description": "In a repository where one text occurs in one work item only in the `title` value of its request front matter, in another only in a string value of its work-item.json, in a third only in a value of a YAML task record, in a fourth only in a `.json` file under its directory that does not parse, and in a fifth only in a `.yaml` file that does not parse: `work-item list --search <that text> --json` exits 0 with no findings and lists exactly those five items in ascending ID order."
+          },
+          {
+            "id": "WI-0167_REQ_002_AC_002",
+            "description": "`sdlc work-item list --help` exits 0, and its `--search` description says that field names are not searched (it contains the words `field names`); tests/fixtures/cli-help/work-item-list.txt holds the new help."
+          }
+        ]
+      },
+      {
+        "id": "WI-0167_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from which items `--search` lists and its help description, `work-item list` must behave as it does today, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0167_REQ_003_AC_001",
+            "description": "On the context branch, `git diff master...HEAD -- tests/work-item-list-filter.test.ts` changes or removes no existing line other than import lines, and `git diff master...HEAD -- tests/fixtures/cli-help/work-item-list.txt` changes only the `--search` description; `git diff --name-only master...HEAD` lists only src/core/work-item-list-filter.ts, src/cli/commands/work-item/list.command.ts, tests/work-item-list-filter.test.ts, tests/fixtures/cli-help/work-item-list.txt, and paths under .docs/work-items/WI-0167/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0167 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0167/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Corrects what an existing option matches; the options, the output format, and the cli-work-item-list/v1 response are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
