@@ -4,6 +4,8 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/pr
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
+import { basename, delimiter, isAbsolute } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
@@ -2153,5 +2155,221 @@ describe('discovery commands', () => {
     expect(report.items).toEqual([]);
     expect(report.findings[0]).toContain('in JSON at position');
     expect(() => { throw new DiscoveryError('stable error vocabulary'); }).toThrow('stable error vocabulary');
+  });
+});
+
+/** The task-owned identifier the WI-0090 identity tests validate; it is defined in every reference fixture. */
+const IDENTITY_FIXTURE_REF = 'WI-0026-10000000_OBJ-001';
+
+/** The global resource identifier of IDENTITY_FIXTURE_REF in a repository with the given encoded repository segment. */
+function identityFixtureGlobalId(encodedRepository: string): string {
+  return `sdlc://repo/${encodedRepository}/WI-0026-10000000#objective/${IDENTITY_FIXTURE_REF}`;
+}
+
+/** Git invocations that look up a repository's identity: its root, its Git directory, and its origin. */
+const IDENTITY_LOOKUP_COMMANDS = [
+  /(^| )rev-parse --show-toplevel$/u,
+  /(^| )rev-parse --absolute-git-dir$/u,
+  /(^| )config --get remote\.origin\.url$/u,
+];
+
+/**
+ * Run a callback with a logging `git` shim first on PATH, and return the identity-lookup git
+ * processes started meanwhile. The shim logs every git process that finds git through PATH,
+ * whichever code starts it, and then runs the real git, so the callback behaves as without it.
+ */
+async function countIdentityLookups<T>(callback: () => Promise<T>): Promise<{ readonly result: T; readonly lookups: readonly string[] }> {
+  const realGit = (await execFileAsync('sh', ['-c', 'command -v git'], { encoding: 'utf8' })).stdout.trim();
+  expect(isAbsolute(realGit)).toBe(true);
+  const shim = await mkdtemp(join(tmpdir(), 'sdlc-identity-git-shim-'));
+  temporaryDirectories.push(shim);
+  const log = join(shim, 'git.log');
+  await writeFile(log, '');
+  await writeFile(join(shim, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${shim}${delimiter}${originalPath ?? ''}`;
+  try {
+    const result = await callback();
+    const invocations = (await readFile(log, 'utf8')).split('\n').filter(Boolean);
+    return { result, lookups: invocations.filter((invocation) => IDENTITY_LOOKUP_COMMANDS.some((command) => command.test(invocation))) };
+  } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+    await rm(shim, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Set or remove a fixture repository's origin. Vitest runs in this repository, so a wrong or empty
+ * path would change this repository's configuration: the target must be an absolute fixture root
+ * outside the package that Git reports as its own top level.
+ */
+async function configureFixtureOrigin(root: string, origin: string | null): Promise<void> {
+  expect(root.length).toBeGreaterThan(1);
+  expect(isAbsolute(root)).toBe(true);
+  expect(root === packageRoot || root.startsWith(`${packageRoot}/`)).toBe(false);
+  const topLevel = (await execFileAsync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' })).stdout.trim();
+  expect(topLevel).toBe(root);
+  await execFileAsync('git', ['-C', root, 'config', ...(origin === null ? ['--unset', 'remote.origin.url'] : ['remote.origin.url', origin])]);
+}
+
+/** Git's own answer for a repository's root and Git directory, taken by the test rather than by sdlc. */
+async function gitIdentity(root: string): Promise<{ readonly repositoryRoot: string; readonly gitDir: string }> {
+  const value = async (args: readonly string[]): Promise<string> => (await execFileAsync('git', [...args], { cwd: root, encoding: 'utf8' })).stdout.trim();
+  return { repositoryRoot: await value(['rev-parse', '--show-toplevel']), gitDir: await value(['rev-parse', '--absolute-git-dir']) };
+}
+
+/**
+ * Run `ref validate --json` on IDENTITY_FIXTURE_REF as a separate CLI process in a directory. The
+ * child process loads the working tree's TypeScript sources through tsx, not a prebuilt dist/,
+ * and runs with its own temporary HOME and no SDLC_CONFIG.
+ */
+async function refValidateInSeparateProcess(cwd: string, home: string): Promise<{ readonly exitCode: number; readonly report: { readonly globalResourceId: string; readonly repositoryRoot: string } }> {
+  const loader = pathToFileURL(join(packageRoot, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+  const entryPoint = pathToFileURL(join(packageRoot, 'src', 'cli', 'main.ts')).href;
+  const program = `const { main } = await import(${JSON.stringify(entryPoint)}); process.exitCode = await main(process.argv.slice(1));`;
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config') };
+  delete env.SDLC_CONFIG;
+  const { exitCode, stdout } = await execFileAsync(process.execPath, ['--import', loader, '--input-type=module', '--eval', program, 'ref', 'validate', '--ref', IDENTITY_FIXTURE_REF, '--json'], { cwd, env, encoding: 'utf8' })
+    .then((result) => ({ exitCode: 0, stdout: result.stdout }))
+    .catch((error: { code?: number; stdout?: string }) => ({ exitCode: typeof error.code === 'number' ? error.code : -1, stdout: error.stdout ?? '' }));
+  return { exitCode, report: JSON.parse(stdout || '{}') as { globalResourceId: string; repositoryRoot: string } };
+}
+
+describe('repository identity lookups (WI-0090)', () => {
+  // SDLC-TEST-CASE: WI-0090-10000000_TC-REF-FEWER-LOOKUPS
+  it('WI-0090-10000000_TC-REF-FEWER-LOOKUPS runs three ref calls in one repository with fewer than nine identity-lookup git processes', async () => {
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await inReferenceFixture(async (root) => {
+      const control = await countIdentityLookups(() => execFileAsync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }));
+      expect(control.lookups).toHaveLength(1);
+
+      const calls = await countIdentityLookups(async () => {
+        const runs: Array<{ exitCode: number; report: { globalResourceId?: string; resolution?: { globalResourceId: string } } }> = [];
+        for (const command of ['validate', 'validate', 'resolve']) {
+          const exitCode = await main(['ref', command, '--ref', IDENTITY_FIXTURE_REF, '--json']);
+          runs.push({ exitCode, report: JSON.parse(output.at(-1)!) as { globalResourceId?: string; resolution?: { globalResourceId: string } } });
+        }
+        return runs;
+      });
+
+      expect(calls.result.map((run) => run.exitCode)).toEqual([0, 0, 0]);
+      const expected = identityFixtureGlobalId(FIXTURE_GLOBAL_REPOSITORY_ID);
+      expect(calls.result[0]!.report.globalResourceId).toBe(expected);
+      expect(calls.result[1]!.report.globalResourceId).toBe(expected);
+      expect(calls.result[2]!.report.resolution?.globalResourceId).toBe(expected);
+      expect(calls.lookups.length).toBeLessThan(9);
+    });
+  });
+
+  // SDLC-TEST-CASE: WI-0090-10000000_TC-STAT-FEWER-LOOKUPS
+  it('WI-0090-10000000_TC-STAT-FEWER-LOOKUPS runs three stat calls in one repository with fewer than six identity-lookup git processes', async () => {
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+
+    await inReferenceFixture(async (root) => {
+      const control = await countIdentityLookups(() => execFileAsync('git', ['-C', root, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }));
+      expect(control.lookups).toHaveLength(1);
+
+      const calls = await countIdentityLookups(async () => {
+        const runs: Array<{ exitCode: number; report: { tracked: boolean; repositoryPath: string } }> = [];
+        for (let call = 0; call < 3; call += 1) {
+          const exitCode = await main(['stat', '--path', 'README.md', '--json']);
+          runs.push({ exitCode, report: JSON.parse(output.at(-1)!) as { tracked: boolean; repositoryPath: string } });
+        }
+        return runs;
+      });
+
+      expect(calls.result.map((run) => run.exitCode)).toEqual([0, 0, 0]);
+      expect(calls.result.map((run) => run.report.tracked)).toEqual([true, true, true]);
+      expect(calls.result.map((run) => run.report.repositoryPath)).toEqual(['README.md', 'README.md', 'README.md']);
+      expect(calls.lookups.length).toBeLessThan(6);
+    });
+  });
+
+  // SDLC-TEST-CASE: WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY
+  it("WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY reports each repository's own root, Git directory, and global resource identifier in one process", async () => {
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const repositoryA = await createReferenceFixtureRepository();
+    const repositoryB = await createReferenceFixtureRepository();
+    const repositoryC = await createReferenceFixtureRepository();
+    try {
+      await configureFixtureOrigin(repositoryB, 'https://example.test/other-owner/other-repo.git');
+      await configureFixtureOrigin(repositoryC, null);
+      const nested = join('.docs', 'work-items', 'WI-0026', 'steps');
+      const validateFrom = async (root: string): Promise<{ globalResourceId: string; repositoryRoot: string }> => {
+        await expect(inDirectory(join(root, nested), () => main(['ref', 'validate', '--ref', IDENTITY_FIXTURE_REF, '--json']))).resolves.toBe(0);
+        return JSON.parse(output.at(-1)!) as { globalResourceId: string; repositoryRoot: string };
+      };
+
+      const firstA = await validateFrom(repositoryA);
+      const reportB = await validateFrom(repositoryB);
+      const reportC = await validateFrom(repositoryC);
+      const secondA = await validateFrom(repositoryA);
+
+      expect(firstA).toEqual(expect.objectContaining({ repositoryRoot: repositoryA, globalResourceId: identityFixtureGlobalId(FIXTURE_GLOBAL_REPOSITORY_ID) }));
+      expect(reportB).toEqual(expect.objectContaining({ repositoryRoot: repositoryB, globalResourceId: identityFixtureGlobalId('example.test%2Fother-owner%2Fother-repo') }));
+      expect(reportC).toEqual(expect.objectContaining({ repositoryRoot: repositoryC, globalResourceId: identityFixtureGlobalId(encodeURIComponent(`local/${basename(repositoryC)}`)) }));
+      expect(secondA).toEqual(firstA);
+
+      for (const root of [repositoryA, repositoryB]) {
+        await expect(main(['repository', 'info', '--path', join(root, 'README.md'), '--json'])).resolves.toBe(0);
+        const info = JSON.parse(output.at(-1)!) as { repositoryRoot: string; gitDir: string };
+        const expected = await gitIdentity(root);
+        expect(expected.repositoryRoot).toBe(root);
+        expect({ repositoryRoot: info.repositoryRoot, gitDir: info.gitDir }).toEqual(expected);
+      }
+    } finally {
+      for (const root of [repositoryA, repositoryB, repositoryC]) await removeFixtureRepository(root);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES
+  it('WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES follows an origin change between separate CLI processes', async () => {
+    const root = await createReferenceFixtureRepository();
+    const home = await mkdtemp(join(tmpdir(), 'sdlc-identity-home-'));
+    try {
+      const before = await refValidateInSeparateProcess(root, home);
+      await configureFixtureOrigin(root, 'https://example.test/moved-owner/moved-repo.git');
+      const after = await refValidateInSeparateProcess(root, home);
+
+      expect([before.exitCode, after.exitCode]).toEqual([0, 0]);
+      expect(before.report.globalResourceId).toBe(identityFixtureGlobalId(FIXTURE_GLOBAL_REPOSITORY_ID));
+      expect(after.report.globalResourceId).toBe(identityFixtureGlobalId('example.test%2Fmoved-owner%2Fmoved-repo'));
+      expect(before.report.repositoryRoot).toBe(root);
+      expect(after.report.repositoryRoot).toBe(root);
+    } finally {
+      await removeFixtureRepository(root);
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0090-10000000_TC-OUTSIDE-REPOSITORY
+  it('WI-0090-10000000_TC-OUTSIDE-REPOSITORY still fails outside a Git repository after a repository was resolved in the same process', async () => {
+    const output: string[] = [];
+    const errors: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const outside = await mkdtemp(join(tmpdir(), 'sdlc-identity-outside-'));
+    try {
+      await writeFile(join(outside, 'README.md'), 'outside any repository\n');
+      await expect(execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd: outside })).rejects.toThrow();
+
+      await inReferenceFixture(async () => {
+        await expect(main(['stat', '--path', 'README.md', '--json'])).resolves.toBe(0);
+        expect((JSON.parse(output.at(-1)!) as { tracked: boolean }).tracked).toBe(true);
+
+        await expect(inDirectory(outside, () => main(['stat', '--path', 'README.md']))).resolves.toBe(1);
+        expect(errors.at(-1)).toContain('No Git repository found from path');
+        await expect(main(['repository', 'info', '--path', outside])).resolves.toBe(1);
+        expect(errors.at(-1)).toContain('No Git repository found from path');
+      });
+      expect(errors).toHaveLength(2);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });

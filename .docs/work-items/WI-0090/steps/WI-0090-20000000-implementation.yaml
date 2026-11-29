@@ -4,7 +4,7 @@ taskUid: WI-0090-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Cache repository identity lookups instead of running git on every CLI call
 objective: Change resolveRepositoryRoot in src/core/repository-root.ts and repositoryIdentifier in src/core/global-reference.ts so repeated reference and stat calls on one repository in one process no longer start the identity-lookup git processes each time, with every reported root, Git directory, and global resource identifier unchanged; add the marked tests to tests/cli.test.ts; measure the suite against the request's baseline and write the performance report.
 references:
@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -156,4 +156,111 @@ task:
       - "Add the five executable tests in a new describe block of tests/cli.test.ts, using createReferenceFixtureRepository, removeFixtureRepository, FIXTURE_GLOBAL_REPOSITORY_ID, and the file's inReferenceFixture pattern; add lines only, and put new imports on new lines. Count identity-lookup git processes so that a git process started by any route is counted, with a control that registers a direct lookup, and keep any counting pass-through so the file's existing tests run as before. For the separate-process case, tests/support/live-work-items-guard.ts refuses a child process that runs the package's CLI only when its working directory or `-C`/`--repository-root` target is inside this repository, so a child running the CLI with its working directory in a temporary fixture is allowed (read while planning, not run); tests/install-skill.test.ts shows the `execFileAsync(process.execPath, [...], { cwd })` form. Vitest runs with this repository as its working directory, so an empty or wrong `-C` path lands on the real repository: before every `git config` write or unset, the test asserts that the target is a non-empty absolute fixture root whose `git rev-parse --show-toplevel` is that root itself. Take expected roots, Git directories, and identifiers from the fixtures (their paths, `git rev-parse` run by the test, the origins the test configured), not from sdlc code. Mark each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0090-10000000_TC-* id and put the id in the test title."
       - "Measure after the final source edit with the request's procedure and write .docs/work-items/WI-0090/performance-report.md. Rebuild the X-TRACE git shim and preload from the description in the Diagnostic experiments section of .docs/work-items/WI-0062/test-performance-report.md; keep them, the reporters, and raw output in .claude/.scratch/WI-0090/. Report the identity-lookup count of `CLI interface validates every root example from every marked reference schema` per lookup command before (60, 60, 58, from the request) and after. Because the new tests are added to tests/cli.test.ts, also report their own median duration so that file's row can be read against its baseline."
       - Run the gates and record verification.tests entries for TC-MEMBER-TESTS-KEPT, TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "resolveRepositoryRoot (src/core/repository-root.ts) and repositoryIdentifier (src/core/global-reference.ts) now keep what they looked up for the life of the process: the repository root and Git directory by starting directory, and the origin URL by repository root. Repeated in-process ref and stat calls on one repository start the identity-lookup git processes once instead of on every call; the X-TRACE count of `CLI interface validates every root example from every marked reference schema` falls from 183 (unchanged code at this branch's base) to 3. Five marked tests were added in a new describe block at the end of tests/cli.test.ts, with additions only. .docs/work-items/WI-0090/performance-report.md reports three used complete `npm run test` runs (attempts 4, 14, and 20 of 20; the other 17 were discarded because another agent's vitest ran before, during, or after them): every member test is 31 to 65 % below its baseline median, and every member, test or file, is lower than its baseline relative to tests/data-path.test.ts. No test case was added to the strategy. Rework round 2 (review finding WI-0090-30000000_FIND-003): countIdentityLookups now registers its shim directory on temporaryDirectories on the line after mkdtemp, before any other awaited step, so tests/cli.test.ts again meets WI-0080_REQ_003_AC_002; nothing else changed."
+      changes:
+        - id: WI-0090-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/repository-root.ts: a module-level Map from starting directory (after the existing stat that turns a file into its directory) to the in-flight or finished lookup of { repositoryRoot, gitDirectory }. resolveRepositoryRoot still stats the requested path on every call, so `Path not found` is unchanged, and it still builds `No Git repository found from path: <requested path>` per call from that call's requested path. Only successful lookups stay in the map: a failed lookup removes itself, so a directory that later becomes a repository is resolved again. On a hit, the cached Git directory is checked with fs.stat; if it no longer exists the directory is looked up with git again and fails as before. Each call returns a new object with its own startingPath. Nothing is written outside the process."
+          objectiveRefs:
+            - WI-0090-20000000_OBJ-001
+            - WI-0090-20000000_OBJ-002
+          paths:
+            - src/core/repository-root.ts
+        - id: WI-0090-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/global-reference.ts: repositoryIdentifier reads the origin through a module-level Map from repository root to the in-flight or finished `git config --get remote.origin.url` lookup. An unset origin (git exits 1) is kept as '' and still yields `local/<root directory name>`; any other git failure is returned as '' for that call, as before, but removed from the map, so the next call asks git again. The normalisation of the origin into the identifier is unchanged. Within one process an origin changed after the first lookup is not seen (the one difference the plan permits); a new process reads the current origin."
+          objectiveRefs:
+            - WI-0090-20000000_OBJ-001
+            - WI-0090-20000000_OBJ-002
+          paths:
+            - src/core/global-reference.ts
+        - id: WI-0090-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/cli.test.ts, additions only (0 deleted lines): two import lines after the existing imports, and at the end of the file the helpers countIdentityLookups (a temporary `git` shim first on PATH that logs every git invocation and execs the real git found with `command -v git`; PATH is restored in finally), configureFixtureOrigin (asserts an absolute fixture root outside the package that git reports as its own top level before every `git config` write or unset), gitIdentity (expected root and Git directory from `git rev-parse` run by the test), and refValidateInSeparateProcess (runs `node --import <package>/node_modules/tsx/dist/loader.mjs --input-type=module --eval` importing <package>/src/cli/main.ts, so the child runs the working tree's TypeScript source, not dist/, with cwd in the fixture, a temporary HOME and XDG_CONFIG_HOME, and SDLC_CONFIG removed), and the describe block `repository identity lookups (WI-0090)` with the five marked tests. No existing test, helper, or setup changed; the shim exists only inside the WI-0090 tests' counting windows. Rework round 2 (FIND-003): countIdentityLookups pushes the shim directory onto the file's temporaryDirectories on the line directly after its mkdtemp, so the afterEach hook removes it even when a later writeFile fails before the try; the finally removal stays. No test, title, or marker changed. Listing of the three WI-0090 mkdtemp sites in the WI-0080-10000000_TC-PER-TEST-REMOVAL form (.claude/.scratch/WI-0090/implementer-r2-mkdtemp-listing.txt): line 2184 `sdlc-identity-git-shim-` is followed directly by `temporaryDirectories.push(shim)`; line 2333 `sdlc-identity-home-` is followed directly by `try {`, whose finally removes it; line 2356 `sdlc-identity-outside-` is followed directly by `try {`, whose finally removes it. Of the 33 mkdtemp calls in tests/cli.test.ts, the other 30 are followed directly by `temporaryDirectories.push`, so none has an awaited step between creation and registration. The lesser finding FIND-004 (fixture roots created by createReferenceFixtureRepository before their try) was not folded in: the reviewer waived it and asked that nothing else in the WI-0090 tests change."
+          objectiveRefs:
+            - WI-0090-20000000_OBJ-001
+            - WI-0090-20000000_OBJ-002
+          paths:
+            - tests/cli.test.ts
+        - id: WI-0090-20000000_CHANGE-004
+          type: documentation
+          summary: "New .docs/work-items/WI-0090/performance-report.md: environment (same machine, Node.js, and vitest as the baseline), procedure, every measurement attempt with its foreign-vitest counts and outcome, the three used runs with their commit (bb789ab, clean tree) and test totals, a row for each of the 5 member tests and 4 member files with baseline, the three used values, the median, the change, and both ratios to tests/data-path.test.ts, the medians of the five WI-0090 tests, and the X-TRACE identity-lookup counts before and after. Generated by .claude/.scratch/WI-0090/implementer-report.mjs from the raw run output, plus one hand-written reading paragraph."
+          objectiveRefs:
+            - WI-0090-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0090/performance-report.md
+      testImplementations:
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-REF-FEWER-LOOKUPS
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-REF-FEWER-LOOKUPS runs three ref calls in one repository with fewer than nine identity-lookup git processes
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-REF-FEWER-LOOKUPS"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-STAT-FEWER-LOOKUPS
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-STAT-FEWER-LOOKUPS runs three stat calls in one repository with fewer than six identity-lookup git processes
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-STAT-FEWER-LOOKUPS"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY reports each repository's own root, Git directory, and global resource identifier in one process
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES follows an origin change between separate CLI processes
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-OUTSIDE-REPOSITORY
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-OUTSIDE-REPOSITORY still fails outside a Git repository after a repository was resolved in the same process
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-OUTSIDE-REPOSITORY"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0090-20000000_OBJ-001
+        - WI-0090-20000000_OBJ-002
+        - WI-0090-20000000_OBJ-003
+        - WI-0090-20000000_OBJ-004
+      tests:
+        - id: WI-0090-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-REF-FEWER-LOOKUPS
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-STAT-FEWER-LOOKUPS
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-OUTSIDE-REPOSITORY
+          target: tests/cli.test.ts in the WI-0090 worktree at the final source (bb789ab; in rework round 2, the rebased branch with the FIND-003 registration line)
+          command: yarn test --reporter=default --reporter=json (the final gate run, .claude/.scratch/WI-0090/implementer-gates-1/test.json); fail-without-change run with node node_modules/vitest/vitest.mjs run tests/cli.test.ts -t WI-0090
+          status: passed
+          result: "The five WI-0090 tests have status passed in the final gate run (32 files, 523 passed, 1 skipped; .claude/.scratch/WI-0090/implementer-gates-1/test.json) and in the three used measurement runs. (An earlier run, .claude/.scratch/WI-0090/implementer-cli-after.txt, was made when only the repository-root cache was in place and is not evidence for the final source.) Fail-without-change proof: the tests were written first and run against the unchanged src/core/repository-root.ts and src/core/global-reference.ts (`vitest run tests/cli.test.ts -t WI-0090`, .claude/.scratch/WI-0090/implementer-fail-without-change.txt and .json): TC-REF-FEWER-LOOKUPS failed with `expected 9 to be less than 9` and TC-STAT-FEWER-LOOKUPS with `expected 6 to be less than 6`, the counts the plan predicted, and both controls registered exactly one lookup. TC-IDENTITY-PER-REPOSITORY, TC-ORIGIN-CHANGE-SEPARATE-PROCESSES, and TC-OUTSIDE-REPOSITORY passed either way: they guard that the cache changes no reported root, Git directory, identifier, or error, which unchanged code already satisfies. After the change all five pass. Rework round 2, after the FIND-003 edit: `node node_modules/vitest/vitest.mjs run tests/cli.test.ts -t WI-0090` exit 0, 5 passed, 95 skipped (.claude/.scratch/WI-0090/implementer-r2-wi0090.txt), and in the passing full run (.claude/.scratch/WI-0090/implementer-r2-quiet-suite.json) all five WI-0090 selectors have status passed. The registration line has no fail-without-change test (see limitations)."
+        - id: WI-0090-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-MEASUREMENT
+          target: the complete `npm run test` on the WI-0090 context branch at bb789ab (clean working tree, final source), and the X-TRACE count of `CLI interface validates every root example from every marked reference schema`
+          command: ".claude/.scratch/WI-0090/implementer-measure-driver.sh (per attempt: wait until no `node (vitest` process for 5 s, then implementer-measure.sh: `npm run test -- --reporter=default --reporter=json --outputFile.json=<run>/vitest.json --reporter=implementer-file-duration-reporter.mjs` with `ps -eo pid,ppid,args=` before, every second during, and after; implementer-overlap.mjs classifies `node (vitest` processes that are not descendants of the run as foreign); node .claude/.scratch/WI-0090/implementer-report.mjs 4 14 20; .claude/.scratch/WI-0090/implementer-trace.sh before|after"
+          status: passed
+          result: "20 attempts, made one at a time; 3 used (4, 14, 20: exit 0, 523 passed, 1 skipped, 0 foreign vitest processes before, during, and after), 17 discarded for foreign vitest processes of other agents (attempts 1, 6, 7, 10, 12, and 19 also exited 1 on 5 s timeouts under that load); the table is in the report (.claude/.scratch/WI-0090/implementer-overlap.jsonl, implementer-measure-log.txt, implementer-run-<n>/). Medians after (baseline) in ms: validates every root example 501.6 (1433.2); validates every example dynamically 607.2 (1083.2); resolves every canonical task-owned identifier prefix 428.2 (825.8); exercises every marked reference schema example 500.2 (724.6); WI-0056 TC-SCHEMA-EXAMPLE-SET 343.9 (639.9); files: cli 17734.0 (17237.7), data-command 5145.2 (4967.7), hook-precommit-test-case 3842.4 (3833.5), work-item-list-filter 2146.8 (3123.6). tests/data-path.test.ts was 74.6 ms against 31.0 in the baseline, so relative to it every member is lower; tests/cli.test.ts now includes the five WI-0090 tests (838.7 ms of medians). X-TRACE identity lookups in the test's window: request 178 (60/60/58 at b59eac9); before, at this branch's base caf79ff, 183 (61 `rev-parse --show-toplevel`, 62 `rev-parse --absolute-git-dir`, 60 `config --get remote.origin.url`); after 3 (1/1/1), lower than 178 (implementer-trace-before/count.json, implementer-trace-after/count.json)."
+        - id: WI-0090-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-MEMBER-TESTS-KEPT
+          target: the WI-0090 context branch and the vitest JSON reports of the used runs 4, 14, and 20
+          command: git diff --numstat master...HEAD -- tests/cli.test.ts tests/data-command.test.ts tests/hook-precommit-test-case.test.ts tests/live-work-items-guard.test.ts tests/work-item-list-filter.test.ts; node .claude/.scratch/WI-0090/implementer-report.mjs 4 14 20 (looks up each member test by file and full name in every used run's vitest.json)
+          status: passed
+          result: "numstat: `217 0 tests/cli.test.ts`; the other four member files are absent (not changed), so every member file has 0 deleted lines. Each of the five member tests named in the request has status passed in all three used runs (the report generator lists no problem). Rework round 2, after the FIND-003 edit, against master 88e88c5 (branch base 193aaaa): `git diff --numstat master -- <the five member files>` gives `218 0 tests/cli.test.ts` and nothing for the other four, so 0 deleted lines; the five member tests (CLI interface validates every root example from every marked reference schema; CLI interface validates every example from every schema-registered reference type dynamically; CLI interface resolves every canonical task-owned identifier prefix directly; discovery commands exercises every marked reference schema example through complete work-item validation; live work-item data guard WI-0056-10000000_TC-SCHEMA-EXAMPLE-SET ...) have status passed in .claude/.scratch/WI-0090/implementer-r2-quiet-suite.json."
+        - id: WI-0090-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0090 context-branch worktree after the final edit
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0090 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Run after the final edit of the source, tests, and performance report (.claude/.scratch/WI-0090/implementer-gates-1/): `git diff --name-only master...HEAD` plus the uncommitted files lists only src/core/repository-root.ts, src/core/global-reference.ts, tests/cli.test.ts, and paths under .docs/work-items/WI-0090/ (the committed work-item.json status change is on master in the start commit); nothing under node_modules changed. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 32 files, 523 passed, 1 skipped (the pre-existing conditional skip in tests/live-work-items-guard.test.ts), started after the machine had no other vitest process for 5 s; node ./bin/cli.js work-item validate --work-item WI-0090 --json exit 0, valid, 0 findings. Afterwards only this task record was edited (this gate entry, and the EXEC-001 evidence pointer); work-item validate, work-item trace (0 gaps), and hook precommit testCase were run again on each staged record commit. Earlier full runs while other agents' suites ran (.claude/.scratch/WI-0090/implementer-suite-run-1.txt and measurement attempts 1, 6, 7, 10, 12, 19) failed only on 5 s timeouts and in the hostile-guard child run of tests/git-config-isolation.test.ts; those files passed when rerun alone (implementer-rerun-failed-1.txt) and in every run on a quiet machine. Rework round 2, after the FIND-003 edit to tests/cli.test.ts (the last source or test edit; afterwards only this record changed): yarn typecheck exit 0 (.claude/.scratch/WI-0090/implementer-r2-typecheck.txt); yarn build exit 0 (implementer-r2-build.txt); a first `yarn test` started with 363 `node (vitest` processes of other agents running exited 1, 34 files, 592 passed, 7 failed, 1 skipped, all seven failures 5 s timeouts in tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts, and tests/git-hooks.test.ts, which this work item does not touch (implementer-r2-suite.txt, implementer-r2-suite.json); rerunning those three files alone with 78 foreign vitest processes running passed 87 of 88, the claude-entry-dispatch scope-request refusal test again timing out at 5 s (implementer-r2-rerun-failed.txt); then `yarn test`, started after no vitest process had run for 5 s (0 foreign at start, implementer-r2-quiet-wait.txt), exited 0: 34 files, 600 tests, 599 passed, 1 skipped (the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), success true (implementer-r2-quiet-suite.txt, implementer-r2-quiet-suite.json). work-item validate, work-item trace, task validate, and hook precommit testCase were run after the final record edit (implementer-r2-validate.json, implementer-r2-trace.json, implementer-r2-task-validate.json, implementer-r2-precommit.txt)."
+    limitations:
+      - "Within one process, an origin changed after repositoryIdentifier first read it is not seen, and a path resolved before a nested `git init` below its repository root keeps the outer repository. A new process sees both."
+      - "Measurement: the machine was shared with other agents throughout; 17 of 20 attempts were discarded, and even the used runs ran beside non-vitest load (tests/data-path.test.ts at 74.6 ms against 31.0 ms in the baseline), so the absolute file medians understate the change; the ratios are reported beside them."
+      - "X-TRACE: only the git shim was rebuilt, not the Node-process preload, because the count concerns git processes, which the shim logs whichever process starts them. The count before (183) was taken at this branch's base, not at the request's b59eac9 (178)."
+      - The suite measurement was made at bb789ab; the second commit of this task adds only the performance report and task records.
+      - Local measurements and tests do not establish remote publication or production readiness.
+      - "Rework round 2: the FIND-003 change (registering the shim directory at creation) has no fail-without-change test. Its leak needs a writeFile to fail between mkdtemp and the try, which no test induces; WI-0080 checks this rule by inspection (WI-0080-10000000_TC-PER-TEST-REMOVAL), and the listing in CHANGE-003 is that inspection. The five WI-0090 tests pass with and without the line, as the change does not affect what they assert. The performance report was not remeasured: the change adds one array push per counting window, inside the WI-0090 tests only."
