@@ -502,3 +502,115 @@ describe('WI-0078 work-item list lines without record paths, fitted to the termi
     expect(document.items.find((item) => item.workItemId === 'WI-0005')!.title).toBe(LONG_TITLE);
   });
 });
+
+/**
+ * WI-0158: `sdlc work-item list --priority`.
+ *
+ * FIX-PRIORITY-REPO is separate from FIX-LIST-REPO and FIX-WIDTH-REPO so their id lists stay
+ * unchanged. Priorities are stated in work-item.json (WI-0001 to WI-0003) and in request front
+ * matter (WI-0005, WI-0006); WI-0004 (work-item.json) and WI-0007 (`# Title` request) state none
+ * and count as `medium`. No item states `high`.
+ */
+const PRIORITY_VALUES = ['urgent', 'high', 'medium', 'low', 'nit'] as const;
+
+function priorityRequest(title: string, priority: string, body: string): string {
+  return `---\ntitle: ${title}\npriority: ${priority}\n---\n\n${body}\n`;
+}
+
+const PRIORITY_FIXTURE_FILES: Readonly<Record<string, string>> = {
+  '.docs/work-items/WI-0001/work-item.json': record('WI-0001', 'planned', { priority: 'urgent' }),
+  '.docs/work-items/WI-0002/work-item.json': record('WI-0002', 'active', { priority: 'medium' }),
+  '.docs/work-items/WI-0003/work-item.json': record('WI-0003', 'planned', { priority: 'low', note: 'combo-token' }),
+  '.docs/work-items/WI-0004/work-item.json': record('WI-0004', 'planned'),
+  '.docs/work-items/WI-0005/work-item-request.md': priorityRequest('Fixture request WI-0005', 'urgent', 'combo-token request body.'),
+  '.docs/work-items/WI-0006/work-item-request.md': priorityRequest('Fixture request WI-0006', 'nit', 'Request body.'),
+  '.docs/work-items/WI-0007/work-item-request.md': '# Fixture request WI-0007\n\nRequest body.\n',
+};
+
+describe('WI-0158 work-item list --priority filter', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-priority-', files: PRIORITY_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-SELECTION
+  it('WI-0158-10000000_TC-PRIORITY-SELECTION selects work items by one or more --priority values, counting items that state none as medium', async () => {
+    expect(await ids(root, ['--priority', 'urgent'])).toEqual(['WI-0001', 'WI-0005']);
+    expect(await ids(root, ['--priority', 'medium'])).toEqual(['WI-0002', 'WI-0004', 'WI-0007']);
+    expect(await ids(root, ['--priority', 'low', '--priority', 'nit'])).toEqual(['WI-0003', 'WI-0006']);
+    expect(await ids(root, ['--priority', 'nit', '--priority', 'low'])).toEqual(['WI-0003', 'WI-0006']);
+
+    const plain = await run(root, ['--priority', 'urgent']);
+    expect(plain.code).toBe(0);
+    expect(plain.stdout).toEqual([
+      'Work items:',
+      `  WI-0001  ${'planned'.padEnd(12)} Fixture WI-0001`,
+      `  WI-0005  ${'written'.padEnd(12)} Fixture request WI-0005`,
+    ]);
+    expect(plain.stderr).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-COMBINED
+  it('WI-0158-10000000_TC-PRIORITY-COMBINED combines --priority with the other filters, sort, and limit, and lists nothing for an unused priority', async () => {
+    expect(await ids(root, ['--status', 'planned'])).toEqual(['WI-0001', 'WI-0003', 'WI-0004']);
+    expect(await ids(root, ['--priority', 'urgent', '--status', 'planned'])).toEqual(['WI-0001']);
+    expect(await ids(root, ['--search', 'combo-token'])).toEqual(['WI-0003', 'WI-0005']);
+    expect(await ids(root, ['--priority', 'urgent', '--search', 'combo-token'])).toEqual(['WI-0005']);
+    expect(await ids(root, ['--sort', 'desc', '--limit', '2'])).toEqual(['WI-0007', 'WI-0006']);
+    expect(await ids(root, ['--priority', 'medium', '--sort', 'desc', '--limit', '2'])).toEqual(['WI-0007', 'WI-0004']);
+    expect(await ids(root, ['--limit', '1', '--priority', 'low'])).toEqual(['WI-0003']);
+    expect(await ids(root, ['--work-item', 'WI-0001', '--priority', 'urgent'])).toEqual(['WI-0001']);
+    expect(await ids(root, ['--work-item', 'WI-0001', '--priority', 'low'])).toEqual([]);
+
+    const json = await run(root, ['--priority', 'high', '--json']);
+    expect(json.code).toBe(0);
+    expect(report(json)).toEqual({ schema: WORK_ITEM_LIST_SCHEMA, items: [], findings: [] });
+    expect(json.stderr).toEqual([]);
+
+    const plain = await run(root, ['--priority', 'high']);
+    expect(plain.code).toBe(0);
+    expect(plain.stdout).toEqual(['Work items:', '  none']);
+    expect(plain.stderr).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-HELP
+  it('WI-0158-10000000_TC-PRIORITY-HELP names --priority and its values in the work-item list help', async () => {
+    const result = await run(root, ['--help']);
+    expect(result.code).toBe(0);
+    const help = result.stdout.join('\n');
+    expect(help).toContain('--priority');
+    for (const priority of PRIORITY_VALUES) expect(help, priority).toContain(priority);
+  });
+
+  // SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-INVALID
+  it('WI-0158-10000000_TC-PRIORITY-INVALID rejects unknown, wrongly cased, empty, and mixed --priority values before any output', async () => {
+    for (const [args, rejected] of [
+      [['--priority', 'critical'], 'critical'],
+      [['--priority', 'Urgent'], 'Urgent'],
+      [['--priority', ''], '(empty)'],
+      [['--priority', 'high', '--priority', 'critical'], 'critical'],
+    ] as const) {
+      await expectRejected(root, args, '--priority', rejected, ...PRIORITY_VALUES);
+      await expectRejected(root, [...args, '--json'], '--priority', rejected, ...PRIORITY_VALUES);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-JSON-CONTRACT
+  it('WI-0158-10000000_TC-PRIORITY-JSON-CONTRACT keeps the cli-work-item-list/v1 response and its four item keys with --priority', async () => {
+    for (const args of [['--priority', 'urgent'], ['--priority', 'medium', '--status', 'planned']]) {
+      const result = await run(root, [...args, '--json']);
+      expect(result.code, args.join(' ')).toBe(0);
+      const document = report(result);
+      expect(document.schema).toBe(WORK_ITEM_LIST_SCHEMA);
+      await expect(validateAgainstSchema(LIST_RESPONSE_SCHEMA, document, repositoryRoot), args.join(' ')).resolves.toEqual([]);
+      expect(document.items.length, args.join(' ')).toBeGreaterThan(0);
+      for (const item of document.items) expect(Object.keys(item).sort(), item.workItemId).toEqual(['path', 'status', 'title', 'workItemId']);
+    }
+  });
+});
