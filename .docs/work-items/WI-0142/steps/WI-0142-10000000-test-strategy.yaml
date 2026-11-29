@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -433,6 +433,25 @@ task:
         fixtureRefs:
           - FIX-DEPENDENCY-REPO
         limitations: []
+      - id: WI-0142-10000000_TC-UNDECODABLE-ROOT-ENTRY
+        title: A root dependsOn entry that the v4 schema accepts but whose repository segment does not decode is a finding, reported once
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0142_REQ_002 and invariant WI-0142-10000000_INV-001 at the validated work item's own `dependsOn`, from review finding WI-0142-30000000_FIND-001. A global work-item reference whose repository segment holds a percent-escape that does not decode as UTF-8 matches the reference/v1 string shape, so the schema accepts it, but it names no repository; it must be a finding instead of being dropped, and an entry the schema already rejects must not be reported a second time."
+        procedure:
+          executionMode: executable
+          target: validateWorkItem over a fixture repository from createDependencyRepository, with WI-0001 set to work-item/v4 without `baseline`
+          steps:
+            - Validate WI-0001 with `dependsOn` `[WI-0002, sdlc://repo/%C3/WI-0003#work-item.json%23work-item/WI-0003]`.
+            - Validate WI-0001 with `dependsOn` `[WI-0002, not-a-work-item]`.
+            - Set WI-0001 back to work-item/v3 with a baseline and validate it with `dependsOn` `[WI-0002, sdlc://repo/%C3/WI-0003#work-item.json%23work-item/WI-0003]`.
+        expectedOutcome: "The first report is invalid, has no schema finding at `/dependsOn/1`, and has exactly one work-item finding that starts with `Dependency policy: $.dependsOn[1]` and contains the entry. The second and third reports are invalid with a schema finding at `/dependsOn/1` and no `Dependency policy:` finding at `$.dependsOn[1]`."
+        passCriteria: The test passes when all three reports match. It fails on the round-1 code, where the undecodable entry gives a valid v4 report with no finding, and fails if an entry the schema already rejects (a malformed v4 entry, or any global entry of a v3 record) is also reported by the dependency validation.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DEPENDENCY-REPO
+        limitations:
+          - Proves one undecodable escape; every member of the class fails the same `decodeURIComponent` call.
       - id: WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY
         title: work-item next does not select an item whose dependency it cannot evaluate and reports it in findings
         type: integration
@@ -673,6 +692,17 @@ task:
         testCaseRefs:
           - WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY
         rationale: The traversal reports the entry it used to drop.
+      - id: COV-014
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0142-10000000_INV-001
+        objectiveRefs:
+          - WI-0142-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0142-10000000_TC-UNDECODABLE-ROOT-ENTRY
+        rationale: "Added during implementation: the validated work item's own entry that the schema accepts but the classifier cannot use is a finding, and a schema-rejected entry is not reported twice."
       - id: COV-005
         requirementRefs:
           - REQ-002
@@ -777,6 +807,7 @@ task:
       - WI-0142-10000000_TC-OTHER-GLOBAL-FORMS-REJECTED
       - WI-0142-10000000_TC-SCHEMA-REFERENCES-DEFINITION
       - WI-0142-10000000_TC-TRAVERSAL-INVALID-ENTRY
+      - WI-0142-10000000_TC-UNDECODABLE-ROOT-ENTRY
       - WI-0142-10000000_TC-NEXT-UNEVALUABLE-ENTRY
       - WI-0142-10000000_TC-IDENTITY-DUPLICATES
       - WI-0142-10000000_TC-IDENTITY-SELF-AND-CYCLE
