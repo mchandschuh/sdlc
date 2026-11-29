@@ -104,13 +104,27 @@ interface GuardResult {
   readonly stderr: string;
 }
 
+interface GuardModule {
+  /** Returns undefined to allow the hook input, or the reason the guard blocks it. */
+  decide(role: string, input: unknown, agent?: string): string | undefined;
+}
+
+let guardModule: Promise<GuardModule> | undefined;
+
+/**
+ * Decides one (role, hook input) case with the guard's own exported `decide`, in the test process,
+ * instead of starting one guard process per case (WI-0092). The status is the one the guard's
+ * command-line entry exits with: 2 when `decide` returns a reason, 0 when it returns undefined. The
+ * input is handed over as the guard parses it from its JSON stdin, and no `--agent` is passed, as
+ * before. The tests of the command-line entry itself (each definition's hook command, `--agent`, and
+ * malformed input) still start the guard as a process.
+ */
 async function runGuard(role: string, input: unknown): Promise<GuardResult> {
-  return new Promise((resolveResult) => {
-    const child = execFile(process.execPath, [guardPath, role], (error, _stdout, stderr) => {
-      resolveResult({ status: error ? Number((error as { code?: number }).code ?? 1) : 0, stderr });
-    });
-    child.stdin?.end(JSON.stringify(input));
-  });
+  const guardModulePath = guardPath;
+  guardModule ??= import(guardModulePath) as Promise<GuardModule>;
+  const { decide } = await guardModule;
+  const reason = decide(role, JSON.parse(JSON.stringify(input)) as unknown);
+  return { status: reason === undefined ? 0 : 2, stderr: reason ?? '' };
 }
 
 async function git(directory: string, args: readonly string[]): Promise<string> {
