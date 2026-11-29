@@ -1,0 +1,128 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0202
+taskUid: WI-0202-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0202-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the land-plan command and the integrator's plan-integrate stage
+objective: Independently review the WI-0202 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0202/work-item.json
+    - .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0202/steps/WI-0202-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-integrator.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .docs/work-items/WI-0076/work-item.json
+dependsOn:
+  - WI-0202-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0202/steps/WI-0202-30000000-review.yaml
+  commitSubject: "WI-0202: review(orchestrator): inspect the land-plan command"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0202
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the command's checks, merge, message, lock handling, failure outcomes, report, the definition change, the tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0202-20000000
+      result:
+        ref: WI-0202-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`land-plan` lands a plan only when the classification lists it in `plan-integrate` with the given round and commit and every other check passes; it merges with `git merge --no-ff` in the main checkout, with the subject, the `Overlaps:` and `Declined findings:` paragraphs when they apply, and the trailer (configured first, else `--trailer`, else refusal); it validates, cleans up without forcing, clears the planning state, and never rebases, pushes, tags or passes `--no-verify`."
+        purpose: Verify WI-0202_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0202-20000000#result/implementation
+      - id: CRIT-002
+        statement: The integrator lock is taken before the first check and released on every path out, including exceptions; a held integrator or main-checkout lock exits 2 and changes nothing, and the command never releases a lock it did not take.
+        purpose: Verify WI-0202_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0202-20000000#result/implementation
+      - id: CRIT-003
+        statement: A failed check before the merge changes nothing and is named in one stderr line; a failed merge leaves no merge in progress; after a landed merge every later step runs, the merge is never reverted or amended, and the first failed step is reported.
+        purpose: Verify WI-0202_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0202-20000000#result/implementation
+      - id: CRIT-004
+        statement: The JSON report has `mergeCommit`, `overlaps`, `cleanup` in step order with outcomes and Git errors, and `failure`, for every outcome except a usage error; the exit statuses and the usage comment match the behavior.
+        purpose: Verify WI-0202_REQ_004.
+        required: true
+        evidenceRefs:
+          - WI-0202-20000000#result/implementation
+      - id: CRIT-005
+        statement: Stage `plan-integrate` runs `land-plan` with the prompt's round and commit and the trailer, takes no lock and runs none of the separate steps itself, stops on exit 2 (waiting and rerunning only for the main-checkout lock), and flags the work item on any other non-zero exit; the change to the WI-0076 test touches only its plan-integrate assertions and keeps its marker and title.
+        purpose: Verify WI-0202_REQ_005.
+        required: true
+        evidenceRefs:
+          - WI-0202-20000000#result/implementation
+      - id: CRIT-006
+        statement: Stage `integrate`, the dispatcher definition, the dispatch script, the guard, the hooks, SKILL.md, the CLI and the schemas are unchanged; the diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0202/; each executable WI-0202 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0202_REQ_006, the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0202-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0202-20000000#result/implementation
+        purpose: Inspect the script, definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0202/steps/WI-0202-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

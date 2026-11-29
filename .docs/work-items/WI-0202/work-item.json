@@ -1,0 +1,206 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0202",
+  "status": "planned",
+  "title": "Land an accepted plan with one command instead of a multi-step integrator run",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Add one command to the orchestrator state script .claude/scripts/sdlc-orchestrator-state.mjs, `land-plan --work-item <ID> --round <n> --commit <sha> [--trailer <text>] [--primary <branch>]`, that lands an accepted plan in one run while it holds the integrator lock: it performs the checks of stage `plan-integrate` step 1 (an accepting strategy round for the newest planning commit, or a decline the planner recorded for that round; the work item still request-only on the primary branch; a clean planning worktree; a planning branch that changes nothing outside `.docs/work-items/<ID>/`), the advisory overlap check, the `git merge --no-ff` of the planning branch in the main checkout with the message the stage prescribes (subject, `Overlaps:` and `Declined findings:` paragraphs when they apply, commit trailer), the validation of the merged work item, the cleanup of the planning worktree and branch, and the clearing of the planning state, and prints one JSON report. A held lock is a refusal that changes nothing; a failed check before the merge merges and changes nothing and is named in one line; a conflicting merge is aborted; a failed step after the merge does not stop the cleanup and never reverts the merge. Stage `plan-integrate` of .claude/agents/sdlc-integrator.md runs this command instead of its separate steps and flags the work item when the command reports a failure. Stage `integrate`, the dispatcher, and who runs the command are unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0202-land-plan-command",
+      "created": false,
+      "rationale": "Isolates the new state-script command, the integrator definition change and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Sources: the orchestrator event log (`.git/sdlc-orchestrator/events.jsonl`) and\n`sdlc-orchestrator-state.mjs usage` of 2026-11-29, read by the process review of that date (eleventh review).\nAll times are UTC.\n\nStage `plan-integrate` of `.claude/agents/sdlc-integrator.md` is five steps, and every one of them is a fixed\ncheck or a fixed command: the strategy-review record names the commit and has verdict `accept` (or the\nplanner's decline is recorded), the work item is still request-only on the primary branch, the planning\nworktree is clean, the planning branch changes nothing outside `.docs/work-items/<ID>/`, `overlap`,\n`git merge --no-ff` with a message built from those results, `sdlc work-item validate`, the cleanup of the\nworktree and branch, and `clear --key planning`. The agent decides nothing. It still runs as a model session\nof about six turns, on the one integrator slot that `integrate` also needs.\n\nIn the dispatcher session that started at 15:48:43, up to 19:47:11:\n\n- 77 `plan-integrate` runs. 75 ended with \"planning merged\". The other 2 stopped at a precondition and merged\n  nothing: the main checkout had an uncommitted file, and the integrator lock was held by another session.\n  No run ended with a judgment of the plan.\n- Those runs took 2,124 seconds of agent time (28 seconds on average), 484 model turns, 197,660 output tokens\n  and 14,828,921 cache-read input tokens. The 43 `integrate` runs of the same period took 6,673 seconds.\n\nFrom 19:05:40 to 19:47:11 (2,491 seconds) the integrator claim was held for 510 seconds by 15 planning merges\n(34 seconds each from claim to release) and for 1,570 seconds by 10 integrations, and about 7 seconds passed\nbetween each release and the next claim. Planning merges took a quarter of the slot. At 19:49, 27 accepted work\nitems waited in stage `integrate` and 15 accepted plans in stage `plan-integrate` for that slot; at 19:20 the\nnumbers were 22 and 5. WI-0188 (planned) changes the order in which the two stages share the slot, not what a\nplanning merge costs.\n\n## Required behavior\n\n- One command lands an accepted plan: given the work item, the round and the commit, it performs the checks of\n  `plan-integrate` step 1, the overlap check, the merge with the message the stage prescribes (the `Overlaps:`\n  and `Declined findings:` paragraphs when they apply, and the commit trailer the definitions require), the validation of\n  the merged work item, the cleanup, and the clearing of the planning state.\n- It holds the integrator lock for its whole run and refuses, with nothing changed, when the lock is held.\n- When a check before the merge fails, it merges nothing, changes nothing, and names the failed check in one\n  line. When the merge conflicts, it aborts the merge and reports it. When a step after the merge fails, it\n  finishes the cleanup and reports the failed step, as the stage says today; it never reverts the merge.\n- Its JSON report names the merge commit, the overlaps recorded, and each cleanup step with its outcome.\n- The integrator definition's `plan-integrate` stage runs this command instead of the separate steps, and\n  flags the work item when the command reports a failure.\n\n## Scope limits\n\n- The strategy review still precedes every planning merge: the command refuses a plan without an accepting\n  round for its newest planning commit, or a recorded decline.\n- Every landing stays `git merge --no-ff`; a planning branch is never rebased; no push, no tag, no\n  `--no-verify`.\n- Who runs the command is not changed here: the integrator, started by the dispatcher, runs it. Letting the\n  dispatcher's own cycle run it without an agent would change who lands on the primary branch and needs the\n  user's decision first.\n- Stage `integrate` is not changed.\n- Tests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state.\n",
+    "sha256": "78a04a62d9dfc9b89a9d0ef7c7df03812d5e5ab9d87148f3199a05d59adf7abe"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "land-plan-command",
+      "description": "Add `land-plan --work-item <ID> --round <n> --commit <sha> [--trailer <text>] [--primary <branch>]` to .claude/scripts/sdlc-orchestrator-state.mjs, and document it, its exit statuses, and the refs and working trees it changes in the usage comment at the top of the script, whose sentence that the script never touches a working tree, an index or a ref names this exception. It takes the integrator lock, runs every check before the merge, merges the planning branch `<ID>-planning` into the primary branch with `git merge --no-ff` in the main checkout, runs `sdlc work-item validate --work-item <ID> --json` there with the CLI of the sdlc checkout the script runs from, removes the planning worktree and branch as section \"Clean up after a merge\" of the integrator definition prescribes, clears the planning state, releases the lock, and prints its JSON report.",
+      "reason": "Request, \"Required behavior\", bullets 1 to 4."
+    },
+    {
+      "name": "integrator-definition",
+      "description": "Rewrite stage `plan-integrate` of .claude/agents/sdlc-integrator.md so the integrator runs `land-plan` with the `Round` and `Commit` of its prompt and the commit trailer, does not take the integrator lock itself in that stage, treats exit 2 as a refusal (report the holder and stop; wait and rerun while only the main-checkout lock is held, as the common preconditions say today), and flags the work item with the command's failure line on any other non-zero exit. Adjust the \"Exclusive lock\", \"Common preconditions\" and \"Clean up after a merge\" sections only as far as they must say that in stage `plan-integrate` the command does these steps.",
+      "reason": "Request, \"Required behavior\", bullet 5, and \"Scope limits\": the integrator, started by the dispatcher, runs the command."
+    },
+    {
+      "name": "tests",
+      "description": "Add marked tests for the command to tests/claude-entry-dispatch.test.ts, in a new describe block built on its `planningFixture()`, `state()`, `git()` and `write()` helpers, on temporary repositories; add a marked test for the definition to tests/agent-definitions.test.ts; and update the plan-integrate assertions of the existing WI-0076 test WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, which pin the text this work item replaces, keeping its marker and title.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "who-runs-it",
+      "description": "Do not let the dispatcher or any agent other than the integrator run the command, and do not change the dispatcher definition, the dispatch classification, its stages, prompts or start order, or the integrator cap. No agent-guard rule is added: the guard does not analyse scripts that call Git, and only the integrator definition names the command.",
+      "reason": "Request, \"Scope limits\": \"Who runs the command is not changed here: the integrator, started by the dispatcher, runs it. Letting the dispatcher's own cycle run it without an agent would change who lands on the primary branch and needs the user's decision first.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "stage-integrate-unchanged",
+      "description": "Do not change stage `integrate` of the integrator definition: its preconditions, gate, merge and cleanup steps stay as they are, and the shared sections keep every sentence that stage relies on.",
+      "reason": "Request, \"Scope limits\": \"Stage `integrate` is not changed.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "review-and-landing-rules",
+      "description": "Do not skip or weaken the strategy review, rebase a planning branch, fast-forward the primary branch, push, tag, or bypass Git hooks (`--no-verify`).",
+      "reason": "Request, \"Scope limits\": \"The strategy review still precedes every planning merge\" and \"Every landing stays `git merge --no-ff`; a planning branch is never rebased; no push, no tag, no `--no-verify`.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-and-schemas",
+      "description": "Do not add an sdlc CLI command, change a schema, or change SKILL.md: the command belongs to the orchestrator state script, as the other orchestrator commands do.",
+      "reason": "The request asks for one command that the integrator runs; the orchestrator state script already holds the integrator lock, the planning state and the overlap check the command uses.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0202_REQ_001",
+        "name": "one-command-lands-a-plan",
+        "description": "One command must land an accepted plan: given the work item, the round and the commit, it performs the checks of `plan-integrate` step 1, the overlap check, the merge with the message the stage prescribes (the `Overlaps:` and `Declined findings:` paragraphs when they apply, and the commit trailer), the validation of the merged work item, the cleanup, and the clearing of the planning state. It refuses a plan without an accepting round for its newest planning commit or a recorded decline, merges with `--no-ff`, never rebases the planning branch, and never pushes, tags or bypasses Git hooks.",
+        "reason": "Request, \"Required behavior\": \"One command lands an accepted plan: given the work item, the round and the commit, it performs the checks of `plan-integrate` step 1, the overlap check, the merge with the message the stage prescribes (the `Overlaps:` and `Declined findings:` paragraphs when they apply, and the commit trailer the definitions require), the validation of the merged work item, the cleanup, and the clearing of the planning state.\" Scope limits: \"the command refuses a plan without an accepting round for its newest planning commit, or a recorded decline.\" and \"Every landing stays `git merge --no-ff`; a planning branch is never rebased; no push, no tag, no `--no-verify`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0202_REQ_001_AC_001",
+            "description": "For a plan whose strategy round accepts its newest planning commit, with a plan that reached the primary branch after the planning branch was cut owning one of the same paths, `land-plan --work-item <ID> --round <n> --commit <sha> --trailer <text>` exits 0, and the primary branch tip is then a new merge commit whose first parent is the previous primary tip and whose second parent is the planning branch tip as it was before the run. Its message consists of the subject `Merge branch '<ID>-planning'`, an `Overlaps:` paragraph naming each overlapping work item with its overlapping paths, and, as the last paragraph, the commit trailer; it has no `Declined findings:` paragraph. The merged work item validated, the planning worktree and branch are gone, the work item's planning state is cleared, the Git hooks of the repository ran for the merge, and no tag was created."
+          },
+          {
+            "id": "WI-0202_REQ_001_AC_002",
+            "description": "For a plan whose round the planner declined (verdict `revise` and planning status `findings-declined` for that round), on a primary branch that has not moved since the planning branch was cut, so that a fast-forward is possible, the command still creates a merge commit with two parents, whose message has a `Declined findings:` paragraph naming the round and containing the recorded reason verbatim, no `Overlaps:` paragraph, and the trailer. The trailer is the configured `commitTrailer` when that is non-empty and otherwise the `--trailer` value; with neither, the command exits 1 with one line on standard error and changes nothing."
+          },
+          {
+            "id": "WI-0202_REQ_001_AC_003",
+            "description": "The command lands a plan exactly when the dispatch classification lists the work item in stage `plan-integrate` with the given round and commit: a round whose verdict is `revise` without a decline recorded for that round, a decline recorded for another round, a `--commit` that is not the newest commit that changed the planning records, and a planning commit newer than the one the round names are each refused as a failed check before the merge (WI-0202_REQ_003_AC_001)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0202_REQ_002",
+        "name": "integrator-lock",
+        "description": "The command must hold the integrator lock for its whole run, and refuse, with nothing changed, when the lock is held.",
+        "reason": "Request, \"Required behavior\": \"It holds the integrator lock for its whole run and refuses, with nothing changed, when the lock is held.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0202_REQ_002_AC_001",
+            "description": "When the merge commit is created, the integrator lock is held, with an owner record naming the work item; after the command exits, whatever the outcome (landed, failed check, conflict, failed step after the merge), the integrator lock is free."
+          },
+          {
+            "id": "WI-0202_REQ_002_AC_002",
+            "description": "When the integrator lock is held by another owner, the command exits 2, its report and one line on standard error name the holder, and nothing is changed: every ref, the main checkout's HEAD, index and working-tree status, the planning worktree, the work item's orchestrator state, and the holder's lock and owner record are as before. The same holds, with the main-checkout lock named, when the main-checkout lock is held, which the stage's common preconditions require to be free before a merge."
+          }
+        ]
+      },
+      {
+        "id": "WI-0202_REQ_003",
+        "name": "failures",
+        "description": "When a check before the merge fails, the command must merge nothing, change nothing, and name the failed check in one line. When the merge conflicts, it must abort the merge and report it. When a step after the merge fails, it must finish the cleanup and report the failed step, and never revert the merge.",
+        "reason": "Request, \"Required behavior\": \"When a check before the merge fails, it merges nothing, changes nothing, and names the failed check in one line. When the merge conflicts, it aborts the merge and reports it. When a step after the merge fails, it finishes the cleanup and reports the failed step, as the stage says today; it never reverts the merge.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0202_REQ_003_AC_001",
+            "description": "Each failed check before the merge (the strategy-review checks of WI-0202_REQ_001_AC_003; a `work-item.json` already on the primary branch; an uncommitted change in the planning worktree; a planning branch that changes a path outside `.docs/work-items/<ID>/`; a main checkout that is not on the primary branch or has a staged change or a modified tracked file) makes the command exit 3 with exactly one line on standard error that names the failed check, and a report with no merge commit whose failure names the same check; every ref, the main checkout's HEAD, index and working-tree status, the planning worktree and the work item's orchestrator state are as before."
+          },
+          {
+            "id": "WI-0202_REQ_003_AC_002",
+            "description": "When the planning branch conflicts with the primary branch, the command exits 3 and its report names the merge as the failed step; afterwards the primary branch tip is unchanged, no merge is in progress in the main checkout, its index and working-tree status are as before, and the planning branch, its worktree and the planning state are kept."
+          },
+          {
+            "id": "WI-0202_REQ_003_AC_003",
+            "description": "When the validation of the merged work item reports it invalid, the command exits 3, the merge commit stays the primary branch tip, every cleanup step still runs (the planning worktree and branch are gone), and the report names the validation as the failed step with its findings."
+          },
+          {
+            "id": "WI-0202_REQ_003_AC_004",
+            "description": "When Git refuses to remove the planning worktree after the merge, the command still runs every later cleanup step, never forces a removal or a branch deletion, exits 3, keeps the merge commit as the primary branch tip, and its report gives each cleanup step that failed with the Git error and names a cleanup step as the failed step."
+          }
+        ]
+      },
+      {
+        "id": "WI-0202_REQ_004",
+        "name": "json-report",
+        "description": "The command's JSON report must name the merge commit, the overlaps recorded, and each cleanup step with its outcome.",
+        "reason": "Request, \"Required behavior\": \"Its JSON report names the merge commit, the overlaps recorded, and each cleanup step with its outcome.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0202_REQ_004_AC_001",
+            "description": "The command prints one JSON report on standard output for every outcome except a usage error. The report has `mergeCommit` (the merge commit id, or null when no merge landed), `overlaps` (each overlapping work item with its paths, as named in the `Overlaps:` paragraph; empty when there are none), `cleanup` (one entry per cleanup step, in order: planning worktree removal, branch deletion, worktree prune, confirmation, planning-state clearing, each with its outcome; empty when no merge landed), and `failure` (null on success, otherwise the failed check or step and its one-line message). After a successful run `mergeCommit` is the primary branch tip and every cleanup entry succeeded."
+          }
+        ]
+      },
+      {
+        "id": "WI-0202_REQ_005",
+        "name": "integrator-runs-the-command",
+        "description": "The integrator definition's `plan-integrate` stage must run this command instead of the separate steps, and flag the work item when the command reports a failure.",
+        "reason": "Request, \"Required behavior\": \"The integrator definition's `plan-integrate` stage runs this command instead of the separate steps, and flags the work item when the command reports a failure.\" Scope limits: \"the integrator, started by the dispatcher, runs it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0202_REQ_005_AC_001",
+            "description": "Stage `plan-integrate` of .claude/agents/sdlc-integrator.md has the integrator run `land-plan` with the work item, the `Round` and `Commit` of its prompt, and the trailer, and no longer has it run the step-1 checks, `STATE overlap`, `git merge --no-ff <planning branch>`, `sdlc work-item validate`, the cleanup or `STATE clear --key planning` itself, or take the integrator lock in that stage. On exit 2 it reports the holder and stops without flagging (rerunning after a wait while only the main-checkout lock is held, as the common preconditions allow today); on any other non-zero exit it runs `STATE flag --work-item <ID> --by sdlc-integrator` with the command's failure line and reports."
+          }
+        ]
+      },
+      {
+        "id": "WI-0202_REQ_006",
+        "name": "otherwise-unchanged",
+        "description": "Existing behavior must be otherwise unchanged: stage `integrate`, the dispatcher, the dispatch classification and the other state-script commands work as before.",
+        "reason": "Request, \"Scope limits\": \"Who runs the command is not changed here\" and \"Stage `integrate` is not changed.\"; the one permitted otherwise-unchanged criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0202_REQ_006_AC_001",
+            "description": "The `## Stage `integrate`` section of .claude/agents/sdlc-integrator.md is unchanged against master, .claude/agents/sdlc-claude-entry.md and .claude/scripts/sdlc-dispatch-preview.mjs are unchanged, every existing test passes with its expected values unchanged apart from the plan-integrate assertions of WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and .docs/work-items/WI-0202/, and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0202 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0202/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator state script, the integrator definition and their tests change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
