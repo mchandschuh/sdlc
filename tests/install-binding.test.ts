@@ -125,6 +125,8 @@ async function createLayout(options: { readonly version?: string | null; readonl
   await mkdir(join(sdlc, '.claude/agents'), { recursive: true });
   await writeFile(join(sdlc, '.claude/agents/fixture-agent.md'), '---\nname: fixture-agent\ndescription: fixture\n---\nfixture\n');
   await writeCli(sdlc, { version: VERSION });
+  // WI-0148: `install.mjs --hooks` requires a built sdlc checkout; an empty dist/ stands in for the build.
+  await mkdir(join(sdlc, 'dist'));
   await mkdir(join(sdlc, '.claude/scripts'), { recursive: true });
   for (const name of ENTRY_NAMES) await writeFile(targetPath(sdlc, name), STUB_SCRIPT);
   return { parent, sdlc, home: join(parent, 'home'), log: join(parent, 'stub.log'), installer: join(sdlc, 'scripts/install.mjs') };

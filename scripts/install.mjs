@@ -161,7 +161,12 @@ Every run except --help:
     only to add or update that entry, keeping every other property and entry; a file whose content
     is not a JSON object, or whose repositories is not one, fails the run before anything else changes;
   - links ~/.claude/agents to <sdlc>/.claude/agents, replacing a link that points elsewhere and never
-    a real directory, unless --no-agents is given.
+    a real directory, unless --no-agents is given;
+  - binds the repository to the version of <sdlc>: on main or master it commits the pin
+    .sdlc/version.json and the entry scripts .sdlc/scripts/*.mjs, and only those paths, when they
+    differ from HEAD. It changes nothing when they already match or in the sdlc repository itself, and
+    refuses without changes on another branch, on a detached HEAD, or when those paths have uncommitted
+    changes. The binding entry of the JSON report gives the outcome.
 Without --hooks the Git hooks are not changed; without --skill no SKILL.md link is made.
 An unknown option or an extra argument changes nothing and fails.`;
 
