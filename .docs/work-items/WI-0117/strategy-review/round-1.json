@@ -1,0 +1,30 @@
+{
+  "workItemId": "WI-0117",
+  "round": 1,
+  "commit": "492dead47740ed8cd841ec496dd6079a00a92d5f",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0117-10000000_TC-VALIDATE-UNDER-TMPDIR, WI-0117-10000000_TC-FAILED-VALIDATE-CLEANS-TMPDIR",
+      "problem": "Both pass criteria require observing the `sdlc-work-item-validation-` directory the run creates, but it exists only inside validateWorkItem (src/core/work-item-validation.ts:683-801) and is removed in its finally block. The limitation leaves the observation mechanism to the implementer. A file-system watcher on D is asynchronous and can deliver events late or merge them, which would make the 'created with parent D' and 'exactly one' assertions timing-dependent. No test in tests/ uses vi.mock yet, so there is no existing pattern to follow.",
+      "fix": "In implementation step 3, name a deterministic observation: a file-level `vi.mock('node:fs/promises', async (importOriginal) => ...)` that passes every call through to the original and records the path mkdtemp returns (validateWorkItem imports mkdtemp by name from node:fs/promises, so the mock reaches it). The tests then filter the recorded paths by the `sdlc-work-item-validation-` basename prefix, because the test file's own fixtures and validateAgainstSchema (`sdlc-schema-document-`) also call mkdtemp. Do not use fs.watch or polling."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-1"]
+  },
+  "unverified": [
+    "The suite was not run, and the proposed mkdtemp interception (SR-1) was not prototyped. The plan was checked by reading src/core/work-item-validation.ts, scripts/git_hooks.mjs and tests/work-item-validate-request-only.test.ts. `node ./bin/cli.js work-item validate --work-item WI-0117 --repository-root <planning worktree> --json` (main checkout build) reported valid true, 4 of 4 objects valid, 0 unresolved and 5 pending references (.claude/.scratch/WI-0117/strategy-reviewer-validate.json).",
+    "It is assumed that validateWorkItemDependencies does not create a second `sdlc-work-item-validation-` directory for WI-0003. The fixture declares no dependsOn, and the only validateWorkItem callers in src are the work-item validate and task validate commands and work-item start."
+  ]
+}
