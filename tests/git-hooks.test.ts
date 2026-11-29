@@ -627,6 +627,72 @@ describe('pre-commit request-only work items', { timeout: 60_000 }, () => {
     }
   });
 
+  // SDLC-TEST-CASE: WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT
+  it('WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT keeps a locally edited work-item.json when following the remediation after git rm --cached', async () => {
+    const repository = await createRepository();
+    const recordPath = '.docs/work-items/WI-0015/work-item.json';
+    await mkdir(join(repository.root, '.docs/work-items/WI-0015'), { recursive: true });
+    await writeFile(join(repository.root, requestPath('WI-0015')), requestContent('WI-0015'));
+    await writeFile(join(repository.root, recordPath), '{"v":1}\n');
+    await commitFixture(repository.root, ['.docs/work-items/WI-0015']);
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+    const edited = '{"v":2,"edit":true}\n';
+    await writeFile(join(repository.root, recordPath), edited);
+    await git(repository.root, ['rm', '--cached', '--quiet', '--', recordPath]);
+
+    const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log });
+
+    expect(result.code, result.output).not.toBe(0);
+    const lines = result.output.split('\n').filter((line) => line.includes(recordPath));
+    expect(lines, result.output).toHaveLength(1);
+    expect(lines[0]).toContain(`git restore --staged -- ${recordPath}`);
+    expect(lines[0]).not.toContain('--staged --worktree');
+    expect(await git(repository.root, ['rev-parse', 'HEAD'])).toBe(head);
+
+    await git(repository.root, ['restore', '--staged', '--', recordPath]);
+
+    expect(await readFile(join(repository.root, recordPath), 'utf8')).toBe(edited);
+    const status = await execFileAsync('git', ['-C', repository.root, 'status', '--short', '--', recordPath], { encoding: 'utf8' });
+    expect(status.stdout).toBe(` M ${recordPath}\n`);
+    expect(await git(repository.root, ['rev-parse', 'HEAD'])).toBe(head);
+  });
+
+  // SDLC-TEST-CASE: WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE
+  it('WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE names the worktree restore only for a work-item.json absent from the worktree', async () => {
+    const repository = await createRepository();
+    const recordPath = '.docs/work-items/WI-0016/work-item.json';
+    const committed = '{"v":1}\n';
+    await mkdir(join(repository.root, '.docs/work-items/WI-0016'), { recursive: true });
+    await writeFile(join(repository.root, requestPath('WI-0016')), requestContent('WI-0016'));
+    await writeFile(join(repository.root, recordPath), committed);
+    await commitFixture(repository.root, ['.docs/work-items/WI-0016']);
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+    await git(repository.root, ['rm', '--quiet', '--', recordPath]);
+
+    const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log });
+
+    expect(result.code, result.output).not.toBe(0);
+    expect(await git(repository.root, ['rev-parse', 'HEAD'])).toBe(head);
+    const lines = result.output.split('\n').filter((line) => line.includes(recordPath));
+    expect(lines, result.output).toHaveLength(1);
+    const line = lines[0] ?? '';
+    const unstage = `git restore --staged -- ${recordPath}`;
+    const restoreWorktree = `git restore --worktree -- ${recordPath}`;
+    const unstageAt = line.indexOf(unstage);
+    const restoreWorktreeAt = line.indexOf(restoreWorktree);
+    expect(unstageAt, line).toBeGreaterThanOrEqual(0);
+    expect(restoreWorktreeAt, line).toBeGreaterThan(unstageAt);
+    const between = line.slice(unstageAt + unstage.length, restoreWorktreeAt);
+    expect(between).toMatch(/missing|absent/u);
+    expect(between).toContain('worktree');
+
+    await git(repository.root, ['restore', '--staged', '--', recordPath]);
+    await git(repository.root, ['restore', '--worktree', '--', recordPath]);
+
+    expect(await readFile(join(repository.root, recordPath), 'utf8')).toBe(committed);
+    expect(await git(repository.root, ['status', '--short', '--', recordPath])).toBe('');
+  });
+
   // SDLC-TEST-CASE: WI-0049-10000000_TC-MIXED-COMMIT
   it('WI-0049-10000000_TC-MIXED-COMMIT validates only the qualified work item in a mixed commit', async () => {
     const repository = await createRepository();
