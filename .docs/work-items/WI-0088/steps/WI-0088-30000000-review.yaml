@@ -4,7 +4,7 @@ taskUid: WI-0088-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0088-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the no-op hook wrappers
 objective: Independently review the WI-0088 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -119,4 +119,158 @@ task:
         ref: .docs/work-items/WI-0088/steps/WI-0088-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review (round 1) after the integrator rebased the branch onto master ffd50d9: branch tip reviewed 8199b21 (WI-0088-noop-hook-wrappers, merge base ffd50d9; master 2d7bec7 at the time of review, which since ffd50d9 changed only .docs records of WI-0073, WI-0085, WI-0102, and WI-0136 and .docs/process-reviews, none of this branch's paths). Since the old base 7c1d704 the primary branch changed scripts/git_hooks.mjs and tests/git-hooks.test.ts in three work items, all complete on master. WI-0079 (8e18d51; WI-0079_REQ_001 to REQ_003) rewrote only the staged-deletion message in classifyRequestOnlyWorkItems and added two marked deletion tests. WI-0072 (3d4c68f; WI-0072_REQ_004) added requestDocumentHasTitle and two constants for the pre-commit request-only title rule, and two hook tests. WI-0080 (061fd5d; WI-0080_REQ_001, REQ_002, REQ_004) added a module-level temporaryDirectories list with an afterEach removal to tests/git-hooks.test.ts and registered every mkdtemp, changing no assertion. None competes with WI-0088: the only way master could conflict with DISPATCHING_GIT_HOOKS is to give one of the 25 no-op handlers work, and all 25 still `return 0` in the rebased file; master's hunks touch only the pre-commit request-only path, and pre-commit keeps its unchanged dispatching wrapper. `git range-diff 7c1d704..ff03d44 ffd50d9..HEAD` shows the review commit identical and the implementation commit differing only in the context of the WI-0088 constant block of tests/git-hooks.test.ts, which now follows WI-0080's afterEach; `git diff master...HEAD` of both files is exactly WI-0088's hunks. The new WI-0088 tests create their repositories through createRepository, which registers each with WI-0080's list (7 mkdtemp calls, 7 registrations), and a run of both hook test files with TMPDIR set to an empty directory left no sdlc- directory. Mutations on a copy of 8199b21 outside the worktree: master's installer fails exactly the five wrapper-contract tests (TC-WRAPPER-CONTRACT, TC-NOOP-HOOKS-NO-DISPATCH, TC-REINSTALL-PREVIOUS-WRAPPERS, and the two changed WI-0053 tests); a `:`-only no-op block fails TC-NOOP-WRAPPER-DRAINS-STDIN with EPIPE in 3 of 3 runs; restoring the pre-WI-0079 deletion message fails only the two WI-0079 tests. The merged files therefore serve all four work items. Gates on 8199b21: yarn typecheck 0, yarn build 0, yarn test 0 (33 files, 558 tests, 557 passed, 0 failed, 1 opt-in skip), with the four WI-0088 tests, both changed WI-0053 tests, the routing test, both WI-0079 tests, and both WI-0072 hook tests passing; `work-item trace` 0 with 24 rows, 0 gaps, 0 unresolved, markers now at tests/git-hooks.test.ts:168, 297, 328, and 358; work-item validate valid with 0 findings; task validate 0 for all three tasks. A process trace of the five hook-running files on 8199b21 found 26 no-op dispatcher processes, all started directly by the vitest worker, none by an installed wrapper. `work-item merge-check` is not registered. No high finding; decision accepted, unchanged. One new lesser finding, FIND-004, is not pursued. The round 1 statement that master changed none of the WI-0088 files is superseded. Original round 1 summary follows. Round 1 review of branch tip df99688 (merge base 7c1d704, the start commit; master has moved but changed none of the WI-0088 files). scripts/install.mjs now writes two managed-block forms between the unchanged markers: pre-commit, pre-push, and post-merge keep the dispatching block byte for byte, and the 25 other hooks of ALL_GIT_HOOKS get `IFS= read -r _ && cat >/dev/null` then `:`, which starts no Node process, reads stdin to the end, and always ends with status 0. scripts/git_hooks.mjs only adds the export DISPATCHING_GIT_HOOKS; ALL_GIT_HOOKS, HANDLERS, dispatch, and every handler are unchanged. Among existing tests only the three named wrapper tests change, and each of the four removed assertions is replaced by its two-form counterpart. Three new marked tests and the marked existing test pass in the reviewer's full suite run (30 files, 509 tests, 508 passed, 0 failed, 1 pre-existing opt-in skip). The reviewer reproduced the fail-without-change proof (master's installer fails TC-NOOP-HOOKS-NO-DISPATCH, TC-WRAPPER-CONTRACT, and TC-REINSTALL-PREVIOUS-WRAPPERS; a `:`-only no-op block fails TC-NOOP-WRAPPER-DRAINS-STDIN with EPIPE in 3 of 3 runs) and an independent process trace of the five hook-running files (no no-op dispatcher started by an installed wrapper). `sdlc work-item trace` reports 24 rows, 0 gaps, 0 unresolved references; work-item validate exits 0; yarn typecheck, yarn build, and yarn test exit 0. No high finding. Three lesser findings: FIND-001 (the TC-WRAPPER-CONTRACT test title lacks the id, forced by WI-0088_REQ_004) is not pursued; FIND-002 (the .cline/README.md uniform-wrapper sentence and the undocumented DISPATCHING_GIT_HOOKS registration) is filed as WI-0132; FIND-003 (the report's explanation of the higher dispatching-hook counts is incomplete) is not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "In scripts/install.mjs, managedBlock(name) returns START, `IFS= read -r _ && cat >/dev/null`, `:`, END for every hook not in DISPATCHING_GIT_HOOKS, and the unchanged `node \"<installer directory>/git_hooks.mjs\" dispatch \"<hook>\" \"$@\"` block with its status check for pre-commit, pre-push, and post-merge. The no-op block contains no `node`; the builtin read returns at once on empty stdin, and with input cat drains the rest, as the dispatcher's readFileSync(0) did before; `:` makes its status 0, like every no-op handler's return 0. The diff of scripts/git_hooks.mjs adds only the DISPATCHING_GIT_HOOKS export and its comment, so ALL_GIT_HOOKS (28 names), HANDLERS, dispatch, and every handler are unchanged; the unchanged tests 'defines one canonical handler name for every documented Git hook' and 'routes supported hooks and rejects unknown hook names' pass. TC-NOOP-HOOKS-NO-DISPATCH (direct runs of all 28 wrappers record exactly pre-commit, post-merge, pre-push; a commit and a `git switch -c` record exactly pre-commit) and TC-NOOP-WRAPPER-DRAINS-STDIN (1 MiB to reference-transaction, no write error, exit 0) pass, and the existing pre-commit, pre-push, and post-merge tests pass unchanged (EVID-001, EVID-002). The reviewer's own trace finds no no-op dispatcher started by an installed wrapper (EVID-004). Re-review at 8199b21: the rebase did not change the WI-0088 hunks of scripts/ (range-diff), and master did not change scripts/install.mjs. The rebased scripts/git_hooks.mjs holds WI-0072's requestDocumentHasTitle and WI-0079's deletion message beside the DISPATCHING_GIT_HOOKS export; the 25 no-op handlers still return 0, so the export still names exactly the hooks that do work. TC-NOOP-HOOKS-NO-DISPATCH, TC-NOOP-WRAPPER-DRAINS-STDIN, the routing test, and the existing pre-commit, pre-push, and post-merge tests passed (EVID-005); the re-review trace found no no-op dispatcher started by a wrapper (EVID-007)."
+        evidenceRefs:
+          - WI-0088-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "removeManaged, withManagedBlock, LEGACY_BLOCKS, and installHooks are unchanged, so placement before a final `exit 0`, removal of earlier blocks, and the file list from ALL_GIT_HOOKS are as before. TC-WRAPPER-CONTRACT ('installs executable uniform wrappers idempotently and preserves existing content') still asserts the byte-identical second run, the executable bit, the kept pre-commit content, and no repositoryRoot, and now asserts the dispatcher call for the three dispatching hooks, one managed block without `node` or `git_hooks.mjs` for the 25 others, and exactly two normalized block forms. WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH and TC-CWD-CONFIG-INDEPENDENCE still assert `expectedCommand(layout.sdlc, name)` (the dispatcher beside the running installer) for the three dispatching hooks, no consumer scripts path in any hook, and identical snapshots across the five invocation forms. TC-REINSTALL-PREVIOUS-WRAPPERS writes the previous installer's dispatching block into all 28 files (post-commit with unmanaged content before `exit 0`), re-installs, and asserts each no-op hook has exactly one block equal to the fresh no-op block, no `node` or `git_hooks.mjs` anywhere in the file, kept post-commit content, and the dispatcher call in the three dispatching hooks. All pass (EVID-002). Re-review at 8199b21: removeManaged, withManagedBlock, installHooks, and managedBlock are unchanged by the rebase. TC-WRAPPER-CONTRACT, TC-REINSTALL-PREVIOUS-WRAPPERS, WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH, and TC-CWD-CONFIG-INDEPENDENCE passed (EVID-005), and each of them fails with master's installer (EVID-006)."
+        evidenceRefs:
+          - WI-0088-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff -U0 $(git merge-base master HEAD) -- tests/` removes exactly four lines: the every-hook dispatcher-call assertion and `new Set(normalized).size` toBe 1 in 'installs executable uniform wrappers idempotently and preserves existing content', and the per-hook expectedCommand assertion in WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH and in TC-CWD-CONFIG-INDEPENDENCE. Each is replaced by the dispatcher assertion for the three dispatching hooks plus a no-`node`, no-`git_hooks.mjs` assertion (and, in TC-CWD-CONFIG-INDEPENDENCE, exactly one managed block) for the 25 others, and the uniformity assertion by one form per kind and two in total. All other changed lines are additions: file-level constants, the TC-WRAPPER-CONTRACT marker, and three new tests. The it/describe titles of tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, and tests/precommit-trace-enforcement.test.ts are identical at the merge base and HEAD; tests/git-hooks.test.ts gains only the three WI-0088 titles; no `.skip(`, `.only(`, or `.todo(` exists in the two edited files; the two other member files are not in the diff. Commit df99688's Decisions section records the wrapper contract change and the change to the three tests. The existing test keeps its title without the TC-WRAPPER-CONTRACT id (FIND-001) (EVID-001, EVID-003). Re-review at 8199b21: `git diff -U0 master...HEAD` of the four member files still removes exactly the same four lines, all inside the three named tests (.claude/.scratch/WI-0088/reviewer-rereview-removed-lines.txt). The titles of tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, and tests/precommit-trace-enforcement.test.ts equal master's, and tests/git-hooks.test.ts adds only the three WI-0088 titles; master's WI-0079, WI-0072, and WI-0080 lines arrive as master content, not as WI-0088 changes. No `.skip(`, `.only(`, or `.todo(` exists in the two edited files. The replayed implementation commit 8779d88 keeps its Decisions section; its line that no rebase was needed is now stale history, superseded by this re-review."
+        evidenceRefs:
+          - WI-0088-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0088-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: ".docs/work-items/WI-0088/measurement-report.md lists 8 attempts of `npm run test` made one at a time, the `node (vitest)` ps samples before, during, and after each, the five excluded runs with their overlap and run 2's failures, and the three used runs (5, 6, 8). It has one row for each of the 37 member tests and 4 member files with the request's baseline median, the new median, and both normalized by the tests/data-path.test.ts ratio 1.417, which it reports although the machine configuration matches WI-0062's. It states the no-op dispatcher count 1251 before (WI-0062 X-TRACE), 1376 at the start commit (1351 from wrappers), and 25 after, none from a wrapper, all from the routing test that calls the dispatcher directly. The reviewer did not repeat the timing runs; an independent trace of the five files that run hooks found 26 no-op dispatcher processes (the 25 hooks and `unknown-hook`), all with the vitest worker as parent, and none started by a wrapper (EVID-004). The report's explanation of the higher pre-commit count after the fix is incomplete (FIND-003). Re-review at 8199b21: the measurement report was measured on the pre-rebase tree (base 7c1d704) and was not re-measured; the rebased tests/git-hooks.test.ts also holds master's WI-0079 and WI-0072 hook tests and WI-0080's afterEach, so the per-test medians describe the pre-rebase tree (limitation). The fix is unchanged by the rebase (range-diff), and the reviewer's trace on 8199b21 confirms WI-0088_REQ_005_AC_002: 26 no-op dispatcher processes, all started directly by the vitest worker, 0 by a wrapper (EVID-007)."
+        evidenceRefs:
+          - WI-0088-20000000#result/implementation
+          - .docs/work-items/WI-0088/measurement-report.md
+        findingRefs:
+          - "#finding/WI-0088-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists scripts/git_hooks.mjs, scripts/install.mjs, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, and three paths under .docs/work-items/WI-0088/ (the measurement report, the implementation record, and the test strategy's lifecycle step defined to awaiting-review); no path under src/, bin/, schemas/, node_modules/, package.json, yarn.lock, .cline/README.md, SKILL.md, or .env*. `sdlc work-item trace --work-item WI-0088` exits 0 with 24 rows, 0 gaps, 0 unresolved references: each of the four executable cases has exactly one testImplementations entry and one committed marker (tests/git-hooks.test.ts:160, 289, 320, 350), directly above the `it(` whose title equals the recorded selector; the inspection case TC-MEMBER-TESTS-KEPT and the operational cases TC-MEASUREMENT and TC-SCOPE-AND-GATES have passed verification entries EXEC-002, EXEC-003, and EXEC-004, which the reviewer reproduced for TC-MEMBER-TESTS-KEPT and TC-SCOPE-AND-GATES and spot-checked for TC-MEASUREMENT. The modified WI-0053 tests keep their WI-0053 markers. The new tests use only createRepository's temporary repositories, set HOME inside the fixture for the installer, remove the repository in a finally block, and read no .docs data, no user HOME, and no network; ordering does not matter. yarn typecheck, yarn build, yarn test (the commands `STATE gates` prints), and work-item validate exit 0 (EVID-002). `sdlc work-item merge-check` is not registered in this build. Re-review at 8199b21: `git diff --name-only master...HEAD` lists the same 9 paths, all within the implementation task's ownedPaths or the WI-0088 records, and master since ffd50d9 changed none of them. The four WI-0088 markers sit at tests/git-hooks.test.ts:168, 297, 328, and 358, each directly above its `it(`, and each id occurs once in tests/, src/, and scripts/; `work-item trace` exits 0 with 24 rows, 0 gaps, 0 unresolved; the reviewer reproduced TC-MEMBER-TESTS-KEPT and TC-SCOPE-AND-GATES on the rebased tree. The new tests' repositories are registered with WI-0080's cleanup list through createRepository and left nothing behind in an isolated TMPDIR. yarn typecheck, yarn build, yarn test, and work-item validate exit 0 (EVID-005). An instrumented suite run showed a pre-existing cascade outside WI-0088's paths (FIND-004). `sdlc work-item merge-check` is still not registered."
+        evidenceRefs:
+          - WI-0088-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0088-30000000_FIND-001"
+          - "#finding/WI-0088-30000000_FIND-002"
+          - "#finding/WI-0088-30000000_FIND-004"
+    findings:
+      - id: WI-0088-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser. The marker `SDLC-TEST-CASE: WI-0088-10000000_TC-WRAPPER-CONTRACT` sits above the existing test 'installs executable uniform wrappers idempotently and preserves existing content', whose title does not contain the test-case id, so the marker convention (id in the title) is not met for this case. The strategy and the implementation step planned it this way because WI-0088_REQ_004_AC_001 requires every member test to keep its full name; the testImplementations selector equals the real title, and `sdlc work-item trace` resolves the case with no gap. Not pursued: renaming the test would break a requirement of this work item, and the trace is complete."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0088-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Lesser. .cline/README.md still says installed hooks are uniform thin wrappers that pass every hook to the dispatcher, which WI-0088 makes inaccurate; .cline/README.md is a non-goal here. Nothing documents or tests that a handler which starts doing work must also be added to DISPATCHING_GIT_HOOKS (and the hooks re-installed), or its installed wrapper never calls it. Filed as WI-0132 (request commit 162d263 on master)."
+        requestedChange: "In WI-0132, describe the two wrapper forms in .cline/README.md and where a hook that does work is registered."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0088-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Lesser. The measurement report attributes the rise of the dispatching-hook counts after the fix (pre-commit 131 to 136, pre-push 9 to 10, post-merge 5 to 6) to the new WI-0088 tests; by reading TC-NOOP-HOOKS-NO-DISPATCH, those tests add 2 pre-commit, 1 pre-push, and 1 post-merge call, which leaves 3 pre-commit calls unexplained. The after counts agree with the reviewer's own trace (148 wrapper and 4 direct dispatching calls, 152 in total, EVID-004), and no acceptance criterion concerns the dispatching hooks' count. Not pursued: it does not affect the no-op count the request measures."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0088/measurement-report.md
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0088-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Lesser; predates WI-0088 and lies outside its paths. In the re-review's instrumented full-suite run on 8199b21 (a NODE_OPTIONS preload in every Node process, with another worktree's vitest running at the same time), four tests outside WI-0088 failed. Three exceeded vitest's 5 s timeout: tests/agent-definitions.test.ts 'blocks pushing, hook bypass, stash, and tag creation for every role', tests/claude-entry-dispatch.test.ts 'refuses the whole request when any path fails a deterministic check, and records nothing', and tests/cli.test.ts 'validates every root example from every marked reference schema'. The next tests/cli.test.ts test, 'confirms work-item.json is the authoritative requirement declaration source', then failed with ENOENT because it reads process.cwd() (tests/cli.test.ts:528) before the timed-out test's process.chdir is undone. Both uninstrumented runs passed 557 of 558. Not pursued: it involves no WI-0088 code, appears only after an earlier timeout under extra load, and the cascade is visible in the failure output, so a separate work item would add little."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/cli.test.ts
+        evidenceRefs:
+          - EVID-007
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0088-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at df99688 (merge base 7c1d704) in full: scripts/git_hooks.mjs (+6), scripts/install.mjs (+8/-1), tests/git-hooks.test.ts (+117/-2), tests/foreign-repository-hooks.test.ts (+13/-2), the measurement report, and the two step records; and read installHooks, withManagedBlock, removeManaged, managedBlock, the dispatch entry point (which reads stdin with readFileSync(0) for every hook), and the createRepository, runProcess, stage, and commit helpers. Commit df99688 has the governed subject and the Why, What, How, Decisions, Validation, Evidence, Refs, and Next sections."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0088-20000000#result/implementation
+        claim: "Reviewer runs at df99688, outputs under .claude/.scratch/WI-0088/: yarn typecheck exit 0 (reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=default --reporter=json` exit 0 with 30 files, 509 tests, 508 passed, 0 failed, 1 skipped (reviewer-suite.json, reviewer-suite-output.txt); the skip is the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA. All four WI-0088 tests, both changed WI-0053 tests, and the routing test passed. `node ./bin/cli.js work-item validate --work-item WI-0088 --json` exit 0, valid true (reviewer-validate.json); `work-item trace --work-item WI-0088` exit 0, 24 rows, 0 gaps, 0 unresolved (reviewer-trace.txt, reviewer-trace.json); task validate WI-0088-20000000 and task linearize exit 0. `STATE gates` prints yarn typecheck, yarn build, and yarn test."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0088-20000000#result/implementation
+        claim: "Fail-without-change spot-check in a copy outside the worktree (scripts copied, tests and node_modules linked): with master's scripts/install.mjs, TC-WRAPPER-CONTRACT, TC-NOOP-HOOKS-NO-DISPATCH, and TC-REINSTALL-PREVIOUS-WRAPPERS fail (four other failures come from the copy lacking bin/ and dist/); with the branch installer the four WI-0088-marked tests pass; with the no-op block set to `:` alone, TC-NOOP-WRAPPER-DRAINS-STDIN fails with `write EPIPE` in 3 of 3 runs. Diff inspection for TC-MEMBER-TESTS-KEPT: four removed lines, all inside the three named tests; titles of the four member files unchanged apart from the three added WI-0088 titles."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .docs/work-items/WI-0088/measurement-report.md
+        claim: "Independent after-fix process trace with the reviewer's own preload (.claude/.scratch/WI-0088/reviewer-trace-preload.cjs, log reviewer-trace-after.jsonl), running tests/git-hooks.test.ts, tests/precommit-trace-enforcement.test.ts, tests/planning-branch-commits.test.ts, tests/foreign-repository-hooks.test.ts, and tests/git-config-isolation.test.ts alone, all exit 0: 178 dispatcher processes; 26 for no-op hook names (the 25 hooks and `unknown-hook`), every one with the vitest worker as parent; 0 no-op dispatcher processes with an installed hook wrapper as parent; 148 dispatching-hook processes from wrappers and 4 direct."
+        tier: integration
+        source: host
+      - id: EVID-005
+        kind: validation
+        ref: WI-0088-20000000#result/implementation
+        claim: "Re-review runs on the rebased tip 8199b21 (merge base ffd50d9), outputs under .claude/.scratch/WI-0088/reviewer-rereview-*. yarn typecheck exit 0 (reviewer-rereview-typecheck.txt); yarn build exit 0 (reviewer-rereview-build.txt); yarn test exit 0, 33 files, 557 passed, 1 skipped (reviewer-rereview-yarn-test.txt); `vitest run --reporter=json` exit 0: 558 tests, 557 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (reviewer-rereview-suite.json, reviewer-rereview-suite-output.txt). The four WI-0088 tests, WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH, TC-CWD-CONFIG-INDEPENDENCE, the routing and canonical-handler tests, WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT, TC-ABSENT-FILE-WORKTREE-RESTORE, WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED, and TC-HOOK-FRONT-MATTER-BLOCKED passed. `work-item trace --work-item WI-0088 --json` exit 0, 24 rows, 0 gaps, 0 unresolved (reviewer-rereview-trace.json, reviewer-rereview-trace.txt); `work-item validate --work-item WI-0088 --json` exit 0, valid, 0 findings (reviewer-rereview-validate.json); `task validate` exit 0 for WI-0088-10000000, -20000000, and -30000000, and task linearize exit 0. `work-item merge-check` exit 2, unknown arguments (reviewer-rereview-merge-check.txt). `STATE gates` prints yarn typecheck, yarn build, and yarn test."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: test
+        ref: WI-0088-20000000#result/implementation
+        claim: "Overlap analysis and mutations for the re-review. Old base 7c1d704 and old tip ff03d44 (.claude/.scratch/WI-0088/integrator-rebase-ids.txt); the master commits between 7c1d704 and ffd50d9 touching this branch's paths are 8e18d51 (WI-0079), 3d4c68f (WI-0072), and 061fd5d (WI-0080), whose requirements were read with `work-item data --path /requirements/items`. `git range-diff 7c1d704..ff03d44 ffd50d9..HEAD` shows 8199b21 identical to ff03d44 and 8779d88 differing from df99688 only in test-file context. In a `git archive` copy of 8199b21 outside the worktree (node_modules linked, dist copied), tests/git-hooks.test.ts and tests/foreign-repository-hooks.test.ts pass 37 of 37 with TMPDIR set to an empty directory, which afterwards holds no sdlc- entry (reviewer-rereview-mutation-baseline.json); with master's scripts/install.mjs 5 fail, exactly TC-WRAPPER-CONTRACT, TC-NOOP-HOOKS-NO-DISPATCH, TC-REINSTALL-PREVIOUS-WRAPPERS, WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH, and TC-CWD-CONFIG-INDEPENDENCE (reviewer-rereview-mutation-master-installer.json); with the no-op block reduced to `:`, TC-NOOP-WRAPPER-DRAINS-STDIN fails with write EPIPE in 3 of 3 runs (reviewer-rereview-mutation-colon-run-1.txt to -3.txt); with the pre-WI-0079 deletion message, only the two WI-0079 tests fail (reviewer-rereview-mutation-wi0079-message.json)."
+        tier: integration
+        source: host
+      - id: EVID-007
+        kind: test
+        ref: .docs/work-items/WI-0088/measurement-report.md
+        claim: "Re-review process trace on 8199b21 with the reviewer's preload (.claude/.scratch/WI-0088/reviewer-rereview-trace-preload.cjs), running tests/git-hooks.test.ts, tests/precommit-trace-enforcement.test.ts, tests/planning-branch-commits.test.ts, tests/foreign-repository-hooks.test.ts, and tests/git-config-isolation.test.ts alone, exit 0, 68 passed (reviewer-rereview-trace-hookfiles.jsonl, reviewer-rereview-trace-hookfiles-analysis.txt): 188 dispatcher processes; 26 for no-op hook names (the 25 hooks and `unknown-hook`), every one with the vitest worker as parent; 0 no-op dispatcher processes with an installed hook wrapper as parent; 158 dispatching-hook processes from wrappers and 4 direct. The same counts came from an instrumented full-suite run (reviewer-rereview-trace-after.jsonl, reviewer-rereview-trace-analysis.txt), which exited 1 with the four failures of FIND-004 (reviewer-rereview-trace-suite.txt)."
+        tier: integration
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "Re-review: `work-item merge-check` is still not registered on 8199b21, so no merge-check result exists."
+      - "Re-review: the suite ran on tip 8199b21, not on a merge with master 2d7bec7; master since ffd50d9 changed only .docs records and process reviews outside this branch's paths."
+      - "Re-review: the measurement report's medians were taken before the rebase and were not re-measured; only the no-op dispatcher count was re-verified, for the five hook-running files (EVID-007)."
+      - "Re-review: the mutation copy ran only tests/git-hooks.test.ts and tests/foreign-repository-hooks.test.ts."
+      - "The suite timing runs of TC-MEASUREMENT were not repeated; the reviewer checked the report's structure and numbers against its own scratch data references and reproduced only the after-fix process trace, for the five files that run hooks."
+      - "The fail-without-change spot-check ran in a copy outside the worktree in which four tests unrelated to WI-0088 fail for lack of bin/ and dist/; only the WI-0088-relevant results are claimed."
+      - "Repositories whose hooks an earlier installer wrote, including this repository's own .git/hooks, keep calling the dispatcher for every hook until `node ./scripts/install.mjs --hooks` is run again after the merge."
+      - "Hook invocations whose stdin is an open terminal (for example sendemail-validate or the p4 hooks run from an interactive session) wait for end of input in the no-op block, as the dispatcher's readFileSync(0) did before; this was reasoned, not tested."
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - This review does not re-measure the per-test medians of the measurement report.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0088-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T03:20:00Z
+      finishedAt: 2026-11-29T03:40:00Z
