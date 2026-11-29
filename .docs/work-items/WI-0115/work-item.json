@@ -1,0 +1,132 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0115",
+  "status": "planned",
+  "title": "Name the failing child tests when the hostile Git configuration guard fails",
+  "type": "maintenance",
+  "priority": "medium",
+  "objective": "Make the guard test WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts read the child vitest run's JSON report before its own failure assertion, so that when the child exits non-zero the failure message names every failed child test file and test with the first line of its failure message. Today the test asserts `expect(run.code, run.output).toBe(0)` before it reads the report, the child's output holds only `JSON report written to <file>`, and afterAll deletes the report, so a failure names no test and no cause. A passing run keeps its assertions and output, no assertion is weakened, and the child run's files, flags and environment stay the same. Only that test file changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0115-guard-failure-summary",
+      "created": false,
+      "rationale": "Isolates the guard's failure-message change and its tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [],
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound in the WI-0068 review (task WI-0068-30000000, round 1, finding WI-0068-30000000_FIND-002), on branch\nWI-0068-test-git-config-isolation at 05984d8.\n\nThe new guard test WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts starts a child\n`vitest run --reporter=json --outputFile=<temporary file>` and asserts `expect(run.code, run.output).toBe(0)`. With\nthe JSON reporter, the child's stdout and stderr contain only the line `JSON report written to <file>`, and the\ntest's `afterAll` removes the temporary directory that holds the report. When the child run fails, the parent\nfailure therefore names no failing child test and no error.\n\n- In a reviewer full-suite run on 05984d8 (`node node_modules/vitest/vitest.mjs run --reporter=json`, load average\n  16.8 rising to 22.7), the guard failed after 30.4 s with only\n  `AssertionError: JSON report written to /tmp/sdlc-git-config-isolation-yAHnBM/guard-report.json : expected 1 to\n  be +0`. The report was already deleted, so the cause (a hostile Git error, a child test timeout, or the host's\n  /tmp running out of inodes, which happened later in the same session) could not be established.\n- The same child command run by hand with the report kept showed each cause explicitly, for example\n  `ENOSPC: no space left on device` in tests/work-item-dependencies.test.ts.\n\n## Required behavior\n\nWhen the TC-HOSTILE-GUARD child run exits non-zero, the guard's failure message names every failed child test file\nand test with the first line of its failure message, read from the child's JSON report before it is removed (or\nthe child also writes a human-readable reporter to its output). A passing run keeps its current assertions and\noutput. No assertion of the guard is weakened, and the child run's files, flags, and environment stay the same.\n\n## Scope limits\n\nOnly tests/git-config-isolation.test.ts. No change to src/, scripts/, vitest.config.ts, or the setup module\ntests/support/git-config-isolation.ts.",
+    "sha256": "06e34ede2ff3ba42defd4baf17e1b3ac1b8d899e7f920dabdedbd2eabe9fc522"
+  },
+  "scope": [
+    {
+      "name": "guard-failure-summary",
+      "description": "In tests/git-config-isolation.test.ts, read the guard child's JSON report (vitest 2.1.9: `testResults[].name`, `status`, `message`, and `assertionResults[].title`, `status`, `failureMessages`) before the exit-code assertion of WI-0068-10000000_TC-HOSTILE-GUARD, and give that assertion a message that names every failed child test file and test with the first line of its failure message, next to the child output it shows today.",
+      "reason": "The request: when the child run exits non-zero, the guard's failure message names every failed child test file and test with the first line of its failure message, read from the child's JSON report before it is removed."
+    },
+    {
+      "name": "summary-tests",
+      "description": "Add marked tests to tests/git-config-isolation.test.ts that prove the failure message the guard builds from a child report and child output, without starting another child vitest run.",
+      "reason": "The new failure message must be proven without waiting for the child run to fail."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "child-run-and-setup-unchanged",
+      "description": "Do not change src/, scripts/, vitest.config.ts, or tests/support/git-config-isolation.ts, and do not change the guard child's files (GUARDED_FILES), flags (including `--reporter=json` and `--outputFile`), or environment, or the control child run. Do not add a second reporter to the child.",
+      "reason": "The request's scope limits name only tests/git-config-isolation.test.ts, and it requires the child run's files, flags, and environment to stay the same.",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        "vitest.config.ts",
+        "tests/support/git-config-isolation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-assertions-kept",
+      "description": "Do not remove, weaken, or reorder away any assertion of WI-0068-10000000_TC-HOSTILE-GUARD, WI-0068-10000000_TC-HOSTILE-CONTROL, or WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED, and keep their titles and markers.",
+      "reason": "The request: no assertion of the guard is weakened, and a passing run keeps its current assertions.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0115_REQ_001",
+        "name": "failed-child-tests-named",
+        "description": "When the TC-HOSTILE-GUARD child run exits non-zero, the guard's failure message must name every failed child test file and test with the first line of its failure message, read from the child's JSON report before it is removed.",
+        "reason": "Request, Required behavior, sentence 1.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0115_REQ_001_AC_001",
+            "description": "For a non-zero child exit and a child JSON report with failed files and tests, the guard's failure message names each file whose status is `failed`, with the first line of its `message` when it has one, and each test whose status is `failed`, with its file, its title, and the first line of its first failure message; it names no passed test and no later line of a failure message."
+          },
+          {
+            "id": "WI-0115_REQ_001_AC_002",
+            "description": "When a guarded child test fails in a real run of WI-0068-10000000_TC-HOSTILE-GUARD, the reported failure of that test names the failed file, the failed test, and the first line of its failure message, read from the report before afterAll removes it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0115_REQ_002",
+        "name": "guard-otherwise-unchanged",
+        "description": "A passing run must keep its current assertions and output, no assertion of the guard may be weakened, and the child run's files, flags, and environment must stay the same.",
+        "reason": "Request, Required behavior, sentences 2 and 3; the failure message also keeps the child output it shows today, the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0115_REQ_002_AC_001",
+            "description": "Every assertion of WI-0068-10000000_TC-HOSTILE-GUARD before the change is still made, with the same expected values; the arguments, files, and environment of both child runs are unchanged; a passing run prints nothing it did not print before; and the failure message still contains the child's output, also when the report cannot be read."
+          }
+        ]
+      },
+      {
+        "id": "WI-0115_REQ_003",
+        "name": "one-test-file",
+        "description": "Only tests/git-config-isolation.test.ts changes, and the gates pass.",
+        "reason": "Request, Scope limits: only tests/git-config-isolation.test.ts; no change to src/, scripts/, vitest.config.ts, or tests/support/git-config-isolation.ts.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0115_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only tests/git-config-isolation.test.ts and paths under .docs/work-items/WI-0115/, and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0115 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0115/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Changes one test file's failure message; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
