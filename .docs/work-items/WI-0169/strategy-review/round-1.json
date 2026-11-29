@@ -1,0 +1,56 @@
+{
+  "workItemId": "WI-0169",
+  "round": 1,
+  "commit": "fa2d1f0b8d532b4dd2b10b84e0d3e52dc02c048f",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0169_REQ_001",
+      "problem": "WI-0169_REQ_001 and the implementation step say that a repository whose committed seven paths already match reports `unchanged` on any branch, and the implementation step orders that check before the branch check. No acceptance criterion or test case runs the installer in a bound repository on a branch other than `main`. An implementation that checks the branch first would report `refused` there, for example in a consumer context-branch worktree, and every case would still pass.",
+      "fix": "In WI-0169-10000000_TC-RERUN-AND-REBIND, after the second run, check out a new branch at the bound tip, run the installer again, and assert `binding.status` `unchanged` with the first version, with HEAD, every branch and `git status --porcelain` unchanged. This adds no new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "FIX-CONSUMER-REPOSITORY",
+      "problem": "The installer now runs `git commit` in the consumer repository. The helpers the plan follows (tests/install-agents.test.ts, tests/foreign-repository-hooks.test.ts) pass `...process.env` with only HOME replaced. An inherited `GIT_*` variable, an explicit `XDG_CONFIG_HOME`, or a system `commit.gpgsign` or `core.hooksPath` could then change whether the binding commit is made, or whether the repository's own rejecting pre-commit hook in WI-0169-10000000_TC-REFUSE-CANNOT-COMMIT runs at all.",
+      "fix": "Build the environment of the installer and entry-script runs like `cleanEnvironment` in tests/precommit-trace-enforcement.test.ts. Give FIX-CONSUMER-REPOSITORY a local `commit.gpgsign false`, as that file's createRepository does, and write the rejecting hook at the path `git rev-parse --git-path hooks` names."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0169-10000000_TC-ENTRY-VERSION-MISMATCH",
+      "problem": "WI-0169_REQ_002 says every refusal line names the install.mjs command that rebinds. WI-0169_REQ_002_AC_002 and the two entry-refusal cases assert that only for the package.json mismatch and the missing `~/.claude/agents` link, not for the `bin/cli.js` failures or the missing pin. This criterion is more precise than the request.",
+      "fix": "Either add `and install.mjs` to the expected line of the `bin/cli.js` runs in WI-0169-10000000_TC-ENTRY-VERSION-MISMATCH and of the missing-pin run in WI-0169-10000000_TC-ENTRY-UNRESOLVED, or narrow the REQ_002 sentence to the causes the criterion lists."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0169-10000000_TC-ENTRY-RUNS-TARGET",
+      "problem": "The case compares the working directory the stub records with the repository subdirectory. When the temporary directory is reached through a symbolic link (for example /var on macOS), process.cwd() in the stub reports the resolved path and the comparison fails, although the entry script behaves correctly.",
+      "fix": "Create the temporary parent with `realpath(await mkdtemp(...))`, as createLayout in tests/foreign-repository-hooks.test.ts does, or compare realpaths."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-2", "SR-4"]
+  },
+  "unverified": [
+    "No test was written or run: whether the four existing installer test files need fixture changes is inferred from their fixtures. tests/install-agents.test.ts, tests/install-skill.test.ts and tests/precommit-trace-enforcement.test.ts copy no package.json or scripts/repository-entry.mjs, and tests/foreign-repository-hooks.test.ts copies no scripts/repository-entry.mjs, so the binding should refuse without change there. tests/git-hooks.test.ts and tests/planning-branch-commits.test.ts run the installer in its own repository (`self`).",
+    "A binding commit made through installed sdlc hooks was checked only by reading preCommit in scripts/git_hooks.mjs: it starts the CLI only for staged work items or test-case markers, so `.sdlc/` paths should pass. No case runs a binding commit with `--hooks` on `main`.",
+    "The real scripts/launch.mjs behind an entry script (terminal handover to `claude`, Ctrl+C) is not exercised; the plan uses stubs and puts it in the implementation step.",
+    "The landing order relative to WI-0140 (shared primary-branch commit helper) and WI-0148 (`--hooks` prerequisites in the fixture of WI-0169-10000000_TC-REFUSE-BRANCH-OR-DIRTY) cannot be checked at planning time."
+  ]
+}
