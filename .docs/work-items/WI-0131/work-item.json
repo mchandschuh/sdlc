@@ -1,0 +1,271 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0131",
+  "status": "planned",
+  "title": "Carry out the user's decision to merge a work item past its review-round limit",
+  "type": "feature",
+  "objective": "Implement the mechanism the user chose, the recorded override (the user's answer \"3. A\" at 2026-11-29T03:48:09Z in the dispatcher session, to the dispatcher's question of 03:45:16 that defined A as \"a recorded override that dispatch treats as accepted\" and B as \"one extra review round in which a reviewer records your waiver\"). A new command of the orchestrator state script, `merge-as-is`, records the user's decision to merge a work item whose latest review record on its context branch requests changes in the last round the configuration allows: the work item, that review record, the findings the user accepts as open, the reason, and that the user made it, in the work item's orchestrator state and without changing any file. With such a decision the dispatch classification (.claude/scripts/sdlc-dispatch-preview.mjs) lists the work item `integrate` instead of `needs-user`, and gives the integrator the decision in its prompt; without one it stays `needs-user` as today, and its reason names the command. The integrator (.claude/agents/sdlc-integrator.md) then runs every gate it runs today, plus the trace gate, sets only the work item's status to `complete` on the context branch, and merges with a `User decision:` paragraph that names the decision, its reason and every finding still open; the reviewer's record stays as the reviewer committed it. A decision covers only the one review record it names. The agent guard (.claude/hooks/sdlc-agent-guard.mjs) lets only the dispatcher run the command, and the dispatcher (.claude/agents/sdlc-claude-entry.md) runs it only to carry out an answer the user gave it.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0131-merge-as-is-decision",
+      "created": false,
+      "rationale": "Isolates the state-script command, the classification, guard and definition changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc. Sources: the orchestrator event log (`.git/sdlc-orchestrator/events.jsonl`), the dispatcher\nsession that started at 2026-11-29T00:31:47Z, the dispatch classification at 03:13Z, and the process reviews of\n2026-11-29 (third review, issue 1 and proposal P13; fourth review, issue 1). All times are UTC on 2026-11-29.\n\nTwo work items ended their last allowed review round with `changes_requested`, and the user decided for each\nthat it is to be merged as it is:\n\n| Work item | Open finding | User's decision | State at 03:13 |\n| --- | --- | --- | --- |\n| WI-0051 | FIND-009, now tracked as WI-0125 | 01:14:25, merge as is and track the finding separately | `needs-user`, \"review round 2 still requests changes\" |\n| WI-0050 | FIND-012, the time limit of the work item's own test under load | 01:41:20, merge as is | `needs-user`, \"review round 3 still requests changes\" |\n\nNothing in the process can carry out that decision. The classification keeps a work item `needs-user` while its\nlatest review record says `changes_requested` at the round limit. The dispatcher writes no file. No agent may\nchange another agent's review record. The two ways open today are both wrong for the purpose:\n\n- a person rewrites the reviewer's record to `accepted`, which makes the record say that the reviewer accepted\n  what it did not, and leaves no trace that the decision was the user's;\n- the user raises `reviewRounds` in the configuration, which changes the limit for every work item.\n\nBoth work items were still waiting 119 and 92 minutes after the user's answers. The user was asked about them\nthree times (01:11:47, 01:38:27, 02:51:23). At 02:52:53 the user wrote in the dispatcher session: \"we need a\nprocess improvement to handle the blocked case in WI-0050 and WI-0051.\" At 02:53:27 the user asked whether\nproposal P13 had been created as a work item. It had not; this request is that work item.\n\n## Required behavior\n\n- When the user has decided that a work item whose last allowed review round ended with `changes_requested` is\n  to be merged as it is, one command records the decision: the work item, the review record it applies to, the\n  findings the user accepts as open, the reason, and that the user made it.\n- With a recorded decision the work item leaves `needs-user` and reaches the integrator. Without one,\n  everything behaves as today.\n- The reviewer's record is never changed to carry the decision. It stays as the reviewer committed it.\n- The decision is part of the repository's history: the merge commit, or a record committed with the merge,\n  names the user's decision, its reason, and every finding that was still open.\n- A decision covers one work item and the one review record it names. A later review record that requests\n  changes is not covered by it.\n- Only a decision of the user may be recorded. No agent records one on its own judgment. The dispatcher may\n  run the command only to carry out an answer the user gave it, and the `needs-user` reason of such a work\n  item names the command, so that the answer can be carried out without a hand edit.\n- Every other gate still applies to the work item: the integrator's gates, the trace gate, and the re-review\n  after a conflicted rebase.\n\n## Scope limits\n\n- The mechanism is the user's choice and is not made by this request or by the planner. Two were put to the\n  user at 02:53:01 and neither was chosen:\n  - a recorded override: a command of the orchestrator state script records the decision, the classification\n    treats the work item as accepted, and the integrator copies the decision into the merge commit;\n  - an extra review round that the user grants for one work item, in which a reviewer records the user's\n    waiver of the named findings and accepts if no other high finding remains.\n\n  The first lets a work item merge without a reviewer's acceptance, by the user's word; that changes the\n  independent-review rule for that work item, and only the user can approve it. If the user's choice is not\n  known when planning starts, the planner asks for it and plans nothing until it is given.\n- No change to `reviewRounds` or to any other value in `.claude/sdlc-orchestrator.json`.\n- Not a general way to skip a gate: only the case of the review-round limit.\n- Closing a work item as a duplicate (WI-0075) is a different missing step and is not part of this.\n- WI-0123 plans a questions inbox and, in general terms, how an answer reaches something that may carry it\n  out. This request is the one concrete case that is blocked today and does not wait for that design to be\n  implemented.\n- Tests use temporary repositories and temporary orchestrator state, never the live event log or the\n  repository's own `.docs` data.",
+    "sha256": "90e21970bbf208ef7e17b3bc82eb0a425b4640021e1defeb1590588380dde393"
+  },
+  "priority": "medium",
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "record-command",
+      "description": "A `merge-as-is --work-item <ID> --review <review record path> --finding <id> [--finding <id> ...] --reason <text>` command in .claude/scripts/sdlc-orchestrator-state.mjs, with its usage text. It records the decision in the work item's orchestrator item state and the event log, only for a work item whose latest review record on its context branch requests changes in the last round the configuration allows, naming that record and every open finding of severity `blocker` or `required` in it. It refuses anything else and writes no file in a worktree, no index and no ref.",
+      "reason": "Request, \"Required behavior\", first bullet; \"Scope limits\", first bullet (the recorded override: \"a command of the orchestrator state script records the decision\"), and \"Not a general way to skip a gate: only the case of the review-round limit.\""
+    },
+    {
+      "name": "classification",
+      "description": "In .claude/scripts/sdlc-dispatch-preview.mjs, a work item at the review-round limit whose latest review record is the one a recorded decision names is listed `integrate`, with the decision (review record, reason, every open finding) in the integrator's prompt, or `review` with a re-review while a re-review request for its rebased tip is open. Without a covering decision it stays `needs-user` with today's reason, extended to name the `merge-as-is` command filled in for that work item.",
+      "reason": "Request, \"Required behavior\", bullets two, five, six and seven; \"Scope limits\", first bullet (\"the classification treats the work item as accepted\")."
+    },
+    {
+      "name": "integrator-definition",
+      "description": "In .claude/agents/sdlc-integrator.md, stage `integrate` with a `User decision:` in the prompt: the preconditions name the decision instead of an accepting review; the rebase, conflict, re-review and gate steps stay those of every other work item, plus `sdlc work-item trace --work-item <ID>`; one commit on the context branch sets only work-item.json's `status` to `complete`; and the merge message carries a `User decision:` paragraph.",
+      "reason": "Request, \"Required behavior\", bullets two, three, four and seven; \"Scope limits\", first bullet (\"the integrator copies the decision into the merge commit\")."
+    },
+    {
+      "name": "guide",
+      "description": "In SKILL.md section 7, the sentence \"Merge only after the implementation, review, and validation gates pass\" names the user's recorded decision as the one replacement for an accepting review, so that the guide the integrator loads does not conflict with its definition.",
+      "reason": "Request, \"Required behavior\", second and seventh bullets; the guide tells an agent to stop on a conflict between the guide and current source."
+    },
+    {
+      "name": "agent-guard",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, every role except `dispatcher` is blocked from running the state script's `merge-as-is` command, and the integrator may write the work item's work-item.json in that work item's context worktree only while a decision is recorded for it; task records stay blocked for the integrator.",
+      "reason": "Request, \"Required behavior\", sixth bullet (\"No agent records one on its own judgment\") and third bullet (\"The reviewer's record is never changed\"); the integrator's completion commit needs the work-item.json write."
+    },
+    {
+      "name": "dispatcher-definition",
+      "description": "In .claude/agents/sdlc-claude-entry.md, \"Carry out the user's answer\" lists `merge-as-is`, to be run only to carry out an answer the user gave about a work item whose `needs-user` reason names it.",
+      "reason": "Request, \"Required behavior\", sixth bullet."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts (command and classification, in temporary repositories with orchestrator state in their own Git common directory and the round limit pinned in the fixture) and tests/agent-definitions.test.ts (guard cases and definition text).",
+      "reason": "Request, \"Scope limits\": tests use temporary repositories and temporary orchestrator state, never the live event log or the repository's own `.docs` data."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "configuration-unchanged",
+      "description": "Do not change `reviewRounds` or any other value of .claude/sdlc-orchestrator.json, and do not change how the configuration is loaded.",
+      "reason": "Request, \"Scope limits\": \"No change to `reviewRounds` or to any other value in `.claude/sdlc-orchestrator.json`.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "review-unchanged",
+      "description": "Do not change the reviewer's definition, how review records, rounds or decisions are written, or any review record. The extra user-granted review round (the other mechanism put to the user) is not implemented.",
+      "reason": "Request, \"Required behavior\": \"The reviewer's record is never changed to carry the decision\"; the user chose the recorded override, not the extra review round.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-general-gate-skip",
+      "description": "The decision applies only to a work item whose latest review requests changes at the review-round limit. No other stage, gate, cap, lock or round limit changes, and the strategy-review round limit is not covered.",
+      "reason": "Request, \"Scope limits\": \"Not a general way to skip a gate: only the case of the review-round limit.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "duplicate-closing-and-inbox",
+      "description": "Do not add a way to close a work item as a duplicate, and do not implement the questions inbox or a general route from answers to actions.",
+      "reason": "Request, \"Scope limits\": closing as a duplicate (WI-0075) is not part of this; WI-0123 plans the inbox, and this request does not wait for it.",
+      "forbiddenFileWrites": [
+        ".docs/human-questions/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-dispatch-command",
+      "description": "Do not change `sdlc work-item dispatch`, its fixed round limit, or its schema; the dispatcher does not use that command, and it reads no orchestrator state.",
+      "reason": "The request concerns the orchestrator classification the dispatcher uses; .claude/agents/sdlc-claude-entry.md names the interim script as its only classification.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0131_REQ_001",
+        "name": "record-decision",
+        "description": "One command of the orchestrator state script, `merge-as-is`, must record the user's decision to merge as it is a work item whose last allowed review round ended with changes requested: the work item, the review record it applies to, the findings the user accepts as open, the reason, and that the user made it.",
+        "reason": "Request, \"Required behavior\": \"When the user has decided that a work item whose last allowed review round ended with `changes_requested` is to be merged as it is, one command records the decision: the work item, the review record it applies to, the findings the user accepts as open, the reason, and that the user made it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_001_AC_001",
+            "description": "For a work item W whose latest review record on its context branch has decision `changes_requested` in the last round the configuration's `reviewRounds` allows, `merge-as-is --work-item W --review <that record's path> --finding <id> ... --reason <text>`, naming every finding of that record whose status is `open` and whose severity is `blocker` or `required`, exits 0, prints the recorded decision, stores it in W's orchestrator item state with W's id, the review record path, the review round, the accepted finding ids, the reason, the time and a field stating that the user made the decision, and appends one event for it to the event log."
+          },
+          {
+            "id": "WI-0131_REQ_001_AC_002",
+            "description": "The command exits 1 with a message naming the problem, and W's item state is unchanged, when the work item's latest review record does not request changes in the last allowed round (for example it is below the round limit, or its latest review accepted); when `--review` is not the path of that latest review record; when a `--finding` is not an open finding of that record; when an open `blocker` or `required` finding of that record is not named; or when `--reason` is missing or empty."
+          }
+        ]
+      },
+      {
+        "id": "WI-0131_REQ_002",
+        "name": "decision-reaches-integrator",
+        "description": "With a recorded decision the work item must leave `needs-user` and reach the integrator; without one, it must be classified as today.",
+        "reason": "Request, \"Required behavior\": \"With a recorded decision the work item leaves `needs-user` and reaches the integrator. Without one, everything behaves as today.\" \"Scope limits\": \"the classification treats the work item as accepted\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_002_AC_001",
+            "description": "With a decision recorded for W's latest review record, the classification lists W with stage `integrate`, and with the integrator free `start` holds an `sdlc-integrator` entry for W whose prompt has a line starting `User decision:` and names the review record path, the reason, and the id of every finding that is `open` in that record."
+          },
+          {
+            "id": "WI-0131_REQ_002_AC_002",
+            "description": "W stays `integrate` with the decision after its context branch is rebased onto a primary branch that has moved, when the rebase leaves the review record's content unchanged."
+          },
+          {
+            "id": "WI-0131_REQ_002_AC_003",
+            "description": "Without a recorded decision, W is listed `needs-user` with its review round, with a reason that begins `review round <n> still requests changes`, and `start` has no entry for W."
+          }
+        ]
+      },
+      {
+        "id": "WI-0131_REQ_003",
+        "name": "review-record-unchanged",
+        "description": "The reviewer's record must never be changed to carry the decision; it stays as the reviewer committed it.",
+        "reason": "Request, \"Required behavior\": \"The reviewer's record is never changed to carry the decision. It stays as the reviewer committed it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_003_AC_001",
+            "description": "Recording a decision changes no file in the repository's working trees, no index and no ref: the review record's bytes, `git status --porcelain` of the context worktree, and every branch tip are the same before and after the command."
+          },
+          {
+            "id": "WI-0131_REQ_003_AC_002",
+            "description": "The integrator definition, for stage `integrate` with a `User decision:` in the prompt, makes one change to the work item's records: a commit on the context branch that sets the `status` of work-item.json to `complete`; it says that no task record, the review record included, is changed."
+          },
+          {
+            "id": "WI-0131_REQ_003_AC_003",
+            "description": "The agent guard allows the integrator to write `.docs/work-items/<ID>/work-item.json` in that work item's context worktree only while a decision is recorded in the work item's orchestrator item state; without a decision that write is blocked as today, and a write by the integrator to a task record of the work item, the review record included, is blocked with or without a decision."
+          }
+        ]
+      },
+      {
+        "id": "WI-0131_REQ_004",
+        "name": "decision-in-history",
+        "description": "The merge commit must name the user's decision, its reason, and every finding that was still open.",
+        "reason": "Request, \"Required behavior\": \"The decision is part of the repository's history: the merge commit, or a record committed with the merge, names the user's decision, its reason, and every finding that was still open.\" \"Scope limits\": \"the integrator copies the decision into the merge commit\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_004_AC_001",
+            "description": "The integrator definition, for stage `integrate` with a `User decision:` in the prompt, gives the merge message, after the subject and before the trailer, a `User decision:` paragraph that says the user decided to merge the work item as it is and names the review record, the reason, and every finding still open in that record by id."
+          }
+        ]
+      },
+      {
+        "id": "WI-0131_REQ_005",
+        "name": "one-record",
+        "description": "A decision must cover only the one work item and the one review record it names; a later review record that requests changes is not covered.",
+        "reason": "Request, \"Required behavior\": \"A decision covers one work item and the one review record it names. A later review record that requests changes is not covered by it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_005_AC_001",
+            "description": "After a decision is recorded for W, a later review commit on W's context branch that changes the review record and requests changes puts W back to `needs-user`, and `start` has no entry for W."
+          },
+          {
+            "id": "WI-0131_REQ_005_AC_002",
+            "description": "A decision recorded for W leaves another work item X, whose latest review record also requests changes at the round limit, `needs-user`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0131_REQ_006",
+        "name": "only-the-user",
+        "description": "Only a decision of the user may be recorded: no agent may run the command on its own judgment, the dispatcher runs it only to carry out an answer the user gave it, and the `needs-user` reason of such a work item names the command.",
+        "reason": "Request, \"Required behavior\": \"Only a decision of the user may be recorded. No agent records one on its own judgment. The dispatcher may run the command only to carry out an answer the user gave it, and the `needs-user` reason of such a work item names the command, so that the answer can be carried out without a hand edit.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_006_AC_001",
+            "description": "The `needs-user` reason of a work item at the review-round limit names the `merge-as-is` command with that work item's id, its latest review record path and each open `blocker` or `required` finding of that record filled in, so that the command as named, given the user's reason, records the decision."
+          },
+          {
+            "id": "WI-0131_REQ_006_AC_002",
+            "description": "The agent guard blocks a Bash call that runs the state script's `merge-as-is` command for every role except `dispatcher` (read-only, strategy-reviewer, planner, implementer, reviewer, scope-request-reviewer, integrator and steward), still allows those roles to run another state-script command such as `status`, and allows the `dispatcher` role to run `merge-as-is`."
+          },
+          {
+            "id": "WI-0131_REQ_006_AC_003",
+            "description": "The dispatcher definition lists `merge-as-is` among the state-script commands that carry out a user's answer, and says it is run only to carry out an answer the user gave to merge as it is a work item whose `needs-user` reason names the command, with the user's reason, never on the dispatcher's own judgment."
+          }
+        ]
+      },
+      {
+        "id": "WI-0131_REQ_007",
+        "name": "other-gates-apply",
+        "description": "Every other gate must still apply to a work item with a decision: the integrator's gates, the trace gate, and the re-review after a conflicted rebase.",
+        "reason": "Request, \"Required behavior\": \"Every other gate still applies to the work item: the integrator's gates, the trace gate, and the re-review after a conflicted rebase.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_007_AC_001",
+            "description": "With a decision recorded for W and an open re-review request for W's rebased tip (`rereview`), W is listed `review` with a re-review, not `integrate`."
+          },
+          {
+            "id": "WI-0131_REQ_007_AC_002",
+            "description": "The integrator definition, for stage `integrate` with a `User decision:` in the prompt, keeps the rebase, conflict and re-review steps and every gate of a work item without one, and requires `sdlc work-item trace --work-item <ID>` to exit 0 before the merge; when it does not, the integrator does not merge and flags the work item."
+          },
+          {
+            "id": "WI-0131_REQ_007_AC_003",
+            "description": "The merge rule of SKILL.md section 7 (\"Merge only after the implementation, review, and validation gates pass\") states the one exception: a work item whose last allowed review round requested changes may be merged on the user's recorded `merge-as-is` decision instead of an accepting review, and every other gate still applies."
+          }
+        ]
+      },
+      {
+        "id": "WI-0131_REQ_008",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the existing tests of the changed test files pass with their assertions unchanged, and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it carries \"Without one, everything behaves as today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0131_REQ_008_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test` (including every existing test of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts with its assertions unchanged), and `node ./bin/cli.js work-item validate --work-item WI-0131 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0131/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator's state script, dispatch script, agent guard, two agent definitions and their tests change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
