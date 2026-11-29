@@ -1,0 +1,306 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0103
+taskUid: WI-0103-10000000
+orderKey: '10000000'
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for the work-item new rollback after a staging failure
+objective: Define the executable and operational cases that prove `work-item new` rolls its request commit back when staging in the master checkout fails, keeps the committed request and names the fix when the rollback cannot apply, and otherwise behaves as before.
+references:
+  required:
+  - .docs/work-items/WI-0103/work-item.json
+  - .docs/work-items/WI-0103/work-item-request.md
+  - .docs/work-items/WI-0103/steps/WI-0103-10000000-test-strategy.yaml
+  - src/core/work-item-new.ts
+  - src/git/git.ts
+  - tests/work-item-new.test.ts
+  informational:
+  - src/core/work-item-start.ts
+  - tests/work-item-start.test.ts
+  - .docs/work-items/WI-0061/steps/WI-0061-10000000-test-strategy.yaml
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0103/steps/WI-0103-10000000-test-strategy.yaml
+  commitSubject: 'WI-0103: docs(planning): plan the work-item new rollback after a staging failure'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0103
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Two executable cases in tests/work-item-new.test.ts hold the master checkout's `.git/index.lock` while `work-item new` runs, one where the rollback applies and one where master moved past the request commit first; one operational case records the diff scope, the unchanged existing tests, and the gates.
+    inputs:
+    - id: WI-0103-10000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0103#work-item.json#requirement/WI-0103_REQ_001
+      purpose: 'Request: roll the request commit back with a compare-and-swap and report that nothing changed.'
+      required: true
+    - id: WI-0103-10000000_INPUT-AC-001
+      kind: acceptanceCriterion
+      ref: WI-0103#work-item.json#acceptance-criterion/WI-0103_REQ_001_AC_001
+      purpose: Trace WI-0103_REQ_001_AC_001.
+      required: true
+    - id: WI-0103-10000000_INPUT-AC-002
+      kind: acceptanceCriterion
+      ref: WI-0103#work-item.json#acceptance-criterion/WI-0103_REQ_001_AC_002
+      purpose: Trace WI-0103_REQ_001_AC_002.
+      required: true
+    - id: WI-0103-10000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0103#work-item.json#requirement/WI-0103_REQ_002
+      purpose: 'Request: never remove the request while the commit stays; name the index entry to fix.'
+      required: true
+    - id: WI-0103-10000000_INPUT-AC-003
+      kind: acceptanceCriterion
+      ref: WI-0103#work-item.json#acceptance-criterion/WI-0103_REQ_002_AC_001
+      purpose: Trace WI-0103_REQ_002_AC_001.
+      required: true
+    - id: WI-0103-10000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0103#work-item.json#requirement/WI-0103_REQ_003
+      purpose: Existing behavior is otherwise unchanged, and the gates pass.
+      required: true
+    - id: WI-0103-10000000_INPUT-AC-004
+      kind: acceptanceCriterion
+      ref: WI-0103#work-item.json#acceptance-criterion/WI-0103_REQ_003_AC_001
+      purpose: Trace WI-0103_REQ_003_AC_001.
+      required: true
+    requirements:
+    - id: REQ-001
+      kind: requirement
+      statement: When the request commit has reached master but staging the request in the master checkout fails, `work-item new` must move master back to the request commit's parent with a compare-and-swap, remove the generated request, and report that nothing changed.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-001
+      required: true
+    - id: REQ-001-AC-001
+      kind: acceptanceCriterion
+      statement: With `.git/index.lock` held in the master checkout, the command exits 1 with one stderr line starting `Unable to commit the WI-#### request to master` that says the request commit was `rolled back`; master, `git status --porcelain`, and the absent work-item directory are as before the run.
+      inputRefs:
+      - WI-0103-10000000_INPUT-AC-001
+      required: true
+    - id: REQ-001-AC-002
+      kind: acceptanceCriterion
+      statement: Once the lock is released, running the command again exits 0 with the same WI-#### identifier.
+      inputRefs:
+      - WI-0103-10000000_INPUT-AC-002
+      required: true
+    - id: REQ-002
+      kind: requirement
+      statement: When master has moved past the request commit so that the compare-and-swap fails, `work-item new` must keep the committed request and its generated file, and report the request commit and the index entry to fix.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-002
+      required: true
+    - id: REQ-002-AC-001
+      kind: acceptanceCriterion
+      statement: The command exits 1 with one stderr line naming the WI-#### identifier, the request commit, and `git reset -- <request path>`, saying the request is committed on master, and not containing `Unable to commit`; master is not moved back and contains the request commit; the request file stays with master's bytes; the named command, run after the lock is released, clears the request path from `git status --porcelain`.
+      inputRefs:
+      - WI-0103-10000000_INPUT-AC-003
+      required: true
+    - id: REQ-003
+      kind: requirement
+      statement: Successful runs and failures that happen before master moves must behave as before, and the gates must pass.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-003
+      required: true
+    - id: REQ-003-AC-001
+      kind: acceptanceCriterion
+      statement: The diff is limited to src/core/work-item-new.ts, tests/work-item-new.test.ts, and .docs/work-items/WI-0103/; the existing tests of tests/work-item-new.test.ts are unchanged and pass; the gates exit 0.
+      inputRefs:
+      - WI-0103-10000000_INPUT-AC-004
+      required: true
+    invariants:
+    - id: WI-0103-10000000_INV-001
+      statement: After a failed run, either master does not contain the request commit and no generated request remains, or master contains it and the generated request file remains in the checkout; the command never leaves master holding the request commit after deleting the request file.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-001
+      - WI-0103-10000000_INPUT-REQ-002
+      required: true
+    - id: WI-0103-10000000_INV-002
+      statement: Tests use only temporary repositories; no test reads or writes the repository's own .docs/work-items data, the user's HOME or configuration, or the network.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-003
+      required: true
+    objectives:
+    - id: WI-0103-10000000_OBJ-001
+      statement: A staging failure after the request commit leaves master and the checkout as they were, reports one line saying the commit was rolled back, and a retry reuses the identifier.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-001
+      - WI-0103-10000000_INPUT-AC-001
+      - WI-0103-10000000_INPUT-AC-002
+      requirementRefs:
+      - REQ-001
+      - REQ-001-AC-001
+      - REQ-001-AC-002
+      invariantRefs:
+      - WI-0103-10000000_INV-001
+      - WI-0103-10000000_INV-002
+    - id: WI-0103-10000000_OBJ-002
+      statement: When the rollback cannot apply, the committed request stays in place and the one-line report says the request is committed and names the commit and the command that fixes the index entry.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-002
+      - WI-0103-10000000_INPUT-AC-003
+      requirementRefs:
+      - REQ-002
+      - REQ-002-AC-001
+      invariantRefs:
+      - WI-0103-10000000_INV-001
+      - WI-0103-10000000_INV-002
+    - id: WI-0103-10000000_OBJ-003
+      statement: Nothing outside the owned paths changes, the existing work-item new tests pass as written, and the gates pass.
+      inputRefs:
+      - WI-0103-10000000_INPUT-REQ-003
+      - WI-0103-10000000_INPUT-AC-004
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0103-10000000_INV-002
+    nonGoals:
+    - Do not test `Git.commitToBranch`, `work-item start`, or the request edit; none of them changes here.
+    - Do not test other causes of a staging failure; the index lock is the one the request names, and the code handles every `CommittedButNotStagedError` alike.
+    - Do not test against or modify the repository's own .docs/work-items records in tests.
+  result:
+    status: defined
+    testCases:
+    - id: WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK
+      title: work-item new rolls its request commit back when the index lock blocks staging
+      type: integration
+      requirementLevel: required
+      purpose: 'Negative case for WI-0103_REQ_001_AC_001 (error exit and no mutation on failure after the ref update), with the positive retry of WI-0103_REQ_001_AC_002.'
+      procedure:
+        executionMode: executable
+        target: '`sdlc work-item new` through `main()` in a FIX-NEW-REPOSITORY fixture with master checked out'
+        steps:
+        - Record master's commit and `git status --porcelain`, create `.git/index.lock` in the fixture, and run `work-item new --title <title> --request <content>`.
+        - Remove the lock, then read master, `git status --porcelain`, and the work-item directories.
+        - Run the same `work-item new` command again with `--json`.
+      expectedOutcome: The first run fails and leaves no trace; the retry files the request under the identifier the first run had allocated.
+      passCriteria: 'The first run exits 1 and writes exactly one stderr line, with no newline in it, that starts with `Unable to commit the WI-0002 request to master` and contains `rolled back`. After the lock is removed, `git rev-parse master` equals its value before the run, `git status --porcelain` equals its output before the run, and .docs/work-items/WI-0002 does not exist. The retry exits 0 and its report has `workItemId` WI-0002. Fails on the current code, where master keeps the request commit, `git status --porcelain` lists the request as a staged deletion, and a retry allocates WI-0003 (all three reproduced in planning on the code of master).'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-NEW-REPOSITORY
+      limitations: []
+    - id: WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED
+      title: work-item new keeps a request commit it cannot roll back and names the index entry to fix
+      type: integration
+      requirementLevel: required
+      purpose: 'Negative and boundary case for WI-0103_REQ_002_AC_001: the compare-and-swap of the rollback fails because master moved past the request commit, so the commit stays and the request must not be removed.'
+      procedure:
+        executionMode: executable
+        target: '`sdlc work-item new` through `main()` in a FIX-NEW-REPOSITORY fixture with master checked out'
+        steps:
+        - With `.git/index.lock` held, run `work-item new --title <title>` while another commit is added to master on top of the request commit after the request commit and before the rollback. The implementer chooses how the test adds it, within the owned paths.
+        - Remove the lock, inspect master, the request file, and the stderr line, then run the `git reset` command the line names and read `git status --porcelain`.
+      expectedOutcome: The run fails without moving master back or deleting the request, and its one line tells the user which commit holds the request and how to repair the index entry.
+      passCriteria: 'The run exits 1 and writes exactly one stderr line, with no newline in it, that contains `WI-0002`, the request commit (the commit on master whose subject is `WI-0002: request: <title>`), and `git reset -- .docs/work-items/WI-0002/work-item-request.md`, says the request is committed on master, and does not contain `Unable to commit`. Master is the later commit, and the request commit is its ancestor. .docs/work-items/WI-0002/work-item-request.md exists and its bytes equal `git show master:.docs/work-items/WI-0002/work-item-request.md`. After the lock is removed and `git reset -- .docs/work-items/WI-0002/work-item-request.md` is run, `git status --porcelain` has no entry for that path. Fails on the current code, which deletes the request file.'
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-NEW-REPOSITORY
+      limitations:
+      - How master is moved during the run is a test arrangement; the case proves the command's handling of a failed compare-and-swap, not that a concurrent process can reach that window.
+    - id: WI-0103-10000000_TC-SCOPE-AND-GATES
+      title: Diff scope, unchanged existing tests, and the gates
+      type: operational
+      requirementLevel: required
+      purpose: 'Positive case for WI-0103_REQ_003_AC_001: the existing tests of successful runs and of failures before master moves (WI-0054, WI-0072) pass as written.'
+      procedure:
+        executionMode: operational
+        target: Repository quality commands and WI-0103 self-validation on the context branch
+        steps:
+        - Run `git diff --name-only master...HEAD` and `git diff master...HEAD -- tests/work-item-new.test.ts`, and read the removed lines.
+        - Run `yarn typecheck`, `yarn build`, and `yarn test`.
+        - Run `node ./bin/cli.js work-item validate --work-item WI-0103 --json`.
+      expectedOutcome: The diff is in scope, no existing test changed, and every command exits 0.
+      passCriteria: The name-only diff lists only src/core/work-item-new.ts, tests/work-item-new.test.ts, and paths under .docs/work-items/WI-0103/; the test-file diff removes at most import lines, so no existing test is removed or has an assertion changed; every command exits 0 in one run after the final edit, recorded in the implementation result's verification.
+      evidenceTier: cli-audit
+      fixtureRefs:
+      - FIX-CONTEXT-WORKTREE
+      limitations:
+      - Unchanged behavior of successful runs and of failures before master moves is proven by the existing tests passing as written, not by new cases.
+    fixtures:
+    - id: FIX-NEW-REPOSITORY
+      name: work-item-new-repository
+      purpose: The existing createWorkItemFixture repository of tests/work-item-new.test.ts, a temporary Git repository on master with a local identity and master checked out (no active work items). No live .docs/work-items data, HOME, or network is used.
+      setup: The existing createWorkItemFixture helper; the implementer chooses the work items it seeds.
+      teardown: The existing afterEach removal of the temporary directories; the test removes the index lock it created.
+      sourceRefs:
+      - WI-0103#work-item.json#requirement/WI-0103_REQ_001
+      - WI-0103#work-item.json#requirement/WI-0103_REQ_002
+    - id: FIX-CONTEXT-WORKTREE
+      name: context-branch-worktree
+      purpose: The WI-0103 context-branch worktree after the final edit.
+      setup: Clean working tree on the WI-0103 context branch after the final edit.
+      teardown: Remove scratch output only.
+      sourceRefs:
+      - WI-0103#work-item.json#requirement/WI-0103_REQ_003
+    coverage:
+    - id: COV-001
+      requirementRefs:
+      - REQ-001
+      - REQ-001-AC-001
+      - REQ-001-AC-002
+      invariantRefs:
+      - WI-0103-10000000_INV-001
+      - WI-0103-10000000_INV-002
+      objectiveRefs:
+      - WI-0103-10000000_OBJ-001
+      testCaseRefs:
+      - WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK
+      rationale: The held index lock makes staging fail after the ref update; the case checks the rollback, the single line, the unchanged checkout, and the retry's identifier.
+    - id: COV-002
+      requirementRefs:
+      - REQ-002
+      - REQ-002-AC-001
+      invariantRefs:
+      - WI-0103-10000000_INV-001
+      - WI-0103-10000000_INV-002
+      objectiveRefs:
+      - WI-0103-10000000_OBJ-002
+      testCaseRefs:
+      - WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED
+      rationale: Master moving past the request commit makes the compare-and-swap fail; the case checks that the request stays and that the named command repairs the index entry.
+    - id: COV-003
+      requirementRefs:
+      - REQ-003
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0103-10000000_INV-002
+      objectiveRefs:
+      - WI-0103-10000000_OBJ-003
+      testCaseRefs:
+      - WI-0103-10000000_TC-SCOPE-AND-GATES
+      rationale: The diff scope and the unchanged existing tests are inspected, and the gates are run after the final edit.
+    minimumRequiredTestCaseRefs:
+    - WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK
+    - WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED
+    - WI-0103-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+    - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+    - The tests hold the index lock in a temporary repository; they do not run several agents against a shared checkout.
+    - Local checks do not establish remote publication, deployment, or production readiness.
