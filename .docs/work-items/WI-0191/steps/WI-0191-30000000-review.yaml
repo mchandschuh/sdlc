@@ -4,7 +4,7 @@ taskUid: WI-0191-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0191-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the inter-repository notification research and plan
 objective: Independently review the WI-0191 document against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,92 @@ task:
         ref: .docs/work-items/WI-0191/steps/WI-0191-10000000-test-strategy.yaml
         purpose: Check each test case against the document and its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 3284de9a (merge base f701e82; master at 933ebdce has since changed only src/core/work-item-new.ts and .claude/agents/sdlc-reviewer.md among the sources the document cites, neither affecting a cited fact). The new .docs/inter-repository-notifications.md compares three options (A: dispatchers that understand global references read other repositories' work-item records on an interval; B: the dependency repository pushes a wake-up into its dependents' orchestrator state; C: a file-system watch of the other repository's refs), each with how the repository learns of the change, transient or durable, what it needs that the tooling lacks today, pros and cons; rules out durable and networked channels; recommends A plus a repository-wide hold with four reasons and four efficiency effects; lists the plan (prerequisites WI-0151, WI-0152, WI-0185, WI-0186, WI-0153; new follow-ups F-1 to F-5); and walks the critical-bugfix example in six steps, each with actor, command, record or event, and Today, Planned or New status. The reviewer checked each of the thirteen Today facts against the source on the branch and found no contradiction. Gates rerun by the reviewer: typecheck 0, build 0, yarn test 0 (131 files, 751 tests: 750 passed, 1 environment-gated skip, 0 failed); work-item trace 3 rows, 0 gaps; work-item validate valid. Only the document and WI-0191 records changed. No high finding; two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: design-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Options: three, the first being the interval option the request names (section Options, Option A). Each option has the four labeled subsections (How the repository learns of the change, Transient or durable, What it needs that the tooling lacks today, Pros, Cons). Recommendation: option A with a repository-wide hold, four numbered reasons, and 'How it makes dispatching more efficient' (no wasted starts, no forgotten waits, no polling in the model, less rework). Plan: a list of prerequisites and F-1 to F-5, with a suggested split into two work items. Walkthrough: a six-row table, steps 1 (work-item new in lib), 2 (hold placed), 3 (watch holds plan and implement), 4 (lib completes and merges), 5 (watch notifies app), 6 (release and resume), each with actor, command or record or event, and status; the paragraph after it states that no step needs an agent to remember to check lib because steps 3 and 5 run in the watch process. Today facts checked by the reviewer on the branch: (1) GLOBAL_WORK_ITEM and classifyDependency in src/core/work-item-dependencies.ts; (2) ForeignWorkItemReader reads refs/heads/<master|main> with git ls-tree and git cat-file blob, unavailable gives pending, missing/request-only/unreadable give an unresolved target (foreign-work-items.ts lines 118-172, work-item-dependencies.ts lines 193-196); (3) readSelectionFacts, unevaluableFinding ('which is not read') and isSelectable in src/core/work-item-next.ts; (4) both classifiers build `${WORK_ITEMS}/${dependency}/work-item.json` from the raw entry (sdlc-dispatch-preview.mjs line 758, work-item-dispatch.ts line 253); (5) only rework and planned-without-commits become blocked on dependencies (preview lines 774-790, dispatch lines 261-268); (6) CommittedObjects with git cat-file --batch; (7) actionableSignature covers start, needs-user items and needs-user attention, interval Math.max(10, 60 default), event dispatch-changed (sdlc-dispatch-watch.mjs), Monitor plus a 15-minute cron (sdlc-claude-entry.md lines 47-50); (8) orchestrator-lib header and lockDirectory; (9) holdIntegrationsWhilePrimaryFails with a primary-gates-failed attention entry, validateConfig requiring caps of at least 1, launch.mjs refusing on configErrors; (10) the repositories map is read by repository-selection.ts and the foreign reader; (11) guard sdlcAction/isReadOnlyViolation refuse work-item new to read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles, checkWrite refuses writes inside the Git common directory; (12) work-item-request.ts accepts exactly title and priority, and `ref resolve --ref WI-0186 --json` on a request-only item exits 1 with an ENOENT finding (reproduced); (13) integrator merges --no-ff in the main checkout, postMerge only prints a reminder. Statements about other work items agree with their records: WI-0150 adds authoredBy and fromRepository; WI-0152 forbids fetch and requires a Git process count that does not grow with records and never building a path from an unparsed entry; WI-0171 records no dependents in other repositories; WI-0185 is the GIT_DIR fix; WI-0186 is request-only; WI-0151 complete. Planned behavior is labeled Planned or New throughout; nothing planned is described as implemented. Two wording imprecisions are lesser findings."
+        evidenceRefs:
+          - WI-0191-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0191-30000000_FIND-001"
+          - "#finding/WI-0191-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Each test case has a verification entry: TC-NOTIFICATION-OPTIONS by EXEC-001, TC-CRITICAL-BUGFIX-WALKTHROUGH by EXEC-002 (both inspection, reproduced by this review's own inspection under CRIT-001), TC-SCOPE-AND-GATES by EXEC-003 (operational, reproduced: yarn typecheck 0, yarn build 0, yarn test 0, work-item validate valid). The strategy has no executable case, so no marker or testImplementations entry is required, and `git grep SDLC-TEST-CASE: WI-0191` finds none. `git diff --name-only master...HEAD` lists .docs/inter-repository-notifications.md and the two WI-0191 step records only; every path is in the implementation task's ownedPaths, none is under a forbiddenFileWrites entry, and no test, schema, script, agent definition, SKILL.md or README changed. The test-strategy change is only defined to awaiting-review. No other work item was filed or edited on the branch, and the document names its follow-ups as F-1 to F-5 without filing them."
+        evidenceRefs:
+          - WI-0191-20000000#result/implementation
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0191-30000000_FIND-001
+        severity: informational
+        status: open
+        message: "Lesser. Fact 2 says the foreign reader 'never fetches'. The reader runs no fetch command, and its source comment says nothing is fetched, but in a partial clone git ls-tree and git cat-file can fetch missing objects lazily, which is exactly the open request WI-0186. The document lists WI-0186 among the prerequisites with that description, so a reader can find the qualification, but fact 2 itself states it without the partial-clone caveat."
+        requestedChange: "Not pursued: the behavior is already tracked by WI-0186, the document names WI-0186, and the statement matches the source's own description; editing the document for it adds little."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/inter-repository-notifications.md
+          - src/core/foreign-work-items.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0191-30000000_FIND-002
+        severity: informational
+        status: open
+        message: "Lesser. Fact 8 introduces its bullets with 'in each repository' and lists the steward lock with the integrator and main-checkout locks as `<git-common-dir>/sdlc-<name>.lock/`. lockDirectory in .claude/scripts/sdlc-orchestrator-lib.mjs places the steward lock in the sdlc repository's own Git common directory (SDLC_ROOT), one across all repositories, as the library header says. The statement is imprecise rather than wrong (it is still a Git common directory), and the steward lock plays no part in any option, the plan, or the walkthrough."
+        requestedChange: "Not pursued: a wording nit in a research document that does not affect any conclusion; a fix would be a one-line edit that does not justify a work item."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/inter-repository-notifications.md
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0191-20000000#result/implementation
+        claim: "Reviewer read `git diff master...3284de9a` in full (the 474-line document and the two step-record changes) and checked each Today statement against the cited source on the branch: work-item-dependencies.ts, foreign-work-items.ts, work-item-next.ts, work-item-dispatch.ts, sdlc-dispatch-preview.mjs, sdlc-dispatch-watch.mjs, sdlc-orchestrator-lib.mjs, launch.mjs, sdlc-agent-guard.mjs, work-item-request.ts, repository-selection.ts, configuration.ts, git_hooks.mjs, sdlc-claude-entry.md, sdlc-integrator.md, and the records of WI-0150, WI-0151, WI-0152, WI-0153, WI-0171, WI-0185 and WI-0186. `git diff --stat f701e82 master -- src scripts .claude SKILL.md` shows only work-item-new.ts (WI-0103 rollback) and sdlc-reviewer.md (WI-0180) changed on master since the merge base."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: WI-0191-20000000#result/implementation
+        claim: "`node ./bin/cli.js ref resolve --ref WI-0186 --json` on the request-only WI-0186 exits 1 with resolution null and one ENOENT finding (.claude/.scratch/WI-0191/reviewer-ref-resolve-request-only.json), reproducing fact 12."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0191-20000000#result/implementation
+        claim: "Reviewer run at 3284de9a (.claude/.scratch/WI-0191/reviewer-gates.txt): yarn typecheck exit 0, yarn build exit 0, `yarn test --reporter=json` exit 0 with 131 suites passed, 751 tests: 750 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, environment-gated), 0 failed (reviewer-vitest.json). `STATE gates` prints exactly these three commands."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: validation
+        ref: WI-0191-20000000#result/implementation
+        claim: "Before the review edit: `node ./bin/cli.js work-item trace --work-item WI-0191 --json` exit 0, valid, 3 rows, 0 gaps, 0 unresolved references, each acceptance criterion mapped to a defined required case with a passed execution (reviewer-trace.json); `node ./bin/cli.js work-item validate --work-item WI-0191 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json). `git diff --name-only master...HEAD` lists only .docs/inter-repository-notifications.md and .docs/work-items/WI-0191/steps/ paths. This build does not register `work-item merge-check`."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The document is checked against the source on the context branch (merge base f701e82). Master has moved to 933ebdce; the reviewer found no change there to a cited source that alters a fact, but the integrator's rebase is not reviewed here."
+      - "Inspection judges completeness and agreement with the source, not whether option A is the best design; no planned step is exercised."
+    nonClaims:
+      - This review does not approve the recommended option for adoption, implementation, deployment, or remote publication.
+      - Acceptance does not file or plan any of the follow-ups F-1 to F-5.
+    executionReceipt:
+      executionId: WI-0191-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T19:40:00Z
+      finishedAt: 2026-11-29T20:10:00Z
