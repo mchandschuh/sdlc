@@ -4,7 +4,7 @@ taskUid: WI-0062-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Measure the test suite, group slow tests by root cause, and file work items
 objective: Measure `npm run test` over repeated runs, commit the condensed timings and a performance report that lists the slow tests and files and groups them by evidenced root cause, and file one request-only work item per uncovered grouping with `sdlc work-item new`, changing nothing outside .docs/work-items/WI-0062/.
 references:
@@ -71,7 +71,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -163,4 +163,131 @@ task:
     - 'Take the main-checkout lock (`STATE lock --name main-checkout --owner sdlc-implementer --work-item WI-0062`, retrying as for `work-item start`) and hold it through the last filing; release it on every path. While holding it, confirm the main checkout is on master and record master''s tip (`git rev-parse master`) as the pre-filing tip in the report''s Filing record section. Run `cd /home/michael/src/github/sdlc && node <context worktree>/bin/cli.js work-item list --json` (work-item list reads the working tree it runs in, so it must run in the main checkout on master, not in the context worktree), record the identifier and status of every entry of its output in the report''s Filing record section, and read the requests of the non-complete items at the pre-filing tip. A grouping whose root cause one of them already covers names that item and gets no new work item. WI-0068 (test Git configuration isolation) and WI-0080 (temporary repository cleanup in the hook tests) touch the same fixture code but address machine-dependence and leftover directories, not speed; each covers a grouping only if its request addresses that grouping''s root cause.'
     - 'File one work item per remaining grouping: write the request in the system temporary directory with "Observed need" (cites WI-0062 and the grouping, the members with medians, the evidence), "Required behavior" (remove or reduce the root cause while keeping every member test''s assertions and coverage; the baseline medians, the measured commit, and the measurement procedure to verify the fix), and "Scope limits" (every member test file, the grouping''s responsible file and every helper file it names, and every work item non-complete on master at that moment whose task ownedPaths include one of them), then run `node ./bin/cli.js work-item new --title <title> --request <file> --repository-root /home/michael/src/github/sdlc --json`. `work-item new` commits to master with Git.commitToBranch, which refuses when master is checked out in a worktree other than the repository root it is given, so target the main checkout and never run it with the context worktree as root. Record each allocated identifier and creating commit in the Filing record. After the last filing record master''s tip again as the post-filing tip, run `git log --format=''%H %s'' --name-status <pre-filing tip>..<post-filing tip>`, and record its output in the Filing record; then release the lock. Attribute in the Filing record every commit in that range that is not one of these filings to its actor, and only if it fits a category of WI-0062_REQ_005_AC_001: (b) another actor''s `work-item new` request commit adding exactly the request of the identifier its subject names, (c) a commit naming another work item and changing only that work item''s directory, or (d) a commit naming no work item by the user or another actor that commits without the main-checkout lock, changing nothing under .docs/work-items/WI-0062/ or a filed identifier''s directory. For each request another actor added in the range, read it with `git show <commit>:.docs/work-items/<id>/work-item-request.md` and confirm that it neither cites WI-0062 nor addresses a root cause in the report. A commit that fits no category, or such a request that does, is a finding to report, not something to repair.'
     - 'Add each filed identifier beside its grouping in the report, record the implementation result (changes; verification.tests for every test case, each `result` stating the command or procedure and its outcome, the FIX-RECOMPUTE comparison against the retained reports in the `result` of WI-0062-10000000_TC-MEASUREMENT-RUNS; limitations; the retained report paths and digests are in test-timings.json and the tips, pre-filing list, filed identifiers and commits, and attributions are in the report''s Filing record section, because the implementation result has no field for them), run the gates after the final edit, and commit only .docs/work-items/WI-0062/ paths.'
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Measured `npm run test` nine times at master commit b59eac9 in the context worktree; six runs overlapped other agents' vitest runs and were excluded, and runs 4, 6, and 9 were used. The runs are condensed into test-timings.json (per-run command, tree check, exit code, wall time, counts, load averages, concurrent vitest processes, retained report paths and digests; per-test and per-file durations and medians). test-performance-report.md lists the 83 slow tests (median >= 500 ms) and 17 slow files (median >= 3000 ms), groups them into eight root causes (G-01 to G-08) with responsible code, evidence from a process trace, unit-cost benchmarks, and three timed experiments in temporary clones, and per-member estimates. One request-only work item was filed per grouping with `sdlc work-item new` (WI-0087 to WI-0094), each citing WI-0062, its grouping section of the report, the members with baseline medians, and the measurement procedure. No test, source, script, or configuration file changed."
+      changes:
+        - id: WI-0062-20000000_CHANGE-001
+          type: documentation
+          summary: "New .docs/work-items/WI-0062/test-timings.json, condensed from the retained vitest JSON reports and per-file timing files of runs 1 to 9 by a script in the temporary directory (condense.mjs). File durations are setupDuration + collectDuration + result.duration from a per-file timing reporter module kept in the temporary directory, never the JSON reporter's endTime - startTime. Medians are over used runs 4, 6, and 9; excluded runs keep their per-run values and an excludedReason."
+          objectiveRefs:
+            - WI-0062-20000000_OBJ-001
+          paths:
+            - .docs/work-items/WI-0062/test-timings.json
+        - id: WI-0062-20000000_CHANGE-002
+          type: documentation
+          summary: "New .docs/work-items/WI-0062/test-performance-report.md: measurement (commit, Node.js v24.21.0, vitest 2.1.9, Linux 6.18.33.2-microsoft-standard-WSL2 arm64, 18 logical CPUs, median wall time 22355.0 ms, median summed test time 127378.5 ms), excluded runs with reasons, exact slow lists in fenced tab-separated blocks, diagnostic experiments (X-TRACE, X-UNIT, X-FIXTURE, X-CLI-STARTUP, E1 to E3), eight root-cause groupings with the membership rule and per-member shares, filed work items, the Filing record (pre-filing list, both master tips, filings, git log of the range, coverage check of open requests), and limitations."
+          objectiveRefs:
+            - WI-0062-20000000_OBJ-002
+            - WI-0062-20000000_OBJ-003
+            - WI-0062-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0062/test-performance-report.md
+        - id: WI-0062-20000000_CHANGE-003
+          type: documentation
+          summary: "Filed eight request-only work items on master with `node <context worktree>/bin/cli.js work-item new --title <title> --request <temporary file> --repository-root /home/michael/src/github/sdlc --json` while holding the main-checkout lock: WI-0087 (G-01, ac151c7), WI-0088 (G-02, a48f9c7), WI-0089 (G-03, e84a8fe), WI-0090 (G-04, 9e72997), WI-0091 (G-05, 004fed9), WI-0092 (G-06, 4ddb655), WI-0093 (G-07, f59f50a), WI-0094 (G-08, bc45227). Each commit adds exactly its work-item-request.md; master moved from 564652a to bc45227 with no other commit in between. These commits are on master, not on the context branch."
+          objectiveRefs:
+            - WI-0062-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0087/work-item-request.md
+            - .docs/work-items/WI-0088/work-item-request.md
+            - .docs/work-items/WI-0089/work-item-request.md
+            - .docs/work-items/WI-0090/work-item-request.md
+            - .docs/work-items/WI-0091/work-item-request.md
+            - .docs/work-items/WI-0092/work-item-request.md
+            - .docs/work-items/WI-0093/work-item-request.md
+            - .docs/work-items/WI-0094/work-item-request.md
+        - id: WI-0062-20000000_CHANGE-004
+          type: documentation
+          summary: "Lifecycle: the test strategy WI-0062-10000000 moved from defined to awaiting-review (its file is outside this task's ownedPaths, as in the WI-0063 implementation commit 9f190ac); no test case was added, removed, or changed. This task moved from planned through active to implemented."
+          objectiveRefs:
+            - WI-0062-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0062/steps/WI-0062-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0062/steps/WI-0062-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0062-20000000_OBJ-001
+        - WI-0062-20000000_OBJ-002
+        - WI-0062-20000000_OBJ-003
+        - WI-0062-20000000_OBJ-004
+        - WI-0062-20000000_OBJ-005
+      tests:
+        - id: WI-0062-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-MEASUREMENT-RUNS
+          target: .docs/work-items/WI-0062/test-timings.json and the retained run reports
+          command: "node <tmp>/wi-0062/recompute.mjs .docs/work-items/WI-0062/test-timings.json (FIX-RECOMPUTE, separate from condense.mjs); git merge-base --is-ancestor b59eac93104cd4e800e94a04074a919aabd0c4d6 master; git merge-base --is-ancestor b59eac93104cd4e800e94a04074a919aabd0c4d6 WI-0062-test-suite-performance-review"
+          status: passed
+          result: "The recompute script reported no problems: test-timings.json parses; 3 used runs (4, 6, 9) with exit 0, no concurrent vitest process, and identical identity sets, plus 6 excluded runs; every run names commit b59eac9; every tree-check listing (commit diff, working-tree diff, git status --porcelain) is present and lists only paths under .docs/work-items/WI-0062/; all 27 retained files (JSON report, per-file timing file, output log of each run) exist outside the worktree with the recorded sha256; every command is `npm run test -- --reporter=default --reporter=json --outputFile.json=<tmp>/wi-0062-run-<n>.json --reporter=<tmp>/file-timing-reporter.mjs` with WI0062_FILE_TIMING_OUT recorded; counts equal each report (420 passed, 0 failed, 1 skipped); identities unique per run; every test duration equals the report value and every file duration equals setupDuration + collectDuration + result.duration of that run's timing file; every median equals the recomputed one. Both merge-base checks exit 0. Retained files are in /tmp/claude-1000/-home-michael-src-github-sdlc/9b0af92b-a6d8-4b9d-a394-e1cb73ab2a79/scratchpad/wi-0062/ (paths and digests in test-timings.json); the measurement log is measurement-log.jsonl there."
+        - id: WI-0062-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-ENVIRONMENT-RECORDED
+          target: Measurement section of test-performance-report.md
+          command: "Read the section; compare with test-timings.json and `git show b59eac9:yarn.lock` (vitest@^2.1.8 resolves to 2.1.9); compare medians with the recompute output."
+          status: passed
+          result: "The section states commit b59eac93104cd4e800e94a04074a919aabd0c4d6 (same as test-timings.json), Node.js v24.21.0, vitest 2.1.9 (node_modules/vitest/package.json at measurement time and yarn.lock at the measured commit), Linux 6.18.33.2-microsoft-standard-WSL2 linux arm64, 18 logical CPUs, median wall time 22355.0 ms and median summed test time 127378.5 ms, equal to the recomputed 22355 ms and 127378.48 ms."
+        - id: WI-0062-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-RUN-EXCLUSION
+          target: test-timings.json runs, the report's Excluded runs section, and the recompute output
+          command: "node <tmp>/wi-0062/recompute.mjs .docs/work-items/WI-0062/test-timings.json (exclusionCheck), and a check of the identity sets of all nine JSON reports"
+          status: passed
+          result: "Used runs 4, 6, 9 exited 0, share one identity set (all nine runs report the same 421 identities), and recorded no concurrent vitest process. Runs 1, 2, 3, 5, 7, and 8 overlapped 50, 172, 43, 20, 75, and 41 other vitest processes (other agents' test runs) and are listed as excluded with that reason in the report and in test-timings.json; no run failed. Recomputing with the excluded runs included changes 363 of the 420 test medians, so the exclusion changes the input, and the recorded medians equal the medians over runs 4, 6, 9 only."
+        - id: WI-0062-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-SLOW-SET-EXACT
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-THRESHOLD-BOUNDARY
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-GROUPING-COMPLETE
+          target: Slow lists and grouping member blocks of test-performance-report.md
+          command: "node <tmp>/wi-0062/verify-report.mjs .docs/work-items/WI-0062/test-performance-report.md .docs/work-items/WI-0062/test-timings.json /home/michael/src/github/sdlc (independent of the report generator)"
+          status: passed
+          result: "No problems. The listed slow tests equal the 83 tests with median >= 500 ms and the listed slow files equal the 17 files with median >= 3000 ms; every listed median matches test-timings.json within 1 ms; both lists are in non-increasing order. Boundaries: lowest slow test `standalone Git library commits with the identity defined only in the global Git configuration` 501.25 ms is listed; highest test below 500 ms (`sdlc hook precommit testCase lists the hook commands in root, hook, and hook precommit help`, 499.14 ms) is absent; lowest slow file tests/git.test.ts 3121.25 ms is listed; highest file below 3000 ms tests/live-work-items-guard.test.ts 2189.37 ms is absent; no median equals a threshold exactly (the exact-threshold check is vacuous). All 100 slow tests and files are members of at least one of the 8 groupings, no grouping is empty, and every member's path, full name, and median match test-timings.json."
+        - id: WI-0062-20000000_EXEC-005
+          type: inspection
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-ROOT-CAUSE-EVIDENCE
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-DISTINCT-ROOT-CAUSES
+          target: Root-cause groupings of test-performance-report.md and the code they name at b59eac9
+          command: "git show b59eac9:<file> | grep for each named function (validateDocument, validateAgainstSchema, installHooks, managedBlock, ALL_GIT_HOOKS, discoverCommands, resolveRepositoryRoot, repositoryIdentifier, classifyRepository, commonDirectory, git, runGuard, repository, commitToBranch, createWorkItemNew, WI-0056-10000000_TC-GUARD-FAILS-SUITE); node <tmp>/wi-0062/check-reach.mjs; verify-report.mjs share check"
+          status: passed
+          result: "Every named function exists at the measured commit, and every member file of each grouping is named in its code or reach text (check-reach.mjs). Each grouping states one root cause with evidence other than the members' durations: counts from the process trace with measured unit costs (G-01 to G-06), measured completion gaps (G-07), and nested process walls (G-08), plus timed experiments E1 (G-04: 529/586/629 -> 391/288/297 ms), E2 (G-03: first discovery 105 to 163 ms, later 1 to 2 ms), and E3 (G-02: planning-branch-commits 4486 -> 901 ms). Each estimate is count x unit cost (or measured gap sum) as stated. The eight causes and responsible locations are distinct; the 24 members in more than one grouping list a share per grouping, and no member's shares exceed its median."
+        - id: WI-0062-20000000_EXEC-006
+          type: cli-audit
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-FILED-ITEMS-EXIST
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-FILED-REQUEST-CONTENT
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-NO-DUPLICATE-FILING
+          target: master history 564652ae49c97b083614d8ebcd3cd4b6f3c83f59..bc45227f8290b709abe3ae6ad8d67ceecb851fa6 and the Filing record
+          command: "For each filed id: git log --reverse --diff-filter=A --format='%H %s' master -- .docs/work-items/<id>/work-item-request.md; git show --name-status --format=%s <commit>; git ls-tree -r --name-only master .docs/work-items/<id>/; git show <commit>:.docs/work-items/<id>/work-item-request.md; git log --format='%H %s' --name-status 564652a..bc45227"
+          status: passed
+          result: "Eight groupings, eight filed identifiers WI-0087 to WI-0094, one per grouping and none covered by an existing item. Each creating commit has subject `<id>: request: <title>`, lies in the recorded range, adds exactly `A .docs/work-items/<id>/work-item-request.md`, and its body equals `# <title>`, a blank line, and the generated request file; each directory on master holds only that file. Each request has Observed need (cites WI-0062, its grouping section of the report, every member with its median, the evidence), Required behavior (remove or reduce the cause, keep every member test's assertions and coverage, baseline medians, measurement procedure), and Scope limits (member test files, responsible and helper files, and the work items non-complete at the commit's parent whose ownedPaths include them, computed at that parent). The pre-filing list (86 entries, highest WI-0086, taken in the main checkout on master at 564652a) is recorded and predates every filed identifier; the range holds only the eight filing commits; the coverage check of open requests is recorded."
+        - id: WI-0062-20000000_EXEC-007
+          type: cli-audit
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-NO-SOURCE-CHANGE
+          target: The context branch and the filing range
+          command: "git diff --name-status master...WI-0062-test-suite-performance-review; git log --format='%H %s' --name-status 564652a..bc45227; git status --porcelain (context worktree, after the commit)"
+          status: passed
+          result: "After the commit, `git diff --name-status master...WI-0062-test-suite-performance-review` lists only .docs/work-items/WI-0062/ paths: M work-item.json (the work-item start commit), M steps/WI-0062-10000000-test-strategy.yaml, M steps/WI-0062-20000000-implementation.yaml, A test-performance-report.md, A test-timings.json; nothing under tests/, src/, scripts/, schemas/, bin/, .claude/, or another work-item directory. The filing range 564652a..bc45227 contains exactly the eight filing commits, one per filed identifier, each with the single name-status line `A .docs/work-items/<id>/work-item-request.md`; no other commit, so no attribution was needed. `git status --porcelain` in the context worktree is empty after the commit."
+        - id: WI-0062-20000000_EXEC-008
+          type: cli-audit
+          testCaseRefs:
+            - WI-0062-10000000#test-case/WI-0062-10000000_TC-QUALITY-GATES
+          target: Context worktree after the final edit
+          command: "yarn typecheck; yarn build; yarn test; npm run test; node ./bin/cli.js work-item validate --work-item WI-0062 --json; sdlc hook precommit testCase"
+          status: passed
+          result: "In the context worktree after the final content edit (the report, timings, and filing), in one sequence: yarn typecheck exit 0; yarn build exit 0; yarn test (STATE gates) exit 0 with 24 files passed, 420 tests passed, 1 skipped, 0 failed; npm run test exit 0 with the same counts; node ./bin/cli.js work-item validate --work-item WI-0062 --json exit 0 with valid true; node ./bin/cli.js hook precommit testCase exit 0 with no findings. Validation and the trace check were rerun after this result text was written; typecheck, build, and tests read no .docs data."
+    limitations:
+      - "All timings are from one machine (WSL2, arm64, 18 logical CPUs) that other agents used throughout; six of nine runs were excluded for overlapping another vitest process, and other load is visible only in the recorded load averages."
+      - "Groupings estimate time from isolated traced runs and measured unit costs; the filed work items, not this one, prove that a fix removes the time. Three slow files (cli-parse-failure, test-case-correlation, hook-precommit-test-case) are under 15% explained; their remainder is spread over many short git processes and parallel-load contention (stated in the report)."
+      - "The retained reports, timing files, measurement log, and diagnostic data are in the session scratch directory below /tmp, which a reboot or cleanup can remove; test-timings.json keeps their sha256 digests and all per-run values. Keep them until the review task is complete."
+      - "The report and the filed requests reference .docs/work-items/WI-0062/test-performance-report.md, which reaches master only when this branch is merged."
+      - "Each filed request lists the overlapping non-complete work items, including the implemented legacy items WI-0001 to WI-0025 whose ownedPaths are whole directories (src/, tests/, scripts/)."
