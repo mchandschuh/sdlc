@@ -4,7 +4,7 @@ taskUid: WI-0089-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0089-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review loading only the needed command modules at CLI start
 objective: Independently review the WI-0089 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,189 @@ task:
         ref: .docs/work-items/WI-0089/steps/WI-0089-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 re-review of the rebased branch tip b7a8dbd (WI-0089-selective-command-loading, merge base 1d0faa2; the integrator rebased the accepted tip 2396643 from base 88e88c5). Conflicting file: src/cli/main.ts, changed on master by WI-0138 commit f304527 for WI-0138_REQ_003 and WI-0138_REQ_004 (a leading `--repository <name>` is taken off by selectRepository and the rest runs in runInSelectedRepository; selection errors fail before any command runs) and WI-0138_REQ_005 (other invocations unchanged). Merged main() resolves the selection first, then runs runDiscoveredCommands inside withCommandSelection with the post-selection arguments, wrapped in runInSelectedRepository when a repository was selected: both demands are served, and the selection names the command group that follows `--repository <name>`. No competing demand: the two AsyncLocalStorage contexts are independent, and selection errors are still thrown before any command module loads. master also changed src/cli/command-runner.ts and src/cli/help.ts (WI-0060 help standardization, no conflict); its help catalog is built from the loaded command set, and the parity run below shows no output change. Reviewer evidence on the rebased tip: yarn typecheck 0, yarn build 0, full suite with the JSON reporter exit 0 (38 files, 717 passed, 1 opt-in skip, 0 failed; all three WI-0089 tests and all 27 member tests and files passed); a byte-for-byte parity run of 189 invocations, the round-1 set plus WI-0138 `--repository` forms and WI-0060 nested-help forms, between a build of merge base 1d0faa2 and the branch build gives 0 differences in stdout, stderr, and exit code; the module-load recorder counts 24 for every start on the 1d0faa2 build and, on the branch build, 10 (work-item validate), 3 (hook precommit testCase), 1 (stat --help), 24 (--help, --version, bogus), and 10 and 3 for the same two commands after `--repository <name>`; fail-without-change reproduced on the rebased code (the 1d0faa2 main.ts and command-discovery.ts fail TC-START-LOADS-OWN-GROUP), and the first-file-only mutant fails all three WI-0089 tests. work-item trace 0 (10 rows, 0 gaps), work-item validate valid with 0 findings, work-item merge-check not registered (exit 2). No high finding; re-review lesser findings FIND-005 and FIND-006 not pursued. The round-1 text that follows describes tip c817106 and its base 88e88c5. Round 1 review of branch tip c817106 (WI-0089-selective-command-loading, merge base 88e88c5, the start commit; master f078c05 at the time of review has moved 61 commits but changed none of src/cli/ or tests/test-case-correlation.test.ts). main() now runs runDiscoveredCommands inside withCommandSelection, an AsyncLocalStorage context; discoverCommands for main's module URL imports only commands/<first argument>.command.* and the files below commands/<first argument>/, and every module when there is no first argument, it is empty or starts with '-', no file matches it, or no selected module declares a command named by it. Outside the context (two-argument discoverCommands, direct runDiscoveredCommands) every module loads as before; no other src caller of discoverCommands exists, so no handler can see a narrowed set. Reviewer evidence: an independent module-load recorder on the merge-base build and the branch build counts 24/24 command modules before and 10 (work-item validate), 3 (hook precommit testCase), 1 (stat --help), 24 (--help, bogus) after; a byte-for-byte parity run of 168 invocations (no arguments, root help and version forms, every group alone, with --help, -h, and an unknown subcommand, every command path with --help, -h, an unknown option, and an extra positional, the five AC_002 failures, options before the command, path-like and case-variant first arguments, and successful runs) shows 0 differences in stdout, stderr, and exit code between the two builds. Fail-without-change reproduced: with the merge-base main.ts and command-discovery.ts in a copy of the branch, TC-START-LOADS-OWN-GROUP fails (21 modules outside hook/ for hook precommit testCase); TC-HELP-LISTINGS-COMPLETE and TC-FAILURE-EXITS-UNCHANGED pass there by design as regression guards, and both fail (with TC-START) under a mutant that keeps only the first selected file. Gates: yarn typecheck 0, yarn build 0; full suite run 1 exited 1 on the unmarked, pre-existing tests/git.test.ts temporary-index cleanup test (owned by active WI-0105) while 18 other vitest processes ran; run 2 exited 0 (34 files, 604 passed, 1 opt-in skip) with all three WI-0089 tests passed. work-item trace 0 (10 rows, 0 gaps, 0 unresolved; one marker each at tests/test-case-correlation.test.ts:497, 519, 552); work-item validate valid, 0 findings; task validate valid for all three tasks; work-item merge-check is not registered (exit 2, unknown arguments, on both builds). All 19 member tests and 8 member files pass in implementer runs 3, 4, 5 and in the reviewer's run 2; the report has all 27 rows with the request's baseline values, and an ancestry check of the during-run process samples finds no foreign vitest process in runs 3 to 5. No high finding. Lesser findings: FIND-001 filed as WI-0164; FIND-002, FIND-003, and FIND-004 not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The reviewer's recorder (a node:module registerHooks load hook, .claude/.scratch/WI-0089/reviewer-recorder.mjs) on the built CLI counted 10, 3, and 1 command modules for work-item validate, hook precommit testCase --json, and stat --help, each only from the invoked group, and 24 of 24 for --help and bogus; the merge-base build imported 24 for every start (reviewer-module-counts.txt). TC-START-LOADS-OWN-GROUP asserts this with a --help control equal to the dist listing and fails on unchanged code (reviewer-mutation-m0-unchanged.txt). The two-argument discoverCommands is called outside any selection context by tests/command-discovery.test.ts, tests/agent-definitions.test.ts, and TC-HELP-LISTINGS-COMPLETE, which receive all 24 commands; tests/cli-parse-failure.test.ts calls runDiscoveredCommands directly and passes unmodified. Re-review at b7a8dbd: the recorder on a build of merge base 1d0faa2 counts 24 for every start; on the branch build it counts 10, 3, and 1 for the three starts, each only from the invoked group, 24 for --help, --version, and bogus, and 10 and 3 for work-item validate and hook precommit testCase after a leading `--repository <name>`, so the merged main.ts selects on the arguments after the WI-0138 selection (.claude/.scratch/WI-0089/rereviewer-module-counts.txt). The 1d0faa2 main.ts and command-discovery.ts in a copy of the rebased branch fail TC-START-LOADS-OWN-GROUP (rereviewer-mutation-m0-unchanged.txt)."
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0089-30000000_FIND-001"
+          - "#finding/WI-0089-30000000_FIND-004"
+          - "#finding/WI-0089-30000000_FIND-006"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Reviewer parity of the merge-base build against the branch build over 168 invocations: 0 differences in stdout, stderr, or exit code (.claude/.scratch/WI-0089/reviewer-parity-result.txt). TC-HELP-LISTINGS-COMPLETE checks root, group, hook precommit, and every command-path help against the two-argument discoverCommands set; TC-FAILURE-EXITS-UNCHANGED pins the five AC_002 failures exactly. Both fail when the selection over-narrows (reviewer-mutation-m4-first-file-only.txt: work-item validate --bogus becomes exit 2, hook precommit --help loses its subcommand). tests/cli.test.ts, tests/cli-parse-failure.test.ts, tests/command-discovery.test.ts, and tests/agent-definitions.test.ts are unchanged by the diff and pass in reviewer run 2. Re-review at b7a8dbd, after master's WI-0060 help standardization and WI-0138 repository selection: parity of a 1d0faa2 build against the branch build over 189 invocations, the round-1 set plus `--repository` forms (missing name, unregistered name, a path that is not a directory, selection before root help, version, group help, an unknown subcommand, an unknown command, and successful and failing commands, a repeated `--repository`, and `--repository` after the command) and nested-help forms, gives 0 differences in stdout, stderr, or exit code (.claude/.scratch/WI-0089/rereviewer-parity.mjs, rereviewer-parity-result.txt). The first-file-only mutant on the rebased code fails TC-HELP-LISTINGS-COMPLETE and TC-FAILURE-EXITS-UNCHANGED as in round 1 (rereviewer-mutation-m4-first-file-only.txt). The four unmodified test files pass in the re-review suite run."
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0089-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "git diff --numstat master...HEAD lists only tests/test-case-correlation.test.ts among the eight member files, with 123 added and 0 deleted lines; the new describe block follows the existing one, uses the file's helpers and afterEach cleanup, and adds no setup to the existing block, so the member test still makes the file's first main() call. A script over the request's member list (reviewer-members.mjs) finds all 19 member tests and 8 member files passed in implementer runs 3, 4, 5 and in reviewer run 2, and every one of the 27 report rows carrying the request's baseline median. Spot-checked medians (git-hooks dispatcher test 5523.2/5431.1/5334.2, TC-TRIGGER-SCOPE 1129.3/1170.1/1061.7) match the raw vitest.json. An ancestry check of the during-run ps samples finds 0 foreign vitest processes in runs 3 to 5 (reviewer-overlap-check.txt); the before and after snapshots are empty greps. The report gives the module counts before (22 in the request, 24 at the start commit) and after (10 and 3) for the two pre-commit hook commands, each below 24, and states that the baseline-to-after deltas include other work items' changes. Re-review at b7a8dbd: numstat is unchanged (tests/test-case-correlation.test.ts 123 added, 0 deleted; no other member file); the 27 members and the three WI-0089 tests pass in the re-review suite run and in implementer runs 3 to 5, and the 27 report rows carry the request's baselines (.claude/.scratch/WI-0089/rereviewer-members.mjs, rereviewer-members.txt). The report's module counts (24 before, 10 and 3 after) are reproduced on the rebased tree; its measured-tree hash of src/cli/main.ts names the pre-rebase content (FIND-005)."
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+          - .docs/work-items/WI-0089/performance-report.md
+        findingRefs:
+          - "#finding/WI-0089-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "git diff --name-only master...HEAD lists src/cli/main.ts, src/cli/command-discovery.ts, tests/test-case-correlation.test.ts, and three paths under .docs/work-items/WI-0089/, all inside the implementation task's ownedPaths plus its strategy status change; nothing under scripts/, src/cli/commands/, src/core/, schemas/, bin/, node_modules, or the configuration files changes. work-item trace reports 10 rows and 0 gaps; each executable case has one testImplementations entry and one marker directly above a test whose title contains its id; the three operational cases have verification entries (EXEC-003 to EXEC-005) that the reviewer reproduced. The new tests use mkdtemp directories registered for removal, HOME in the temporary directory, SDLC_CONFIG removed, and no network. yarn typecheck, yarn build, and yarn test (run 2) exit 0; run 1's failure is outside the work item. Re-review at b7a8dbd: git diff --name-only master...HEAD lists the same paths plus the review record (src/cli/main.ts +6 -4 after the merge with WI-0138, src/cli/command-discovery.ts +46 -1); no forbidden path changes. work-item trace exits 0 with 10 rows and 0 gaps, markers at lines 497, 519, and 552 (.claude/.scratch/WI-0089/rereviewer-trace.json); work-item validate is valid with 0 findings (rereviewer-validate.json). Every gate STATE gates prints passes: yarn typecheck 0, yarn build 0, yarn test 0 with 38 files, 717 passed, 1 opt-in skip, and 0 failed, every result file under tests/ (rereviewer-typecheck.txt, rereviewer-build.txt, rereviewer-suite-run-1.json, rereviewer-suite-run-1.log)."
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0089-30000000_FIND-003"
+    findings:
+      - id: WI-0089-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Lesser. Selection relies on every command module's first command token equalling its top-level file or directory name under src/cli/commands (true for all 24 modules), and nothing checks it. A future module such as commands/misc/foo.command.ts declaring `work-item foo` would be listed by root help but fail `sdlc work-item foo` with exit 2, because the work-item group's modules satisfy the firstToken fallback. The implementation result states this limitation. Filed as WI-0164 (a test that fails when a module breaks the convention); not fixed here because the natural place is tests/command-discovery.test.ts, outside this work item's paths, and no shipped module is affected."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/cli/command-discovery.ts
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+      - id: WI-0089-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser, not pursued. No committed test pins the command listing of `sdlc` with no arguments or of an unknown command with --help (the strategy review's advisory SR-1 for the no-argument case). Both take the load-every-module path (first argument undefined; no matching file) and are byte-identical to the merge-base build in the reviewer's parity run. WI-0089_REQ_002_AC_001 and AC_002 enumerate the invocations they pin, and the help tests are being rewritten by WI-0060, so a separate work item would add little."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/test-case-correlation.test.ts
+        evidenceRefs:
+          - .docs/work-items/WI-0089/strategy-review/round-1.json
+      - id: WI-0089-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Lesser, predates WI-0089. The reviewer's first full suite run failed tests/git.test.ts 'standalone Git library cleans the temporary index when isolated client setup fails' (expected no git-index-* entry in the shared temporary directory, found one) while 18 other vitest processes and the reviewer's parity spawns ran; the rerun passed. The test and src/git are untouched by this diff, and active WI-0105 owns exactly this defect, so it is not filed again."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/git.test.ts
+        evidenceRefs: []
+      - id: WI-0089-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Lesser, not pursued. A broken command module (failed import, invalid descriptor) or a duplicate command path now fails only the starts that load its group, root help, or an unknown command, instead of every start. The implementation result states this. No shipped module is broken; tests/command-discovery.test.ts still covers discovery errors through the two-argument discoverCommands, which loads every module; and a failure limited to the affected group does not change any command's behavior on a correct installation."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/cli/command-discovery.ts
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+      - id: WI-0089-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Lesser, re-review, not pursued. The performance report's Measurement section names the pre-rebase tree 55e5d97 and gives src/cli/main.ts sha256 cba5861f... as the content committed with the report; after the rebase onto 1d0faa2, src/cli/main.ts at b7a8dbd has sha256 bf3188b7... because it now merges WI-0138's repository selection (command-discovery.ts and the test file keep their recorded hashes). The report remains a true record of the tree it measured; WI-0089_REQ_004_AC_001 specifies the report's content, not a re-measurement after a rebase, and the re-review reproduced its command-module counts (24 before, 10 and 3 after) on the rebased build. Re-measuring five suite runs would add nothing to the decision."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0089/performance-report.md
+        evidenceRefs:
+          - .docs/work-items/WI-0089/performance-report.md
+      - id: WI-0089-30000000_FIND-006
+        severity: informational
+        status: waived
+        message: "Lesser, re-review, not pursued. No committed test pins selective loading after a leading `--repository <name>`: had the merge passed the original arguments instead of the post-selection arguments to withCommandSelection, such a start would load all 24 modules (first argument `--repository` starts with '-') and every test would still pass. Output would be unchanged either way (parity run), so only the start cost is at stake; WI-0089_REQ_001_AC_001 names the three invocations it pins, none with `--repository`, and the reviewer's recorder shows the merged code selects 10 and 3 modules for those starts. A test in a new work item would guard a performance detail of an uncommon invocation form, which is not worth a separate item now."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/cli/main.ts
+        evidenceRefs: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0089-20000000#result/implementation
+        claim: "Round 1 at c817106: git diff master...HEAD changes src/cli/main.ts (+4 -1), src/cli/command-discovery.ts (+46 -1), tests/test-case-correlation.test.ts (+123 -0), and WI-0089 records only; the reviewer read the changed code, the runner, and the tests in full. Re-review at b7a8dbd: main.ts is +6 -4 against 1d0faa2, the rest unchanged; the re-reviewer read the merged main.ts, repository-selection.ts, the WI-0060 command-runner.ts and help catalog, and git range-diff 88e88c5..2396643 1d0faa2..b7a8dbd (only the main.ts hunk differs)."
+        tier: static
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: WI-0089-20000000#result/verification
+        claim: "Reviewer full-suite run 2 at c817106 with the JSON reporter exited 0: 34 files, 604 passed, 1 opt-in skip, all three WI-0089 tests and all 19 member tests passed; run 1 failed only the unmarked tests/git.test.ts temporary-index test (FIND-003)."
+        tier: unit
+        source: agent
+      - id: EVID-003
+        kind: command
+        ref: WI-0089-20000000#result/verification
+        claim: "A module-load recorder counts 24 command modules for every start on the merge-base build and 10, 3, 1, 24, 24 on the branch build for work-item validate, hook precommit testCase, stat --help, --help, and bogus."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: WI-0089-20000000#result/verification
+        claim: "168 invocations of the merge-base build and the branch build in a temporary Git repository give identical stdout, stderr, and exit codes."
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: test
+        ref: WI-0089-20000000#result/verification
+        claim: "In a copy of the branch, the merge-base main.ts and command-discovery.ts fail TC-START-LOADS-OWN-GROUP; a mutant keeping only the first selected file fails all three WI-0089 tests."
+        tier: unit
+        source: agent
+      - id: EVID-006
+        kind: command
+        ref: WI-0089-20000000#result/verification
+        claim: "work-item trace exits 0 with 10 rows and 0 gaps; work-item validate is valid with 0 findings; task validate is valid for the three tasks; work-item merge-check is not registered."
+        tier: cli-audit
+        source: agent
+      - id: EVID-007
+        kind: artifact
+        ref: .docs/work-items/WI-0089/performance-report.md
+        claim: "The report has three used runs of five with process checks, all 27 member rows with the request's baselines, and the before and after module counts for the two pre-commit hook commands; the reviewer checked the rows, spot-checked medians, and the overlap classification against the raw run files."
+        tier: inspection
+        source: agent
+      - id: EVID-008
+        kind: test
+        ref: WI-0089-20000000#result/verification
+        claim: "Re-review full suite at b7a8dbd with the JSON reporter (.claude/.scratch/WI-0089/rereviewer-suite-run-1.json) exited 0: 38 files, 717 passed, 1 opt-in skip, 0 failed; the three WI-0089 tests and all 27 members passed."
+        tier: unit
+        source: agent
+      - id: EVID-009
+        kind: command
+        ref: WI-0089-20000000#result/verification
+        claim: "189 invocations, including WI-0138 `--repository` forms, of a build of merge base 1d0faa2 and the branch build give identical stdout, stderr, and exit codes (rereviewer-parity-result.txt)."
+        tier: cli-audit
+        source: agent
+      - id: EVID-010
+        kind: command
+        ref: WI-0089-20000000#result/verification
+        claim: "The module-load recorder counts 24 for every start on the 1d0faa2 build and 10, 3, 1, 24, 24, 24 on the branch build for work-item validate, hook precommit testCase, stat --help, --help, --version, and bogus, and 10 and 3 for the two hook commands after `--repository <name>` (rereviewer-module-counts.txt)."
+        tier: cli-audit
+        source: agent
+      - id: EVID-011
+        kind: test
+        ref: WI-0089-20000000#result/verification
+        claim: "In a copy of the rebased branch, the 1d0faa2 main.ts and command-discovery.ts fail TC-START-LOADS-OWN-GROUP (rereviewer-mutation-m0-unchanged.txt), and a mutant keeping only the first selected file fails all three WI-0089 tests (rereviewer-mutation-m4-first-file-only.txt)."
+        tier: unit
+        source: agent
+    limitations:
+      - "The reviewer did not repeat the five-run timing measurement; the medians are the implementer's, checked against their raw files. The baseline-to-after deltas include other work items' changes since b59eac9, as the report states."
+      - "The in-process main() selection under vitest (.command.ts modules) is not covered by a marked test; it shares the code path the spawned test exercises, and the implementer's vite-node probe was read, not rerun."
+      - "The mutation copy and parity repository were made under the worktree's .claude/.scratch/WI-0089/ (not outside the worktree) and removed after their outputs were captured; no test files remained there during the counted suite runs."
+      - "The machine was shared with other agents' vitest runs during the reviewer's suite runs."
+      - "Re-review: the re-reviewer's first gate commands wrote to the round-1 reviewer's scratch names, overwriting .claude/.scratch/WI-0089/reviewer-typecheck.txt, reviewer-build.txt, reviewer-suite-run-1.json, and reviewer-suite-run-1.log with re-review output; the round-1 run-1 JSON behind FIND-003 is lost (reviewer-suite-run-1.txt survives). Re-review evidence cites only the rereviewer-* copies."
+      - "Re-review: the five-run timing measurement was not repeated on the rebased tree (FIND-005); one suite run was made. The 1d0faa2 build, parity repositories, and mutation copy were made under the worktree's .claude/.scratch/WI-0089/; the mutation copy, the only one with test files, was removed before the review record was written and did not exist during the suite run."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+      - This review does not claim a speed-up threshold; the request sets none.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0089-30000000_EXEC-REREVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T19:24:00Z
+      finishedAt: 2026-11-29T19:45:00Z
