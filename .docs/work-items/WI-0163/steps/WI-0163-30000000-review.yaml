@@ -1,0 +1,100 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0163
+taskUid: WI-0163-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0163-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the planner dependency review rules
+objective: Independently review the WI-0163 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0163/work-item.json
+    - .docs/work-items/WI-0163/steps/WI-0163-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0163/steps/WI-0163-20000000-implementation.yaml
+    - .claude/agents/sdlc-planner.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+dependsOn:
+  - WI-0163-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0163/steps/WI-0163-30000000-review.yaml
+  commitSubject: "WI-0163: review(agents): inspect the planner dependency review rules"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0163
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the two new rules in the planner's dependency step, the kept rules, the definition tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0163-20000000
+      result:
+        ref: WI-0163-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "Step 2 of the planner definition says that the comparison includes request-only and the most recently added work items and looks for needed work items the request does not name; that a needed work item with no work-item.json on the primary branch is not declared, and the planner then commits no plan, runs `STATE flag --work-item <ID> --by sdlc-planner --reason` naming it, reports and stops; and its existing sentences are unchanged."
+        purpose: Verify the definition wording.
+        required: true
+        evidenceRefs:
+          - WI-0163-20000000#result/implementation
+      - id: CRIT-002
+        statement: Every executable test case has exactly one marker, the two new-rule tests fail on the unchanged definition as recorded, TC-SCOPE-AND-GATES has a verification entry, only the planner definition, the definition test, and WI-0163 records changed, and the gates pass.
+        purpose: Verify traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0163-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0163-20000000#result/implementation
+        purpose: Inspect the definition change and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0163/steps/WI-0163-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
