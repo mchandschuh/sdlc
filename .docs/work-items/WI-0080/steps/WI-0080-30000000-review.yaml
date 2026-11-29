@@ -4,7 +4,7 @@ taskUid: WI-0080-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0080-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the temporary-directory cleanup in the hook, CLI, and install-skill tests
 objective: Independently review the WI-0080 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,137 @@ task:
         ref: .docs/work-items/WI-0080/steps/WI-0080-10000000-test-strategy.yaml
         purpose: Check each test case against its recorded evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 6841dc8 (WI-0080-test-temp-cleanup, merge base cb645de). tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts each gain a module-level `temporaryDirectories` list and one afterEach that removes every listed directory with `rm(directory, { recursive: true, force: true })`; each of the 49 mkdtemp calls in the three files, including those inside createRepository, createRealCliRepository, workItem26Fixture, and createFixture, is followed on the next line by its registration, and the linked worktree sibling of the branch-operations test is registered too. The reviewer's own full suite in a dedicated TMPDIR passed (489 passed, 0 failed, 1 opt-in skip) and left no `sdlc-` entry; the induced-failure run in a disposable clone failed 29 tests in all three files, including failures inside createRepository and createRealCliRepository, and left 0 `sdlc-` entries, against 78 for the master versions of the three files and 80 for a passing run with the afterEach removal disabled. Only the three test files and WI-0080 records change; no assertion, title, or marker line changes. No high finding. Four lesser findings, none pursued, with reasons; the /tmp hardcode in work-item validation is already WI-0117."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code at 6841dc8. Each file has exactly one afterEach that empties the list with `splice(0)` and removes each entry with recursive, forced rm: tests/git-hooks.test.ts lines 49-53, tests/cli.test.ts lines 155-158 (after vi.restoreAllMocks, in the existing hook), tests/install-skill.test.ts lines 10-14. No afterAll and no `.concurrent` exist in the three files, so the per-test splice removes only the current test's directories (vitest runs each file in its own worker with its own module state). The reviewer's script (.claude/.scratch/WI-0080/reviewer-inspection.txt) checks every mkdtemp line in the three files: 49 calls (git-hooks 6, cli 41, install-skill 2), each followed on the next line by `temporaryDirectories.push(<same variable>)`, 0 exceptions, so no awaited step runs between creation and registration. The branch-operations test was split into mkdtemp, push, then realpath (the only structural change), and `${root}-WI-0032-hook-delivery-tests` is registered before the try; its existing finally removal stays. cli.test.ts tests that chdir into a temporary root restore the working directory in a finally before afterEach runs. This satisfies WI-0080_REQ_001_AC_002 and WI-0080_REQ_003_AC_002 (TC-PER-TEST-REMOVAL reproduced). Fixture repositories made by tests/support/work-item-fixture-repository.ts remain removed by their callers' finally blocks and are excluded by the files-that-already-clean-up non-goal (FIND-002)."
+        evidenceRefs:
+          - WI-0080-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0080-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The implementer's EXEC-001 and EXEC-002 record dedicated TMPDIRs under /tmp, equal to os.tmpdir(), and listings with no `sdlc-` entry. The reviewer reproduced both rather than accepting them. TC-PASSING-SUITE-LEAVES-NOTHING: `vitest run` (the `yarn test` script) with TMPDIR=/tmp/wi0080-reviewer-suite-UoNpIo, os.tmpdir() printing the same path, exited 0 (28 files, 490 tests, 489 passed, 0 failed, 1 skipped) and the listing held only node-compile-cache (WI-0080_REQ_002_AC_001 and the passing half of WI-0080_REQ_003_AC_001). TC-FAILING-TESTS-CLEAN-UP: in a disposable clone of the branch under /tmp (the worktree's tracked files were never edited), the implementer's inducement (.claude/.scratch/WI-0080/implementer-induce.py, 8 throws, each after the temporary directory exists) made vitest exit 1 with 29 failed and 110 passed across all three files: 45 report lines of `induced failure in createRepository`, 6 of `in createRealCliRepository`, the dispatcher-routing and branch-operations (after the linked worktree exists) tests, 17 of `in workItem26Fixture` plus the nested-CWD test in tests/cli.test.ts, and both install-skill tests; 0 `sdlc-` entries remained (WI-0080_REQ_001_AC_001, failing half of WI-0080_REQ_003_AC_001). Fail-without-change: the same inducement on the merge-base versions of the three files failed the same 29 tests and left 78 `sdlc-` entries (15 sdlc-git-hooks-*, 2 sdlc-request-only-real-cli-*, 7 sdlc-install-skill-*, and one per other prefix). Mutation: with the HEAD files but `rm(...)` replaced by `Promise.resolve(directory)` in the three afterEach hooks, a passing run of the three files left 80 `sdlc-` entries, so the afterEach removal is what cleans up."
+        evidenceRefs:
+          - WI-0080-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists tests/cli.test.ts, tests/git-hooks.test.ts, tests/install-skill.test.ts, and the WI-0080 strategy and implementation records; nothing under src/, bin/, scripts/, schemas/, package.json, yarn.lock, vitest.config.ts, or .env*. Every changed test path is in the implementation task's ownedPaths; the strategy status change (defined to awaiting-review) is the lifecycle step the agent process assigns (same as WI-0068 28afe9c). Apart from registration lines, the diff changes only two vitest imports, one fs import (rm), the cli.test.ts afterEach becoming async, two new afterEach hooks, and the branch-operations realpath split; no `SDLC-TEST-CASE:` line is added or removed, no `.skip` or `.todo` is added, no title or assertion changes, and tests/live-work-items-guard.test.ts, which pins the lines above 30 marked declarations of these files, passed. `git diff --check` is clean. Master has moved to 4bc5fcf since the merge base, changing only tests/git-config-isolation.test.ts, tests/live-work-items-guard.test.ts, tests/support/git-config-isolation.ts, and vitest.config.ts (WI-0068), none of this branch's files; `git merge-tree --write-tree master HEAD` exits 0. Trace: `work-item trace` and `work-item merge-check` are not registered in this build, so the trace was joined by hand from `task data` and `work-item acceptance-criterion list`: all six acceptance criteria map through COV-001 to COV-004 to the four minimum required cases, all operational or inspection, each with one verification.tests entry (EXEC-001 to EXEC-004, status passed) that the reviewer reproduced; testImplementations is empty and no `SDLC-TEST-CASE: WI-0080` marker exists, as no case is executable; no test case was added during implementation. Gates at 6841dc8: `yarn typecheck` 0, `yarn build` 0, full suite 0, `node ./bin/cli.js work-item validate --work-item WI-0080 --json` 0 (valid, 0 findings, 0 pending), `task validate` 0 for all three tasks. The literal trace rule that every modified test is marked is not met by the about 45 existing unmarked tests that gain a registration line; see FIND-001 for why that is lesser."
+        evidenceRefs:
+          - WI-0080-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0080-30000000_FIND-001"
+          - "#finding/WI-0080-30000000_FIND-003"
+          - "#finding/WI-0080-30000000_FIND-004"
+    findings:
+      - id: WI-0080-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The diff modifies about 45 existing unmarked tests in tests/cli.test.ts and tests/git-hooks.test.ts (and the two install-skill tests through createFixture) by adding a `temporaryDirectories.push(...)` line, and the reviewer's trace rule asks that every test the diff modifies be marked. The change is fixture lifecycle only: no assertion, input, or title changes. Marking those tests would need executable WI-0080 test cases and titles containing their ids, which the test-assertions non-goal (no renamed test) and the accepted strategy's non-goal (no test that scans sources or nests a vitest run) exclude. The cleanup behavior is proven instead by the operational and inspection cases, which the reviewer reproduced with fail-without-change and mutation runs (EVID-003)."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/cli.test.ts
+          - tests/git-hooks.test.ts
+          - tests/install-skill.test.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+      - id: WI-0080-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. createWorkItemFixtureRepository and createReferenceFixtureRepository in tests/support/work-item-fixture-repository.ts create a directory with mkdtemp and return it; callers in tests/cli.test.ts and tests/git-hooks.test.ts remove it in a finally, but a failure inside the helper after its own mkdtemp would leave it behind. The implementation records this limitation. The support file is outside ownedPaths and named by the files-that-already-clean-up non-goal, and a failure inside the helper is rare (none occurred in any recorded run), so the value of a follow-up is small."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/support/work-item-fixture-repository.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0080-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued, because WI-0117 already covers it. src/core/work-item-validation.ts line 537 creates sdlc-work-item-validation-* under a hardcoded /tmp, so those directories fall outside the TMPDIR listings (the one sdlc-work-item-validation-* entry in the merge-base listing of EVID-003 comes from a tests/cli.test.ts mkdtemp with the same prefix, not from this source path). The source is out of scope by the hook-and-cli-behavior non-goal."
+        requestedChange: "None in this work item; WI-0117 owns it."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - src/core/work-item-validation.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0080-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. Surveying every test file for the request's 'check the other test files' step, all other files that create temporary directories already register and remove them in afterEach, afterAll, or finally. One minor gap: tests/repository-root.test.ts lines 52-54 awaits a second mkdtemp before registering the first, so a failing second mkdtemp would leave one directory. That failure is practically impossible and the file is outside ownedPaths, so a follow-up would add no value."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/repository-root.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0080-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 6841dc8 (one commit, 5 files), the changed regions and helpers of the three test files, every WI-0080 task record and strategy-review round 1, the implementer's scripts and logs under .claude/.scratch/WI-0080/, and surveyed mkdtemp and cleanup in every file under tests/. Master's changes since the merge base touch none of the three files, and `git merge-tree --write-tree master HEAD` exits 0."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0080/steps/WI-0080-20000000-implementation.yaml
+        claim: "STATE gates at 6841dc8: `yarn typecheck` exit 0, `yarn build` exit 0, and `npx vitest run --reporter=json` (the `yarn test` script) with TMPDIR at a new empty /tmp/wi0080-reviewer-suite-UoNpIo exit 0: 28 files, 490 tests, 489 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); os.tmpdir() equal to the TMPDIR; listing afterwards only node-compile-cache. `work-item validate --work-item WI-0080 --json` exit 0 (valid, 0 findings, 0 pending); `task validate` exit 0 for WI-0080-10000000, -20000000, and -30000000. Outputs: .claude/.scratch/WI-0080/reviewer-typecheck.log, reviewer-build.log, reviewer-suite-results.json, reviewer-suite.log, reviewer-suite-tmpdir.txt, reviewer-suite-listing.txt, reviewer-validate-pre.json."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .docs/work-items/WI-0080/steps/WI-0080-20000000-implementation.yaml
+        claim: "Runs of the three files in a disposable clone of the branch at /tmp (path in .claude/.scratch/WI-0080/reviewer-clone-path.txt), each with its own new TMPDIR equal to os.tmpdir(), driven by .claude/.scratch/WI-0080/reviewer-induced-run.sh. induced-head (HEAD files plus implementer-induce.py): exit 1, 29 failed and 110 passed, 0 `sdlc-` entries (reviewer-induced-head.log). induced-master (merge-base files plus the same inducement): exit 1, the same 29 failed, 78 `sdlc-` entries (reviewer-induced-master.log). passing-no-rm (HEAD files with the afterEach rm replaced by Promise.resolve, no inducement): exit 0, 139 passed, 80 `sdlc-` entries (reviewer-passing-no-rm.log)."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: repository-state
+        ref: tests/cli.test.ts
+        claim: ".claude/.scratch/WI-0080/reviewer-inspection.txt lists every mkdtemp line in tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts with the line that follows it: 49 calls, all followed by `temporaryDirectories.push` of the same variable, 0 exceptions."
+        tier: static
+        source: repository
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0080/steps/WI-0080-10000000-test-strategy.yaml
+        claim: "Trace joined by hand: `task data --path /result/minimumRequiredTestCaseRefs` and `/result/coverage` on WI-0080-10000000 (4 cases, COV-001 to COV-004), `task data --path /result/verification/tests` on WI-0080-20000000 (EXEC-001 to EXEC-004, one per case, all passed), `/result/testImplementations` (empty), and `work-item acceptance-criterion list` for WI-0080_REQ_001 to _004 (6 criteria). `grep -rn WI-0080 tests/ src/` finds no marker."
+        tier: static
+        source: repository
+    limitations:
+      - "`work-item trace` and `work-item merge-check` are not registered in this build; the trace was joined by hand, and no merge-check result exists."
+      - "The branch was reviewed on its merge base cb645de; master is at 4bc5fcf. The merge is textually clean and master changed none of the three files, but master's WI-0068 setup module (tests/support/git-config-isolation.ts in vitest.config.ts) was not run together with this change; the integrator's post-rebase gates cover that."
+      - "The runs prove cleanup for the recorded passing and induced-failure runs on this host; they do not prove cleanup when a test process is killed before vitest runs its hooks."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0080-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T01:55:00Z
+      finishedAt: 2026-11-29T02:20:00Z
