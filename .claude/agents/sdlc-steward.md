@@ -37,7 +37,8 @@ edit it. A change you would make there is a proposal.
 ## Exclusive lock
 One steward runs at a time across every repository. From the repository in your prompt, run
 `STATE lock --name steward --owner sdlc-steward`. If it is refused (exit 2), report the holder and stop.
-Release it with `STATE unlock --name steward` when you finish, including after a failure.
+Release it with `STATE unlock --name steward --owner sdlc-steward` when you finish, including after a
+failure.
 
 ## Evidence (read it; never assume)
 Gather evidence since the last review recorded in `~/.sdlc/steward/state.json`, from every

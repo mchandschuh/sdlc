@@ -396,7 +396,35 @@ describe('sdlc agent definitions', () => {
     expect(body).not.toContain('git branch -D');
     expect(body).not.toContain('git worktree remove --force');
     expect(body).toContain('`git merge --no-ff <branch>`');
-    expect(body).toContain('Release it with `STATE unlock --name integrator --target <primary branch>` on every path out of this definition');
+    expect(body).toContain('Release it with `STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>` on every path out of this definition');
+  });
+
+  // SDLC-TEST-CASE: WI-0127-10000000_TC-DEFINITIONS-IDENTITY
+  it('WI-0127-10000000_TC-DEFINITIONS-IDENTITY has every agent definition that releases a lock pass its identity, and only the dispatcher use the override', async () => {
+    const releases: ReadonlyArray<readonly [string, string]> = [
+      ['sdlc-implementer.md', 'STATE unlock --name main-checkout --owner sdlc-implementer --work-item <ID>'],
+      ['sdlc-integrator.md', 'STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>'],
+      ['sdlc-steward.md', 'STATE unlock --name steward --owner sdlc-steward'],
+    ];
+    for (const [file, unlock] of releases) {
+      const body = flat(await agentBody(file));
+      const locks = [...body.matchAll(/`(STATE lock --name [^`]*)`/gu)].map((match) => match[1]);
+      expect(locks, `${file} has one STATE lock command`).toHaveLength(1);
+      expect(body, `${file} unlock command`).toContain(`\`${unlock}\``);
+      expect(unlock, `${file} unlocks with the identity of its own lock command`).toBe(locks[0].replace(/^STATE lock /u, 'STATE unlock '));
+    }
+
+    const ask = definitionSection(await agentBody('sdlc-claude-entry.md'), 'Ask the user (AskUserQuestion), never decide');
+    const staleLock = sectionBullets(ask).find((bullet) => bullet.startsWith('stale lock:')) ?? '';
+    expect(staleLock, 'stale-lock bullet').toContain('`unlock --name <integrator|main-checkout|steward> --owner sdlc-claude-entry --override "<');
+
+    for (const agent of await loadAgents()) {
+      const body = flat(agent.body);
+      for (const command of body.matchAll(/unlock --name\b[^`]*/gu)) {
+        expect(command[0], `${agent.file}: unlock command names its owner`).toContain('--owner ');
+      }
+      if (agent.file !== 'sdlc-claude-entry.md') expect(body, `${agent.file} does not use --override`).not.toContain('--override');
+    }
   });
 
   // SDLC-TEST-CASE: WI-0128-10000000_TC-LANDED-RECORDS-MERGED
