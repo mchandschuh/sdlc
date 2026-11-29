@@ -1,0 +1,80 @@
+{
+  "workItemId": "WI-0119",
+  "round": 1,
+  "commit": "2cd4c3589c76acea929cf1ac167f87c058538a1b",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0119-10000000_TC-AGENTS-READ-ONLY (WI-0119_REQ_006_AC_001)",
+      "problem": "The case is meant to prove that the command stays read-only \"including the state in which the script's classification writes after WI-0099\", but the state it builds never triggers that write. WI-0099's committed plan (work-item.json on master) says scripts/launch.mjs records in the orchestrator state \"its command-line overrides and the configuration file it resolved\", and the classification, when it is given no configuration, recomputes the effective configuration as \"the built-in defaults, then the file, then the recorded launch overrides\" and stores and logs it when it differs from sdlc-orchestrator/config.json. The trigger is therefore the recorded session state and the file it names, not the sdlc checkout's configuration file. The step records \"claims, item state, a held lock, an event log and a stored effective configuration\" and makes \"the temporary sdlc checkout's configuration file differ\", with no session record. Without that record the reload returns the stored configuration and writes nothing. A command that kept WI-0099's store-and-log would pass this case and violate \"the command stays read-only\". The same wrong trigger appears in WI-0119_REQ_006_AC_001 (\"when the sdlc checkout's configuration file differs from the stored configuration\"), in the case's purpose and step, and in the FIX-DISPATCH-REPOSITORY description. Also, the existing `snapshot()` helper of tests/work-item-dispatch.test.ts lists only the names of entries under `.git`. A store-and-log rewrites the bytes of the existing config.json and events.jsonl, so a snapshot of names alone would miss it.",
+      "fix": "In TC-AGENTS-READ-ONLY's step (and in REQ_006_AC_001 and FIX-DISPATCH-REPOSITORY), replace \"make the temporary sdlc checkout's configuration file differ from the stored configuration\" with: record session state as scripts/launch.mjs records it after WI-0099 (the resolved configuration file and the launch overrides), naming a temporary configuration file whose resolved configuration differs from the stored sdlc-orchestrator/config.json, so that the script's classification on master at that time would store it and log a `config-changed` event. Keep the pass criterion of byte-identical files under the Git common directory, and say that the case hashes the bytes of every file there (sdlc-orchestrator/config.json and events.jsonl included), not only their names."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 6,
+      "subject": "WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND, WI-0119-10000000_TC-AGENTS-READ-ONLY, WI-0119-10000000_INV-002",
+      "problem": "The plan gives no way to pass a temporary sdlc checkout to the command. The scope says the core reads the sdlc checkout \"the CLI runs from unless the caller supplies another, so tests supply a temporary one\". But `work-item dispatch agents` has `--json` as its only option, \"No command option is added for the adapter\", and the new command cases run in process through `main`. Run that way, the command reads the steward state (.docs/process-reviews/state.json) and the steward lock of the repository's own checkout, because the lock lives under SDLC_ROOT's Git common directory (sdlc-orchestrator-lib.mjs lockDirectory). Three parts of the plan therefore cannot be written as specified: TC-ADAPTER-EQUALS-COMMAND's \"give the adapter and the command the same temporary sdlc checkout\"; TC-AGENTS-READ-ONLY's step on the temporary checkout's configuration file; and INV-002 (required: true), which says every in-process classification of a new test reads a temporary sdlc checkout. An implementer would have to invent a hidden input, such as an environment variable or a module mock, that the plan does not name.",
+      "fix": "Remove the temporary-sdlc-checkout requirement from the cases that run the command: in INV-002, the FIX-DISPATCH-REPOSITORY purpose and the TC-ADAPTER-EQUALS-COMMAND step, say that a command run through `main` reads the steward state and the steward lock of the sdlc checkout it runs from, read-only, and that no assertion depends on their content. In TC-ADAPTER-EQUALS-COMMAND, let the adapter use its default checkout, which is the same one the command reads. Keep the temporary checkout only where the core function or the adapter is called directly with it. Do not add a command option or an environment variable."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0119-10000000_TC-AGENTS-SCHEMA-CLOSED",
+      "problem": "The schema is closed on items and start entries, but it is validated only against the report of one fixture state. Item and start-entry keys that the ported classification emits only in other states (`reReview`, `sharedFiles`, `declined`, `tier`, `model`, `upgraded`, `record`, `dependsOn`, `claimedBy`, and the keys of the dependencies' rules) are never checked against it. A schema that omits one of them would pass every case, and the dispatcher's real report would then not conform.",
+      "fix": "In TC-AGENTS-SCHEMA-CLOSED, also validate the dispatch-agents reports that TC-CONFIGURED-ROUND-LIMITS and TC-REWORK-RECORD-NEXT-ROUND already produce. In addition, either have the review task check the schema's item and start-entry properties against every key the core module can emit, or add the per-key check to TC-DISPATCH-TESTS-THROUGH-COMMAND's inspection."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0119-10000000_TC-ADAPTER-EQUALS-COMMAND",
+      "problem": "The pass criteria say the case fails \"if it ignores `options.config`\", but the step passes an `options.config` equal to the stored effective configuration, so an adapter that ignored it would return the same report. Existing tests in tests/claude-entry-dispatch.test.ts (the re-review and hold tests) pass a configuration with changed caps, so TC-DISPATCH-TESTS-THROUGH-COMMAND does catch an ignored `options.config`. This case's own claim is untrue.",
+      "fix": "Either drop \"and if it ignores `options.config`\" from the pass criteria, or make the second call pass a configuration that differs from the stored one in a value the fixture exercises, and compare it with the command's report after storing that configuration."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0119_REQ_001_AC_002",
+      "problem": "The criterion says tests/claude-entry-dispatch.test.ts \"changes only by expected values this work item changes and by this work item's added tests\". The `tests` scope, the implementation step and TC-DISPATCH-TESTS-THROUGH-COMMAND's expected outcome also allow changes to the file's helper code if the adapter requires them. If the implementer uses that allowance, the case passes while the criterion is violated as written.",
+      "fix": "Add \"and, only if the adapter requires it, its helpers\" to WI-0119_REQ_001_AC_002, or remove the helper allowance from the scope, the step and the case."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0119-10000000_TC-AGENTS-REPORT",
+      "problem": "The title and WI-0119_REQ_001_AC_001 name the attention entries, but the expected outcome asserts nothing about `attention` beyond schema validity. The human-output scope also prints a line for each `needs-user` attention entry, and no case checks that line.",
+      "fix": "In TC-AGENTS-REPORT, assert one attention entry the fixture already produces: the `steward-baseline-missing` info entry, or a stale claim if the fixture records one with a dead `entryPid`. If the fixture produces a `needs-user` attention entry, also assert its human line. Otherwise remove \"the attention entries\" from the title."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT re-pin",
+      "problem": "The plan re-pins only the regular expression that names the script. The same test also asserts `expect(body).not.toContain('sdlc work-item dispatch')` (tests/agent-definitions.test.ts line 219). That assertion passes for `SDLC work-item dispatch agents`, but it fails if the switched definition mentions the command in lower case anywhere. That constrains the definition text without saying so, and TC-SCOPE-AND-GATES allows only one changed line.",
+      "fix": "In the implementation step, either state that the definition writes the command only as `SDLC work-item dispatch agents`, or allow the `not.toContain` line to be re-pinned too and list it in TC-SCOPE-AND-GATES's expected outcome."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-4", "SR-6"],
+    "2": "pass",
+    "3": ["SR-3", "SR-5"],
+    "4": ["SR-1", "SR-7"],
+    "5": "pass",
+    "6": ["SR-2"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "WI-0099 is not merged. The SR-1 trigger is taken from WI-0099's committed work-item.json on master and is corroborated by its unreviewed branch WI-0099-live-config-reload (session.json holding configFile and overrides; reloadConfig stores config.json and logs config-changed). The final WI-0099 file and key names may differ.",
+    "The rules of WI-0097, WI-0110 and WI-0111 that the port must carry are not on master yet, so the full key set of the report and the schema's stage enum could not be checked.",
+    "Whether the adapter can synchronously return the async core's report and honour options.config, through a child process that loads the compiled module without a command option, is an implementation question that was not tried.",
+    "The guard decision was checked by running .claude/hooks/sdlc-agent-guard.mjs as `dispatcher --agent sdlc-claude-entry` on the planned command, which exited 0; a control call to `work-item start` exited 2. Evidence: .claude/.scratch/WI-0119/strategy-reviewer-guard-input.json and strategy-reviewer-guard-control.json."
+  ]
+}
