@@ -1,0 +1,167 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0162",
+  "status": "planned",
+  "title": "Update work item identifier to support more digits",
+  "priority": "low",
+  "type": "feature",
+  "objective": "Let work-item identifiers grow past four digits without breaking the existing ones. `sdlc work-item new` today allocates only from `WI-` plus exactly four digits on master and fails with \"No available four-digit work-item identifier remains.\" after WI-9999, and it ignores directories such as WI-12; `sdlc work-item new edit` rejects any `--work-item` that is not `WI-` plus four digits; and the cli-work-item-new/v1 and cli-work-item-new-edit/v1 response schemas pin `WI-[0-9]{4}`. Every other schema, command, the Git hooks, the agent guard and the orchestrator scripts already accept a numeric portion of any number of digits. After this work item, `work-item new` counts every `WI-<digits>` directory on master by its numeric value and allocates the next number, still zero-padded to four digits below 10000 (WI-0186 follows WI-0185) and written in plain digits from 10000 on (WI-10000 follows WI-9999); `work-item new edit` accepts `WI-` followed by any number of digits, with or without leading zeros; the two response schemas are widened in place to the same rule; and the schema review the request asks for is recorded. An identifier keeps meaning exactly what is written: WI-12 and WI-0012 stay two different identifiers, as the work-item-id/v1 schema already states (\"Leading zeroes are significant\").",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0162-identifier-digits",
+      "created": false,
+      "rationale": "Isolates the identifier allocation, the new-edit identifier check, the two response schemas and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWe need to maintain backwards compatibility while allowing for forward growth.\nIdeally we can avoid the -need- for prefixed zero characters all together.\n\nSo we need to support the following formats:\nNN\n000NN\n\nof varying's N's and 0's for flexibility.\n\nWe need to review all schemas to ensure the validation/regex/formats/examples/etc are all consistent\nas part of this work item.\n\n\nThe real need here is we'll eventually hit WI-1000 and we require a work item schema that can support\nthe growth in work item identifiers",
+    "sha256": "70eda46b409190425268150c4781e21bf83630d73d0316966b165808e219a883"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "allocation-growth",
+      "description": "In src/core/work-item-new.ts, match work-item directories on master as `WI-` followed by one or more digits, take the highest numeric value among them, and allocate the next number, zero-padded to four digits while it is below 10000 and in plain digits from 10000 on; remove the 9999 limit and its \"No available four-digit work-item identifier remains.\" error. Update the `WI-####` wording of the `work-item new` help description in src/cli/commands/work-item/new.command.ts and its golden help file tests/fixtures/cli-help/work-item-new.txt.",
+      "reason": "The request: \"The real need here is we'll eventually hit WI-1000 and we require a work item schema that can support the growth in work item identifiers.\" and \"We need to maintain backwards compatibility while allowing for forward growth.\""
+    },
+    {
+      "name": "edit-identifier-formats",
+      "description": "In src/core/work-item-new-edit.ts, accept a `--work-item` of `WI-` followed by one or more digits, with or without leading zeros, and keep rejecting every other value with the existing one-line `--work-item` message.",
+      "reason": "The request: \"So we need to support the following formats: NN 000NN of varying's N's and 0's for flexibility.\" and \"Ideally we can avoid the -need- for prefixed zero characters all together.\""
+    },
+    {
+      "name": "schema-review",
+      "description": "Review every schema under schemas/ for the work-item identifier: widen the `workItemId` and `requestPath` patterns of schemas/sdlc-cli-work-item-new/v1/sdlc-cli-work-item-new.schema.json and schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json from `WI-[0-9]{4}` to `WI-[0-9]+`, in place, and replace the \"four-digit\" description of the cli-work-item-new/v1 `workItemId`. The review found no other schema that restricts the digit count of a work-item identifier (planner scan: every other work-item identifier pattern is `[A-Z]{1,10}-[0-9]+`).",
+      "reason": "The request: \"We need to review all schemas to ensure the validation/regex/formats/examples/etc are all consistent as part of this work item.\""
+    },
+    {
+      "name": "tests-and-guide",
+      "description": "Extend tests/work-item-new.test.ts and tests/work-item-new-edit.test.ts with the WI-0162 cases; remove `WI-1`, which becomes a valid identifier, from the malformed values of WI-0051-10000000_TC-MALFORMED-WORK-ITEM in tests/work-item-new-edit.test.ts; and update SKILL.md section 3.1, which describes the allocated identifier as \"the next four-digit `WI-####`\" and the `--work-item` of `work-item new edit` as \"a canonical `WI-####` identifier\".",
+      "reason": "The behavior must be proven; the WI-0051 test would fail on `WI-1`; and the guide must not describe the four-digit limit this work item removes."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-identifier-normalization",
+      "description": "Do not treat identifiers that differ only in leading zeros as the same work item: WI-12 and WI-0012 stay two identifiers that name two directories. Do not rename, renumber or re-pad existing work-item directories, records, branches or references.",
+      "reason": "The request asks for both formats to be supported and for backwards compatibility; the work-item-id/v1 schema already states that leading zeroes are significant, and normalizing would change every lookup, reference and branch name.",
+      "forbiddenFileWrites": [
+        "schemas/common/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "already-unbounded-surfaces",
+      "description": "Do not change the Git hooks, the agent guard, the orchestrator scripts, discovery, dispatch, or the work-item, task and reference schemas: they already accept a numeric portion of any number of digits. The lexicographic order of `work-item dispatch` items (which would place WI-10000 before WI-9999) is not changed here.",
+      "reason": "The request asks to support more digits and to review the schemas; these surfaces already support them, and dispatch ordering is not mentioned in the request.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        "src/core/discovery.ts",
+        "src/core/work-item-dispatch.ts",
+        "schemas/work-item/",
+        "schemas/sdlc-task-envelope/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "prefix-unchanged",
+      "description": "Do not change the `WI-` prefix that `work-item new` allocates and `work-item new edit` accepts.",
+      "reason": "The request is about the digits of the identifier, not its prefix.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0162_REQ_001",
+        "name": "allocation-growth",
+        "description": "`sdlc work-item new` must allocate the number one above the highest numeric value among the `WI-<digits>` directories on master, whatever their digit count, and write it zero-padded to four digits while it is below 10000 and in plain digits from 10000 on, with no upper limit.",
+        "reason": "The request: \"The real need here is we'll eventually hit WI-1000 and we require a work item schema that can support the growth in work item identifiers.\" and \"We need to maintain backwards compatibility while allowing for forward growth.\" Four-digit padding below 10000 keeps the identifiers `work-item new` allocates today unchanged (WI-0186 follows WI-0185).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0162_REQ_001_AC_001",
+            "description": "With WI-9999 as the highest work-item directory on master, `work-item new --title <t> --json` exits 0 and reports `workItemId` WI-10000, `requestPath` `.docs/work-items/WI-10000/work-item-request.md` and the commit subject `WI-10000: request: <t>`, and master holds that request; with WI-10000 the highest, the next run allocates WI-10001."
+          },
+          {
+            "id": "WI-0162_REQ_001_AC_002",
+            "description": "With WI-0999 the highest directory on master, `work-item new` allocates WI-1000; with WI-0003, WI-12 and WI-00007 on master, it allocates WI-0013."
+          }
+        ]
+      },
+      {
+        "id": "WI-0162_REQ_002",
+        "name": "edit-identifier-formats",
+        "description": "`sdlc work-item new edit --work-item` must accept `WI-` followed by one or more digits, with or without leading zeros, take the identifier as written, and keep rejecting every other value.",
+        "reason": "The request: \"So we need to support the following formats: NN 000NN of varying's N's and 0's for flexibility.\" and \"Ideally we can avoid the -need- for prefixed zero characters all together.\" `work-item new edit` is the one command that still requires four digits; the others already accept any digit count.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0162_REQ_002_AC_001",
+            "description": "For request-only WI-12, WI-00012 and WI-10000 on master, `work-item new edit --work-item <id> --title <t> --json` exits 0, commits `<id>: request(edit): <t>` changing only that work item's request, and reports that identifier; with request-only WI-12 and WI-0012 both on master, editing WI-12 leaves the WI-0012 request unchanged."
+          },
+          {
+            "id": "WI-0162_REQ_002_AC_002",
+            "description": "`--work-item` values `WI-`, `WI-12a`, `wi-0012`, `../WI-12` and `WI-12/x` each exit 1 with one stderr line naming `--work-item`, and leave master, the working tree and the index unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0162_REQ_003",
+        "name": "schema-consistency",
+        "description": "No schema under schemas/ may restrict the digit count of a work-item identifier: the cli-work-item-new/v1 and cli-work-item-new-edit/v1 `workItemId` and `requestPath` patterns must accept `WI-` followed by one or more digits, and no schema may describe a work-item identifier as four-digit.",
+        "reason": "The request: \"We need to review all schemas to ensure the validation/regex/formats/examples/etc are all consistent as part of this work item.\" The two schemas are widened in place: every document valid today stays valid, so their `$id` and `schema` constants keep v1.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0162_REQ_003_AC_001",
+            "description": "The `work-item new` and `work-item new edit` reports for WI-10000, WI-12 and WI-00012 validate against their v1 schemas, and the same reports with `workItemId` `WI-12a` or with the `requestPath` of `WI-` do not."
+          },
+          {
+            "id": "WI-0162_REQ_003_AC_002",
+            "description": "A recorded audit of schemas/ finds no `pattern` with a fixed digit count after `WI-` or after a work-item prefix class, and no description calling a work-item identifier four-digit, and the repository schema gate exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0162_REQ_004",
+        "name": "backwards-compatible",
+        "description": "Existing four-digit identifiers must keep working as today, and the guide and the `work-item new` help must describe the identifiers as they now are.",
+        "reason": "The request: \"We need to maintain backwards compatibility while allowing for forward growth.\" The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0162_REQ_004_AC_001",
+            "description": "The existing tests of `work-item new` (WI-0054, WI-0072) and `work-item new edit` (WI-0051) pass with no assertion changed, except `WI-1` removed from the malformed values of WI-0051-10000000_TC-MALFORMED-WORK-ITEM; SKILL.md section 3.1 and the `work-item new` help no longer describe the identifier as four-digit or `WI-####` only; the branch diff lists only the owned files and WI-0162 records; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0162 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0162/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Backward-compatible growth: `work-item new` keeps its four-digit identifiers below 10000 and continues past WI-9999 instead of failing, `work-item new edit` accepts more identifier forms, and two response schemas accept more values in place; every input and document valid today stays valid.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
