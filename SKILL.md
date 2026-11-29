@@ -116,6 +116,7 @@ The current command registry exposes these families:
 | --- | --- |
 | `work-item list` | List complete work-item records and request-only intake entries. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
+| `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
 | `work-item next` | Select the first discovered non-complete work item whose `dependsOn` work items are all `complete`; skip an item while any work item in its `dependsOn` is not `complete` and report the blocking dependencies. |
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
@@ -265,6 +266,66 @@ The request, in Markdown.
 Planning copies the priority into the optional `priority` of `work-item.json`
 (work-item/v3), `medium` when the request states none, and copies the body below
 the front matter, or below the `# Title` line, into `request.text`.
+
+`work-item new edit` rewrites the request of a work item that has not been
+qualified yet:
+
+```bash
+node ./bin/cli.js work-item new edit \
+  --work-item <id> \
+  [--title "<title>"] \
+  [--request "<inline request text | path to request file>"] \
+  --json
+```
+
+`--work-item` is required and must be a canonical `WI-####` identifier; at least
+one of `--title` and `--request` is required, and both accept the same values as
+in `work-item new`. The command reads the current request from `master` only,
+never from the working tree, and edits only request-only work items: a work item
+without `work-item-request.md` on `master`, or with `work-item.json` on `master`,
+is refused, because qualification has copied the request into `request.text`
+with its digest. It edits both request document formats:
+
+- In a front-matter document, `--title` replaces the `title` value, quoted as
+  `work-item new` quotes it, and keeps the `priority` value, the key order, and
+  every byte from the closing `---` line on. `--request` keeps the front matter
+  byte for byte and replaces everything below the closing `---` line with a
+  blank line and the new content.
+- In a legacy document, `--title` replaces the first line with `# <title>` and
+  keeps every byte after it; `--request` keeps the title line and replaces
+  everything below it with a blank line and the new content.
+- Both options together change the title and replace the body in one commit.
+  The edit has no `--priority` option.
+
+The edit enforces the request document rule above, with the check `work-item
+list` and `work-item summary` use. A request on `master` that breaks the rule
+(for example an unclosed front-matter block, a key other than `title` and
+`priority`, an unknown priority, or an empty title) is refused with one line,
+`Invalid work-item request document on master: <path>; ...`. The document the
+edit would write is checked against the same rule, and against the intended
+title, priority, and body, before anything is written; a result that fails,
+such as a `--title` containing a Unicode line separator on a legacy `# Title`
+request, is refused with one line saying that nothing was written or
+committed. An empty or multi-line `--title` is refused as in `work-item new`.
+
+A changing edit is one commit to `master` that changes only the request path,
+with the subject `WI-####: request(edit): <resulting title>`; the JSON report
+(`cli-work-item-new-edit/v1`) gives `changed: true`, the edited `fields`, the
+commit, and the subject. An edit whose result is byte-identical to the request
+on `master` succeeds without a commit and reports `changed: false` with a null
+`commit` and `message`. A non-`master` checkout is left exactly as it was; a
+`master` checkout moves to the new commit, and the edit is refused when the
+request has uncommitted changes there. Like `work-item new`, it fails without
+changing `master` when `master` is checked out in another worktree or no Git
+identity is configured. The commit is a compare-and-swap on the `master` tip
+the request was read from, so a `master` that moves in between fails the edit.
+On a `master` checkout, if staging the request fails after `master` moved to
+the edit commit (for example because another Git process holds the index
+lock), the edit moves `master` back to its parent with a compare-and-swap,
+restores the request, and reports one line naming the cause; `master`, the
+working tree, and the index are left as they were. If `master` moved again
+before that rollback, `master` is left alone and the line names the edit commit
+to revert and the `git reset -- <request path>` the checkout needs.
 
 ### 3.2 Qualify `work-item.json`
 

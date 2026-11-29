@@ -1,0 +1,756 @@
+import { execFile } from 'node:child_process';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { main } from '../src/cli/main.js';
+import { validateAgainstSchema } from '../src/core/work-item-validation.js';
+import { formatRequestDocument } from '../src/core/work-item-request.js';
+import { Git } from '../src/git/index.js';
+
+const execFileAsync = promisify(execFile);
+const temporaryDirectories: string[] = [];
+const EDIT_SCHEMA = 'sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json';
+const EDIT_USAGE = 'Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>] [--repository-root <path>] [--json]';
+const NEW_USAGE = 'Usage: sdlc work-item new --title <title> [--request <request | file path>]';
+const REQUEST_WI_0001 = '.docs/work-items/WI-0001/work-item-request.md';
+const FRONT_MATTER_WI_0010 = '---\ntitle: Old title\npriority: high\n---\n\nBody line\n';
+const FRONT_MATTER_WI_0011 = "---\npriority: urgent # set at intake\ntitle: 'Quoted: old'\n---\n\nKept body\n";
+const BROKEN_REQUESTS: Readonly<Record<string, string>> = {
+  'WI-0020': '---\ntitle: Unclosed\npriority: high\n\nBody\n',
+  'WI-0021': '---\ntitle: Extra key\npriority: high\nowner: someone\n---\n\nBody\n',
+  'WI-0022': '---\ntitle: Bad priority\npriority: critical\n---\n\nBody\n',
+  'WI-0023': '---\ntitle: ""\npriority: high\n---\n\nBody\n',
+};
+
+interface EditReport {
+  readonly schema: string;
+  readonly workItemId: string;
+  readonly requestPath: string;
+  readonly changed: boolean;
+  readonly fields: readonly string[];
+  readonly commit: string | null;
+  readonly message: string | null;
+}
+
+interface RunResult {
+  readonly code: number;
+  readonly stdout: string[];
+  readonly stderr: string[];
+}
+
+interface RepositoryState {
+  readonly master: string;
+  readonly directories: string;
+  readonly status: string;
+  readonly index: string;
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+
+async function temporaryDirectory(prefix: string): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
+  temporaryDirectories.push(directory);
+  return directory;
+}
+
+/** Run Git and return its untrimmed standard output. */
+async function git(repositoryRoot: string, args: readonly string[]): Promise<string> {
+  const result = await execFileAsync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' });
+  return result.stdout;
+}
+
+async function masterSha(repositoryRoot: string): Promise<string> {
+  return (await git(repositoryRoot, ['rev-parse', 'master'])).trim();
+}
+
+async function masterRequest(repositoryRoot: string, workItemId = 'WI-0001'): Promise<string> {
+  return git(repositoryRoot, ['show', `master:.docs/work-items/${workItemId}/work-item-request.md`]);
+}
+
+async function repositoryState(repositoryRoot: string): Promise<RepositoryState> {
+  return {
+    master: await masterSha(repositoryRoot),
+    directories: await git(repositoryRoot, ['ls-tree', '-d', '--name-only', 'master', '.docs/work-items/']),
+    status: await git(repositoryRoot, ['status', '--porcelain', '--ignored']),
+    index: await git(repositoryRoot, ['ls-files', '-s']),
+  };
+}
+
+/** The bytes of a working-tree path, or null when it is absent. */
+async function pathBytes(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** Run the CLI with captured console output from `cwd`. */
+async function run(args: readonly string[], cwd?: string): Promise<RunResult> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
+  const originalCwd = process.cwd();
+  try {
+    if (cwd) process.chdir(cwd);
+    const code = await main(args);
+    return { code, stdout, stderr };
+  } finally {
+    process.chdir(originalCwd);
+    log.mockRestore();
+    error.mockRestore();
+  }
+}
+
+async function edit(repositoryRoot: string, options: readonly string[]): Promise<RunResult> {
+  return run(['work-item', 'new', 'edit', ...options, '--repository-root', repositoryRoot], repositoryRoot);
+}
+
+async function writeRequest(repositoryRoot: string, workItemId: string, content: string): Promise<void> {
+  await mkdir(join(repositoryRoot, '.docs', 'work-items', workItemId), { recursive: true });
+  await writeFile(join(repositoryRoot, '.docs', 'work-items', workItemId, 'work-item-request.md'), content);
+}
+
+/**
+ * FIX-EDIT-REPO: a master repository with request-only WI-0001 and WI-0004, qualified WI-0002,
+ * and WI-0003 whose request has no heading title line.
+ */
+async function createEditFixture(): Promise<string> {
+  const repositoryRoot = await temporaryDirectory('sdlc-work-item-new-edit-');
+  await Git.createRepository({ path: repositoryRoot, initialBranch: 'master' });
+  await git(repositoryRoot, ['config', 'user.email', 'work-item-new-edit-tests@example.invalid']);
+  await git(repositoryRoot, ['config', 'user.name', 'work-item new edit tests']);
+  await git(repositoryRoot, ['config', 'commit.gpgsign', 'false']);
+  await writeFile(join(repositoryRoot, 'README.md'), 'fixture\n');
+  await writeRequest(repositoryRoot, 'WI-0001', '# Old title\n\nBody line\n');
+  await writeRequest(repositoryRoot, 'WI-0002', '# Qualified title\n\nQualified body\n');
+  await writeFile(
+    join(repositoryRoot, '.docs', 'work-items', 'WI-0002', 'work-item.json'),
+    JSON.stringify({ workItemId: 'WI-0002', status: 'planned', title: 'Qualified title' }),
+  );
+  await writeRequest(repositoryRoot, 'WI-0003', 'Not a heading\n\nBody\n');
+  await writeRequest(repositoryRoot, 'WI-0004', '# Kept title\n\nOld body\n');
+  await git(repositoryRoot, ['add', '--', '.']);
+  await git(repositoryRoot, ['commit', '--quiet', '-m', 'fixture']);
+  return repositoryRoot;
+}
+
+/**
+ * FIX-FRONT-MATTER-REPO: FIX-EDIT-REPO plus front-matter requests WI-0010 (title first, priority
+ * high), WI-0011 (priority first with a comment, a quoted title), and WI-0012 (priority low), and
+ * requests that break the request document rule: WI-0020 (unclosed front matter), WI-0021 (an
+ * extra key), WI-0022 (a priority outside the list), and WI-0023 (an empty title).
+ */
+async function createFrontMatterFixture(): Promise<string> {
+  const repositoryRoot = await createEditFixture();
+  await writeRequest(repositoryRoot, 'WI-0010', FRONT_MATTER_WI_0010);
+  await writeRequest(repositoryRoot, 'WI-0011', FRONT_MATTER_WI_0011);
+  await writeRequest(repositoryRoot, 'WI-0012', '---\ntitle: Kept title\npriority: low\n---\n\nOld body\n');
+  for (const [workItemId, content] of Object.entries(BROKEN_REQUESTS)) await writeRequest(repositoryRoot, workItemId, content);
+  await git(repositoryRoot, ['add', '--', '.']);
+  await git(repositoryRoot, ['commit', '--quiet', '-m', 'front-matter fixture']);
+  return repositoryRoot;
+}
+
+/** FIX-BRANCH-CHECKOUT: FIX-EDIT-REPO switched to branch `work`, with an optional committed variant. */
+async function createBranchFixture(variant?: (repositoryRoot: string) => Promise<void>): Promise<string> {
+  const repositoryRoot = await createEditFixture();
+  await git(repositoryRoot, ['switch', '--quiet', '-c', 'work']);
+  if (variant) {
+    await variant(repositoryRoot);
+    await git(repositoryRoot, ['add', '-A', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'branch variant']);
+  }
+  return repositoryRoot;
+}
+
+/** FIX-REQUEST-FILES: a regular request file and a directory outside the repository. */
+async function createRequestFiles(): Promise<{ readonly file: string; readonly directory: string }> {
+  const root = await temporaryDirectory('sdlc-work-item-new-edit-requests-');
+  const file = join(root, 'body.md');
+  const directory = join(root, 'not-a-file');
+  await writeFile(file, 'Line one\n\nLine two\n');
+  await mkdir(directory);
+  return { file, directory };
+}
+
+/** Run `callback` with environment overrides; `undefined` removes a variable. */
+async function withEnvironment<T>(overrides: Readonly<Record<string, string | undefined>>, callback: () => Promise<T>): Promise<T> {
+  const previous = Object.fromEntries(Object.keys(overrides).map((name) => [name, process.env[name]]));
+  const apply = (values: Readonly<Record<string, string | undefined>>): void => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  try {
+    apply(overrides);
+    return await callback();
+  } finally {
+    apply(previous);
+  }
+}
+
+/** FIX-NO-IDENTITY: remove every source of a Git identity for the repository. */
+async function withoutResolvableIdentity(repositoryRoot: string): Promise<Record<string, string | undefined>> {
+  await git(repositoryRoot, ['config', '--unset', 'user.name']);
+  await git(repositoryRoot, ['config', '--unset', 'user.email']);
+  await git(repositoryRoot, ['config', 'user.useConfigOnly', 'true']);
+  const home = await temporaryDirectory('sdlc-work-item-new-edit-home-');
+  return {
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: undefined,
+    GIT_AUTHOR_EMAIL: undefined,
+    GIT_COMMITTER_NAME: undefined,
+    GIT_COMMITTER_EMAIL: undefined,
+  };
+}
+
+function expectOneLine(result: RunResult, code = 1): string {
+  expect(result.code).toBe(code);
+  expect(result.stderr).toHaveLength(1);
+  expect(result.stderr[0]).not.toMatch(/[\r\n]/u);
+  return result.stderr[0]!;
+}
+
+describe('work-item new edit', () => {
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-HELP-USAGE
+  it('WI-0051-10000000_TC-HELP-USAGE exposes the nested edit usage and keeps the new usage', async () => {
+    const repositoryRoot = await createEditFixture();
+
+    const editHelp = await run(['work-item', 'new', 'edit', '--help'], repositoryRoot);
+    expect(editHelp.code).toBe(0);
+    expect(editHelp.stdout.join('\n')).toContain(EDIT_USAGE);
+
+    const newHelp = await run(['work-item', 'new', '--help'], repositoryRoot);
+    expect(newHelp.code).toBe(0);
+    expect(newHelp.stdout.join('\n')).toMatch(/^\s+sdlc work-item new edit\s+\S/mu);
+    expect(newHelp.stdout.join('\n')).toContain(NEW_USAGE);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL
+  it('WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL edits without --title while work-item new still requires it', async () => {
+    const repositoryRoot = await createEditFixture();
+
+    const edited = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--request', 'Only body', '--json']);
+    expect(edited.code).toBe(0);
+    expect(await masterRequest(repositoryRoot)).toBe('# Old title\n\nOnly body');
+
+    const before = await masterSha(repositoryRoot);
+    const missingTitle = await run(['work-item', 'new', '--repository-root', repositoryRoot], repositoryRoot);
+    expect(missingTitle.code).toBe(1);
+    expect(missingTitle.stderr.join('\n')).toMatch(/title|Usage/u);
+    expect(await masterSha(repositoryRoot)).toBe(before);
+
+    const created = await run(['work-item', 'new', '--title', 'Created', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
+    expect(created.code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0005')).toMatch(/^---\ntitle: Created\n/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION
+  it('WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION does not run the edit after a parse failure', async () => {
+    for (const repositoryRoot of [await createBranchFixture(), await createEditFixture()]) {
+      const before = await repositoryState(repositoryRoot);
+      for (const options of [
+        ['--work-item', 'WI-0001', '--title', 'Bogus', '--bogus'],
+        ['--title', 'Missing id'],
+        // `--priority` belongs to `work-item new` only; the nested edit must not inherit it.
+        ['--work-item', 'WI-0001', '--title', 'Inherited', '--priority', 'high'],
+      ]) {
+        const result = await edit(repositoryRoot, options);
+        expect(result.code).not.toBe(0);
+        expect(result.stderr.length).toBeGreaterThan(0);
+        expect(await repositoryState(repositoryRoot)).toEqual(before);
+      }
+      expect(await masterRequest(repositoryRoot)).toBe('# Old title\n\nBody line\n');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-MALFORMED-WORK-ITEM
+  it('WI-0051-10000000_TC-MALFORMED-WORK-ITEM rejects malformed and repeated --work-item values', async () => {
+    const repositoryRoot = await createEditFixture();
+    const before = await repositoryState(repositoryRoot);
+    for (const workItem of [
+      ['--work-item', 'wi-0001'],
+      ['--work-item', 'WI-1'],
+      ['--work-item', '../WI-0001'],
+      ['--work-item', 'WI-0001/x'],
+      ['--work-item', 'WI-0001', '--work-item', 'WI-0003'],
+    ]) {
+      const line = expectOneLine(await edit(repositoryRoot, [...workItem, '--title', 'T']));
+      expect(line).toContain('--work-item');
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-UNKNOWN-WORK-ITEM
+  it('WI-0051-10000000_TC-UNKNOWN-WORK-ITEM rejects a work item without a request on master', async () => {
+    const masterRoot = await createEditFixture();
+    const masterBefore = await repositoryState(masterRoot);
+    const missing = expectOneLine(await edit(masterRoot, ['--work-item', 'WI-0099', '--title', 'T']));
+    expect(missing).toContain('WI-0099');
+    expect(missing).toContain('master');
+    expect(await repositoryState(masterRoot)).toEqual(masterBefore);
+
+    const branchRoot = await createBranchFixture((root) => writeRequest(root, 'WI-0007', '# Branch only\n\nBranch body\n'));
+    const branchBefore = await repositoryState(branchRoot);
+    const branchOnly = expectOneLine(await edit(branchRoot, ['--work-item', 'WI-0007', '--title', 'T']));
+    expect(branchOnly).toContain('WI-0007');
+    expect(branchOnly).toContain('master');
+    expect(await repositoryState(branchRoot)).toEqual(branchBefore);
+    expect(await pathBytes(join(branchRoot, '.docs/work-items/WI-0007/work-item-request.md'))).toBe('# Branch only\n\nBranch body\n');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-QUALIFIED-REFUSED
+  it('WI-0051-10000000_TC-QUALIFIED-REFUSED refuses a work item qualified on master and edits one qualified only on a branch', async () => {
+    const masterRoot = await createEditFixture();
+    const before = await repositoryState(masterRoot);
+    const refused = expectOneLine(await edit(masterRoot, ['--work-item', 'WI-0002', '--title', 'New title']));
+    expect(refused).toContain('WI-0002');
+    expect(refused).toContain('qualified');
+    expect(await repositoryState(masterRoot)).toEqual(before);
+    expect(await masterRequest(masterRoot, 'WI-0002')).toBe('# Qualified title\n\nQualified body\n');
+
+    const branchRoot = await createBranchFixture((root) => writeFile(
+      join(root, '.docs', 'work-items', 'WI-0001', 'work-item.json'),
+      JSON.stringify({ workItemId: 'WI-0001', status: 'planned', title: 'Old title' }),
+    ));
+    const edited = await edit(branchRoot, ['--work-item', 'WI-0001', '--title', 'Branch qualified']);
+    expect(edited.code).toBe(0);
+    expect(await masterRequest(branchRoot)).toMatch(/^# Branch qualified\n/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-NO-EDIT-OPTIONS
+  it('WI-0051-10000000_TC-NO-EDIT-OPTIONS requires --title, --request, or both', async () => {
+    const repositoryRoot = await createEditFixture();
+    const before = await repositoryState(repositoryRoot);
+    const line = expectOneLine(await edit(repositoryRoot, ['--work-item', 'WI-0001']));
+    expect(line).toContain('--title');
+    expect(line).toContain('--request');
+    expect(await repositoryState(repositoryRoot)).toEqual(before);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-INVALID-TITLE
+  it('WI-0051-10000000_TC-INVALID-TITLE rejects empty, multiline, and repeated titles', async () => {
+    const repositoryRoot = await createEditFixture();
+    const before = await repositoryState(repositoryRoot);
+    for (const title of [
+      ['--title', ''],
+      ['--title', '   '],
+      ['--title', 'Line one\nLine two'],
+      ['--title', 'Line one\rLine two'],
+      ['--title', 'one', '--title', 'two'],
+    ]) {
+      expect(expectOneLine(await edit(repositoryRoot, ['--work-item', 'WI-0001', ...title]))).toContain('--title');
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-INVALID-REQUEST
+  it('WI-0051-10000000_TC-INVALID-REQUEST rejects empty, directory, and repeated requests', async () => {
+    const repositoryRoot = await createEditFixture();
+    const { directory } = await createRequestFiles();
+    const before = await repositoryState(repositoryRoot);
+    for (const request of [
+      ['--request', ''],
+      ['--request', '   '],
+      ['--request', directory],
+      ['--request', 'one', '--request', 'two'],
+    ]) {
+      expect(expectOneLine(await edit(repositoryRoot, ['--work-item', 'WI-0001', ...request]))).toMatch(/--request|Request path is not a file/u);
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-TITLE-REWRITE
+  it('WI-0051-10000000_TC-TITLE-REWRITE rewrites only the title line from master bytes', async () => {
+    const masterRoot = await createEditFixture();
+    expect((await edit(masterRoot, ['--work-item', 'WI-0001', '--title', 'New title'])).code).toBe(0);
+    expect(await masterRequest(masterRoot)).toBe('# New title\n\nBody line\n');
+
+    const branchRoot = await createBranchFixture((root) => writeRequest(root, 'WI-0001', '# Old title\n\nBranch body\n'));
+    expect((await edit(branchRoot, ['--work-item', 'WI-0001', '--title', 'New title'])).code).toBe(0);
+    const branchEdited = await masterRequest(branchRoot);
+    expect(branchEdited).toBe('# New title\n\nBody line\n');
+    expect(branchEdited).not.toContain('Branch body');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-MALFORMED-REQUEST-DOCUMENT
+  it('WI-0051-10000000_TC-MALFORMED-REQUEST-DOCUMENT refuses a master request without a heading title line', async () => {
+    const repositoryRoot = await createEditFixture();
+    const before = await repositoryState(repositoryRoot);
+    for (const option of [['--title', 'Fixed'], ['--request', 'Body']]) {
+      const line = expectOneLine(await edit(repositoryRoot, ['--work-item', 'WI-0003', ...option]));
+      expect(line).toContain('.docs/work-items/WI-0003/work-item-request.md');
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-REQUEST-REWRITE
+  it('WI-0051-10000000_TC-REQUEST-REWRITE rewrites the body from inline content and from a file', async () => {
+    const repositoryRoot = await createEditFixture();
+    const { file } = await createRequestFiles();
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0004', '--request', 'New body'])).code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0004')).toBe('# Kept title\n\nNew body');
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0004', '--request', file])).code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0004')).toBe('# Kept title\n\nLine one\n\nLine two\n');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-TITLE-AND-REQUEST
+  it('WI-0051-10000000_TC-TITLE-AND-REQUEST rewrites title and body in one commit', async () => {
+    const repositoryRoot = await createEditFixture();
+    const before = await masterSha(repositoryRoot);
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'Both', '--request', 'Both body'])).code).toBe(0);
+
+    expect((await git(repositoryRoot, ['rev-list', '--count', `${before}..master`])).trim()).toBe('1');
+    expect(await masterRequest(repositoryRoot)).toBe('# Both\n\nBoth body');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-COMMIT-CONTRACT
+  it('WI-0051-10000000_TC-COMMIT-CONTRACT commits one path to master with the edit subject and reports it', async () => {
+    const repositoryRoot = await createEditFixture();
+    const parent = await masterSha(repositoryRoot);
+
+    const result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title', '--json']);
+    expect(result.code).toBe(0);
+    const report = JSON.parse(result.stdout.join('\n')) as EditReport;
+
+    const commit = await masterSha(repositoryRoot);
+    expect(report).toEqual({
+      schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1',
+      workItemId: 'WI-0001',
+      requestPath: REQUEST_WI_0001,
+      changed: true,
+      fields: ['title'],
+      commit,
+      message: 'WI-0001: request(edit): New title',
+    });
+    expect((await git(repositoryRoot, ['rev-parse', `${commit}^`])).trim()).toBe(parent);
+    expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit])).toBe(`${REQUEST_WI_0001}\n`);
+    expect((await git(repositoryRoot, ['show', '--format=%s', '--no-patch', commit])).trim()).toBe(report.message);
+    await expect(validateAgainstSchema(EDIT_SCHEMA, report)).resolves.toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-NO-OP-EDIT
+  it('WI-0051-10000000_TC-NO-OP-EDIT succeeds without a commit when the result is byte-identical', async () => {
+    const repositoryRoot = await createEditFixture();
+    const before = await repositoryState(repositoryRoot);
+
+    for (const [options, fields] of [
+      [['--title', 'Old title'], ['title']],
+      [['--request', 'Body line\n'], ['request']],
+      [['--title', 'Old title', '--request', 'Body line\n'], ['title', 'request']],
+    ] as const) {
+      const result = await edit(repositoryRoot, ['--work-item', 'WI-0001', ...options, '--json']);
+      expect(result.code).toBe(0);
+      const report = JSON.parse(result.stdout.join('\n')) as EditReport;
+      expect(report).toEqual({
+        schema: 'https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1',
+        workItemId: 'WI-0001',
+        requestPath: REQUEST_WI_0001,
+        changed: false,
+        fields,
+        commit: null,
+        message: null,
+      });
+      await expect(validateAgainstSchema(EDIT_SCHEMA, report)).resolves.toEqual([]);
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+    }
+
+    const human = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'Old title']);
+    expect(human.code).toBe(0);
+    expect(human.stdout.join('\n')).toContain('nothing');
+    expect(human.stdout.join('\n')).toContain('WI-0001');
+    expect(await repositoryState(repositoryRoot)).toEqual(before);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-NON-MASTER-PRESERVATION
+  it('WI-0051-10000000_TC-NON-MASTER-PRESERVATION leaves a non-master checkout byte-identical', async () => {
+    const variants: readonly (readonly [string, () => Promise<string>])[] = [
+      ['tracked unchanged', () => createBranchFixture()],
+      ['tracked with different content', () => createBranchFixture((root) => writeRequest(root, 'WI-0001', '# Old title\n\nBranch body\n'))],
+      ['tracked and locally modified', async () => {
+        const root = await createBranchFixture();
+        await writeFile(join(root, REQUEST_WI_0001), '# Old title\n\nUnstaged branch change\n');
+        return root;
+      }],
+      ['absent', () => createBranchFixture((root) => rm(join(root, '.docs'), { recursive: true, force: true }))],
+    ];
+    for (const [name, create] of variants) {
+      const repositoryRoot = await create();
+      const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+      const bytesBefore = await pathBytes(requestPath);
+      const statusBefore = await git(repositoryRoot, ['status', '--porcelain', '--ignored']);
+      const indexBefore = await git(repositoryRoot, ['ls-files', '-s']);
+
+      const result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'Edited from branch']);
+
+      expect(result.code, name).toBe(0);
+      expect(await masterRequest(repositoryRoot), name).toMatch(/^# Edited from branch\n/u);
+      expect(await pathBytes(requestPath), name).toBe(bytesBefore);
+      expect(await git(repositoryRoot, ['status', '--porcelain', '--ignored']), name).toBe(statusBefore);
+      expect(await git(repositoryRoot, ['ls-files', '-s']), name).toBe(indexBefore);
+      if (name === 'absent') await expect(access(join(repositoryRoot, '.docs'))).rejects.toThrow();
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-MASTER-CHECKOUT
+  it('WI-0051-10000000_TC-MASTER-CHECKOUT updates a clean master checkout and keeps unrelated changes', async () => {
+    const repositoryRoot = await createEditFixture();
+    await writeFile(join(repositoryRoot, 'README.md'), 'unrelated change\n');
+    await writeFile(join(repositoryRoot, 'untracked.txt'), 'untracked\n');
+    const parent = await masterSha(repositoryRoot);
+
+    const result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--request', 'Master body', '--json']);
+
+    expect(result.code).toBe(0);
+    const report = JSON.parse(result.stdout.join('\n')) as EditReport;
+    expect((await git(repositoryRoot, ['rev-parse', 'HEAD'])).trim()).toBe(report.commit);
+    expect((await git(repositoryRoot, ['rev-parse', 'HEAD^'])).trim()).toBe(parent);
+    expect(await git(repositoryRoot, ['diff', '--name-only', '--', REQUEST_WI_0001])).toBe('');
+    expect(await git(repositoryRoot, ['diff', '--cached', '--name-only', '--', REQUEST_WI_0001])).toBe('');
+    expect(await readFile(join(repositoryRoot, REQUEST_WI_0001), 'utf8')).toBe('# Old title\n\nMaster body');
+    expect(await git(repositoryRoot, ['status', '--short'])).toBe(' M README.md\n?? untracked.txt\n');
+    expect(await readFile(join(repositoryRoot, 'README.md'), 'utf8')).toBe('unrelated change\n');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-DIRTY-MASTER-REQUEST
+  it('WI-0051-10000000_TC-DIRTY-MASTER-REQUEST refuses to overwrite local request changes on master', async () => {
+    const repositoryRoot = await createEditFixture();
+    const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+    const local = '# Local\n\nLocal body\n';
+    await writeFile(requestPath, local);
+    const master = await masterSha(repositoryRoot);
+
+    for (const stage of [false, true]) {
+      if (stage) await git(repositoryRoot, ['add', '--', REQUEST_WI_0001]);
+      const indexBefore = await git(repositoryRoot, ['ls-files', '-s', '--', REQUEST_WI_0001]);
+      const line = expectOneLine(await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']));
+      expect(line).toContain('uncommitted');
+      expect(await masterSha(repositoryRoot)).toBe(master);
+      expect(await readFile(requestPath, 'utf8')).toBe(local);
+      expect(await git(repositoryRoot, ['ls-files', '-s', '--', REQUEST_WI_0001])).toBe(indexBefore);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-OTHER-WORKTREE
+  it('WI-0051-10000000_TC-OTHER-WORKTREE fails with one line when master is checked out elsewhere', async () => {
+    const repositoryRoot = await createBranchFixture();
+    const worktreeParent = await temporaryDirectory('sdlc-work-item-new-edit-worktree-');
+    const linked = join(worktreeParent, 'master');
+    await git(repositoryRoot, ['worktree', 'add', '--quiet', linked, 'master']);
+    const before = await repositoryState(repositoryRoot);
+    const requestBefore = await pathBytes(join(repositoryRoot, REQUEST_WI_0001));
+    const linkedBefore = await pathBytes(join(linked, REQUEST_WI_0001));
+
+    const result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'Blocked']);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toEqual(['Unable to commit the WI-0001 request edit to master: Branch master is checked out in another worktree']);
+    expect(await repositoryState(repositoryRoot)).toEqual(before);
+    expect(await pathBytes(join(repositoryRoot, REQUEST_WI_0001))).toBe(requestBefore);
+    expect(await pathBytes(join(linked, REQUEST_WI_0001))).toBe(linkedBefore);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-MISSING-IDENTITY
+  it('WI-0051-10000000_TC-MISSING-IDENTITY fails with an actionable identity message and no residue', async () => {
+    for (const repositoryRoot of [await createBranchFixture(), await createEditFixture()]) {
+      const environment = await withoutResolvableIdentity(repositoryRoot);
+      const master = await masterSha(repositoryRoot);
+      const requestBefore = await pathBytes(join(repositoryRoot, REQUEST_WI_0001));
+      const statusBefore = await git(repositoryRoot, ['status', '--porcelain']);
+
+      const result = await withEnvironment(environment, () => edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'Limit']));
+
+      const line = expectOneLine(result);
+      expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: /u);
+      expect(line).toContain('git config user.name');
+      expect(line).toContain('git config user.email');
+      expect(await masterSha(repositoryRoot)).toBe(master);
+      expect(await pathBytes(join(repositoryRoot, REQUEST_WI_0001))).toBe(requestBefore);
+      expect(await git(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
+  it('WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK rolls master back when staging in a master checkout fails', async () => {
+    const repositoryRoot = await createEditFixture();
+    const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+    const master = await masterSha(repositoryRoot);
+    const requestBefore = await pathBytes(requestPath);
+    const indexBefore = await git(repositoryRoot, ['ls-files', '-s']);
+    const statusBefore = await git(repositoryRoot, ['status', '--porcelain']);
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+
+    await writeFile(lock, '');
+    let result: RunResult;
+    try {
+      result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    expect(await masterSha(repositoryRoot)).toBe(master);
+    expect(await pathBytes(requestPath)).toBe(requestBefore);
+    expect(await git(repositoryRoot, ['ls-files', '-s'])).toBe(indexBefore);
+    expect(await git(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    const line = expectOneLine(result);
+    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: /u);
+    expect(line).toContain('index.lock');
+    expect(line).toContain('nothing was committed');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
+  it('WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED names the edit commit when master moved before the rollback', async () => {
+    const repositoryRoot = await createEditFixture();
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+    const commitToBranch = Git.prototype.commitToBranch;
+    let newer = '';
+    vi.spyOn(Git.prototype, 'commitToBranch').mockImplementation(async function (this: Git, options) {
+      try {
+        return await commitToBranch.call(this, options);
+      } catch (error) {
+        const edited = await masterSha(repositoryRoot);
+        newer = (await git(repositoryRoot, ['commit-tree', `${edited}^{tree}`, '-p', edited, '-m', 'concurrent'])).trim();
+        await git(repositoryRoot, ['update-ref', 'refs/heads/master', newer, edited]);
+        throw error;
+      }
+    });
+
+    await writeFile(lock, '');
+    let result: RunResult;
+    try {
+      result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    const line = expectOneLine(result);
+    expect(newer).not.toBe('');
+    expect(await masterSha(repositoryRoot)).toBe(newer);
+    const editCommit = (await git(repositoryRoot, ['rev-parse', `${newer}^`])).trim();
+    expect(await git(repositoryRoot, ['show', `${editCommit}:${REQUEST_WI_0001}`])).toMatch(/^# New title\n/u);
+    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: /u);
+    expect(line).toContain(editCommit);
+    expect(line).toContain('revert');
+    expect(line).toContain(`git reset -- ${REQUEST_WI_0001}`);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT
+  it('WI-0051-10000000_TC-MASTER-MOVED-BEFORE-COMMIT fails without committing when master moves after the request was read', async () => {
+    const repositoryRoot = await createEditFixture();
+    const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+    const requestBefore = await pathBytes(requestPath);
+    const indexBefore = await git(repositoryRoot, ['ls-files', '-s']);
+    const statusBefore = await git(repositoryRoot, ['status', '--porcelain']);
+    const commitToBranch = Git.prototype.commitToBranch;
+    let concurrent = '';
+    vi.spyOn(Git.prototype, 'commitToBranch').mockImplementation(async function (this: Git, options) {
+      const tip = await masterSha(repositoryRoot);
+      concurrent = (await git(repositoryRoot, ['commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'concurrent'])).trim();
+      await git(repositoryRoot, ['update-ref', 'refs/heads/master', concurrent, tip]);
+      return commitToBranch.call(this, options);
+    });
+
+    const result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+
+    expect(concurrent).not.toBe('');
+    expect(await masterSha(repositoryRoot)).toBe(concurrent);
+    expect(await pathBytes(requestPath)).toBe(requestBefore);
+    expect(await git(repositoryRoot, ['ls-files', '-s'])).toBe(indexBefore);
+    expect(await git(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+    const line = expectOneLine(result);
+    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: Branch master moved/u);
+    expect(line).toContain(concurrent);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE
+  it('WI-0051-10000000_TC-FRONT-MATTER-TITLE-REWRITE rewrites the front-matter title and keeps the priority, key order, and body', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const title = 'BUG: new # title';
+
+    const quoted = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', title, '--json']);
+    expect(quoted.code).toBe(0);
+    const edited = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(edited).toBe('---\ntitle: "BUG: new # title"\npriority: high\n---\n\nBody line\n');
+    const writtenTitleLine = formatRequestDocument(title, 'high', '').split('\n')[1];
+    expect(edited.split('\n')[1]).toBe(writtenTitleLine);
+    expect((JSON.parse(quoted.stdout.join('\n')) as EditReport).message).toBe(`WI-0010: request(edit): ${title}`);
+
+    const repeated = await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', title, '--json']);
+    expect(repeated.code).toBe(0);
+    expect((JSON.parse(repeated.stdout.join('\n')) as EditReport).changed).toBe(false);
+
+    const ordered = await edit(repositoryRoot, ['--work-item', 'WI-0011', '--title', 'New title']);
+    expect(ordered.code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0011')).toBe('---\npriority: urgent # set at intake\ntitle: New title\n---\n\nKept body\n');
+
+    const created = await run(['work-item', 'new', '--title', 'Made', '--priority', 'high', '--request', 'Made body', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
+    expect(created.code).toBe(0);
+    const createdId = (JSON.parse(created.stdout.join('\n')) as { readonly workItemId: string }).workItemId;
+    expect((await edit(repositoryRoot, ['--work-item', createdId, '--title', 'Made again'])).code).toBe(0);
+    expect(await masterRequest(repositoryRoot, createdId)).toBe(formatRequestDocument('Made again', 'high', 'Made body'));
+    const summary = await run(['work-item', 'summary', '--work-item', createdId, '--json'], repositoryRoot);
+    expect(summary.code).toBe(0);
+    expect(summary.stdout.join('\n')).toContain('Made again');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE
+  it('WI-0051-10000000_TC-FRONT-MATTER-REQUEST-REWRITE replaces the body below the front matter and keeps the front matter', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0012', '--request', 'New body'])).code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0012')).toBe('---\ntitle: Kept title\npriority: low\n---\n\nNew body');
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0011', '--request', 'Other body\n'])).code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0011')).toBe(FRONT_MATTER_WI_0011.replace('Kept body\n', 'Other body\n'));
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', 'Both', '--request', 'Both body'])).code).toBe(0);
+    expect(await masterRequest(repositoryRoot, 'WI-0010')).toBe('---\ntitle: Both\npriority: high\n---\n\nBoth body');
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED
+  it('WI-0051-10000000_TC-INVALID-REQUEST-DOCUMENT-REFUSED refuses a master request that breaks the request document rule', async () => {
+    const repositoryRoot = await createFrontMatterFixture();
+    const before = await repositoryState(repositoryRoot);
+    for (const workItemId of Object.keys(BROKEN_REQUESTS)) {
+      const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
+      for (const option of [['--title', 'Fixed'], ['--request', 'Body']]) {
+        const line = expectOneLine(await edit(repositoryRoot, ['--work-item', workItemId, ...option]));
+        expect(line).toMatch(/^Invalid work-item request document on master: /u);
+        expect(line).toContain(requestPath);
+        expect(await repositoryState(repositoryRoot)).toEqual(before);
+        expect(await pathBytes(join(repositoryRoot, requestPath))).toBe(BROKEN_REQUESTS[workItemId]);
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID
+  it('WI-0051-10000000_TC-EDITED-DOCUMENT-INVALID refuses an edit whose result would break the request document rule', async () => {
+    for (const repositoryRoot of [await createEditFixture(), await createBranchFixture()]) {
+      const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+      const before = await repositoryState(repositoryRoot);
+      const requestBefore = await pathBytes(requestPath);
+
+      const line = expectOneLine(await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'Split\u2028title']));
+
+      expect(line).toContain(`The edited ${REQUEST_WI_0001} would not be a valid work-item request document`);
+      expect(line).toContain('nothing was written or committed');
+      expect(await repositoryState(repositoryRoot)).toEqual(before);
+      expect(await pathBytes(requestPath)).toBe(requestBefore);
+      expect(await masterRequest(repositoryRoot)).toBe('# Old title\n\nBody line\n');
+    }
+  });
+});
