@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0089
+taskUid: WI-0089-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0089-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review loading only the needed command modules at CLI start
+objective: Independently review the WI-0089 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0089/work-item.json
+    - .docs/work-items/WI-0089/steps/WI-0089-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0089/steps/WI-0089-20000000-implementation.yaml
+    - src/cli/main.ts
+    - src/cli/command-discovery.ts
+    - tests/test-case-correlation.test.ts
+  informational:
+    - .docs/work-items/WI-0062/test-performance-report.md
+    - src/cli/command-runner.ts
+dependsOn:
+  - WI-0089-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0089/steps/WI-0089-30000000-review.yaml
+  commitSubject: "WI-0089: review(cli): inspect selective command module loading"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0089
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the selective command loading, the unchanged help and exit codes, the kept member tests, the performance report, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0089-20000000
+      result:
+        ref: WI-0089-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: A built CLI start for `hook precommit testCase`, `work-item validate`, and `stat` imports no command module outside the invoked command's group, the recorder sees every module of a root-help start, and the two-argument discoverCommands and a direct runDiscoveredCommands call still see every command.
+        purpose: Verify the root cause is removed or reduced.
+        required: true
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+      - id: CRIT-002
+        statement: Root, group, and command help still list every discovered command; unknown commands, unknown subcommands, and parse failures keep their exit codes and messages; tests/cli.test.ts, tests/cli-parse-failure.test.ts, tests/command-discovery.test.ts, and tests/agent-definitions.test.ts pass unmodified.
+        purpose: Verify commands, help output, and exit codes are unchanged.
+        required: true
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+      - id: CRIT-003
+        statement: The eight member test files lose no line, the new tests do not change how the existing tests in tests/test-case-correlation.test.ts run, every member test passes, and the performance report follows the request's procedure, reports every member beside its baseline, and gives the command-module count before and after for the two pre-commit hook commands, each count after lower.
+        purpose: Verify the member tests and the measurement.
+        required: true
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff is limited to src/cli/main.ts, src/cli/command-discovery.ts, tests/test-case-correlation.test.ts, and WI-0089 records; each executable test case has exactly one marker, the operational cases have verification entries, tests use only temporary directories, and the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0089-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0089-20000000#result/implementation
+        purpose: Inspect the loading change, the tests, and the performance report.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0089/steps/WI-0089-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
