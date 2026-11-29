@@ -4,7 +4,7 @@ taskUid: WI-0060-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0060-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review CLI help standard and behavior preservation
 objective: Independently review the WI-0060 implementation against its requirements, non-goals, and test strategy before merge, with particular attention to unchanged non-help behavior and the accuracy of every golden help file.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,111 @@ task:
       ref: .docs/work-items/WI-0060/steps/WI-0060-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip 095fda1 (merge base 42944f4). The code meets every requirement and acceptance criterion. The reviewer reproduced the characterization suite on the baseline source at 42944f4 with the final-commit bytes (5 of 5 tests pass). It also reproduced the help suite failing there on assertions only (13 failed, 6 passed), and a mutation of a baseline copy was caught. typecheck, build, the full suite (run 2), work-item validate, and the schema-validate comparison pass. One high finding: the recorded proof for TC-CHARACTERIZATION-AT-BASELINE is stale. The branch was rebased twice after the record was written, and the last commit was amended to change two characterization literals. The record still names base c463ed3 and fixture sha256 af7be69..., while the final commit has merge base 42944f4 and fixture sha256 e8687de.... The case's pass criteria require the recorded commit and sha256 values to equal the final commit's, so the case has no valid recorded pass. The fix is to the records only. Two lesser findings are recorded."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "src/cli/help.ts renders root, group, and command help and every usage block from metadata. In src/cli/command-runner.ts every yargs context (the root, flat groups, collection stubs, the parameterized parser, and nested hook nodes) is tagged with helpRequestUsage(path). The console.log wrappers replace yargs' text with catalog.render(path), the Resolved commands epilogue is gone, and the no-argument root renders the catalog. Every handler-thrown usage string is now renderUsage(HELP), or the per-collection or generic entry. All 22 discovered modules export HELP. The 20 command modules declare CommandHelp and register their options through registerDocumentedOptions(); hook and hook precommit declare GroupHelp. TC-NO-YARGS-HELP-TEXT and TC-ERROR-USAGE-MATCHES-HELP pass, and both fail at the baseline. `grep -rl nodejs-common src tests` finds only src/core/configuration.ts and src/types/nodejs-common.d.ts. `git diff --exit-code 42944f4 HEAD -- package.json yarn.lock schemas/` exits 0."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Automated: TC-OPTIONS-MATCH-PARSER, TC-REQUIRED-MARKERS, TC-EXAMPLES-VALID, TC-EXIT-STATUS-DOCUMENTED, TC-COMMAND-LISTINGS, and TC-GOLDEN-HELP pass for all 70 targets. Manual: the reviewer compared HELP.options required markers with the handler guards of every command module: ref validate/resolve/migrate-task-local-up/migrate-work-item-up, repository info, stat, task list/linearize/next/validate/data and the task collection module, work-item list/new/next/start/validate/data and the work-item collection module. Every option a handler rejects when missing is marked required. migrate-task-local-up marks --path and --work-item as conditionally required (one of them), and work-item new keeps demandOption. No unguarded option is marked required. The reviewer also read the golden files root, task, work-item, hook, hook-precommit, stat, task-artifact-list, task-collection-list, task-requirement-list, work-item-acceptance-criterion-list, work-item-list, work-item-new, and work-item-start against the source. For example, the work-item list --search text matches applyWorkItemListOptions, and the --phase condition of task artifact list matches the collection definitions. All use the standard layout. TC-EXIT-STATUS-DOCUMENTED compares code sets only, so the reviewer also checked that, for each of the 20 command paths with an `unknown :` captured row, the observed code is a code whose description says 'not recognized'. All 20 match: 1 for most commands, and 2 for hook precommit testCase and the collection paths (.claude/.scratch/WI-0060/reviewer-unknown-codes.mjs). The facade groups document no exit status, by design."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: unsatisfied
+        summary: "In substance the behavior is unchanged. The reviewer exported 42944f4 (`git merge-base HEAD master`) with the branch's two characterization files, help suite, checks, and golden files (sha256 8f28470b... and e8687dec..., equal to HEAD). There tests/cli-command-behavior.test.ts passed 5 of 5, and tests/cli-help.test.ts failed 13 of 19 with AssertionErrors only. A mutation of the baseline copy (ref validate invalid-reference exit 1 to 3) made TC-COMMAND-CHARACTERIZATION fail on that row. The reviewer read tests/cli-command-behavior.test.ts in full and the fixture's runCli, normalizeOutput, maskEntries, runRow, and parserConfiguration. Masking replaces only whole entries that start with `Usage: sdlc `. Normalization covers only fixture, package, and temporary paths, 40-hex object ids, and ISO timestamps. Help rows capture exit code and stream emptiness. Mutating rows also capture normalized repository effects and written-file hashes. Non-mutating rows must leave the repository unchanged. Version rows require exactly the package.json version on stdout. The parser snapshot covers keys, aliases, types, defaults, demanded options, and positionals. The pre-existing test edits are help or usage literals only: 6 hunks in tests/cli.test.ts and 1 in tests/cli-parse-failure.test.ts. tests/command-discovery.test.ts and the synthetic-module tests are unchanged. No forbidden path changed. The recorded evidence fails the case, however (FIND-001)."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0060-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Trace joined by hand, because `work-item trace` and `merge-check` are not registered in this build. The strategy has 29 cases: 24 executable, 3 operational, 2 inspection, and all 29 are in minimumRequiredTestCaseRefs. Every executable case has exactly one testImplementations entry and exactly one marker in the tree. Each marker sits directly above an it() whose title is the recorded selector, at the recorded path. No marker is orphaned or duplicated. Each operational and inspection case has a verification.tests entry (EXEC-001 to EXEC-005), and the reviewer reproduced each of them. Coverage maps all 21 acceptance criteria. TC-HELP-TOKEN-AFTER-PATH, added during implementation, is justified (the baseline prints help for `<path> help`), in scope (REQ_004_AC_001), covered, and minimum-required. The modified pre-existing tests carry no WI-0060 marker. Some are legacy unmarked tests, and two carry WI-0042 and WI-0058 markers that a second marker would contradict. The reviewer rules that TC-EXISTING-TESTS-HELP-ONLY (inspection) is their trace, so no finding. Tests use temporary repositories, HOME, XDG_CONFIG_HOME, and GIT_CONFIG_GLOBAL, with GIT_CONFIG_NOSYSTEM. Changed paths are inside the ownedPaths union, except work-item.json from the start commit. The SKILL.md subsection meets REQ_007_AC_001. The gates pass (EVID-002). Suite run 1 had one unrelated timeout (FIND-002)."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0060-30000000_FIND-002"
+          - "#finding/WI-0060-30000000_FIND-003"
+    findings:
+      - id: WI-0060-30000000_FIND-001
+        severity: required
+        status: open
+        message: "High. The recorded evidence for the operational case TC-CHARACTERIZATION-AT-BASELINE is stale and contradicted by the final commit. Its pass criteria require 'the recorded commit equals git merge-base HEAD master of the final commit and the recorded sha256 values equal those of the two files in the final commit. Any later edit of either file, or a later merge of master, requires a new run and a new record.' After the record was written, the branch was rebased onto d87176e (reflog). The last commit was then amended (22f1d22) to change two CAPTURED_ROWS literals in tests/support/cli-command-fixture.ts, and the branch was rebased again onto 42944f4. The two literals are 'invalid : task validate --task WI-0999-10000000' (now 'Work item not found: WI-0999') and 'invalid : work-item validate --work-item WI-0904' (now the request-only message); master's src/core/work-item-validation.ts changed both messages. EXEC-001 still records base c463ed3 and fixture sha256 af7be69a..., and says the files are 'identical in the export and in the final commit (neither file changed since a67e0d5)'. At HEAD the merge base is 42944f4 and the fixture sha256 is e8687dec79875dff763e3661e9b517ef99d2f43d33e76e51d540b5e9e77334e1. EXEC-002, EXEC-003, and EXEC-004 also name c463ed3. EXEC-002 records 9 TC-COMMAND-LISTINGS findings, where the reviewer observed 5 at 42944f4. The limitations say the branch is '32 commits behind master' and that master changed no characterized command. That is false: the two literals had to change. The 095fda1 commit body still says 'No rebase'. The reviewer's run shows the substance holds at 42944f4, so this is a records defect, not a behavior defect."
+        requestedChange: "Without changing source or tests, re-run TC-CHARACTERIZATION-AT-BASELINE in FIX-BASELINE-SOURCE built from the merge base current at the time of the rework (`git merge-base HEAD master`; 42944f4 unless the branch is rebased again). Re-record EXEC-001 with that commit and the final sha256 values of tests/cli-command-behavior.test.ts and tests/support/cli-command-fixture.ts. Re-run TC-HELP-FAILS-AT-BASELINE and update EXEC-002 with the observed counts. Update EXEC-003, EXEC-004, and the limitations to the new base. State that the two CAPTURED_ROWS literals were updated after the rebase to match master's changed validation messages, and that the updated suite passes on the new base. If master is merged or rebased again later, repeat the run and the record."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - WI-0060-20000000#result/implementation
+          - .docs/work-items/WI-0060/steps/WI-0060-20000000-implementation.yaml
+          - tests/support/cli-command-fixture.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0060-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser. Reviewer suite run 1 (vitest JSON, 449 tests) failed one test: tests/claude-entry-dispatch.test.ts 'refuses the whole request when any path fails a deterministic check, and records nothing' timed out at 5043 ms against the 5000 ms default. During that run the reviewer was building a baseline export and running tsc. Run 2, without that extra load, passed (448 passed, 1 skipped, 0 failed), and the test took 2271 ms. The test is outside WI-0060. WI-0060 adds the two slowest files of the suite (cli-command-behavior 52 s, cli-help 45 s in run 2), which raise parallel load. Not pursued: WI-0091 (read dispatch classification data with fewer git processes) already names this exact test as a slow member."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0060-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: "Lesser, predates WI-0060. vitest.config.ts sets only setupFiles, so vitest's default include collects test files under .claude/.scratch/. With the reviewer's baseline export there, the filtered run `npx vitest run tests/claude-entry-dispatch.test.ts` collected both tests/claude-entry-dispatch.test.ts and .claude/.scratch/WI-0060/reviewer-baseline-42944f4/tests/claude-entry-dispatch.test.ts. WI-0060's own FIX-BASELINE-SOURCE procedure puts such an export in scratch. A full-suite gate run while one exists would pick up baseline copies of the help tests, which are designed to fail there, and report a false failure. The reviewer deleted its export before suite run 2. Worth filing: the reviewer drafted the request 'Exclude agent scratch directories from vitest collection' (Observed need citing WI-0060 and this evidence; Required behavior: exclude .claude/ from collection, with a test). Filing it with `sdlc work-item new` was denied by the permission system in this session, so it is not filed; the draft is in the reviewer's report to the dispatcher."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - vitest.config.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0060-20000000#result/implementation
+        claim: "The reviewer read `git diff 42944f4...095fda1` (105 files). The following were read in full: src/cli/help.ts, command-runner.ts, and command-types.ts; the full diffs of stat, work-item start, hook, hook precommit testCase, ref resolve, ref migrate-task-local-up, and the task collection module; and the changed pre-existing tests and SKILL.md. For the other 15 modules, the reviewer read every non-metadata diff line (imports, builders, handlers) and the HELP options and exit statuses. tests/cli-command-behavior.test.ts and tests/cli-help.test.ts were read in full. tests/support/cli-help-checks.ts was read in full, and tests/support/cli-command-fixture.ts in its runner, normalization, row-execution, and parser-configuration parts (not every captured literal). The 13 golden files listed under CRIT-002 were read. No path under package.json, yarn.lock, src/core/, src/git/, src/types/, schemas/, scripts/, bin/, src/cli/main.ts, src/cli/command-discovery.ts, tests/command-discovery.test.ts, .claude/, README.md, or .env changed. Every changed path is inside the tasks' ownedPaths, except work-item.json (context.branch.created from the start commit)."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0060-20000000#result/implementation
+        claim: "At 095fda1 the reviewer ran yarn typecheck (exit 0) and yarn build (exit 0). Full suite run 1 (`npx vitest run --reporter=json`) had 449 tests, 447 passed, 1 failed (FIND-002 timeout), and 1 skipped. Run 2 exited 0: 26 files, 449 tests, 448 passed, 0 failed, 1 skipped (the pre-existing WI-0056 case). All 24 WI-0060 tests passed in both runs. `node ./bin/cli.js work-item validate --work-item WI-0060 --json` reported valid with 0 invalid objects and 0 pending references. `git diff --exit-code $(git merge-base HEAD master) HEAD -- package.json yarn.lock schemas/` exited 0. schema-validate over every schemas/**/*.schema.json, run in git-archive exports of HEAD and 42944f4 with an empty HOME, exited 1 in both with identical sorted output (the pre-existing failures owned by WI-0071). Outputs were kept in .claude/.scratch/WI-0060/ (reviewer-suite-run-1.json, reviewer-suite-run-2.json, reviewer-validate.json, reviewer-schema-validate-*-sorted.txt), which is deleted with the worktree."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0060-20000000#result/implementation
+        claim: "The reviewer built its own FIX-BASELINE-SOURCE: `git archive 42944f4` into .claude/.scratch/WI-0060/reviewer-baseline-42944f4, with node_modules symlinked and the branch's tests/cli-command-behavior.test.ts, tests/cli-help.test.ts, tests/support/cli-command-fixture.ts, tests/support/cli-help-checks.ts, and tests/fixtures/cli-help/ copied in. After tsc (exit 0), it ran `GIT_CEILING_DIRECTORIES=<scratch> npx vitest run` in the export. cli-command-behavior: exit 0, 5 of 5 passed. cli-help: exit 1, 13 failed with AssertionError only, 6 passed: METADATA-CHECK-NEGATIVE, NO-NODEJS-COMMON-CLI, OPTION-DRIFT-NEGATIVE, HELP-WITHOUT-REPOSITORY, COVERAGE-GUARD, COVERAGE-GUARD-NEGATIVE. In the mutation spot check, ref validate's final `report.valid ? 0 : 1` was changed to `? 0 : 3` in the export. TC-COMMAND-CHARACTERIZATION then failed on 'invalid : ref validate --ref not a reference' (code 3 != 1), and the file was restored. The export was deleted afterwards."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - Golden-file accuracy beyond the automated checks was read for 13 of the 70 files. The other 57 are 44 collection-path files and 13 non-collection files. The collection files are generated from the same per-collection code. The reviewer checked the non-collection files through the automated checks and the HELP declarations against handler guards, not by reading each golden file.
+      - The reviewer cannot tell from Git alone who performed the two rebases and the amend 22f1d22. The reflog shows them after the implementation result was written.
+      - Master has moved past 42944f4 (now with WI-0067 planning, scripts/sdlc-status.mjs, and later requests). The review covers the branch as it is, against its current merge base.
+      - Evidence is cli-audit at most. It does not show the behavior of an installed package or of real terminals beyond the COLUMNS and stdout.columns values the width test varies.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+      - This decision does not change the implementation or test-strategy task lifecycle.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0060-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: "2026-11-29T00:28:00Z"
+      finishedAt: "2026-11-29T00:49:48Z"
