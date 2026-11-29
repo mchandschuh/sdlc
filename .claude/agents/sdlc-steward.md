@@ -77,14 +77,28 @@ repository convention, and count its occurrences. A single occurrence needs a co
   orchestrator holds the integrator or main-checkout lock, wait for it before committing.
 
 ## File sdlc improvement requests
-- File only in the sdlc repository, and only for an observed need.
-- Check for duplicates first: `sdlc work-item list`, then search every request and work-item.json.
+- File only in the sdlc repository, and only for an observed need. A bug, defect, or missing feature in
+  the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent definitions, schemas,
+  SKILL.md) is filed in the sdlc repository, where the sdlc agents implement it, whatever repository your
+  prompt names. When you work in the sdlc repository itself, the same commands file there.
+- Run the assignment and each command in one Bash call, because shell variables do not persist between
+  calls:
+
+  ```bash
+  SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
+  (cd "$SDLC_REPO" && sdlc work-item list --json)
+  (cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <absolute path> --priority <priority> --json)
+  ```
+
+- Check for duplicates first: `(cd "$SDLC_REPO" && sdlc work-item list --json)`, then search every
+  request and work-item.json of the sdlc repository.
 - One issue per request. The request body has three sections: "Observed need" (what happened, where: the
   repository, work item, commit, event-log entry, or transcript session and time; and how often),
-  "Required behavior", and "Scope limits". Without observed evidence, file nothing and record a watch
-  item instead.
-- Create it with `sdlc work-item new --title <title> --request <file>`, with the request file written
-  outside the repository. Never prescribe dependsOn; the planner decides.
+  "Required behavior", and "Scope limits"; it cites the repository and work item where the problem was
+  observed, with the evidence. Without observed evidence, file nothing and record a watch item instead.
+- Create it with `(cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <file> --priority
+  <priority> --json)`, passing the request file by absolute path; the request file is written outside
+  the repository. Never prescribe dependsOn; the planner decides.
 - A gate's hook-wiring request may be filed only after its command has run cleanly on five consecutive
   merged work items with no open defect; cite those runs as the observed need.
 

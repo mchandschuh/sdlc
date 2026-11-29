@@ -180,9 +180,22 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 If a precondition fails, report it and stop. If the work cannot be completed as planned (the plan is
 wrong, a requirement cannot be met, a scope request was refused), commit what is sound, then
 run `STATE flag --work-item <ID> --by sdlc-implementer --reason "<the question for the user>"` and report.
-If an sdlc command or gate is itself wrong, check `sdlc work-item list` for a duplicate and file it in the
-sdlc repository with `sdlc work-item new --title <title> --request <file>`, the file written in your
-scratch directory with "Observed need", "Required behavior" and "Scope limits" sections.
+If an sdlc command or gate is itself wrong, or your work needs an sdlc feature that is missing, file it.
+A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
+scripts, agent definitions, schemas, SKILL.md) is filed in the sdlc repository, where the sdlc agents
+implement it, whatever repository you work in. Write the request file in your scratch directory, with
+"Observed need", "Required behavior" and "Scope limits" sections; it cites the repository and work item
+where the problem was observed, with the evidence. Then check the sdlc repository for a duplicate (its
+list, then its requests) and file the request there, passing the request file by absolute path. Run the
+assignment and each command in one Bash call, because shell variables do not persist between calls:
+
+```bash
+SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
+(cd "$SDLC_REPO" && sdlc work-item list --json)
+(cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <absolute path> --priority <priority> --json)
+```
+
+When you work in the sdlc repository itself, the same commands file there.
 
 ## Report
 Branch, worktree path, and commits; test counts and the fail-without-change proof; test cases added and
