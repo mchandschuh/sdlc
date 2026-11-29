@@ -1,0 +1,106 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0136
+taskUid: WI-0136-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0136-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the work-item names of dispatched agents
+objective: Independently review the WI-0136 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0136/work-item.json
+    - .docs/work-items/WI-0136/steps/WI-0136-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0136/steps/WI-0136-20000000-implementation.yaml
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/hooks/sdlc-agent-guard.mjs
+dependsOn:
+  - WI-0136-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0136/steps/WI-0136-30000000-review.yaml
+  commitSubject: "WI-0136: review(agents): inspect the work-item names of dispatched agents"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0136
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the naming instruction in the dispatcher definition, the identifiers it keeps, the new tests, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0136-20000000
+      result:
+        ref: WI-0136-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Step 2b of the dispatch cycle tells the dispatcher to start a work item's agent with the name `<workItemId>-<agent>`, with an example, passed as the Agent tool's `name` and used as the description.
+        purpose: Verify the requested naming.
+        required: true
+        evidenceRefs:
+          - WI-0136-20000000#result/implementation
+      - id: CRIT-002
+        statement: The subagent type, the exact prompt, the model rule, and the `--agent` values of claim and the agent-finished event stay the entry's `agent`; the steward entry gets no work-item prefix; only sdlc-claude-entry.md, tests/agent-definitions.test.ts and WI-0136 records change, and no existing test assertion changes.
+        purpose: Verify that nothing else changes, in particular nothing the claims and the agent guard read.
+        required: true
+        evidenceRefs:
+          - WI-0136-20000000#result/implementation
+      - id: CRIT-003
+        statement: Each executable test case has exactly one marker and fails against the definition on master, the operational case has a verification entry, tests read no .docs/work-items data or live state, and the gates pass.
+        purpose: Verify traceability and gates.
+        required: true
+        evidenceRefs:
+          - WI-0136-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0136-20000000#result/implementation
+        purpose: Inspect the definition change and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not prove what Claude Code displays or its hook input for a named agent, and does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0136/steps/WI-0136-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
