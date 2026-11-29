@@ -1,7 +1,7 @@
 import type { SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { discoverWorkItems, WORK_ITEM_LIST_SCHEMA } from '../../../core/discovery.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
-import { applyWorkItemListOptions, parseWorkItemListOptions } from '../../../core/work-item-list-filter.js';
+import { applyWorkItemListOptions, formatWorkItemListLine, parseWorkItemListOptions, terminalWidth } from '../../../core/work-item-list-filter.js';
 
 const USAGE = 'Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]';
 
@@ -29,8 +29,9 @@ export default function createWorkItemListCommand(_context: SdlcCommandContext):
       const report = await applyWorkItemListOptions(context.repositoryRoot, await discoverWorkItems(context.repositoryRoot), options);
       if (argv.json === true) console.log(JSON.stringify({ schema: WORK_ITEM_LIST_SCHEMA, ...report }, null, 2));
       else {
+        const width = terminalWidth(process.stdout);
         console.log('Work items:');
-        for (const item of report.items) console.log(`  ${item.workItemId}  ${item.status.padEnd(12)} ${item.title} (${item.path})`);
+        for (const item of report.items) console.log(formatWorkItemListLine(item, width));
         if (report.items.length === 0) console.log('  none');
         for (const finding of report.findings) console.error(`Finding: ${finding}`);
       }

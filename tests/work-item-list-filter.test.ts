@@ -91,7 +91,7 @@ async function expectRejected(root: string, args: readonly string[], ...stderrFr
   return result;
 }
 
-const PLAIN_LINE = /^ {2}(\S+) {2}(.{12}) (.+) \((.+)\)$/u;
+const PLAIN_LINE = /^ {2}(\S+) {2}(.{12}) (.+)$/u;
 
 async function snapshot(root: string): Promise<{ files: Record<string, string>; status: string }> {
   const files: Record<string, string> = {};
@@ -162,8 +162,8 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
     expect(plain.code).toBe(0);
     expect(plain.stdout).toEqual([
       'Work items:',
-      `  WI-0003  ${'written'.padEnd(12)} Fixture request WI-0003 (.docs/work-items/WI-0003/work-item-request.md)`,
-      `  WI-0011  ${'written'.padEnd(12)} Fixture request WI-0011 (.docs/work-items/WI-0011/work-item-request.md)`,
+      `  WI-0003  ${'written'.padEnd(12)} Fixture request WI-0003`,
+      `  WI-0011  ${'written'.padEnd(12)} Fixture request WI-0011`,
     ]);
     expect(plain.stderr).toEqual([]);
   });
@@ -345,5 +345,160 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
     } finally {
       await removeFixtureRepository(regression);
     }
+  });
+});
+
+/**
+ * WI-0078: plain `work-item list` lines drop the record path and fit titles to the terminal width.
+ *
+ * FIX-WIDTH-REPO is separate from FIX-LIST-REPO so the WI-0042 id lists stay unchanged. Every
+ * line prefix `  <id>  <status padded to 12> ` is 24 characters, and all titles are ASCII.
+ */
+const WIDTH = 60;
+const WIDTH_PREFIX_LENGTH = 24;
+const LONG_TITLE = `Long title ${'x'.repeat(100)}`;
+
+interface WidthItem {
+  readonly workItemId: string;
+  readonly status: string;
+  readonly title: string;
+  readonly path: string;
+}
+
+const WIDTH_ITEMS: readonly WidthItem[] = [
+  { workItemId: 'WI-0001', status: 'planned', title: 'Short qualified title', path: '.docs/work-items/WI-0001/work-item.json' },
+  { workItemId: 'WI-0002', status: 'written', title: 'Short request title', path: '.docs/work-items/WI-0002/work-item-request.md' },
+  { workItemId: 'WI-0003', status: 'active', title: 'T'.repeat(WIDTH - WIDTH_PREFIX_LENGTH), path: '.docs/work-items/WI-0003/work-item.json' },
+  { workItemId: 'WI-0004', status: 'complete', title: 'U'.repeat(WIDTH + 1 - WIDTH_PREFIX_LENGTH), path: '.docs/work-items/WI-0004/work-item.json' },
+  { workItemId: 'WI-0005', status: 'written', title: LONG_TITLE, path: '.docs/work-items/WI-0005/work-item-request.md' },
+];
+
+function widthItem(workItemId: string): WidthItem {
+  const item = WIDTH_ITEMS.find((candidate) => candidate.workItemId === workItemId);
+  if (!item) throw new Error(`No width fixture item ${workItemId}`);
+  return item;
+}
+
+/** The unshortened plain line of a fixture item: `  <id>  <status padded to 12> <title>`. */
+function fullLine(item: WidthItem): string {
+  return `  ${item.workItemId}  ${item.status.padEnd(12)} ${item.title}`;
+}
+
+function widthFixtureFiles(): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const item of WIDTH_ITEMS) {
+    files[item.path] = item.path.endsWith('work-item-request.md')
+      ? `# ${item.title}\n\nRequest body.\n`
+      : `${JSON.stringify({ workItemId: item.workItemId, status: item.status, title: item.title }, null, 2)}\n`;
+  }
+  return files;
+}
+
+/** The terminal state standard output presents to the command: a terminal of `columns`, or not a terminal. */
+type TerminalState = { readonly terminal: true; readonly columns: number } | { readonly terminal: false };
+
+/** Run `work-item list` with standard output set to `state`, restoring the previous isTTY and columns afterwards. */
+async function runWithTerminal(root: string, state: TerminalState, args: readonly string[]): Promise<RunResult> {
+  const stdout = process.stdout as unknown as Record<string, unknown>;
+  const saved = new Map<string, PropertyDescriptor | undefined>(
+    ['isTTY', 'columns'].map((key) => [key, Object.getOwnPropertyDescriptor(stdout, key)]),
+  );
+  Object.defineProperty(stdout, 'isTTY', { value: state.terminal, configurable: true, writable: true });
+  Object.defineProperty(stdout, 'columns', { value: state.terminal ? state.columns : undefined, configurable: true, writable: true });
+  try {
+    return await run(root, args);
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(stdout, key, descriptor);
+      else delete stdout[key];
+    }
+  }
+}
+
+describe('WI-0078 work-item list lines without record paths, fitted to the terminal width', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-width-', files: widthFixtureFiles() });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0078-10000000_TC-PATH-DROPPED
+  it('WI-0078-10000000_TC-PATH-DROPPED prints qualified and request-only item lines without the record path', async () => {
+    for (const workItemId of ['WI-0001', 'WI-0002']) {
+      const item = widthItem(workItemId);
+      for (const state of [{ terminal: false }, { terminal: true, columns: 200 }] as const) {
+        const label = `${workItemId} ${JSON.stringify(state)}`;
+        const result = await runWithTerminal(root, state, ['--work-item', workItemId]);
+        expect(result.code, label).toBe(0);
+        expect(result.stderr, label).toEqual([]);
+        expect(result.stdout, label).toEqual(['Work items:', `  ${workItemId}  ${item.status.padEnd(12)} ${item.title}`]);
+        const line = result.stdout[1]!;
+        const afterTitle = line.slice(line.indexOf(item.title) + item.title.length);
+        for (const forbidden of ['work-item.json', 'work-item-request.md', '.docs/work-items']) expect(line, label).not.toContain(forbidden);
+        expect(afterTitle, label).not.toContain('(');
+      }
+    }
+    expect(widthItem('WI-0002').status).toBe('written');
+  });
+
+  // SDLC-TEST-CASE: WI-0078-10000000_TC-WIDTH-FITS
+  it('WI-0078-10000000_TC-WIDTH-FITS prints titles in full when the line fits the terminal, including a line exactly as wide', async () => {
+    const result = await runWithTerminal(root, { terminal: true, columns: WIDTH }, []);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    for (const workItemId of ['WI-0001', 'WI-0002', 'WI-0003']) {
+      expect(result.stdout, workItemId).toContain(fullLine(widthItem(workItemId)));
+    }
+    expect(result.stdout).toContain('  WI-0003  active       ' + 'T'.repeat(36));
+    expect(result.stdout.find((line) => line.startsWith('  WI-0003  '))!.length).toBe(WIDTH);
+    for (const line of result.stdout.slice(1)) expect(line.length, line).toBeLessThanOrEqual(WIDTH);
+  });
+
+  // SDLC-TEST-CASE: WI-0078-10000000_TC-WIDTH-SHORTENS
+  it('WI-0078-10000000_TC-WIDTH-SHORTENS shortens lines too wide for the terminal to exactly its width', async () => {
+    const result = await runWithTerminal(root, { terminal: true, columns: WIDTH }, []);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    expect(result.stdout).toHaveLength(1 + WIDTH_ITEMS.length);
+    expect(result.stdout[0]).toBe('Work items:');
+    expect(fullLine(widthItem('WI-0004')).length).toBe(WIDTH + 1);
+    expect(fullLine(widthItem('WI-0005')).length).toBeGreaterThan(120);
+    for (const workItemId of ['WI-0004', 'WI-0005']) {
+      const item = widthItem(workItemId);
+      const expected = fullLine(item).slice(0, WIDTH);
+      expect(expected.length).toBe(WIDTH);
+      expect(expected.startsWith(`  ${workItemId}  ${item.status.padEnd(12)} `)).toBe(true);
+      expect(result.stdout.filter((line) => line.startsWith(`  ${workItemId}  `)), workItemId).toEqual([expected]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0078-10000000_TC-NOT-TERMINAL-FULL
+  it('WI-0078-10000000_TC-NOT-TERMINAL-FULL prints every title in full when standard output is not a terminal', async () => {
+    const result = await runWithTerminal(root, { terminal: false }, []);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    expect(result.stdout).toEqual(['Work items:', ...WIDTH_ITEMS.map(fullLine)]);
+    expect(LONG_TITLE.length).toBeGreaterThan(50);
+    const long = result.stdout.find((line) => line.startsWith('  WI-0005  '))!;
+    expect(long.endsWith(LONG_TITLE)).toBe(true);
+    expect(long.length).toBeGreaterThan(120);
+  });
+
+  // SDLC-TEST-CASE: WI-0078-10000000_TC-JSON-UNCHANGED
+  it('WI-0078-10000000_TC-JSON-UNCHANGED keeps full titles and paths in JSON output on a narrow terminal', async () => {
+    const result = await runWithTerminal(root, { terminal: true, columns: WIDTH }, ['--json']);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    const document = report(result);
+    expect(document.schema).toBe(WORK_ITEM_LIST_SCHEMA);
+    await expect(validateAgainstSchema(LIST_RESPONSE_SCHEMA, document, repositoryRoot)).resolves.toEqual([]);
+    expect(document.findings).toEqual([]);
+    expect(document.items).toEqual(WIDTH_ITEMS.map((item) => ({ ...item })));
+    expect(document.items.find((item) => item.workItemId === 'WI-0005')!.title).toBe(LONG_TITLE);
   });
 });
