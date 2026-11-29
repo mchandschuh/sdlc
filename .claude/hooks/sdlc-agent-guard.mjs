@@ -23,6 +23,7 @@ import { appendFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'n
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
+export const SCRATCH = join('.claude', '.scratch');
 export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
@@ -314,6 +315,11 @@ function checkWrite(role, filePath, cwd) {
   if (!target) return 'writes outside a Git repository are limited to the temporary directory';
   if (isInside(path, target.commonDirectory)) return 'never write inside the Git directory; change orchestrator state with sdlc-orchestrator-state.mjs';
   if (!target.linkedWorktree) return `the ${role} writes only inside a linked worktree, never the main checkout`;
+  // Every worktree agent may write its scratch files under .claude/.scratch/<ID>/ of the work item whose
+  // worktree this is. Git ignores the directory, and it is removed with the worktree.
+  const scratchId = PLANNING_BRANCH.exec(target.branch)?.[1] ?? CONTEXT_BRANCH.exec(target.branch)?.[1];
+  if (scratchId && isInside(path, join(target.root, SCRATCH, scratchId))) return undefined;
+  if (isInside(path, join(target.root, SCRATCH))) return `write scratch files only under ${SCRATCH}/${scratchId ?? '<ID>'}/, the directory of this worktree's work item`;
 
   if (role === 'planner' || role === 'strategy-reviewer') {
     const id = PLANNING_BRANCH.exec(target.branch)?.[1];

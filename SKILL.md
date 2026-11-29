@@ -318,6 +318,16 @@ changes only on `context.branch.name`. Planning changes are allowed on the merge
 target only when the repository's branch policy and the work-item explicitly
 permit them. Re-run branch and worktree checks after any branch operation.
 
+Agents keep their temporary files in the worktree they work in, under
+`.claude/.scratch/<id>/`: scripts, captured output, measurements, request
+drafts. The repository ignores `.claude/.scratch/`: commit it to `.gitignore`, and
+`scripts/launch.mjs` also adds it to the shared `info/exclude`, which covers
+worktrees whose branch predates the `.gitignore` rule. The files are never staged, and `git worktree remove` deletes them with the
+worktree. Agents sharing a worktree can read each other's scratch files, named
+`<role>-<purpose>`, but never change or delete them. Anything that must outlast
+the worktree belongs in a committed record. Test fixtures that tests create
+still use the system temporary directory.
+
 ## 5. Canonical task records
 
 Individual tasks are optional at intake, but when a work item declares tasks they

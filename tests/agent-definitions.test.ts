@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -178,6 +179,17 @@ describe('sdlc agent definitions', () => {
     }
   });
 
+  it('gives every worktree agent the worktree scratch directory as its temporary directory', async () => {
+    const worktreeAgents = ['sdlc-planner.md', 'sdlc-strategy-reviewer.md', 'sdlc-implementer.md', 'sdlc-reviewer.md', 'sdlc-scope-request-reviewer.md', 'sdlc-integrator.md'];
+    const agents = new Map((await loadAgents()).map((agent) => [agent.file, agent.body]));
+    for (const file of worktreeAgents) {
+      const body = agents.get(file) ?? '';
+      expect(body, file).toContain('## Scratch directory');
+      expect(body, file).toContain('`.claude/.scratch/<ID>/`');
+      expect(body, `${file} system temporary directory`).not.toMatch(/written in the\s+temporary directory|in the system temporary directory\. You/u);
+    }
+  });
+
   it('keeps planning proportional: no baseline tracking, no planning test-suite run, declines and overlaps handled', async () => {
     const agents = new Map((await loadAgents()).map((agent) => [agent.file, agent.body]));
     for (const [file, body] of agents) expect(body, `${file} baseline`).not.toMatch(/baseline set to/u);
@@ -348,6 +360,25 @@ describe('sdlc agent guard', () => {
     expect((await bash('git commit -m plan', main)).status, 'commit in main checkout').toBe(2);
   });
 
+  it('lets every worktree agent write its own work item\'s scratch directory and nothing next to it', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0001-planning', planning]);
+    const scratch = (root: string, ...path: string[]) => join(root, '.claude', '.scratch', ...path);
+    const write = (role: string, path: string, cwd: string) => runGuard(role, { tool_name: 'Write', tool_input: { file_path: path }, cwd });
+    const worktreeOf: Record<string, string> = {
+      planner: planning, 'strategy-reviewer': planning, implementer: worktree, reviewer: worktree, 'scope-request-reviewer': worktree, integrator: worktree,
+    };
+    for (const [role, root] of Object.entries(worktreeOf)) {
+      expect((await write(role, scratch(root, 'WI-0001', `${role}-notes.txt`), root)).status, `${role} own scratch`).toBe(0);
+      expect((await write(role, scratch(root, 'WI-0001', 'nested', 'run.json'), root)).status, `${role} nested scratch`).toBe(0);
+      expect((await write(role, scratch(root, 'WI-0002', 'x.txt'), root)).status, `${role} another work item's scratch`).toBe(2);
+      // Only the implementer may change other files in its worktree, .claude/ included.
+      expect((await write(role, join(root, '.claude', 'x.txt'), root)).status, `${role} next to the scratch directory`).toBe(role === 'implementer' ? 0 : 2);
+      expect((await write(role, scratch(main, 'WI-0001', 'x.txt'), main)).status, `${role} scratch in the main checkout`).toBe(2);
+    }
+  });
+
   it('lets the integrator edit only files with unresolved merge conflicts', async () => {
     const { main, worktree } = await fixtureRepository();
     await writeFile(join(main, 'README.md'), 'master change\n');
@@ -372,5 +403,22 @@ describe('sdlc agent guard', () => {
     expect((await write(join(repositoryRoot, '.docs', 'process-reviews', 'state.json'))).status).toBe(0);
     expect((await write(join(repositoryRoot, 'src', 'cli', 'main.ts'))).status).toBe(2);
     expect((await write(join(repositoryRoot, 'SKILL.md'))).status).toBe(2);
+  });
+});
+
+describe('scratch directory ignore rule', () => {
+  it('adds .claude/.scratch/ to the shared info/exclude once, covering worktrees cut before any .gitignore rule', async () => {
+    const lib = await import(join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-lib.mjs')) as { ensureScratchIgnored(root: string): boolean };
+    const { main, worktree } = await fixtureRepository();
+    const exclude = join(main, '.git', 'info', 'exclude');
+    await writeFile(exclude, '# existing rule without a newline');
+    expect(lib.ensureScratchIgnored(main)).toBe(true);
+    expect(lib.ensureScratchIgnored(main), 'second launch').toBe(false);
+    expect(await readFile(exclude, 'utf8')).toBe('# existing rule without a newline\n.claude/.scratch/\n');
+    await mkdir(join(worktree, '.claude', '.scratch', 'WI-0001'), { recursive: true });
+    await writeFile(join(worktree, '.claude', '.scratch', 'WI-0001', 'x.txt'), 'x\n');
+    expect(await git(worktree, ['status', '--porcelain']), 'scratch files are not untracked').toBe('');
+    await git(main, ['worktree', 'remove', worktree]);
+    expect(existsSync(worktree), 'worktree removed with its scratch files').toBe(false);
   });
 });

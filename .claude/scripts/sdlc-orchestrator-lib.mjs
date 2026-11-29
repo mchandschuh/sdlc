@@ -256,3 +256,20 @@ export function readStewardState() {
   const state = readJsonFile(STEWARD_STATE_FILE);
   return isObject(state) ? state : undefined;
 }
+
+export const SCRATCH_DIRECTORY = '.claude/.scratch';
+
+/**
+ * Agents keep scratch files under .claude/.scratch/<ID>/ in their worktree. Git must ignore that
+ * directory in every worktree, or the files would block `git worktree remove`. A committed .gitignore
+ * does not cover worktrees whose branch was cut before the rule was added, so the rule also goes into
+ * the shared info/exclude, which every worktree reads. Returns true when it added the rule.
+ */
+export function ensureScratchIgnored(root) {
+  const exclude = join(git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'info', 'exclude');
+  const existing = existsSync(exclude) ? readFileSync(exclude, 'utf8') : '';
+  if (existing.split('\n').some((line) => line.trim() === `${SCRATCH_DIRECTORY}/`)) return false;
+  mkdirSync(join(exclude, '..'), { recursive: true });
+  appendFileSync(exclude, `${existing.length > 0 && !existing.endsWith('\n') ? '\n' : ''}${SCRATCH_DIRECTORY}/\n`);
+  return true;
+}
