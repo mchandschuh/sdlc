@@ -54,6 +54,13 @@ const REMOVED_SOURCE_FILES = [
   `src/cli/commands/task/${REMOVED_MODULE}.command.ts`,
 ];
 
+/**
+ * Time limit for the tests that run the CLI in process against a temporary Git repository (FIND-012).
+ * Measured at 0.3 to 5 s under orchestrator load averages of 12 to 78, where vitest's 5000 ms default timed
+ * out and left a still-running main() sharing this file's console spies and working directory with the
+ * next test. 60 s is over ten times the slowest measurement; a timeout here means a hang, not load.
+ */
+const PROCESS_TEST_TIMEOUT_MS = 60_000;
 const temporaryDirectories: string[] = [];
 const savedEnvironment: Record<string, string | undefined> = {};
 let gitEnvironment: NodeJS.ProcessEnv = {};
@@ -578,7 +585,7 @@ describe('removed collection commands', () => {
       ['work-item', 'scope', 'list', '--work-item', FIXTURE_WORK_ITEM],
       ['work-item', 'non-goal', 'list', '--work-item', FIXTURE_WORK_ITEM],
     ]);
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 
   // SDLC-TEST-CASE: WI-0050-10000000_TC-TASK-COLLECTION-UNKNOWN
   it('WI-0050-10000000_TC-TASK-COLLECTION-UNKNOWN rejects former task collection invocations as unknown commands without side effects', async () => {
@@ -589,7 +596,7 @@ describe('removed collection commands', () => {
       ['task', 'requirement', 'list', '--task', STRATEGY_TASK, '--kind', 'requirement'],
       ['task', 'artifact', 'list', '--task', DELIVERY_TASK, '--phase', 'result'],
     ]);
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 
   // SDLC-TEST-CASE: WI-0050-10000000_TC-HELP-SURFACES
   it('WI-0050-10000000_TC-HELP-SURFACES lists no collection commands in any help output', async () => {
@@ -605,7 +612,7 @@ describe('removed collection commands', () => {
     expect(outputs.get('work-item -h')).toMatch(/sdlc work-item data\s/u);
     expect(outputs.get('task -h')).toMatch(/sdlc task list\s/u);
     expect(outputs.get('task -h')).toMatch(/sdlc task data\s/u);
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 
   // SDLC-TEST-CASE: WI-0050-10000000_TC-PARAMETERIZED-PATH-REMOVED
   it('WI-0050-10000000_TC-PARAMETERIZED-PATH-REMOVED stops registering parameterized command paths in the runner', async () => {
@@ -646,7 +653,7 @@ describe('removed collection commands', () => {
     for (const removed of [['parameterized', 'CommandMatches'].join(''), REMOVED_EXPORTS[4]!, ['<collection>', 'list'].join(' ')]) {
       expect(runner.includes(removed), removed).toBe(false);
     }
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 });
 
 describe('collection-list schema removal', () => {
@@ -717,7 +724,7 @@ describe('collection-list schema removal', () => {
     }
     const validation = (await runJson(['work-item', 'validate', '--work-item', FIXTURE_WORK_ITEM, '--json'], root)).value;
     expect({ valid: validation.valid, findings: validation.findings }).toEqual({ valid: true, findings: [] });
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 });
 
 describe('replacement reads', () => {
@@ -759,7 +766,7 @@ describe('replacement reads', () => {
     // dependency: task linearize reports the same envelope dependsOn.
     const linearized = (await runJson(['task', 'linearize', '--work-item', FIXTURE_WORK_ITEM, '--json'], root)).value as { nodes: Array<{ taskUid: string; dependsOn: string[] }> };
     expect(linearized.nodes.find((node) => node.taskUid === MAPPING_TASK_IDS.implementation)?.dependsOn).toEqual(ENVELOPE_DEPENDENCIES);
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 
   // SDLC-TEST-CASE: WI-0050-10000000_TC-REPLACEMENT-NEGATIVES
   it('WI-0050-10000000_TC-REPLACEMENT-NEGATIVES fails replacement reads for absent or out-of-boundary selections', async () => {
@@ -774,7 +781,7 @@ describe('replacement reads', () => {
       expect(result.stderr.join('\n').length, args.join(' ')).toBeGreaterThan(0);
       expect(result.stdout, args.join(' ')).toEqual([]);
     }
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 
   // SDLC-TEST-CASE: WI-0050-10000000_TC-SKILL-TABLE
   it('WI-0050-10000000_TC-SKILL-TABLE documents the replacement instead of the removed commands in SKILL.md', async () => {
@@ -795,7 +802,7 @@ describe('remaining commands', () => {
   // SDLC-TEST-CASE: WI-0050-10000000_TC-COMMAND-REGRESSION
   it('WI-0050-10000000_TC-COMMAND-REGRESSION keeps every remaining command discoverable and working', async () => {
     const files = await enumerateCommandFiles(mainModuleUrl);
-    // The list on the merge base minus the two collection-list command files.
+    // The list on master minus the two collection-list command files.
     expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
       'cli/commands/hook.command.ts',
       'cli/commands/hook/precommit-test-case.command.ts',
@@ -812,11 +819,13 @@ describe('remaining commands', () => {
       'cli/commands/task/next.command.ts',
       'cli/commands/task/validate.command.ts',
       'cli/commands/work-item/data.command.ts',
+      'cli/commands/work-item/dispatch.command.ts',
       'cli/commands/work-item/list.command.ts',
       'cli/commands/work-item/new.command.ts',
       'cli/commands/work-item/next.command.ts',
       'cli/commands/work-item/start.command.ts',
       'cli/commands/work-item/summary.command.ts',
+      'cli/commands/work-item/trace.command.ts',
       'cli/commands/work-item/validate.command.ts',
     ]);
 
@@ -845,7 +854,7 @@ describe('remaining commands', () => {
     expect([next.selection, next.task.taskUid]).toEqual(['selected', STRATEGY_TASK]);
     const validation = (await runJson(['work-item', 'validate', '--work-item', FIXTURE_WORK_ITEM, '--json'], root)).value as { valid: boolean; objectCount: number };
     expect([validation.valid, validation.objectCount]).toEqual([true, 4]);
-  });
+  }, PROCESS_TEST_TIMEOUT_MS);
 });
 
 describe('agent definitions', () => {
