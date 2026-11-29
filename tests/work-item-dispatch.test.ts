@@ -776,3 +776,17 @@ describe('work-item dispatch of withdrawn work items (WI-0143)', () => {
     expect(item(report, 'WI-0004')?.dependsOn).toEqual(['WI-0003']);
   }, TIMEOUT);
 });
+
+describe('work-item dispatch with an abandoned work item (WI-0135)', () => {
+  // SDLC-TEST-CASE: WI-0135-10000000_TC-DISPATCH-OTHER
+  it('WI-0135-10000000_TC-DISPATCH-OTHER classifies an abandoned work item as other in work-item dispatch', async () => {
+    const root = await fixture();
+    await commitOn(root, 'master', plannedWithTasks(['WI-0016'], 'abandoned'), 'WI-0016 abandoned');
+    await commitOn(root, 'WI-0016-branch', { [implementationPath('WI-0016')]: task('implementation', 'implemented') }, 'WI-0016 implemented');
+    expect(await git(root, ['rev-list', '--count', 'master..WI-0016-branch'])).toBe('1');
+
+    const report = await dispatch(root);
+    expect(item(report, 'WI-0016')?.stage).toBe('other');
+    expect(stages(report)).toEqual({ ...BASE_STAGES, 'WI-0016': { stage: 'other' } });
+  }, TIMEOUT);
+});
