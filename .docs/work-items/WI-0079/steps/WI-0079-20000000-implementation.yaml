@@ -4,7 +4,7 @@ taskUid: WI-0079-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Keep worktree edits in the work-item.json deletion remediation
 objective: Change the deletion-block remediation in scripts/git_hooks.mjs to the index-only restore, with the worktree restore named only for a file absent from the worktree, and add the two marked hook tests.
 references:
@@ -64,7 +64,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -122,4 +122,68 @@ task:
       - "In classifyRequestOnlyWorkItems in scripts/git_hooks.mjs, replace only the remediation in the deletion-block message: keep one line per deleted path, the leading `Staged deletion of <path> is not allowed` text, and the trailing `Commit blocked.`; suggest `git restore --staged -- <path>` to unstage the deletion while keeping the worktree copy, and name `git restore --worktree -- <path>` only in a following clause for the case where the file is also missing from the worktree. The message is the same for both deletion forms."
       - "Add the two executable tests after WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED in tests/git-hooks.test.ts, using the existing createRepository, commitFixture, and tryCommit helpers. Mark each with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0079-10000000_TC-* id and put the id in the test title."
       - Run the gates and record a verification.tests entry for TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The work-item.json deletion block in classifyRequestOnlyWorkItems (scripts/git_hooks.mjs) now suggests `git restore --staged -- <path>`, which unstages the deletion and keeps the worktree copy, and names `git restore --worktree -- <path>` only in a following clause for a file that is also missing from the worktree. The message is still one line per deleted path, the same for `git rm` and `git rm --cached`, and still ends with `Commit blocked.`. Detection and blocking are unchanged. Two marked hook tests in tests/git-hooks.test.ts follow the remediation in temporary repositories."
+      changes:
+        - id: WI-0079-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/git_hooks.mjs: one line changed, the template literal of the deletion-block console.error. `Restore it with git restore --staged --worktree -- ${path}.` became `Unstage the deletion and keep the worktree copy with git restore --staged -- ${path}; if the file is also missing from the worktree, then restore it with git restore --worktree -- ${path}.` The leading `Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified.` and the trailing `Commit blocked.` are unchanged. The deletion detection, `return null`, the request-only classification, and every other handler are untouched; the hook does not read the worktree."
+          objectiveRefs:
+            - WI-0079-20000000_OBJ-001
+            - WI-0079-20000000_OBJ-002
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0079-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/git-hooks.test.ts: 66 added lines and no deleted line. Two marked tests added directly after WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED in the `pre-commit request-only work items` block, using createRepository, commitFixture, tryCommit, requestPath, and requestContent. TC-RM-CACHED-EDIT-KEPT (WI-0015 fixture) reads `git status --short -- <path>` through execFileAsync without trimming, so the leading space of ` M <path>` is asserted (strategy review round 1 advisory SR-1). TC-ABSENT-FILE-WORKTREE-RESTORE (WI-0016 fixture) asserts the order of the two commands and the clause between them."
+          objectiveRefs:
+            - WI-0079-20000000_OBJ-001
+            - WI-0079-20000000_OBJ-002
+          paths:
+            - tests/git-hooks.test.ts
+        - id: WI-0079-20000000_CHANGE-003
+          type: documentation
+          summary: "Lifecycle: the test strategy WI-0079-10000000 moved from defined to awaiting-review (no test case added, removed, or changed); this task moved from planned through active to implemented with processingStatus processing_completed. The work item was set active by `work-item start` (commit c05512b on master), so work-item.json is not edited."
+          objectiveRefs:
+            - WI-0079-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0079/steps/WI-0079-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0079/steps/WI-0079-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0079-10000000#test-case/WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT
+          path: tests/git-hooks.test.ts
+          selector: WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT keeps a locally edited work-item.json when following the remediation after git rm --cached
+          traceMarker: "SDLC-TEST-CASE: WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT"
+        - testCaseRef: WI-0079-10000000#test-case/WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE
+          path: tests/git-hooks.test.ts
+          selector: WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE names the worktree restore only for a work-item.json absent from the worktree
+          traceMarker: "SDLC-TEST-CASE: WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0079-20000000_OBJ-001
+        - WI-0079-20000000_OBJ-002
+        - WI-0079-20000000_OBJ-003
+      tests:
+        - id: WI-0079-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0079-10000000#test-case/WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT
+            - WI-0079-10000000#test-case/WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE
+          target: tests/git-hooks.test.ts
+          command: npx vitest run tests/git-hooks.test.ts -t "WI-0079|WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION"
+          status: passed
+          result: "With the change: 3 passed, 21 skipped (24): both new tests and WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED. Fail-without-change: the same command with the tests added and scripts/git_hooks.mjs unchanged: 2 failed, 1 passed. TC-RM-CACHED-EDIT-KEPT failed on `expected 'Staged deletion of .docs/work-items/W…' to contain 'git restore --staged -- .docs/work-it…'`; TC-ABSENT-FILE-WORKTREE-RESTORE failed because `git restore --staged -- <path>` was not found in the old line (`expected -1 to be greater than or equal to 0`). WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED passed either way: it asserts only that both deletion forms are blocked with one line, which this change keeps."
+        - id: WI-0079-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0079-10000000#test-case/WI-0079-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0079-deletion-remediation-text worktree
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- scripts/git_hooks.mjs; git diff --numstat master...HEAD -- tests/git-hooks.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0079 --json"
+          status: passed
+          result: "The name-only diff lists .docs/work-items/WI-0079/steps/WI-0079-10000000-test-strategy.yaml, .docs/work-items/WI-0079/steps/WI-0079-20000000-implementation.yaml, scripts/git_hooks.mjs, and tests/git-hooks.test.ts. The scripts/git_hooks.mjs diff is 1 line removed and 1 added, both the deletion-block console.error. The tests/git-hooks.test.ts numstat is `66 0` (no deleted line). After the final edit: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (27 test files passed, 474 passed and 1 skipped of 475 tests), and work-item validate --work-item WI-0079 --json exit 0 with valid true. sdlc hook precommit testCase reported no findings."
+    limitations:
+      - "The message is the same for both deletion forms because the hook does not read the worktree (non-goal); after `git rm --cached` the worktree clause does not apply, and the reader decides from the stated condition."
+      - Local hook runs in temporary repositories do not prove hosted enforcement or remote behavior.

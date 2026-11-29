@@ -298,7 +298,7 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
     .filter((path) => WORK_ITEM_RECORD_PATH.test(path));
   if (deletedRecords.length > 0) {
     for (const path of deletedRecords) {
-      console.error(`Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified. Restore it with git restore --staged --worktree -- ${path}. Commit blocked.`);
+      console.error(`Staged deletion of ${path} is not allowed: a work item keeps its work-item.json once qualified. Unstage the deletion and keep the worktree copy with git restore --staged -- ${path}; if the file is also missing from the worktree, then restore it with git restore --worktree -- ${path}. Commit blocked.`);
     }
     return null;
   }
