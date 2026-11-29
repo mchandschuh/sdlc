@@ -53,7 +53,16 @@
 //            planning event in the event log. <dir> defaults to ~/.claude/projects/<the main working tree's
 //            path with every character other than an ASCII letter or digit replaced by "-">. Read-only.
 //   steward-baseline                      Record this repository's completed work items as already reviewed,
-//                                         only if it has no baseline yet (used by scripts/launch.mjs).
+//                                         only if it has no steward state yet (used by scripts/launch.mjs).
+//   steward-reviewed --work-item <ID> [--work-item <ID> ...]
+//            Add the work items a process review covered to this repository's steward state, keeping the
+//            entries already there (used by the steward). Every identifier is checked before anything is
+//            written; the state must exist (steward-baseline creates it).
+//            The steward state of the sdlc repository (the repository sharing the Git common directory of
+//            the checkout these scripts run from) is that checkout's committed
+//            .docs/process-reviews/state.json; any other repository's is
+//            <git-common-dir>/sdlc-orchestrator/steward.json, which is in no working tree. Neither holds a
+//            repository path.
 //
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
 // 3 overlap found or scope request refused.
@@ -64,7 +73,7 @@ import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeReques
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner, logEvent,
-  readItemState, readJsonFile, readStewardState, releaseLock, repositoryRoot, stateDirectory, STEWARD_STATE_FILE, updateItemState,
+  isSdlcRepository, readItemState, readJsonFile, releaseLock, repositoryRoot, stateDirectory, stewardStateFile, updateItemState,
   withCommonDirectoryMemo, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 
@@ -72,10 +81,12 @@ const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 'findings-declined'];
 const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
+// Options that only some commands accept more than once; every other command keeps a single value.
+const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']) };
 
 class UsageError extends Error {}
 
-function parse(argv) {
+function parse(argv, repeatable = REPEATABLE) {
   const options = {};
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -83,7 +94,7 @@ function parse(argv) {
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new UsageError(`option ${token} needs a value`);
     const name = token.slice(2);
-    if (REPEATABLE.has(name)) (options[name] ??= []).push(value);
+    if (repeatable.has(name)) (options[name] ??= []).push(value);
     else options[name] = value;
     index += 1;
   }
@@ -114,6 +125,12 @@ function stdin() {
   } catch {
     return '';
   }
+}
+
+/** The `covered` list of a steward state read from `file`; throws when the file holds none. */
+function coveredList(file, state) {
+  if (!Array.isArray(state?.covered)) throw new Error(`${file} holds no "covered" list of work items; correct or remove it`);
+  return state.covered;
 }
 
 function print(value) {
@@ -362,16 +379,31 @@ const commands = {
   },
 
   'steward-baseline'(root) {
-    const state = readStewardState() ?? { reviewedAt: null, covered: {} };
-    state.covered ??= {};
-    if (Array.isArray(state.covered[root])) {
-      print({ created: false, repository: root, covered: state.covered[root].length });
+    const file = stewardStateFile(root);
+    const existing = readJsonFile(file);
+    if (existing !== undefined) {
+      print({ created: false, repository: root, covered: coveredList(file, existing).length });
       return;
     }
-    state.covered[root] = [...classifyRepository(root).completed].sort();
-    writeJsonFile(STEWARD_STATE_FILE, state);
-    logEvent(root, { type: 'steward-baseline', covered: state.covered[root].length });
-    print({ created: true, repository: root, covered: state.covered[root].length, file: STEWARD_STATE_FILE });
+    const covered = [...classifyRepository(root).completed].sort();
+    writeJsonFile(file, isSdlcRepository(root) ? { reviewedAt: null, covered } : { covered });
+    logEvent(root, { type: 'steward-baseline', covered: covered.length });
+    print({ created: true, repository: root, covered: covered.length, file });
+  },
+
+  'steward-reviewed'(root, options) {
+    const ids = options['work-item'] ?? [];
+    if (ids.length === 0) throw new UsageError('missing --work-item; name every work item the review covered, each with its own --work-item');
+    for (const id of ids) if (!WORK_ITEM_ID.test(id)) throw new UsageError(`"${id}" is not a work-item identifier`);
+    const file = stewardStateFile(root);
+    const existing = readJsonFile(file);
+    if (existing === undefined) throw new Error(`no steward state at ${file}; run steward-baseline for this repository first`);
+    const before = coveredList(file, existing);
+    const added = [...new Set(ids)].filter((id) => !before.includes(id));
+    const covered = [...before, ...added].sort();
+    writeJsonFile(file, { ...existing, covered });
+    logEvent(root, { type: 'steward-reviewed', workItems: ids, added });
+    print({ repository: root, file, added, covered: covered.length });
   },
 };
 
@@ -379,7 +411,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const [name, ...rest] = process.argv.slice(2);
   try {
     if (!name || !(name in commands)) throw new UsageError(`unknown command "${name ?? ''}"; expected one of ${Object.keys(commands).join(', ')}`);
-    const options = parse(rest);
+    const options = parse(rest, REPEATABLE_FOR[name]);
     const start = options.repository ?? process.cwd();
     const root = repositoryRoot(start);
     if (!root) throw new UsageError(`not inside a Git repository: ${start}`);

@@ -24,7 +24,7 @@ import { resolve } from 'node:path';
 import YAML from 'yaml';
 import {
   entryOwner, git, isStale, listClaims, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  readStewardState, repositoryRoot, withCommonDirectoryMemo,
+  repositoryRoot, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
@@ -786,7 +786,8 @@ function classify(root, options) {
   }
 
   // Steward: due after `stewardEvery` work items completed on the primary branch since the last review.
-  const covered = readStewardState()?.covered?.[root];
+  // The covered list is this repository's own steward state (stewardStateFile in sdlc-orchestrator-lib.mjs).
+  const covered = stewardCovered(root);
   const uncovered = Array.isArray(covered) ? completed.filter((id) => !covered.includes(id)) : [];
   const steward = { every: config.stewardEvery, baseline: Array.isArray(covered), completed: completed.length, completedSinceReview: uncovered, due: uncovered.length >= config.stewardEvery };
   if (!steward.baseline) attention.push({ kind: 'steward-baseline-missing', stage: 'info', reason: 'no steward baseline for this repository; scripts/launch.mjs creates one' });

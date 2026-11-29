@@ -90,20 +90,19 @@ repository convention, and count its occurrences. A single occurrence needs a co
 
 ## Record
 Write `.docs/process-reviews/<date>.md` (issues with class, count, and evidence; agent edits; requests
-filed; watch items; proposals needing approval). Then update `.docs/process-reviews/state.json`, keeping
-its shape, which the dispatch classifier reads to decide when you are next due:
-
-```json
-{
-  "reviewedAt": "<ISO time of this review>",
-  "covered": {
-    "<absolute repository root>": ["WI-0001", "WI-0002"]
-  }
-}
-```
-
-Add the work items named in your prompt to the list for the repository in your prompt, and keep every
-other repository's list as it is. Commit both files.
+filed; watch items; proposals needing approval). Then record what the review covered, which the dispatch
+classifier reads to decide when you are next due:
+- Run `STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID> [--work-item <ID> ...]`
+  with every work item named in your prompt. Always pass `--repository`: without it the script uses its
+  working directory, which need not be the repository in your prompt. The script adds the work items to
+  that repository's steward state: `.docs/process-reviews/state.json` for the sdlc repository, and
+  `<git-common-dir>/sdlc-orchestrator/steward.json`, which no working tree contains, for any other
+  repository. Never edit the `covered` list by hand.
+- Set `reviewedAt` in `.docs/process-reviews/state.json` of the sdlc repository to the ISO time of this
+  review, and keep its other keys. Steward state never holds a repository path.
+- Commit the process review and `.docs/process-reviews/state.json` in the sdlc repository. Commit nothing
+  in a consumer repository (the repository in your prompt, when it is not sdlc): its steward state lives
+  in its Git common directory, outside every working tree.
 
 ## Report
 Issues found; agent edits made; requests filed; proposals that need the user's approval; issues you
