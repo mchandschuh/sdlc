@@ -1,0 +1,193 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0169",
+  "status": "planned",
+  "title": "scripts/install.mjs needs to install all dependencies",
+  "priority": "urgent",
+  "type": "feature",
+  "objective": "Bind a repository that sdlc is installed into to one sdlc version. When scripts/install.mjs runs in a repository other than the sdlc repository, it commits on that repository's `main` or `master` a version pin, `.sdlc/version.json` holding the `version` of the installing sdlc checkout's package.json, and six repository-local entry scripts, `.sdlc/scripts/launch.mjs`, `.sdlc/scripts/sdlc-status.mjs`, `.sdlc/scripts/sdlc-dispatch-watch.mjs`, `.sdlc/scripts/sdlc-dispatch-preview.mjs`, `.sdlc/scripts/sdlc-orchestrator-state.mjs`, `.sdlc/scripts/sdlc-run-usage.mjs`, each a byte copy of a new sdlc file scripts/repository-entry.mjs, and reports the outcome in a `binding` entry of its JSON report. Rerunning with the same checkout changes nothing; rerunning with a checkout of another version rebinds the repository by committing the new pin. Each entry script finds the sdlc checkout at run time through the `~/.claude/agents` link that install.mjs creates and that the agents and the launch.mjs preflight already rely on, checks that the checkout's package.json version and the output of its `bin/cli.js --version` both equal the pinned version, and only then runs the sdlc script of the same name (`<sdlc>/scripts/launch.mjs`, or `<sdlc>/.claude/scripts/<name>` for the others) with the caller's arguments and exit status; otherwise it exits 1 with one line naming what differs and runs nothing. The determination the request asks for: the sdlc scripts are not copied into the repository, because a copy cannot run there (the orchestrator library takes the sdlc root from its own location, the dispatch classifier imports `yaml` from the sdlc checkout's node_modules, and the agents, the CLI and the hook dispatcher stay in the sdlc checkout) and every sdlc change would have to be recommitted in every repository; only the pin and the small entry scripts are committed, and nothing machine-specific. SKILL.md documents the binding and this decision. Installing a versioned sdlc executable is excluded, as the request allows.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0169-repository-binding",
+      "created": false,
+      "rationale": "Isolates the installer binding step, the repository entry script and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWhen we install sdlc into a new repository, we need to install everything, an executable/versioned sdlc (this can be ignored),\nas well as the correct version of all the sdlc scripts. We should commit an sdlc version and have some entry scripts int\nthe repository that validate the version w/ the dist executable along w/ script versions, assuming we're not committing\nall those extra resources since they're runtime dependencies and should be resolvable on the user's machine.\n\nThe goal is we run install.mjs in a new repository and that repository is now bound to a particular version and it now\nhas repository local scripts for launch.mjs and .claude/scripts etc. We need to evaluate the pros/cons of committing\nthese scripts or not committing them, as they're likely to be direct duplicates of sdlc source code. The sdlc-planner\ncan make a determination after weighing the various factors to determine what's best for the long term healtrh\nof sdlc and the repositories it is installed into.",
+    "sha256": "6e1147a436e08eeb371eb8807eea711784912be51667f1623397d20bbf413173"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "installer-binding",
+      "description": "scripts/install.mjs gains a binding step on every run: in a repository other than the sdlc repository it writes `.sdlc/version.json` and the six entry scripts and commits only those paths on the checked-out `main` or `master`, writes nothing when they already match, and refuses without change otherwise; its JSON report gains a `binding` entry.",
+      "reason": "Request: \"We should commit an sdlc version and have some entry scripts int the repository\" and \"The goal is we run install.mjs in a new repository and that repository is now bound to a particular version and it now has repository local scripts for launch.mjs and .claude/scripts etc.\""
+    },
+    {
+      "name": "repository-entry-script",
+      "description": "A new scripts/repository-entry.mjs, copied byte for byte to each entry-script path, that resolves the sdlc checkout through `~/.claude/agents`, checks the pinned version against the checkout's package.json and `bin/cli.js --version`, and runs the sdlc script of its own file name.",
+      "reason": "Request: \"have some entry scripts int the repository that validate the version w/ the dist executable along w/ script versions, assuming we're not committing all those extra resources since they're runtime dependencies and should be resolvable on the user's machine.\""
+    },
+    {
+      "name": "documentation",
+      "description": "SKILL.md section 7 describes the binding, the entry scripts and their version check, how to rebind, and why the sdlc scripts are not copied into the repository.",
+      "reason": "Request: \"We need to evaluate the pros/cons of committing these scripts or not committing them, as they're likely to be direct duplicates of sdlc source code. The sdlc-planner can make a determination after weighing the various factors to determine what's best for the long term healtrh of sdlc and the repositories it is installed into.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in a new tests/install-binding.test.ts, and fixture setup in the existing test files that run install.mjs in a repository other than its own checkout (tests/install-skill.test.ts, tests/install-agents.test.ts, tests/foreign-repository-hooks.test.ts, tests/precommit-trace-enforcement.test.ts) where the new step would otherwise change what they observe.",
+      "reason": "Every requirement needs a test that would fail if it were violated; those four files run install.mjs against a separate repository, where the binding step now acts."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-versioned-executable",
+      "description": "Do not install, download or select a versioned sdlc executable, do not check the `sdlc` on PATH, and do not support several sdlc versions on one machine or define a release or tagging process.",
+      "reason": "Request: \"an executable/versioned sdlc (this can be ignored)\". Several versions per machine and the release process are WI-0159's request.",
+      "forbiddenFileWrites": [
+        "package.json",
+        "src/",
+        "bin/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-script-copies",
+      "description": "Do not copy sdlc scripts, agent definitions, the agent guard, the CLI or its dependencies into the repository, and commit no absolute or machine-specific path there.",
+      "reason": "Request: \"assuming we're not committing all those extra resources since they're runtime dependencies and should be resolvable on the user's machine\", and the determination recorded in the objective.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "sdlc-scripts-and-agents-unchanged",
+      "description": "Do not change scripts/launch.mjs, .claude/scripts/, the agent definitions, the agent guard, scripts/git_hooks.mjs, which hooks install.mjs installs or what they run, or the other installer steps and their report entries. Agents keep reaching the sdlc scripts through `~/.claude/agents`.",
+      "reason": "The request asks for repository-local entry scripts in front of the sdlc scripts, not for changes to the scripts, and WI-0147, WI-0148 and WI-0149 own changes to launch.mjs and the orchestrator library.",
+      "forbiddenFileWrites": [
+        "scripts/launch.mjs",
+        "scripts/git_hooks.mjs",
+        ".claude/scripts/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json",
+        ".gitignore"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "neighbouring-requests",
+      "description": "Add no installer option, help or argument checking (WI-0148), no `.gitignore` rule (WI-0140), no repository registry in ~/.sdlc/config.json (WI-0138), and no change to steward state (WI-0147, WI-0170).",
+      "reason": "Separate requests about the same installer.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its hooks or Git configuration, the user's HOME or configuration, a real `claude`, or the network; they use temporary repositories, a temporary HOME and stub sdlc scripts. The installer never pushes, tags or bypasses hooks. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0169_REQ_001",
+        "name": "bind-and-commit",
+        "description": "When install.mjs runs in a repository whose Git common directory is not that of the sdlc checkout holding the installer, the checkout is on `main` or `master`, and the binding paths have no uncommitted changes, it must write `.sdlc/version.json` as the JSON object `{ \"version\": \"<version>\" }`, where `<version>` is the `version` of the installing checkout's package.json, and the six entry scripts `.sdlc/scripts/launch.mjs`, `.sdlc/scripts/sdlc-status.mjs`, `.sdlc/scripts/sdlc-dispatch-watch.mjs`, `.sdlc/scripts/sdlc-dispatch-preview.mjs`, `.sdlc/scripts/sdlc-orchestrator-state.mjs`, `.sdlc/scripts/sdlc-run-usage.mjs`, each byte-identical to the checkout's scripts/repository-entry.mjs; commit only those paths on that branch when any of them differs from what is committed, never staging or changing any other path; and report `binding.status` `committed` with the version and the commit. When the seven paths committed at HEAD already hold exactly those bytes, on any branch, it writes and commits nothing and reports `unchanged` with the version.",
+        "reason": "Request: \"We should commit an sdlc version and have some entry scripts int the repository\" and \"The goal is we run install.mjs in a new repository and that repository is now bound to a particular version and it now has repository local scripts for launch.mjs and .claude/scripts etc.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0169_REQ_001_AC_001",
+            "description": "In a repository on `main` with a baseline commit, no `.sdlc/` directory, another tracked file modified and staged, and an untracked file, install.mjs run from a separate sdlc checkout whose package.json version is `V` exits 0 and reports `binding.status` `committed`, `binding.version` `V` and `binding.commit` equal to the new tip of `main`, whose parent is the previous tip; that commit adds exactly `.sdlc/version.json`, which parses to `{ \"version\": \"V\" }`, and the six entry scripts, each byte-identical to the checkout's scripts/repository-entry.mjs, and changes no other path; none of the seven files contains the absolute path of the sdlc checkout or of HOME; the staged file is still staged with its content and is not in the commit, and the untracked file is still untracked with its content."
+          },
+          {
+            "id": "WI-0169_REQ_001_AC_002",
+            "description": "A second run with the same checkout exits 0 and reports `binding.status` `unchanged` with `binding.version` `V`; the tip of `main` and `git status --porcelain` are as the first run left them. After the checkout's package.json version changes to `W`, a third run exits 0 and reports `committed` with `binding.version` `W` and a new tip whose commit changes only `.sdlc/version.json`, which now parses to `{ \"version\": \"W\" }`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0169_REQ_002",
+        "name": "entry-scripts-validate-and-run",
+        "description": "Each entry script must read the pinned version from the `.sdlc/version.json` beside its own `scripts/` directory, find the sdlc checkout as the directory two levels above the resolved target of `$HOME/.claude/agents`, and require that the checkout's package.json `version` and the trimmed standard output of `node <sdlc>/bin/cli.js --version` (which must exit 0) both equal the pinned version. When they do, it runs `<sdlc>/scripts/launch.mjs` for `launch.mjs` and `<sdlc>/.claude/scripts/<name>` for every other name, with the caller's arguments, working directory and standard streams, and exits with that script's exit status. Otherwise it runs no sdlc script and exits 1 with one line on standard error that names the pinned version and what was found instead (the other version, the failing CLI, or the missing pin or link) and the install.mjs command that rebinds the repository.",
+        "reason": "Request: \"have some entry scripts int the repository that validate the version w/ the dist executable along w/ script versions, assuming we're not committing all those extra resources since they're runtime dependencies and should be resolvable on the user's machine.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0169_REQ_002_AC_001",
+            "description": "In a bound repository whose `~/.claude/agents` link points into an sdlc checkout of the pinned version, with a stub for each of the six sdlc scripts that records its arguments and working directory and exits with a chosen status, running each entry script with arguments `one --two` from a subdirectory of the repository runs exactly the stub of the same name, with arguments `one --two` and that subdirectory as its working directory; the entry script exits with the stub's status (for example 0 and 3) and passes the stub's standard output through."
+          },
+          {
+            "id": "WI-0169_REQ_002_AC_002",
+            "description": "In the same repository, an entry script exits 1, writes exactly one line to standard error, and runs no stub when: the checkout's package.json version differs from the pin (the line names both versions and install.mjs); `bin/cli.js --version` prints another version or exits non-zero (the line names the pinned version and `bin/cli.js`); `$HOME/.claude/agents` does not exist (the line names `~/.claude/agents` and install.mjs); or `.sdlc/version.json` is missing (the line names that file)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0169_REQ_003",
+        "name": "self-and-refusal",
+        "description": "install.mjs must write and commit nothing for the binding step and report `binding.status` `self` when the repository it runs in shares its Git common directory with the sdlc checkout holding the installer, which covers the sdlc repository and its linked worktrees. When the binding would change a path but the checkout is not on `main` or `master`, a binding path has uncommitted changes in the index or the working tree, the branch has no commit, the installing checkout's package.json has no `version` or the checkout has no scripts/repository-entry.mjs, or the commit cannot be made, it must leave HEAD, every branch, the index and the working tree as they were, report `binding.status` `refused` with a `reason` naming the cause, and still complete its other steps with exit 0.",
+        "reason": "Request: \"When we install sdlc into a new repository\" and \"We should commit an sdlc version\". The sdlc repository is not a repository sdlc is installed into, and committing on a primary branch from the installer follows the contract that WI-0140 defines for the same installer: only on `main` or `master`, only the step's own paths, refused with a reason and without change otherwise.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0169_REQ_003_AC_001",
+            "description": "install.mjs run in the repository that holds it on `master`, and from that repository in a linked worktree of it on another branch, exits 0 and reports `binding.status` `self`; no `.sdlc/` path is created, and HEAD, every branch and `git status --porcelain` are unchanged in both."
+          },
+          {
+            "id": "WI-0169_REQ_003_AC_002",
+            "description": "In an unbound consumer repository on branch `feature`, `install.mjs --hooks` exits 0, reports `binding.status` `refused` with a `reason` naming `feature`, and installs the hooks; in a bound repository on `main` whose sdlc checkout now has another version, a run with `.sdlc/version.json` modified in the working tree only, and one with a modification staged, each exit 0 and report `refused` with a `reason` naming `.sdlc/version.json`. HEAD, every branch, the `.sdlc/` bytes and `git status --porcelain` are unchanged in every run."
+          },
+          {
+            "id": "WI-0169_REQ_003_AC_003",
+            "description": "An unbound consumer repository on `main` whose own pre-commit hook rejects every commit, a repository on `master` with no commit, and runs from an sdlc checkout whose package.json has no `version` and from one without scripts/repository-entry.mjs each exit 0 and report `binding.status` `refused` with a `reason`; no commit is created, no `.sdlc/` path exists afterwards, and `git status --porcelain` is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0169_REQ_004",
+        "name": "documented-decision",
+        "description": "SKILL.md section 7 must describe the binding step: the pin and the six entry scripts it commits, when it commits, writes nothing or refuses, the version check the entry scripts make before running the sdlc script, how rerunning install.mjs from a checkout of another version rebinds the repository, and why the sdlc scripts themselves are not copied into the repository.",
+        "reason": "Request: \"We need to evaluate the pros/cons of committing these scripts or not committing them, as they're likely to be direct duplicates of sdlc source code. The sdlc-planner can make a determination after weighing the various factors to determine what's best for the long term healtrh of sdlc and the repositories it is installed into.\" The SKILL.md rule that the guide is updated in the work item that changes the process makes the guide the durable place of the determination.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0169_REQ_004_AC_001",
+            "description": "SKILL.md section 7 names `.sdlc/version.json` and the six entry scripts, states that install.mjs commits them only on `main` or `master` in a repository other than the sdlc repository and reports `committed`, `unchanged`, `self` or `refused`, states that an entry script runs the sdlc script only when the checkout's package.json version and `bin/cli.js --version` equal the pin, states that rerunning install.mjs from another version rebinds, and gives the reasons the sdlc scripts are not copied; no other section of SKILL.md changes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0169_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: install.mjs installs the same config, hooks, skill link and agents link with the same report entries; launch.mjs, the orchestrator scripts, the agent definitions, the guard and the hooks do not change; only the owned files change; and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the non-goals that keep the sdlc scripts and agents as they are.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0169_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only scripts/install.mjs, scripts/repository-entry.mjs, tests/install-binding.test.ts, SKILL.md, files among tests/install-skill.test.ts, tests/install-agents.test.ts, tests/foreign-repository-hooks.test.ts and tests/precommit-trace-enforcement.test.ts, and paths under .docs/work-items/WI-0169/; in those existing test files the diff removes no test and changes no existing assertion, only fixture setup; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0169 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0169/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "install.mjs gains a step that commits a version pin and entry scripts to the repository it runs in, and its JSON report gains a `binding` entry; the new entry script is additive. No sdlc CLI command, schema or hook behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
