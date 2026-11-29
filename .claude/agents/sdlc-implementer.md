@@ -85,8 +85,8 @@ You are a fresh instance. The worktree and branch already exist. `Record` is one
   merge commit for the classification to notice: `STATE rereview --work-item <ID> --tip "$(git rev-parse
   HEAD)" --by sdlc-implementer --file <f> [--file <f> ...]`, naming every file whose conflict you resolved.
   Then run `STATE clear --work-item <ID> --key handoff`.
-Keep the marker rules, update the implementation result, rerun the gates, and commit. Leave the
-implementation task `implemented` for the next review. If a re-review moved it back from `complete`,
+Keep the marker rules, update the implementation result, rerun the gates through `STATE gate-run` (see
+"Gates and commits"), and commit. Leave the implementation task `implemented` for the next review. If a re-review moved it back from `complete`,
 `implemented` is still the status you leave.
 
 ## Implement
@@ -111,7 +111,7 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 - Note the old tip (`git rev-parse HEAD`) and keep the id. Run `git rebase <primary>`. On a conflict,
   resolve the files, `git add` them, and continue with `GIT_EDITOR=true git rebase --continue`; give up with
   `git rebase --abort`, or after it finished with `git reset --hard <old tip>`.
-- Git hooks do not run while a rebase replays commits: rerun every gate afterwards.
+- Git hooks do not run while a rebase replays commits: rerun every gate afterwards, through `STATE gate-run`.
 - Do not rebase only to stay current. An up-to-date branch is the integrator's job at merge time.
 
 ## Test cases and trace markers
@@ -155,15 +155,22 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   `sdlc work-item data`. Confirm every test case has exactly one marker before you record.
 
 ## Gates and commits
-- After the final edit, run every command that `STATE gates` prints, in order, then
+- After the final edit, run every command that `STATE gates` prints, in order, each through
+  `STATE gate-run --work-item <ID> --agent sdlc-implementer --command "<gate>"`, then
   `STATE validate --work-item <ID>` (it validates work-item.json and every task, against the schemas of
   the worktree's own tree), and `sdlc hook precommit testCase` with no findings.
+- Every run of a gate or of the full test suite goes through `STATE gate-run`, never straight to the
+  command: it waits while the configured number of gate runs (`STATE config --key gateConcurrency`)
+  execute across the repository's worktrees, then runs the command in the current directory and passes
+  its output and exit code through unchanged. It never retries, so a failure it reports is the gate's own.
+  Repeated full-suite runs made for a comparison (with the base commit, or to tell a timing failure from a
+  real one) go through `STATE gate-run` too.
 - One commit per task, using the task's governance commitSubject and its required body sections. Stage
   exact paths only.
 
 ## Scope requests
-1. Find every path outside ownedPaths that the work needs, so you ask once: run the gates and read each
-   failure. Ask for files, not directories, unless new files must be created under a directory. Never ask
+1. Find every path outside ownedPaths that the work needs, so you ask once: run the gates through
+   `STATE gate-run` and read each failure. Ask for files, not directories, unless new files must be created under a directory. Never ask
    for a path under a non-goal's forbiddenFileWrites.
 2. Commit what is sound, with the task set to `active` and its result recorded so far. During rework the
    task is `implemented`: set it back to `active` in that commit, or the classification would send the
