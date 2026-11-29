@@ -545,3 +545,128 @@ describe('WI-0046 test-strategy v1 positive and negative guidance', { timeout: 1
     expect(findings).toEqual(BASELINE_LINT_FINDINGS);
   });
 });
+
+// ---------------------------------------------------------------------------
+// WI-0082: polarity at the remaining example sites (REQ_001_AC_001, REQ_002_AC_001)
+
+/** The test-case examples whose purpose labels give each referenced id its polarity. */
+const TEST_CASE_ITEMS_EXAMPLES = '/properties/result/oneOf/1/properties/testCases/items/examples';
+/** Sites holding an array of `purpose` strings. */
+const PURPOSE_EXAMPLE_SITES = [
+  '/properties/result/oneOf/1/properties/testCases/items/properties/purpose/examples',
+  '/$defs/TestCase/properties/purpose/examples',
+];
+/** Sites holding an array of test-case id lists (minimumRequiredTestCaseRefs examples). */
+const REF_LIST_EXAMPLE_SITES = ['/properties/result/oneOf/1/properties/minimumRequiredTestCaseRefs/examples'];
+/** Sites holding an array of coverage arrays (each example is a whole coverage list). */
+const COVERAGE_LIST_EXAMPLE_SITES = ['/properties/result/oneOf/1/properties/coverage/examples'];
+/** Sites holding an array of single coverage entries. */
+const COVERAGE_ENTRY_EXAMPLE_SITES = ['/properties/result/oneOf/1/properties/coverage/items/examples', '/$defs/Coverage/examples'];
+const REMAINING_EXAMPLE_SITES = [...PURPOSE_EXAMPLE_SITES, ...REF_LIST_EXAMPLE_SITES, ...COVERAGE_LIST_EXAMPLE_SITES, ...COVERAGE_ENTRY_EXAMPLE_SITES];
+
+interface SiteFinding {
+  /** The examples pointer of the site that holds the problem. */
+  readonly site: string;
+  readonly problem: 'unlabeled-purpose' | 'missing-positive' | 'missing-negative' | 'unknown-test-case';
+  readonly detail: string;
+}
+
+interface RemainingSitesCheck {
+  readonly checkedSites: string[];
+  readonly findings: SiteFinding[];
+}
+
+/** A purpose is labeled when it starts with exactly one polarity label and names no other polarity word. */
+function purposeLabel(purpose: string): Polarity | null {
+  const label = /^(Negative|Positive) case: /u.exec(purpose);
+  const words = [...purpose.matchAll(/\b(positive|negative)\b/giu)];
+  return label !== null && words.length === 1 ? (label[1]!.toLowerCase() as Polarity) : null;
+}
+
+function remainingExampleSitesCheck(schema: JsonObject): RemainingSitesCheck {
+  const checkedSites: string[] = [];
+  const findings: SiteFinding[] = [];
+  const polarityById = new Map(arrayAt(schema, TEST_CASE_ITEMS_EXAMPLES).filter(isObject).map((testCase) => [String(testCase.id), classify(testCase)]));
+  const checkRefs = (site: string, label: string, refs: Json | undefined): void => {
+    const ids = Array.isArray(refs) ? refs.filter((ref): ref is string => typeof ref === 'string') : [];
+    for (const id of ids) if (!polarityById.has(id)) findings.push({ site, problem: 'unknown-test-case', detail: `${label} names ${id}` });
+    for (const polarity of ['negative', 'positive'] as const) {
+      if (!ids.some((id) => polarityById.get(id) === polarity)) findings.push({ site, problem: `missing-${polarity}`, detail: `${label} lists ${JSON.stringify(ids)}` });
+    }
+  };
+  const coverageEntries = (site: string, label: string, entries: Json): void => {
+    (Array.isArray(entries) ? entries : [entries]).forEach((entry, index) => {
+      checkRefs(site, Array.isArray(entries) ? `${label}/${index}` : label, isObject(entry) ? entry.testCaseRefs : undefined);
+    });
+  };
+  for (const site of PURPOSE_EXAMPLE_SITES) {
+    checkedSites.push(site);
+    arrayAt(schema, site).forEach((purpose, index) => {
+      if (typeof purpose !== 'string' || purposeLabel(purpose) === null) findings.push({ site, problem: 'unlabeled-purpose', detail: `${site}/${index}: ${JSON.stringify(purpose)}` });
+    });
+  }
+  for (const site of REF_LIST_EXAMPLE_SITES) {
+    checkedSites.push(site);
+    arrayAt(schema, site).forEach((refs, index) => checkRefs(site, `${site}/${index}`, refs));
+  }
+  for (const site of COVERAGE_LIST_EXAMPLE_SITES) {
+    checkedSites.push(site);
+    arrayAt(schema, site).forEach((coverage, index) => coverageEntries(site, `${site}/${index}`, Array.isArray(coverage) ? coverage : []));
+  }
+  for (const site of COVERAGE_ENTRY_EXAMPLE_SITES) {
+    checkedSites.push(site);
+    arrayAt(schema, site).forEach((entry, index) => coverageEntries(site, `${site}/${index}`, entry));
+  }
+  return { checkedSites, findings };
+}
+
+/** The single-case form each site held before WI-0082, as stated in its request. */
+function singleCaseForm(schema: JsonObject, site: string): Json {
+  if (PURPOSE_EXAMPLE_SITES.includes(site)) return ['Prove the validation boundary for malformed input.'];
+  if (REF_LIST_EXAMPLE_SITES.includes(site)) return [['TC-001']];
+  const singleEntry = (entry: Json): Json => ({ ...(clone(entry) as JsonObject), testCaseRefs: ['TC-001'] });
+  if (COVERAGE_LIST_EXAMPLE_SITES.includes(site)) return arrayAt(schema, site).map((coverage) => (Array.isArray(coverage) ? coverage.map(singleEntry) : coverage));
+  return arrayAt(schema, site).map(singleEntry);
+}
+
+describe('WI-0082 test-strategy v1 polarity at the remaining example sites', () => {
+  // SDLC-TEST-CASE: WI-0082-10000000_TC-EXAMPLE-SITES-POLARITY
+  it('WI-0082-10000000_TC-EXAMPLE-SITES-POLARITY shows labeled purposes and negative and positive refs at the six remaining example sites', async () => {
+    const schema = await changedSchema();
+    const polarityById = Object.fromEntries(arrayAt(schema, TEST_CASE_ITEMS_EXAMPLES).filter(isObject).map((testCase) => [String(testCase.id), classify(testCase)]));
+    expect(polarityById).toEqual({ 'TC-001': 'negative', 'TC-002': 'positive' });
+
+    const result = remainingExampleSitesCheck(schema);
+    expect(result.checkedSites).toEqual([
+      '/properties/result/oneOf/1/properties/testCases/items/properties/purpose/examples',
+      '/$defs/TestCase/properties/purpose/examples',
+      '/properties/result/oneOf/1/properties/minimumRequiredTestCaseRefs/examples',
+      '/properties/result/oneOf/1/properties/coverage/examples',
+      '/properties/result/oneOf/1/properties/coverage/items/examples',
+      '/$defs/Coverage/examples',
+    ]);
+    expect(result.findings).toEqual([]);
+    for (const site of PURPOSE_EXAMPLE_SITES) expect(arrayAt(schema, site).length, site).toBeGreaterThan(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0082-10000000_TC-SINGLE-CASE-FORM-DETECTED
+  it('WI-0082-10000000_TC-SINGLE-CASE-FORM-DETECTED reports a site that still holds its single-case form or names an unknown test case', async () => {
+    const onDisk = await changedSchemaText();
+    for (const site of REMAINING_EXAMPLE_SITES) {
+      const copy = await changedSchema();
+      pointerSet(copy, site, singleCaseForm(copy, site));
+      const { findings } = remainingExampleSitesCheck(copy);
+      expect(findings.length, site).toBeGreaterThan(0);
+      expect(findings.filter((finding) => finding.site !== site), site).toEqual([]);
+    }
+
+    const unknownSite = '/properties/result/oneOf/1/properties/minimumRequiredTestCaseRefs/examples';
+    const withUnknown = await changedSchema();
+    (arrayAt(withUnknown, unknownSite)[0] as Json[]).push('TC-999');
+    expect(remainingExampleSitesCheck(withUnknown).findings).toEqual([
+      { site: unknownSite, problem: 'unknown-test-case', detail: `${unknownSite}/0 names TC-999` },
+    ]);
+
+    expect(await changedSchemaText()).toBe(onDisk);
+  });
+});
