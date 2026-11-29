@@ -1464,8 +1464,11 @@ describe('work-item update-dependents', { timeout: 60_000 }, () => {
     const third = await updateDependents(root);
     expect(third.code, third.stderr.join('\n')).toBe(0);
     expect(await fileBytes(root, DEPENDENTS_PATH)).toBe(emptied);
+    expect(first.stdout).toHaveLength(1);
     expect(second.stdout).toHaveLength(1);
     expect(third.stdout).toHaveLength(1);
+    // Runs 1 and 2 both changed the map and report it alike; run 3 changed nothing and says so differently.
+    expect(second.stdout[0]).toBe(first.stdout[0]);
     expect(third.stdout[0]).toContain(DEPENDENTS_PATH);
     expect(third.stdout[0]).not.toBe(second.stdout[0]);
   });
