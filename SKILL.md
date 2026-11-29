@@ -1052,6 +1052,26 @@ A marker correlates a task case to source. It does not prove that the test ran,
 that production behavior is covered, or that the work item is complete. Missing,
 duplicate, stale, or ambiguous markers remain review findings.
 
+Re-pinning an existing test means changing only the expected values it asserts,
+because a requirement of the changing work item changes the behavior that test
+pins, for example the bytes a command writes, which tests of earlier work items
+assert. A re-pin is not a test modification that needs a marker:
+
+- A re-pin adds no marker and no test case, and renames nothing. The test keeps
+  its markers and title as they are, whether they name another work item or the
+  test has none.
+- The changed behavior is proven by a test case of the changing work item, on a
+  test that carries that case's marker.
+- Any other change to a re-pinned test is a modification: the test needs a
+  marker of a test case of the changing work item, like every other test a work
+  item adds or modifies.
+- The test strategy plans no test case for a re-pin, and the implementation task
+  owns the re-pinned test files in its ownedPaths; its steps require no marker
+  for a re-pinned test.
+- A re-pin adds, removes, and moves no marker, so it satisfies the pre-commit
+  testCase rules below without any hook change: each test case keeps one marker
+  and each marker names one test case.
+
 A test-strategy task covers each behavior with both positive and negative test
 cases. A positive case proves the behavior succeeds as specified; a negative case
 proves it fails safely: invalid input is rejected, a missing target is reported,

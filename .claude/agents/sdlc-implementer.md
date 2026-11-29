@@ -117,7 +117,7 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 - Do not rebase only to stay current. An up-to-date branch is the integrator's job at merge time.
 
 ## Test cases and trace markers
-- Apart from a pinned-list entry (next rule),
+- Apart from a pinned-list entry and a re-pin (next two rules),
   every test this work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly
   above it, naming a test case defined in this work item's strategy, and its title contains that id. An
   `it.each` table is one test.
@@ -128,6 +128,13 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   test cases prove the behavior the entry stands for. Concurrent work items extending the same list then
   change only its entries. The exception covers the list entries only; any other change to that test falls
   under the rule above.
+- Re-pinning an existing test means changing only the expected values it asserts, because a requirement of
+  this work item changes the behavior that test pins (for example the bytes a command writes, asserted by
+  tests of earlier work items). A re-pin is not a test modification that needs a marker. Add no marker and
+  no test case for it, rename nothing, and leave that test's markers and title as they are, whether they
+  name another work item or the test has none: a test case of this work item's strategy, on a test that
+  carries that case's marker, proves the changed behavior. Any other change to a re-pinned test is a
+  modification under the general one-marker rule (the first rule).
 - When implementation reveals behavior the strategy does not cover (an edge case, an error path, a
   regression), add a test case to the strategy on the branch before writing its test: the next canonical
   id, a coverage entry for the acceptance criterion it proves, an entry in minimumRequiredTestCaseRefs
