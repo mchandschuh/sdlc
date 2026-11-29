@@ -77,6 +77,28 @@ function citedCommands(body: string): string[] {
   return [...cited].sort();
 }
 
+async function integratorBody(): Promise<string> {
+  return (await loadAgents()).find((agent) => agent.file === 'sdlc-integrator.md')?.body ?? '';
+}
+
+/** `text` with every run of whitespace, including line breaks, collapsed to one space. */
+function flat(text: string): string {
+  return text.replace(/\s+/gu, ' ');
+}
+
+/**
+ * The text of the Markdown section whose heading line starts with `heading`, up to the next heading of the
+ * same or a higher level, with its whitespace collapsed by flat().
+ */
+function markdownSection(body: string, heading: string): string {
+  const level = /^#+/u.exec(heading)?.[0].length ?? 2;
+  const lines = body.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(heading));
+  if (start === -1) return '';
+  const end = lines.findIndex((line, index) => index > start && /^#+ /u.test(line) && (/^#+/u.exec(line)?.[0].length ?? 0) <= level);
+  return flat(lines.slice(start, end === -1 ? undefined : end).join('\n'));
+}
+
 interface GuardResult {
   readonly status: number;
   readonly stderr: string;
@@ -241,6 +263,63 @@ describe('sdlc agent definitions', () => {
     expect(rule, 'first commit on the context branch').not.toBe('');
     expect(rule, 'exempts a complete work item').toMatch(/unless it is already `active` or `complete`/u);
     expect(rule, 'changes only a planned work item').toMatch(/only a `planned` work item changes/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE
+  it('WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE has the integrator clean up after every merge, also after a post-merge failure', async () => {
+    const body = await integratorBody();
+    const cleanup = markdownSection(body, '## Clean up after a merge');
+    expect(cleanup, 'shared cleanup section').not.toBe('');
+    expect(cleanup).toContain('In stage `plan-integrate` and in stage `integrate`');
+    expect(cleanup).toContain('once the merge commit is on the primary branch');
+    expect(cleanup).toContain('whether the steps after the merge passed or failed');
+    expect(cleanup).toContain('`git worktree remove');
+    expect(cleanup).toContain('`git branch -d <branch>`');
+    const postMergeFailure = /the merge has already landed: clean up \(see "Clean up after a merge"\), then flag the item \(below\)[^.]*, release the lock/u;
+    const planIntegrate = markdownSection(body, '## Stage `plan-integrate`');
+    expect(planIntegrate, 'plan-integrate post-merge validation failure').toMatch(/`sdlc work-item validate --work-item <ID> --json`[\s\S]*?If it is not valid/u);
+    expect(planIntegrate, 'plan-integrate failure path cleans up first').toMatch(postMergeFailure);
+    expect(planIntegrate, 'plan-integrate cleanup step').toContain('Clean up after a merge');
+    const integrate = markdownSection(body, '## Stage `integrate`');
+    expect(integrate, 'integrate failure path cleans up first').toMatch(postMergeFailure);
+    expect(integrate, 'integrate cleanup step').toContain('Clean up after a merge');
+    expect(flat(body), 'the old integrate failure path that skipped cleanup').not.toContain('flag the item (below), release the lock, and report at once');
+  });
+
+  // SDLC-TEST-CASE: WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
+  it('WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT has the integrator keep a branch that was not merged', async () => {
+    const body = await integratorBody();
+    const rule = body.split(/\n\s*\n/u).map(flat).find((paragraph) => paragraph.includes('keep the branch and its worktree')) ?? '';
+    expect(rule, 'the kept-branch rule').toContain('When no merge landed');
+    for (const reason of ['the merge was aborted', 'the branch was handed off', 'a re-review is required', 'the item was flagged before merging']) {
+      expect(rule, reason).toContain(reason);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0076-10000000_TC-CLEANUP-CONFIRMED
+  it('WI-0076-10000000_TC-CLEANUP-CONFIRMED has the integrator confirm the cleanup and report what is left', async () => {
+    const body = await integratorBody();
+    const cleanup = markdownSection(body, '## Clean up after a merge');
+    expect(cleanup).toContain('In stage `plan-integrate` and in stage `integrate`');
+    expect(cleanup, 'branch ref check').toContain('`git rev-parse --verify --quiet refs/heads/<branch>`');
+    expect(cleanup, 'worktree list check').toMatch(/`git worktree list` no longer lists the worktree/u);
+    expect(cleanup, 'a failed removal is reported with the Git error').toMatch(/report[^.]*with the Git error/u);
+    for (const stage of ['## Stage `plan-integrate`', '## Stage `integrate`']) {
+      expect(markdownSection(body, stage), `${stage} uses the confirmed cleanup`).toContain('Clean up after a merge');
+    }
+    const report = markdownSection(body, '## Report');
+    expect(report, 'report names leftovers').toMatch(/each branch or worktree left behind, with the Git error/u);
+    expect(report, 'report no longer only says cleanup done').not.toContain('cleanup done');
+  });
+
+  // SDLC-TEST-CASE: WI-0076-10000000_TC-NON-FORCING-CLEANUP
+  it('WI-0076-10000000_TC-NON-FORCING-CLEANUP never has the integrator force a branch or worktree removal', async () => {
+    const body = flat(await integratorBody());
+    expect(body).toContain('`git branch -d');
+    expect(body).not.toContain('git branch -D');
+    expect(body).not.toContain('git worktree remove --force');
+    expect(body).toContain('`git merge --no-ff <branch>`');
+    expect(body).toContain('Release it with `STATE unlock --name integrator` on every path out of this definition');
   });
 });
 

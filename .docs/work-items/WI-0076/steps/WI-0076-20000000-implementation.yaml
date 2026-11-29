@@ -4,7 +4,7 @@ taskUid: WI-0076-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Make the integrator clean up after every merge
 objective: Add the cleanup-after-every-merge rule, the confirmation step, and the leftover report to the sdlc-integrator definition, and add the marked definition tests.
 references:
@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -122,4 +122,72 @@ task:
       - Edit .claude/agents/sdlc-integrator.md so that the plan-integrate cleanup step and the integrate Clean up section apply once the merge commit is on the primary branch, also on a post-merge failure path, add the check that the branch ref and the worktree are gone, say that a branch whose merge did not land is kept, and change the Report section to name what was left behind and why.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0076-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The sdlc-integrator definition gains a shared "Clean up after a merge" section that applies to stage plan-integrate and stage integrate once the merge commit is on the primary branch, whether the steps after the merge passed or failed. It removes the worktree with `git worktree remove` and deletes the branch with `git branch -d` without any force option, prunes, confirms with `git rev-parse --verify --quiet refs/heads/<branch>` and `git worktree list` that both are gone, and reports each branch or worktree left behind with the Git error. A failed post-merge `sdlc work-item validate` (plan-integrate step 4) or test suite on the primary branch (integrate) now cleans up first, then flags, releases the lock, and reports. When no merge landed (aborted, handed off, re-review required, flagged before merging) the branch and worktree are kept. The Report section asks for the confirmed cleanup or each leftover with its Git error instead of "cleanup done". Four marked tests in the `sdlc agent definitions` describe block assert the rule.
+      changes:
+        - id: WI-0076-20000000_CHANGE-001
+          type: documentation
+          summary: ".claude/agents/sdlc-integrator.md: plan-integrate step 3 adds that an aborted merge keeps the planning branch and worktree. Step 4 adds that an invalid post-merge `sdlc work-item validate` is not reverted without instruction, and that, since the merge has already landed, the integrator cleans up (see \"Clean up after a merge\"), then flags the item with the validation findings, releases the lock, and reports. Step 5 cleans up through the shared section, then clears the planning state and releases the lock. Stage integrate, Merge: a failing primary-branch test suite now cleans up first, then flags with the failures, releases the lock, and reports, replacing 'flag the item (below), release the lock, and report at once'. The integrate Clean up subsection points to the shared section, then clears the rereview state and releases the lock. New section 'Clean up after a merge': both stages, once the merge commit is on the primary branch, whether the later steps passed or failed; in the main checkout, in order, every step even after an earlier failure: `git worktree remove <worktree path>` with no force option, `git branch -d <branch>` without forcing, `git worktree prune`, then confirm that `git rev-parse --verify --quiet refs/heads/<branch>` prints nothing and exits non-zero and that `git worktree list` no longer lists the worktree path. Each branch or worktree still there is reported with the Git error, and the cleanup is never reported as done unless confirmed. When no merge landed (the merge was aborted, the branch was handed off, a re-review is required, or the item was flagged before merging) the branch and worktree are kept. Report section: 'cleanup done' becomes the confirmed cleanup, or each branch or worktree left behind with the Git error, or that no merge landed and both were kept. The no-fast-forward merge rule, the gates, the lock rule, and the flag rule are otherwise unchanged."
+          objectiveRefs:
+            - WI-0076-20000000_OBJ-001
+            - WI-0076-20000000_OBJ-002
+            - WI-0076-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0076-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: added (no existing line deleted) three helpers next to the existing ones: integratorBody() (the integrator body through loadAgents), flat() (whitespace runs collapsed to one space, so the definition's line wrapping does not matter), and markdownSection() (a heading's section up to the next heading of the same or a higher level, flattened); and four marked tests at the end of the `sdlc agent definitions` describe block. TC-CLEANUP-AFTER-EVERY-MERGE: the shared section exists and names both stages, the merge-commit condition, passed-or-failed, `git worktree remove`, and `git branch -d <branch>`; the plan-integrate section has the post-validation failure path and the integrate section the post-test-suite failure path, each matching 'the merge has already landed: clean up (see \"Clean up after a merge\"), then flag the item (below) ..., release the lock'; both stage sections refer to the shared section; the old 'flag the item (below), release the lock, and report at once' is gone. TC-UNMERGED-BRANCH-KEPT: the paragraph containing 'keep the branch and its worktree' states the When-no-merge-landed rule and names all four cases. TC-CLEANUP-CONFIRMED: the shared section names both stages, the `git rev-parse --verify --quiet refs/heads/<branch>` check, the `git worktree list` check, and reporting with the Git error; both stage sections refer to it; the Report section asks for each branch or worktree left behind with the Git error and no longer says 'cleanup done'. TC-NON-FORCING-CLEANUP: the body contains `git branch -d` and the no-fast-forward merge of `<branch>`, contains neither the uppercase forced branch deletion nor a forced worktree removal, and keeps the release-the-lock-on-every-path rule."
+          objectiveRefs:
+            - WI-0076-20000000_OBJ-001
+            - WI-0076-20000000_OBJ-002
+            - WI-0076-20000000_OBJ-003
+          paths:
+            - tests/agent-definitions.test.ts
+      testImplementations:
+        - testCaseRef: WI-0076-10000000#test-case/WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE has the integrator clean up after every merge, also after a post-merge failure
+          traceMarker: "SDLC-TEST-CASE: WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE"
+        - testCaseRef: WI-0076-10000000#test-case/WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
+          path: tests/agent-definitions.test.ts
+          selector: WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT has the integrator keep a branch that was not merged
+          traceMarker: "SDLC-TEST-CASE: WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT"
+        - testCaseRef: WI-0076-10000000#test-case/WI-0076-10000000_TC-CLEANUP-CONFIRMED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0076-10000000_TC-CLEANUP-CONFIRMED has the integrator confirm the cleanup and report what is left
+          traceMarker: "SDLC-TEST-CASE: WI-0076-10000000_TC-CLEANUP-CONFIRMED"
+        - testCaseRef: WI-0076-10000000#test-case/WI-0076-10000000_TC-NON-FORCING-CLEANUP
+          path: tests/agent-definitions.test.ts
+          selector: WI-0076-10000000_TC-NON-FORCING-CLEANUP never has the integrator force a branch or worktree removal
+          traceMarker: "SDLC-TEST-CASE: WI-0076-10000000_TC-NON-FORCING-CLEANUP"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0076-20000000_OBJ-001
+        - WI-0076-20000000_OBJ-002
+        - WI-0076-20000000_OBJ-003
+      tests:
+        - id: WI-0076-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0076-10000000#test-case/WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE
+            - WI-0076-10000000#test-case/WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
+            - WI-0076-10000000#test-case/WI-0076-10000000_TC-CLEANUP-CONFIRMED
+            - WI-0076-10000000#test-case/WI-0076-10000000_TC-NON-FORCING-CLEANUP
+          target: tests/agent-definitions.test.ts in the WI-0076 worktree
+          command: npx vitest run tests/agent-definitions.test.ts
+          status: passed
+          result: "1 file, 24 tests passed, including the 4 new WI-0076 tests. Fail-without-change proof: with the final tests and the definition restored to the branch base (git show HEAD:.claude/agents/sdlc-integrator.md), the same command exited 1 with 3 failed and 21 passed: TC-CLEANUP-AFTER-EVERY-MERGE (no 'Clean up after a merge' section), TC-UNMERGED-BRANCH-KEPT (no paragraph with the kept-branch rule), and TC-CLEANUP-CONFIRMED (no section naming both stages). TC-NON-FORCING-CLEANUP passes either way by design: the base definition already deletes with `git branch -d`, forces nothing, lands with the no-fast-forward merge, and releases the lock on every path; it is a regression guard. Mutation run (eight single-change mutants of the changed definition, each restored afterwards): removing the plan-integrate failure-path cleanup and restoring the old integrate failure path each fail TC-CLEANUP-AFTER-EVERY-MERGE; dropping the re-review case fails TC-UNMERGED-BRANCH-KEPT; naming only stage integrate fails TC-CLEANUP-AFTER-EVERY-MERGE and TC-CLEANUP-CONFIRMED; dropping the branch-ref check or restoring 'cleanup done' in Report fails TC-CLEANUP-CONFIRMED; a forced branch deletion fails TC-CLEANUP-AFTER-EVERY-MERGE and TC-NON-FORCING-CLEANUP; a forced worktree removal fails TC-NON-FORCING-CLEANUP."
+        - id: WI-0076-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0076-10000000#test-case/WI-0076-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0076 context branch worktree after the final edit
+          command: "git diff --name-only 351a4f3 (working tree, before the commit) and git diff --name-only master...HEAD (after it); yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0076 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "The changed paths against the branch base 351a4f3 (the WI-0076 start commit; master has since advanced only with other work items' records, process reviews, and a request, none touching these paths, so no rebase was needed) are .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts, .docs/work-items/WI-0076/steps/WI-0076-10000000-test-strategy.yaml, and .docs/work-items/WI-0076/steps/WI-0076-20000000-implementation.yaml. After the final edit to source and tests: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (27 files, 474 tests: 473 passed, 1 skipped, a pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts). After the final record edit: work-item validate WI-0076 exit 0 (valid), and the staged hook precommit testCase check exit 0 with no findings."
+    limitations:
+      - The tests prove what the integrator definition says, not that an integrator run follows it; no integrator run was made.
+      - "The definition's claims about Git were checked once in a throwaway repository under the scratch directory: `git worktree remove` succeeds when the worktree holds only ignored files (such as `.claude/.scratch/`), refuses with exit 128 when it holds an untracked file, and `git branch -d` then refuses a branch still used by a worktree. This is not a committed test."
