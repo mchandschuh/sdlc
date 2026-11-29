@@ -4,7 +4,7 @@ taskUid: WI-0094-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0094-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review proving the live work-item guard without nested vitest runs per case
 objective: Independently review the WI-0094 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,114 @@ task:
         ref: .docs/work-items/WI-0094/steps/WI-0094-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 989ba4d (base: start commit e7d751d; master has since moved but changes no file of this branch, and tests/live-work-items-guard.test.ts is unchanged on master). The decision is accepted: no high finding. WI-0056-10000000_TC-GUARD-FAILS-SUITE now runs the three live-reading scratch files (awaited, swallowed, module-load) in one child vitest run that writes a JSON report and the own-fixture file in a second child run, so it starts 2 child vitest processes instead of 4. The reviewer reproduced the count with an independent process-start trace: 5 vitest run processes including the outer run on master's version of the test, 3 on the branch. Each live-reading file's verdict is read from its own report entry, selected by exact path, and the live path and the test or file name are asserted on output built only from that entry; the shared run's non-zero exit and the own-fixture run's exit 0 are also asserted. Eight mutations of a copy of the branch tree outside the worktree each made the member test fail on the expected assertion, and the unchanged copy passed. They are the strategy's four verdict flips, plus module-load reading its own fixture, the report lookup ignoring the file, and the awaited test renamed. The diff touches only tests/live-work-items-guard.test.ts (one hunk inside the member test's body) and WI-0094 records; the title and marker are unchanged. The performance report's numbers match the implementer's raw run data. Gates rerun by the reviewer at 989ba4d: yarn typecheck 0 and yarn build 0. yarn test failed twice under load average 40 to 76, with other agents' vitest processes running (2 and 5 failures, all 5 s timeouts or their fallout in files this work item does not touch; the member test passed both times). The failed files then passed together (6 files, 192 passed, 1 skipped), and a complete `yarn test` with four forks exited 0 (33 files, 554 passed, 1 skipped). work-item validate 0 (valid, 0 findings, 0 pending); task validate 0 for all three tasks; work-item trace 0 gaps (8 rows). `work-item merge-check` is not registered in this build. The strategy, implementation, and review tasks and the work item are set complete."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The member test starts 2 child vitest processes, at least one and fewer than four. The implementer's X-TRACE count (4 unchanged, 2 after) was reproduced independently by a preload that logs each Node process start: master's test gave 5 `vitest.mjs run` processes including the outer run, the branch gave 3 (one child with awaited, swallowed, and module-load plus the JSON reporter, one child with own-fixture). The member test passed in both traced runs. The code confirms the count: the test calls run() exactly twice, concurrently."
+        evidenceRefs:
+          - EVID-002
+          - WI-0094-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The title and the `// SDLC-TEST-CASE: WI-0056-10000000_TC-GUARD-FAILS-SUITE` marker are outside the only hunk, and the test is a plain `it` with no skip and the same 60 s timeout. Each old assertion has a counterpart. Each live-reading file's status is `failed` in its own report entry. The live path and `reads live data`, `swallows the refusal`, and `module-load.test.ts` are asserted on output attributed to that file (its path, file-level message, and its failed tests' names and failure messages). The shared run exits non-zero and the own-fixture run exits 0. The output assertions are stricter than before, because they no longer see the whole child output. The reviewer's mutations of a copy outside the worktree confirmed that each assertion can fail. The four strategy flips each failed the member test on the flipped file's assertion: awaited, swallowed, and module-load on `expected 'passed' to be 'failed'`, and own-fixture on its exit code. module-load reading its own fixture (the file still fails, but without the guard) failed on the live-path assertion. A lookup that ignores the file name failed on `swallows the refusal`, and renaming the awaited test failed on `reads live data`. The copy was clean after each run. The implementer's recorded flips (EXEC-002) agree."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+          - WI-0094-20000000#result/verification
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "performance-report.md covers four complete runs at 2ab0f10, one at a time, with ps samples before, during, and after each. Run 2 was discarded as overlapped and runs 1, 3, and 4 were used; an earlier series of 15 attempts was discarded with its cause. It gives the member's median of 770.3 ms beside the baseline of 1086.5 ms. Because the machine differs, both are also given as ratios to tests/data-path.test.ts (35.0 to 16.8), from per-file medians of setupDuration + collectDuration + result.duration. It gives the child vitest count, 4 before and 2 after. The reviewer recomputed the member durations (754.0, 783.5, 770.3), the run 2 value (807.8, excluded), the data-path per-file values (48.2, 37.3, 45.7), and 554 passed, 0 failed in each used run from the implementer's raw JSON. They match the report. The report discloses that one uncommitted record edit was in the worktree during the used runs; no test reads that record."
+        evidenceRefs:
+          - EVID-005
+          - WI-0094-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists tests/live-work-items-guard.test.ts, .docs/work-items/WI-0094/performance-report.md, and the WI-0094 strategy and implementation records; the test file has one hunk inside the member test's body. No forbiddenFileWrites path is touched. The changed source is inside the implementation task's ownedPaths, and the strategy record's status change is the normal lifecycle transition under .docs/work-items/WI-0094/. Every test case is operational or inspection and has a passed verification.tests entry (EXEC-001 to EXEC-005). `work-item trace` reports 8 rows with 0 gaps, and the member test keeps WI-0056's single marker. Gates: typecheck 0, build 0, a complete yarn test 0 with four forks, work-item validate 0, and task validate 0 for each task. The two default-parallelism yarn test runs failed only on load timeouts in unrelated files (see FIND-001)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0094-30000000_FIND-001"
+    findings:
+      - id: WI-0094-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued here. Two complete `yarn test` runs at default parallelism failed while load average was 40 to 76 and 45 to 179 other `node (vitest)` processes from other agents were running. Run 1 had 2 failures: a cli.test.ts 5 s timeout and git-config-isolation TC-HOSTILE-GUARD. Run 2 had 5 failures: 5 s timeouts in agent-definitions, claude-entry-dispatch, cli, and git-hooks, plus an ENOENT in cli.test.ts after the timed-out test's fixture cleanup. None of these is in a file or test this work item changes, the member test passed in both runs, the failed files passed together, and a complete run with four forks exited 0. Not filed: WI-0104 (git-hooks tests time out under concurrent agent load), WI-0106 (cli and claude-entry-dispatch tests time out under concurrent agent load), and WI-0115 (name the failing child tests when the hostile Git configuration guard fails) already track these."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli.test.ts
+          - tests/git-hooks.test.ts
+          - tests/agent-definitions.test.ts
+          - tests/claude-entry-dispatch.test.ts
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0094-20000000#result/implementation
+        claim: "git diff master...HEAD at 989ba4d: four paths, one test-file hunk (lines 282 to 337) inside the member test's body; marker and title unchanged."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: WI-0094-20000000#result/verification
+        claim: "Reviewer trace (.claude/.scratch/WI-0094/reviewer-trace-preload.cjs; logs reviewer-trace.log and reviewer-trace-master.log): 3 vitest run processes including the outer run on the branch, 5 with master's test in an outside copy; member passed in both."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0094-20000000#result/verification
+        claim: "Reviewer mutations (.claude/.scratch/WI-0094/reviewer-flips.mjs, reviewer-flips.txt) on a git-archive copy of 989ba4d outside the worktree: unchanged copy passed; all eight mutations failed the member test on the expected assertion; the copy's git status was clean afterwards."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: validation
+        ref: WI-0094-20000000#result/verification
+        claim: "Reviewer gates at 989ba4d: yarn typecheck 0, yarn build 0. yarn test default parallelism exit 1 twice under load (reviewer-suite.json, reviewer-suite-2.json); the failed files passed together (reviewer-suite-failed-files.json: 6 files, 192 passed, 1 skipped); a complete yarn test with --poolOptions.forks.maxForks=4 exit 0 (reviewer-suite-3.json: 33 files, 554 passed, 1 skipped)."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: artifact
+        ref: WI-0094-20000000#result/implementation
+        claim: "The figures in performance-report.md were recomputed from the implementer's raw data (implementer-measure-run-{1,2,3,4}.json and .files.json, implementer-medians.txt) and match."
+        tier: inspection
+        source: agent
+      - id: EVID-006
+        kind: command
+        ref: WI-0094-20000000#result/verification
+        claim: "work-item validate --work-item WI-0094 --json exit 0 (valid, 0 findings, 0 pending); task validate exit 0 for WI-0094-10000000, -20000000, and -30000000; task linearize valid; work-item trace exit 0 with 8 rows, 0 gaps, and 0 unresolved references; work-item merge-check is not registered."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "The only complete green yarn test run used four forks rather than the default, because the machine was shared with other agents' vitest runs. At default parallelism the suite failed only on load timeouts in files this work item does not touch."
+      - "The timings in the performance report are the implementer's. The reviewer checked them against the raw data but did not repeat the three-run measurement on this loaded machine."
+      - "The skipped test in every run is the existing opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which this work item does not change."
+      - "`work-item merge-check` is not registered in this build, so no merge-check result exists."
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+      - This review does not claim any speed-up beyond the local measurements in the performance report.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0094-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T15:44:00Z
+      finishedAt: 2026-11-29T16:15:00Z

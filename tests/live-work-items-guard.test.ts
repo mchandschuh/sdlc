@@ -282,25 +282,56 @@ describe('live work-item data guard', () => {
     };
     for (const [name, source] of Object.entries(scratchTests)) await writeFile(join(scratch, name), source);
 
-    const run = async (name: string): Promise<{ code: number; output: string }> => {
-      const args = [join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--config', join(root, 'vitest.config.ts'), '--root', root, '--dir', scratch, join(scratch, name)];
+    const run = async (names: readonly string[], options: readonly string[] = []): Promise<{ code: number; output: string }> => {
+      const args = [join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--config', join(root, 'vitest.config.ts'), '--root', root, '--dir', scratch, ...options, ...names.map((name) => join(scratch, name))];
       return new Promise((resolvePromise) => {
         execFile(process.execPath, args, { cwd: root, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }, (error, stdout, stderr) => {
           resolvePromise({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, output: `${stdout}\n${stderr}` });
         });
       });
     };
-    const [awaited, swallowed, moduleLoad, ownFixture] = await Promise.all(Object.keys(scratchTests).map(run));
+    // Two child runs instead of one per file: the three files that read the live work items share one run, whose JSON
+    // report gives each file's own outcome; the own-fixture file keeps a run of its own, so its exit status covers every
+    // error of that run, including one the report does not attribute to a file.
+    const report = join(scratch, 'live-reads.json');
+    const [liveReads, ownFixture] = await Promise.all([
+      run(['awaited.test.ts', 'swallowed.test.ts', 'module-load.test.ts'], ['--reporter=default', '--reporter=json', `--outputFile.json=${report}`]),
+      run(['own-fixture.test.ts']),
+    ]);
 
-    expect(awaited.code, awaited.output).not.toBe(0);
+    interface FileResult {
+      readonly name: string;
+      readonly status: string;
+      readonly message: string;
+      readonly assertionResults: ReadonlyArray<{ readonly fullName: string; readonly status: string; readonly failureMessages: readonly string[] }>;
+    }
+    let results: readonly FileResult[];
+    try {
+      results = (JSON.parse(await readFile(report, 'utf8')) as { testResults: FileResult[] }).testResults;
+    } catch (error) {
+      throw new Error(`The child run wrote no readable JSON report (${String(error)}):\n${liveReads.output}`);
+    }
+    /** One file's outcome in the shared run, with the output attributed to it: its path, its own error, and each of its failed tests. */
+    const outcome = (name: string): { status: string; output: string } => {
+      const file = results.find((result) => result.name === join(scratch, name));
+      if (file === undefined) throw new Error(`The child run reported no result for ${name}:\n${liveReads.output}`);
+      const failed = file.assertionResults.filter((test) => test.status === 'failed').flatMap((test) => [test.fullName, ...test.failureMessages]);
+      return { status: file.status, output: [file.name, file.message, ...failed].join('\n') };
+    };
+    const awaited = outcome('awaited.test.ts');
+    const swallowed = outcome('swallowed.test.ts');
+    const moduleLoad = outcome('module-load.test.ts');
+
+    expect(awaited.status, `awaited.test.ts:\n${awaited.output}`).toBe('failed');
     expect(awaited.output).toContain(live);
     expect(awaited.output).toContain('reads live data');
-    expect(swallowed.code, swallowed.output).not.toBe(0);
+    expect(swallowed.status, `swallowed.test.ts:\n${swallowed.output}`).toBe('failed');
     expect(swallowed.output).toContain(live);
     expect(swallowed.output).toContain('swallows the refusal');
-    expect(moduleLoad.code, moduleLoad.output).not.toBe(0);
+    expect(moduleLoad.status, `module-load.test.ts:\n${moduleLoad.output}`).toBe('failed');
     expect(moduleLoad.output).toContain(live);
     expect(moduleLoad.output).toContain('module-load.test.ts');
+    expect(liveReads.code, liveReads.output).not.toBe(0);
     expect(ownFixture.code, ownFixture.output).toBe(0);
   }, 60_000);
 
