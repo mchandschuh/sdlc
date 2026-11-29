@@ -33,6 +33,11 @@ const execFileAsync = promisify(execFile);
 /** The package root, resolved once from this file's location so no test depends on the process working directory. */
 const packageRoot = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const temporaryDirectories: string[] = [];
+// WI-0106: time limits sized from each test's slowest duration in repeated runs of this file under concurrent agent
+// load (one-minute load average of 40 and more), the approach WI-0104 uses for tests/git-hooks.test.ts: every limit
+// is at least 10 times that duration. The tests run the built CLI in child processes and validate whole fixture
+// repositories, and a shared CPU stretches them several times over their unloaded duration.
+const CLI_TEST_TIME_LIMIT_MS = 120_000;
 
 /**
  * Copy the stored WI-0026 fixture work item and the package sources into a temporary root,
@@ -218,7 +223,7 @@ async function cleanUpAfterTest(): Promise<void> {
 
 afterEach(cleanUpAfterTest);
 
-describe('CLI interface', () => {
+describe('CLI interface', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0060-10000000_TC-ROOT-HELP-FLAGS
   it.each(['-h', '--help'])('WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for %s', async (argument) => {
     const output: string[] = [];
@@ -1306,7 +1311,7 @@ describe('CLI interface', () => {
   });
 });
 
-describe('discovery commands', () => {
+describe('discovery commands', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {
   it('returns one stable stat envelope for tracked text, JSON, and YAML files', async () => {
     await inReferenceFixture(async () => {
       const output: string[] = [];
@@ -2332,7 +2337,7 @@ async function refValidateInSeparateProcess(cwd: string, home: string): Promise<
   return { exitCode, report: JSON.parse(stdout || '{}') as { globalResourceId: string; repositoryRoot: string } };
 }
 
-describe('repository identity lookups (WI-0090)', () => {
+describe('repository identity lookups (WI-0090)', { timeout: CLI_TEST_TIME_LIMIT_MS }, () => {
   // SDLC-TEST-CASE: WI-0090-10000000_TC-REF-FEWER-LOOKUPS
   it('WI-0090-10000000_TC-REF-FEWER-LOOKUPS runs three ref calls in one repository with fewer than nine identity-lookup git processes', async () => {
     const output: string[] = [];
