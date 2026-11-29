@@ -1,0 +1,173 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0085",
+  "status": "planned",
+  "title": "Remove baseline and other base commit fields in schemas/*",
+  "type": "maintenance",
+  "objective": "Remove the `baseline` field from the work-item contract that new work items use, by adding schemas/work-item/v4/work-item.schema.json: the work-item/v3 contract without `baseline`, which rejects a record that carries it. `sdlc work-item validate` applies the same branch policy to v4 records as to v3 records, and SKILL.md names v4 as the contract new work items use. Removing `baseline` from work-item/v2 and v3 in place is not safe: both schemas are closed (`additionalProperties: false`), 65 records on master carry the field (29 v2, 36 v3), of which 26 validate today (21 complete v3, 4 planned v3 that are reviewed on their context branches, 1 v2) and would stop validating; this item's context branch cannot strip the field from those records, because the pre-commit hook validates every staged work item and the v3 branch policy rejects a record committed on another item's branch; and .cline/README.md forbids silently changing an existing schema version's meaning. So v2 and v3, and every existing record, keep `baseline` unchanged. No other base-commit field qualifies: `baseCommit` in cli-hook-precommit-test-case v1-v3 is the HEAD commit the hook computes on each run, and `primaryCommit` and `commit` in the start and new reports are the commits those commands create; none is tracked or kept correct by hand.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0085-work-item-schema-v4",
+      "created": false,
+      "rationale": "Isolates the new work-item/v4 schema, its validation policy, its tests, and the SKILL.md update from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Requirements\n\nWe're not receiving noticeable benefit from tracking the baseline commit information,\nbut we continue to see blockers and other complexities arising from tracking this\ninformation and attempting to keep it correct.\n\nEvaluate removing it, and if sdlc-planner agrees that it can be safely removed,\ncreate a full work-item.json and tasks to accomplish the transition.\n\nIf sdlc-planner thinks its unsafe to remove baseline commit, have it report to the\nuser the reasons its unsafe for user confirmation/next steps.",
+    "sha256": "632e2efd78971fa5414f69dbd1293cb942cdcce45bf62386c7164c5deec0fbb7"
+  },
+  "scope": [
+    {
+      "name": "work-item-v4-schema",
+      "description": "Add schemas/work-item/v4/work-item.schema.json with `$id` and `schema` const `https://schemas.handschuh.dev/sdlc/work-item/v4`: every root property of work-item/v3 except `baseline`, with the same definitions, the same `required` list and a closed root, and a description, `$comment` and examples that do not mention or carry `baseline`.",
+      "reason": "The request asks to remove the baseline field from the schemas; a new version is the safe way to drop a property from a closed contract (.cline/README.md: persist each version separately and never silently change an existing version's meaning)."
+    },
+    {
+      "name": "v4-validation-policy",
+      "description": "In src/core/work-item-validation.ts, apply to work-item/v4 records the branch policy (and any other check keyed on the work-item/v3 schema URI) that `work-item validate` applies to v3 records today.",
+      "reason": "The policy is keyed on the v3 URI (`endsWith('/work-item/v3')`); without this change a v4 record committed on a foreign branch would validate, so moving to v4 would weaken validation."
+    },
+    {
+      "name": "skill-guidance",
+      "description": "Update SKILL.md section 3.2 and 3.3 to name work-item/v4 as the contract new work items use and to validate against it, and replace the planning-section sentence that says WI-0085 removes `baseline` with one that says work-item/v4 has no `baseline` field and that v2 and v3 records keep theirs under their own contracts.",
+      "reason": "Planners choose the work-item contract from SKILL.md section 3.2, and .cline/README.md requires the skill to be updated when work-item schema versions change."
+    },
+    {
+      "name": "tests",
+      "description": "Add the v4 tests to tests/work-item-dependencies.test.ts, reusing its temporary fixture repository and validate helper, and add the v4 schema to the list of root-requirements schemas that tests/cli.test.ts pins.",
+      "reason": "The WI-0055 tests already validate work-item records built from the stored WI-0055 fixture in a temporary repository; cli.test.ts pins every schema with a root `requirements` property, which v4 has."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "existing-schema-versions-and-records",
+      "description": "Do not change schemas/work-item/v2 or schemas/work-item/v3, and do not remove `baseline` from any existing work-item record or from the stored test fixtures under tests/fixtures/work-items/.",
+      "reason": "Both schemas are closed: removing the property invalidates 26 records that validate today, including WI-0050, WI-0051, WI-0060 and WI-0064, which are reviewed on their context branches; this item cannot commit other items' records past the pre-commit branch policy; and existing schema versions must keep their meaning.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/v2/",
+        "schemas/work-item/v3/",
+        "tests/fixtures/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "runtime-commit-fields",
+      "description": "Do not remove or change `baseCommit` in schemas/sdlc-cli-hook-precommit-test-case/ v1-v3, `primaryCommit` in sdlc-work-item-start/v2, or `commit` in sdlc-cli-work-item-new/v1.",
+      "reason": "They are computed or created by the command on each run (the hook diffs the index against `baseCommit`), not tracked state that anyone keeps correct, so they are not what the request complains about.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-hook-precommit-test-case/",
+        "schemas/sdlc-work-item-start/",
+        "schemas/sdlc-cli-work-item-new/",
+        "src/core/staged-test-case-markers.ts",
+        "src/core/test-case-correlation.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-and-other-tests",
+      "description": "Do not change the agent definitions, the orchestrator scripts, the Git hooks, or tests outside tests/work-item-dependencies.test.ts and tests/cli.test.ts; this includes the pinned BASELINE commit in tests/test-strategy-schema-guidance.test.ts and the `baseline` prose in other work items' task records.",
+      "reason": "The request names schemas/*. Agents already neither write nor check `baseline` and reach the current contract through SKILL.md; the pinned test commit and task prose are not schema fields.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        ".claude/hooks/",
+        "scripts/",
+        "tests/test-strategy-schema-guidance.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "record-migration",
+      "description": "Do not add a migration command, and do not rewrite existing v3 records as v4.",
+      "reason": "The request asks for the field to be removed from the contract, not for records to be migrated; v3 records stay valid under v3.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0085_REQ_001",
+        "name": "work-item-v4-without-baseline",
+        "description": "A new work-item/v4 schema must carry every root property of work-item/v3 except `baseline`, with the same definitions and required properties, and must reject a record that contains `baseline`.",
+        "reason": "The request: \"Remove baseline and other base commit fields in schemas/*\" and \"create a full work-item.json and tasks to accomplish the transition\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0085_REQ_001_AC_001",
+            "description": "`work-item validate` reports a v4 record that is valid apart from a root `baseline` property as invalid, and its only work-item.json finding is the root additional-property finding; the same record without `baseline` is reported valid."
+          },
+          {
+            "id": "WI-0085_REQ_001_AC_002",
+            "description": "In schemas/work-item/v4/work-item.schema.json, `$id` and the `schema` const are `https://schemas.handschuh.dev/sdlc/work-item/v4`; every root property of schemas/work-item/v3/work-item.schema.json other than `schema` and `baseline` is present with an identical definition; `baseline` is not a root property; every v3 `required` entry is required; the root has `additionalProperties: false`; and every root example validates against v4 and has no `baseline` key."
+          }
+        ]
+      },
+      {
+        "id": "WI-0085_REQ_002",
+        "name": "v4-branch-policy",
+        "description": "`work-item validate` must apply the branch policy it applies to work-item/v3 records to work-item/v4 records.",
+        "reason": "The request: \"create a full work-item.json and tasks to accomplish the transition\". Moving new work items to v4 must not drop the validation v3 records get.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0085_REQ_002_AC_001",
+            "description": "A v4 record validated while its repository is on a branch that is neither its merge target nor its planning or context branch is reported invalid with a `Branch policy:` finding, as the same record with the v3 schema is."
+          }
+        ]
+      },
+      {
+        "id": "WI-0085_REQ_003",
+        "name": "skill-names-v4",
+        "description": "SKILL.md must name work-item/v4 as the contract new work items use, and must say that v4 has no `baseline` field and that v2 and v3 records keep theirs.",
+        "reason": "The request: \"create a full work-item.json and tasks to accomplish the transition\". Planners pick the work-item contract from SKILL.md section 3.2, and .cline/README.md requires the skill to follow schema-version changes.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0085_REQ_003_AC_001",
+            "description": "SKILL.md section 3.2 names `https://schemas.handschuh.dev/sdlc/work-item/v4` as the contract a new work item uses and calls v2 and v3 historical contracts; the section 3.3 schema-validate example uses schemas/work-item/v4/work-item.schema.json; the planning paragraph says work-item/v4 has no `baseline` field and v2 and v3 records keep theirs; and SKILL.md no longer says that WI-0085 removes these fields."
+          }
+        ]
+      },
+      {
+        "id": "WI-0085_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "The work-item v2 and v3 schemas, every existing work-item record and stored fixture, and every other schema must stay unchanged, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0085_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only schemas/work-item/v4/work-item.schema.json, src/core/work-item-validation.ts, SKILL.md, tests/work-item-dependencies.test.ts, tests/cli.test.ts, and paths under .docs/work-items/WI-0085/; `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0085 --json` exit 0 after the final edit; and the schema-tree gate documented in SKILL.md section 8 reports no finding for schemas/work-item/v4/work-item.schema.json."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [
+    "WI-0072"
+  ],
+  "stepsPath": ".docs/work-items/WI-0085/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the work-item/v4 schema contract and applies the existing branch policy to it; v2 and v3 records and every command output stay valid and unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
