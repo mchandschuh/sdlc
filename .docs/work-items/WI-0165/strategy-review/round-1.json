@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0165",
+  "round": 1,
+  "commit": "d5ff9205629fa4aa1195874aa62bd8d37b3f323c",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0165-10000000_TC-MOVED-BRANCH",
+      "problem": "The only proof of \"both branches move or neither does\" (WI-0165_REQ_002, from the request's \"as atomically as possible on the master branch as well as on the work tree branch\") is TC-MOVED-BRANCH, whose seam moves only the context branch. Its purpose says it fails an implementation that moves the two branches one after the other, but that holds only when master is moved first. An implementation that moves the context branch first and then master, each with its own expected-old-value check and no rollback, passes every case: in TC-MOVED-BRANCH its context update fails before master is touched, and in TC-ROLLBACK both updates succeed. It still leaves the context branch moved and master not when master is the branch that moved, which violates REQ_002 and the 'master or the context branch moved' refusal of WI-0165_REQ_003. The case's own limitation admits that a moved master is not run. This is the same single-input gap the Decisions section uses to justify the two runs of TC-ROLLBACK.",
+      "fix": "In TC-MOVED-BRANCH add a second run on a fresh fixture whose seam adds one commit to master in the main checkout instead of to the context branch. Its pass criteria: the call rejects with one line naming master; the context branch is at its old tip; master is at the seam's commit; neither branch holds a commit with the command's subject; both checkouts are as the seam left them. Remove the limitation 'Only the context branch is moved ...'. Widen WI-0165_REQ_003_AC_005 (and its copy REQ-003-AC-005 in the strategy) from 'the context branch moves' to 'master moves (in one run) or the context branch moves (in another)', with the expected tips stated for each. Add no other case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0165-10000000_TC-DIRTY-WORKTREE",
+      "problem": "WI-0165_REQ_003 refuses an uncommitted change (staged, unstaged, or untracked) in a worktree that has master or the context branch checked out, but WI-0165_REQ_003_AC_004 and TC-DIRTY-WORKTREE run only an unstaged edit in the context worktree. An implementation that checks only linked worktrees, or only unstaged changes, would pass, and then overwrite an uncommitted edit of the request in the main checkout when it brings master's checkout in line.",
+      "fix": "Add one input to TC-DIRTY-WORKTREE: a request-only work item whose request has a staged change in the main checkout, run with a different priority. It exits 1 with one line naming the request path, and master's tip and that checkout's files and index are unchanged. Mention the main checkout in WI-0165_REQ_003_AC_004."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0165-10000000_TC-UNCHANGED",
+      "problem": "TC-UNCHANGED runs only a work item without a context branch, so an implementation that skips an unchanged master but still makes an empty commit on an existing context branch, or brings its worktree in line, passes WI-0165_REQ_001_AC_004 ('leaves master and every other ref ... unchanged').",
+      "fix": "Run TC-UNCHANGED on the active work item of TC-CONTEXT-BRANCH, with both branches already at the requested priority, and compare `git for-each-ref` and the status and index of both checkouts before and after the run. This replaces the current input; no case is added."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": ["SR-2"],
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "That `git update-ref --stdin` moves a branch checked out in another worktree together with master is taken from the planner's scratch note (.claude/.scratch/WI-0165/planner-updateref-result.txt, which reads 'both moved, branch checked out in other worktree'); not re-run.",
+    "That holding a linked worktree's index lock makes bringing that worktree in line fail depends on the implementation's mechanism (one that writes files and then updates the index takes the lock); the lock behavior itself is from the planner's scratch note planner-index-lock-check.txt, not re-run."
+  ]
+}

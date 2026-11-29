@@ -1,0 +1,248 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0165",
+  "status": "planned",
+  "title": "Update work item priority",
+  "type": "feature",
+  "priority": "high",
+  "objective": "Add `sdlc work-item update-priority --work-item <id> --priority <priority>`, which sets the priority of one work item in its work-item-request.md and its work-item.json on master and, once the work item has a context branch, on that branch as well, as atomically as Git allows: the commits on master and on the context branch are made together, so both branches move or neither does; every worktree that has one of them checked out is brought in line for the changed files only; and a failure after the branches moved puts them back. The command refuses, changing nothing, a work item whose priority it cannot record (a request-only work item with a legacy `# Title` request, a work-item/v2 record), a request-only work item whose planning branch exists, uncommitted changes to the files it would change, and a branch that moved while it ran. Planning branches are never written, because dispatch reads a commit there as new planning content. A qualified work item whose request is a legacy `# Title` document keeps that request unchanged, because the format states no priority and requests are not migrated. The agent guard treats the command as a change to repository state, as it treats `work-item new` and the command that starts a work item, and SKILL.md documents it.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0165-update-priority",
+      "created": false,
+      "rationale": "Isolates the update-priority command, its response schema, the guard change, the SKILL.md text, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nSupports sdlc work-item update-priority --priority <priority>\nthat updates the priority in work-item-request.md and work-item.json.\n\nWe need to be smart enough to look for branches/work trees/etc and to perform this\nas atomically as possible on the master branch as well as on the work tree branch",
+    "sha256": "56487246e6393b5b215e61c42159043c03ee3e582d6864beb36f10e776a59350"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "update-priority-command",
+      "description": "Add src/core/work-item-update-priority.ts, the command module src/cli/commands/work-item/update-priority.command.ts (`work-item update-priority`, options `--work-item`, `--priority`, `--repository-root`, `--json`), and the response schema schemas/sdlc-cli-work-item-update-priority/v1/sdlc-cli-work-item-update-priority.schema.json. On master the command replaces the front-matter `priority` value of work-item-request.md and sets the `priority` property of work-item.json when master has one.",
+      "reason": "Request: \"Supports sdlc work-item update-priority --priority <priority> that updates the priority in work-item-request.md and work-item.json.\""
+    },
+    {
+      "name": "context-branch-and-worktrees",
+      "description": "When the work-item.json on master names a context branch that exists, make the same change on it with one commit, move master and the context branch together or not at all, bring every worktree that has one of them checked out in line for the changed files only, and put both branches back when that fails.",
+      "reason": "Request: \"We need to be smart enough to look for branches/work trees/etc and to perform this as atomically as possible on the master branch as well as on the work tree branch\"."
+    },
+    {
+      "name": "refusals",
+      "description": "Refuse, with one line and no change, invalid options, a work item without a request on master, a request-only work item with a legacy `# Title` request, a work-item/v2 record, a request-only work item whose planning branch exists, an uncommitted change to a file the command would change in a worktree it would update, and a branch that moved while the command ran.",
+      "reason": "Request: \"as atomically as possible\" and \"smart enough to look for branches/work trees/etc\": a change that cannot be made on every branch that holds the work item is made on none."
+    },
+    {
+      "name": "guard",
+      "description": "Make sdlcAction in .claude/hooks/sdlc-agent-guard.mjs report `work-item update-priority`, so the roles that may not change repository state cannot run it.",
+      "reason": "The command commits to master and to a context branch, which the guard keeps its read-only roles from doing; the existing invariant holds for the new command, as it does for `work-item new`."
+    },
+    {
+      "name": "skill-guidance",
+      "description": "Add a `work-item update-priority` row to the SKILL.md section 2 command table and describe the command in section 3.",
+      "reason": "SKILL.md is updated in the work item that changes the process, and its command table lists every command."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/work-item-update-priority.test.ts, extend tests/agent-definitions.test.ts with the guard case, and add the command module to the pinned lists of tests/command-discovery.test.ts and tests/collection-list-removal.test.ts.",
+      "reason": "Every acceptance criterion is proven by a test case; the two pinned command lists name every command module."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "planning-branches",
+      "description": "Never commit to, reset, or merge into a planning branch `<ID>-planning`, and never change a planning worktree. While a request-only work item has a planning branch the command refuses; a leftover planning branch of a qualified work item is ignored.",
+      "reason": "Dispatch reads the newest commit that changes the work-item directory on a planning branch as new planning content (classifyPlanning in .claude/scripts/sdlc-dispatch-preview.mjs), so a priority commit there would send a plan that does not exist to strategy review or invalidate an accepted round, and the integrator requires the reviewed commit to be the newest such commit.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "orchestrator-and-agents",
+      "description": "Do not change dispatch classification, the agent definitions, or the orchestrator scripts. A priority commit on master changes work-item.json, which a completed context branch also changes, so the integrator may ask for a re-review; that rule is not changed here.",
+      "reason": "The request asks for a command; how the agents react to its commits is outside it (WI-0122 and WI-0128 concern the re-review rules).",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/core/work-item-dispatch.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "request-and-record-contracts",
+      "description": "Do not change `work-item new`, `work-item new edit`, the request document rule, or the work-item and work-item-request schemas, and do not migrate legacy `# Title` requests to front matter.",
+      "reason": "The command updates a value that both contracts already define; SKILL.md section 3.1 says existing requests are not migrated.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-new.ts",
+        "src/core/work-item-new-edit.ts",
+        "src/core/work-item-request.ts",
+        "src/cli/commands/work-item/new.command.ts",
+        "src/cli/commands/work-item/new-edit.command.ts",
+        "schemas/work-item/",
+        "schemas/work-item-request/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hooks-and-other-commands",
+      "description": "Do not change the Git hooks, the installer, the launcher, or any other command.",
+      "reason": "The command commits with Git plumbing, as `work-item new edit` does; no hook rule is needed for it.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy, or write the repository's own .docs data, the user's HOME or Git configuration, or the network.",
+      "reason": "Tests use temporary repositories only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0165_REQ_001",
+        "name": "update-priority-on-master",
+        "description": "`sdlc work-item update-priority --work-item <id> --priority <priority>`, with a priority of urgent, high, medium, low, or nit, must set the priority of the work item on master: in a front-matter work-item-request.md it replaces the `priority` value and keeps the title and every byte of the body; in work-item.json, when master has one, it sets the `priority` property, changing or adding only that line and keeping every other property. A qualified work item whose request is a legacy `# Title` document keeps its request unchanged. The change is one commit on master, with the subject `<id>: chore(work-item): set priority to <priority>`, that changes only those paths, and a worktree that has master checked out ends with those files and their index entries matching that commit. With `--json` the command prints a cli-work-item-update-priority/v1 report naming the priority, whether anything changed, and each branch it committed to with the commit; a work item whose files already have the priority gets no commit.",
+        "reason": "Request: \"Supports sdlc work-item update-priority --priority <priority> that updates the priority in work-item-request.md and work-item.json.\" and \"... on the master branch\". `--work-item` names the work item, as in every other work-item command; the request names only `--priority`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0165_REQ_001_AC_001",
+            "description": "For a request-only work item whose front-matter request has priority medium, run from a checkout on master, `work-item update-priority --work-item <id> --priority high --json` exits 0; master has exactly one new commit, whose parent is the previous tip, whose subject is `<id>: chore(work-item): set priority to high`, and whose diff names only the request path; the request on master has priority high, the same title, and a byte-identical body; `git status --porcelain` in the checkout prints nothing for the request path; and the report is valid against the cli-work-item-update-priority/v1 schema, has `changed: true`, and names master and that commit."
+          },
+          {
+            "id": "WI-0165_REQ_001_AC_002",
+            "description": "For a planned work item whose master has a front-matter request with priority medium and a work-item.json without `priority`, `--priority urgent` exits 0 and makes one commit on master whose diff names only the request path and the work-item.json path; work-item.json parses to the previous object with `priority: urgent` added, and its diff adds exactly one line and removes none; the request has priority urgent, the same title, and a byte-identical body."
+          },
+          {
+            "id": "WI-0165_REQ_001_AC_003",
+            "description": "For a planned work item whose request on master is a legacy `# Title` document, `--priority low` exits 0 and makes one commit on master whose diff names only the work-item.json path, which has `priority: low`; the request bytes on master are unchanged."
+          },
+          {
+            "id": "WI-0165_REQ_001_AC_004",
+            "description": "Running the command again with the priority the work item's files already have exits 0, prints a report with `changed: false` and no branches, and leaves master and every other ref, file, and index entry unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0165_REQ_002",
+        "name": "update-context-branch",
+        "description": "When the work-item.json on master names a context branch (`context.branch.name`) that exists, the command must make the same change on that branch: one commit on the context branch, with the same subject, that changes only the work item's work-item-request.md and work-item.json there, made together with the master commit so that both branches move or neither does. Every worktree that has the context branch checked out ends with those files and their index entries matching the new commit, and its other files, staged or not, stay as they were.",
+        "reason": "Request: \"We need to be smart enough to look for branches/work trees/etc and to perform this as atomically as possible on the master branch as well as on the work tree branch\". The work tree branch is the context branch, which is created with its worktree when the work item is started; planning branches are excluded (nonGoal planning-branches).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0165_REQ_002_AC_001",
+            "description": "For an active work item whose context branch is checked out in its own worktree, which holds an unrelated untracked file and an unrelated staged change, `--priority low --json` run from the checkout on master exits 0; master and the context branch each have exactly one new commit whose parent is the previous tip and whose diff names only the work item's request and work-item.json paths, each with priority low and every other value unchanged; `git status --porcelain` in the worktree prints exactly what it printed before the run; the checkout on master prints nothing for the two paths; and the report names both branches and their commits."
+          }
+        ]
+      },
+      {
+        "id": "WI-0165_REQ_003",
+        "name": "refuse-without-change",
+        "description": "The command must refuse with exit status 1 and one line naming the cause, and change no ref, file, or index entry, when: `--work-item` or `--priority` is missing, repeated, or invalid; master has no work-item-request.md for the work item; the work item is request-only and its request is a legacy `# Title` document, which states no priority; its work-item.json is a work-item/v2 record, which has no priority; the work item is request-only and its planning branch `<id>-planning` exists; a worktree that has master or the context branch checked out has an uncommitted change (staged, unstaged, or untracked) to a path the command would change there; or master or the context branch moved after the command read it.",
+        "reason": "Request: \"as atomically as possible\" and \"smart enough to look for branches/work trees/etc\": a change that cannot be made on every branch that holds the work item is made on none. The planning-branch refusal is the reading recorded in the Decisions section of the planning commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0165_REQ_003_AC_001",
+            "description": "Each of these runs exits 1, and master, every other ref, the files, and the index are unchanged: `--priority critical`, `--priority high` given twice, `--work-item 165`, and a work item with no request on master each print exactly one line naming the cause; a run without `--priority` and a run without `--work-item` each print a message naming the missing option."
+          },
+          {
+            "id": "WI-0165_REQ_003_AC_002",
+            "description": "A request-only work item whose request is a legacy `# Title` document, and a work item whose work-item.json on master is a work-item/v2 record, are each refused with exit 1 and one line naming the cause, and nothing changes."
+          },
+          {
+            "id": "WI-0165_REQ_003_AC_003",
+            "description": "A request-only work item whose planning branch `<id>-planning` exists is refused with exit 1 and one line naming the planning branch, both when the planning branch has no commits of its own and when it has a committed work-item.json; master, the planning branch, and the planning worktree are unchanged."
+          },
+          {
+            "id": "WI-0165_REQ_003_AC_004",
+            "description": "For an active work item whose context worktree has an unstaged change to its work-item.json, and for a request-only work item whose request has a staged change in the checkout on master, the command exits 1 with one line naming the path and the checkout that holds it; master and, for the active work item, the context branch keep their tips, and the files and index of the checkout on master and, for the active work item, of the context worktree are unchanged."
+          },
+          {
+            "id": "WI-0165_REQ_003_AC_005",
+            "description": "When master moves (in one run) or the context branch moves (in another) after the command read it and before the command moves the branches (through a test seam that the CLI does not expose), the command fails with an error whose message is one line naming the branch that moved (the CLI reports a thrown error with exit status 1 and its message, as invokeHandler in src/cli/command-runner.ts does for every command); in the run where master moves, master is at the commit the seam made and the context branch keeps its tip; in the run where the context branch moves, the context branch is at the commit the seam made and master keeps its tip; in both runs neither branch holds a commit made by the command, and the files and index of both checkouts are as the seam left them."
+          }
+        ]
+      },
+      {
+        "id": "WI-0165_REQ_004",
+        "name": "roll-back-after-ref-update",
+        "description": "When bringing a worktree in line fails after master and the context branch moved, the command must move both back to the commits it read, restore the files and index entries it changed in every worktree, including a worktree it had already brought in line, and fail with one line naming the cause.",
+        "reason": "Request: \"perform this as atomically as possible on the master branch as well as on the work tree branch\". Moving the branches is one step and updating the worktrees that have them checked out is a second, so a failure in the second must undo the first.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0165_REQ_004_AC_001",
+            "description": "For an active work item whose context branch is checked out in a linked worktree, run from the checkout on master, when bringing one of the two checkouts in line fails after both branches moved, in one run the checkout on master and in another the context worktree (for example with that checkout's index lock held), the command fails with an error whose message is one line naming the cause (reported by the CLI with exit status 1); in both runs master and the context branch are back at the tips they had before the run, and the files and index entries of both checkouts are as they were before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0165_REQ_005",
+        "name": "guard-treats-update-priority-as-a-change",
+        "description": "The agent guard must treat `sdlc work-item update-priority` as a command that changes repository state, as it treats `sdlc work-item new`.",
+        "reason": "The command commits to master and to a context branch, which the guard keeps its read-only roles from doing with Git; the existing invariant must hold for the new command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0165_REQ_005_AC_001",
+            "description": "The guard blocks (exit 2) `sdlc work-item update-priority --work-item WI-0001 --priority high` and `node ./bin/cli.js work-item update-priority --work-item WI-0001 --priority high` for the read-only, dispatcher, strategy-reviewer, and scope-request-reviewer roles, and still allows `sdlc work-item list` for them."
+          }
+        ]
+      },
+      {
+        "id": "WI-0165_REQ_006",
+        "name": "skill-documents-update-priority",
+        "description": "SKILL.md must document `work-item update-priority`.",
+        "reason": "SKILL.md is updated in the work item that changes the process, and its command table lists every command.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0165_REQ_006_AC_001",
+            "description": "The SKILL.md section 2 command table has a `work-item update-priority` row, and section 3 describes the command: the files it changes on master, the context branch and the worktrees it brings in line, that both branches move together or not at all and are moved back when a worktree cannot be brought in line, that a legacy `# Title` request of a qualified work item is left unchanged, that planning branches are never written, and each refusal of WI-0165_REQ_003."
+          }
+        ]
+      },
+      {
+        "id": "WI-0165_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged, and the gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0165_REQ_007_AC_001",
+            "description": "The diff changes no path under a forbiddenFileWrites entry; every existing test passes with its assertions unchanged, apart from the command module added to the pinned lists of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts; and `yarn typecheck`, `yarn build`, `yarn test`, the schema-validate gate over every schemas/**/*.schema.json, and `node ./bin/cli.js work-item validate --work-item WI-0165 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0165/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a backward-compatible command and its response schema; existing commands, records, and schemas are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
