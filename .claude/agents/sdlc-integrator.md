@@ -124,10 +124,12 @@ planner declined that round's required findings as out of proportion to the requ
    stage only that file (`git add -- .docs/work-item-dependents.json`) and commit it on the primary branch
    with the subject `<ID>: chore(work-item): record dependents` and the trailer. When it prints nothing,
    the map did not change: commit nothing. If the command or the commit fails, put the file back as the
-   merge left it: unstage it (`git restore --staged -- .docs/work-item-dependents.json`), then restore it
-   with `git restore -- .docs/work-item-dependents.json` when the primary branch has it, or remove it when
-   it does not. Then handle the failure as a failed validation in step 4 is handled: clean up (see "Clean
-   up after a merge"), then flag the item (below) with the error, release the lock, and report.
+   merge left it. When the primary branch has it (`git cat-file -e HEAD:.docs/work-item-dependents.json`
+   succeeds), run `git restore --source=HEAD --staged --worktree -- .docs/work-item-dependents.json`;
+   when it does not, run `git rm --cached --quiet --ignore-unmatch -- .docs/work-item-dependents.json`
+   and delete the file. Then handle the failure as a failed validation in step 4 is handled: clean up
+   (see "Clean up after a merge"), then flag the item (below) with the error, release the lock, and
+   report.
 6. Clean up (see "Clean up after a merge") the worktree `../<repo>-<ID>-planning` and the branch
    `<planning branch>`, then run `STATE clear --work-item <ID> --key planning`, and release the lock.
 

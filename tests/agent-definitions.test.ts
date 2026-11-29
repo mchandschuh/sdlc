@@ -357,7 +357,7 @@ describe('sdlc agent definitions', () => {
     expect(step, 'commits only that file').toContain('stage only that file');
     expect(step, 'commits only when it changed').toMatch(/prints nothing[^.]*commit nothing/u);
     expect(step, 'a failed command or commit').toMatch(/If the command or the commit fails, put the file back as the merge left it/u);
-    expect(step, 'handled as a failed validation').toMatch(/handle the failure as a failed validation/u);
+    expect(step, 'handled as a failed validation').toMatch(/handle the failure as a failed validation[^.]*flag the item/u);
     const opening = /The only file content you change.*?\.(?= [A-Z]|$)/u.exec(flat(body))?.[0] ?? '';
     expect(opening, 'the statement of the file content the integrator changes').not.toBe('');
     expect(opening).toContain('.docs/work-item-dependents.json');
