@@ -55,7 +55,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -328,6 +328,25 @@ task:
           - FIX-DEPENDENCY-REPO
         limitations:
           - schema-validate reports an additional property by its location only, never by the property's name (`$ [additionalProperties] must NOT have additional properties` at the root, `/complexity [additionalProperties] ...` inside the object), so the case cannot check the name of the extra key, and the root check is on the location `$`, not on the word `complexity`.
+      - id: WI-0098-10000000_TC-V4-COMPLEXITY
+        title: work-item validate accepts complexity on a work-item/v4 record and rejects malformed complexity there
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive and negative case. WI-0085 landed schemas/work-item/v4/work-item.schema.json (the v3 contract without `baseline`) after this branch was cut, and planners now commit v4 records, so the ratings the planner writes (WI-0098_REQ_002) are only usable if a v4 record carries them. Covers WI-0098_REQ_001_AC_001 and WI-0098_REQ_001_AC_002 for a v4 record."
+        procedure:
+          executionMode: executable
+          target: validateWorkItem for WI-0001 in a FIX-DEPENDENCY-REPO fixture whose record is switched to work-item/v4 without `baseline`
+          steps:
+            - Switch WI-0001 to the work-item/v4 schema and remove its `baseline`.
+            - Validate it without `complexity`, with each rating taking each of `routine`, `moderate` and `high` across the variants, and with status `complete` and all three ratings.
+            - Validate it with a rating set to `low` and with `complexity` missing a rating.
+        expectedOutcome: The v4 record is valid without `complexity` and with every rating value; the malformed variants are invalid with a finding at `/complexity` or below it.
+        passCriteria: "Every v4 report without `complexity` or with well-formed ratings is valid with no finding; the `complete` v4 record with ratings has no schema finding. The `low` variant has a schema finding at `/complexity/planning [enum]`, the missing-rating variant one at `/complexity [required]`, and neither has a root `$ [additionalProperties]` line. Fails while the v4 schema lacks `complexity`, where every rated v4 record is rejected as having an additional property."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DEPENDENCY-REPO
+        limitations:
+          - That the v4 definition is identical to the v3 one is proven by WI-0085-10000000_TC-V4-CONTRACT, not by this case.
       - id: WI-0098-10000000_TC-START-KEEPS-COMPLEXITY
         title: work-item start keeps complexity in the started record
         type: integration
@@ -471,8 +490,9 @@ task:
         testCaseRefs:
           - WI-0098-10000000_TC-COMPLEXITY-ACCEPTED
           - WI-0098-10000000_TC-COMPLEXITY-REJECTED
+          - WI-0098-10000000_TC-V4-COMPLEXITY
           - WI-0098-10000000_TC-SCOPE-AND-GATES
-        rationale: Validation of every rating value and of the absent property proves the optional contract; each malformed shape is rejected at its own location; schema-validate proves the examples.
+        rationale: Validation of every rating value and of the absent property proves the optional contract; each malformed shape is rejected at its own location; the v4 case proves the same for the work-item/v4 records planners now commit; schema-validate proves the examples.
       - id: COV-002
         requirementRefs:
           - REQ-002
@@ -518,6 +538,7 @@ task:
     minimumRequiredTestCaseRefs:
       - WI-0098-10000000_TC-COMPLEXITY-ACCEPTED
       - WI-0098-10000000_TC-COMPLEXITY-REJECTED
+      - WI-0098-10000000_TC-V4-COMPLEXITY
       - WI-0098-10000000_TC-START-KEEPS-COMPLEXITY
       - WI-0098-10000000_TC-DATA-READS-COMPLEXITY
       - WI-0098-10000000_TC-PLANNER-WRITES-COMPLEXITY
