@@ -1,9 +1,10 @@
 import { lstat, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { DiscoveryError } from './discovery.js';
+import { join, relative, sep } from 'node:path';
+import YAML from 'yaml';
+import { DiscoveryError, enumerateWorkItemObjects } from './discovery.js';
 import { parseRequestDocument } from './work-item-request.js';
 
-export const WORK_ITEM_SUMMARY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1' as const;
+export const WORK_ITEM_SUMMARY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v2' as const;
 
 /** The maximum number of Unicode code points on one plain summary output line. */
 export const SUMMARY_LINE_WIDTH = 120;
@@ -14,10 +15,23 @@ const LEADING_BREAKS = /^[ \t]*/u;
 
 export type WorkItemSummarySource = 'work-item.json' | 'work-item-request.md';
 
+/** One task record of the summarized work item: envelope `taskType` and `title`, and `task.status`. */
+export interface WorkItemSummaryTask {
+  readonly taskType: string;
+  readonly title: string;
+  readonly status: string;
+}
+
 export interface WorkItemSummaryReport {
   readonly schema: typeof WORK_ITEM_SUMMARY_SCHEMA;
   readonly workItemId: string;
   readonly title: string;
+  /** The work-item.json status, or `written` for a request-only work item. */
+  readonly status: string;
+  /** The work-item.json objective, or null for a request-only work item. */
+  readonly objective: string | null;
+  /** The task records under the work item's stepsPath, in `task list` order; empty for a request-only work item. */
+  readonly tasks: readonly WorkItemSummaryTask[];
   readonly source: WorkItemSummarySource;
   /** The repository-relative path of the one file that supplied the title and request. */
   readonly path: string;
@@ -122,11 +136,71 @@ export function wrapSummaryText(text: string): string[] {
   return text.split('\n').flatMap((line) => wrapSummaryLine(line));
 }
 
-/** The plain output lines: the wrapped `<id>: <title>` line, then a blank line and the wrapped request when it is non-empty. */
+/** Pad `value` with spaces to `width` code points. */
+function padCodePoints(value: string, width: number): string {
+  return `${value}${' '.repeat(Math.max(0, width - codePointLength(value)))}`;
+}
+
+/**
+ * The task table rows, unwrapped: a heading row and one row per task. Every column but the last is left-aligned
+ * and padded to its widest cell, heading included; columns are two spaces apart; the last column is not padded.
+ */
+export function formatTaskTable(tasks: readonly WorkItemSummaryTask[]): string[] {
+  const rows = [['Type', 'Status', 'Title'], ...tasks.map((task) => [task.taskType, task.status, task.title])];
+  const widths = [0, 1].map((column) => Math.max(...rows.map((row) => codePointLength(row[column] ?? ''))));
+  return rows.map((row) => row.map((cell, column) => (column < widths.length ? padCodePoints(cell, widths[column] ?? 0) : cell)).join('  '));
+}
+
+/**
+ * The plain output lines, each wrapped to SUMMARY_LINE_WIDTH: `<id>: <title>`, `Status: <status>`,
+ * `Objective: <objective>` when there is one, a blank line, the task table or `Tasks: none`, and a blank line and
+ * the request when it is non-empty.
+ */
 export function formatWorkItemSummary(report: WorkItemSummaryReport): string[] {
   const lines = wrapSummaryText(`${report.workItemId}: ${report.title}`);
+  lines.push(...wrapSummaryText(`Status: ${report.status}`));
+  if (report.objective !== null) lines.push(...wrapSummaryText(`Objective: ${report.objective}`));
+  lines.push('');
+  if (report.tasks.length === 0) lines.push('Tasks: none');
+  else lines.push(...formatTaskTable(report.tasks).flatMap((row) => wrapSummaryText(row)));
   if (report.request !== '') lines.push('', ...wrapSummaryText(report.request));
   return lines;
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/** Parse one task file as `task list` does: JSON for `.json`, otherwise exactly one YAML 1.2 document with unique keys. */
+function parseTaskDocument(source: string, path: string): unknown {
+  if (path.endsWith('.json')) return JSON.parse(source);
+  const documents = YAML.parseAllDocuments(source, { version: '1.2', uniqueKeys: true });
+  const document = Array.isArray(documents) && documents.length === 1 ? documents[0] : undefined;
+  if (!document || document.errors.length > 0) throw new Error('Invalid YAML task document');
+  return document.toJSON();
+}
+
+/**
+ * Read the task records under `stepsPath`, in the order `task list` lists them. A missing directory has no task
+ * records. A record that cannot be read or lacks a non-empty string `taskType`, `title`, or `task.status` fails
+ * with `Invalid task record: <repository-relative path>`.
+ */
+async function readSummaryTasks(repositoryRoot: string, stepsPath: string): Promise<WorkItemSummaryTask[]> {
+  const files = await enumerateWorkItemObjects(join(repositoryRoot, stepsPath));
+  const tasks: WorkItemSummaryTask[] = [];
+  for (const file of files) {
+    const invalid = (): DiscoveryError => new DiscoveryError(`Invalid task record: ${relative(repositoryRoot, file).split(sep).join('/')}`);
+    let envelope: Record<string, unknown> | undefined;
+    try {
+      envelope = objectValue(parseTaskDocument(await readFile(file, 'utf8'), file));
+    } catch {
+      throw invalid();
+    }
+    const task = objectValue(envelope?.task);
+    if (!envelope || !nonEmptyString(envelope.taskType) || !nonEmptyString(envelope.title) || !nonEmptyString(task?.status)) throw invalid();
+    tasks.push({ taskType: envelope.taskType, title: envelope.title, status: task.status });
+  }
+  return tasks;
 }
 
 async function summaryFromRecord(repositoryRoot: string, workItemId: string, path: string): Promise<WorkItemSummaryReport> {
@@ -138,8 +212,27 @@ async function summaryFromRecord(repositoryRoot: string, workItemId: string, pat
     throw invalid();
   }
   const request = objectValue(record?.request);
-  if (!record || record.workItemId !== workItemId || typeof record.title !== 'string' || record.title.length === 0 || typeof request?.text !== 'string') throw invalid();
-  return { schema: WORK_ITEM_SUMMARY_SCHEMA, workItemId, title: record.title, source: 'work-item.json', path, request: normalizeRequestText(request.text) };
+  if (
+    !record
+    || record.workItemId !== workItemId
+    || !nonEmptyString(record.title)
+    || typeof request?.text !== 'string'
+    || !nonEmptyString(record.status)
+    || !nonEmptyString(record.objective)
+    || !nonEmptyString(record.stepsPath)
+  ) throw invalid();
+  const tasks = await readSummaryTasks(repositoryRoot, record.stepsPath);
+  return {
+    schema: WORK_ITEM_SUMMARY_SCHEMA,
+    workItemId,
+    title: record.title,
+    status: record.status,
+    objective: record.objective,
+    tasks,
+    source: 'work-item.json',
+    path,
+    request: normalizeRequestText(request.text),
+  };
 }
 
 async function summaryFromRequest(repositoryRoot: string, workItemId: string, path: string): Promise<WorkItemSummaryReport> {
@@ -152,7 +245,17 @@ async function summaryFromRequest(repositoryRoot: string, workItemId: string, pa
   }
   const document = parseRequestDocument(source);
   if (!document) throw invalid();
-  return { schema: WORK_ITEM_SUMMARY_SCHEMA, workItemId, title: document.title, source: 'work-item-request.md', path, request: normalizeRequestText(document.body) };
+  return {
+    schema: WORK_ITEM_SUMMARY_SCHEMA,
+    workItemId,
+    title: document.title,
+    status: 'written',
+    objective: null,
+    tasks: [],
+    source: 'work-item-request.md',
+    path,
+    request: normalizeRequestText(document.body),
+  };
 }
 
 /**
