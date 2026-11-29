@@ -39,8 +39,52 @@ interface JsonReport {
   readonly testResults: ReadonlyArray<{
     readonly name: string;
     readonly status: string;
-    readonly assertionResults: ReadonlyArray<{ readonly title: string; readonly status: string }>;
+    readonly message?: string;
+    readonly assertionResults: ReadonlyArray<{
+      readonly title: string;
+      readonly status: string;
+      readonly failureMessages?: ReadonlyArray<string> | null;
+    }>;
   }>;
+}
+
+/** The first line of a failure message; an empty string for anything that is not a string. */
+function firstLine(text: unknown): string {
+  return typeof text === 'string' ? (text.split(/\r?\n/u)[0] ?? '').trim() : '';
+}
+
+/**
+ * WI-0115: the message of the guard's exit-code assertion. It keeps the child output and adds every
+ * failed child file, with the first line of its message, and every failed child test, with its file,
+ * its title, and the first line of its first failure message. Never throws: a report of any other
+ * shape adds only what it can read.
+ */
+function guardFailureSummary(run: ChildRun, report: unknown): string {
+  const failures: string[] = [];
+  try {
+    for (const file of (report as JsonReport).testResults) {
+      if (file.status === 'failed') {
+        const message = firstLine(file.message);
+        failures.push(`  failed file ${file.name}${message === '' ? '' : `: ${message}`}`);
+      }
+      for (const test of file.assertionResults ?? []) {
+        if (test.status === 'failed') failures.push(`  failed test ${file.name} > ${test.title}: ${firstLine(test.failureMessages?.[0])}`);
+      }
+    }
+  } catch (error) {
+    failures.push(`  (the rest of the child report could not be read: ${firstLine(String(error))})`);
+  }
+  if (failures.length === 0) failures.push('  (the child report names no failed file or test)');
+  return [run.output, 'Failed child files and tests from the child JSON report:', ...failures].join('\n');
+}
+
+/** Read the child's JSON report, before afterAll removes it, and build the exit-code assertion's message. */
+async function guardFailureMessage(run: ChildRun, reportPath: string): Promise<string> {
+  try {
+    return guardFailureSummary(run, JSON.parse(await readFile(reportPath, 'utf8')));
+  } catch (error) {
+    return `${run.output}\nThe child JSON report ${reportPath} could not be read: ${firstLine(String(error))}`;
+  }
 }
 
 let scratch: string;
@@ -146,7 +190,7 @@ describe('test Git configuration isolation', () => {
     expect((await git(['config', '--global', '--get', 'commit.gpgsign'], hostileEnvironment)).output.trim()).toBe('true');
 
     const run = await (await startChildRuns()).guard;
-    expect(run.code, run.output).toBe(0);
+    expect(run.code, await guardFailureMessage(run, guardReport)).toBe(0);
     const report = JSON.parse(await readFile(guardReport, 'utf8')) as JsonReport;
     expect(report.testResults.map((file) => file.name).sort()).toEqual(GUARDED_FILES.map((file) => join(root, file)).sort());
     expect(report.numFailedTests).toBe(0);
@@ -187,5 +231,53 @@ describe('test Git configuration isolation', () => {
     const withoutIsolation: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_SYSTEM: systemConfig };
     delete withoutIsolation.GIT_CONFIG_NOSYSTEM;
     expect(await git(command, withoutIsolation)).toEqual({ code: 0, output: 'system-value\n' });
+  });
+});
+
+describe('WI-0115 hostile guard failure message', () => {
+  // SDLC-TEST-CASE: WI-0115-10000000_TC-FAILURE-SUMMARY
+  it('WI-0115-10000000_TC-FAILURE-SUMMARY names every failed child file and test with the first line of its failure message', () => {
+    const run: ChildRun = { code: 1, output: 'JSON report written to /fake-scratch/guard-report.json\n' };
+    // The shape the vitest 2.1.9 JSON reporter writes, built in memory.
+    const report = {
+      numFailedTests: 1,
+      numTotalTests: 3,
+      testResults: [
+        { name: '/repo/tests/passed-file.test.ts', status: 'passed', message: '', assertionResults: [{ title: 'passed file case', status: 'passed', failureMessages: [] }] },
+        {
+          name: '/repo/tests/mixed-file.test.ts',
+          status: 'failed',
+          message: '',
+          assertionResults: [
+            { title: 'mixed passing case', status: 'passed', failureMessages: [] },
+            { title: 'mixed failing case', status: 'failed', failureMessages: ['Error: ENOSPC: no space left on device\n    at second line of the test failure', 'AssertionError: a later failure'] },
+          ],
+        },
+        { name: '/repo/tests/broken-file.test.ts', status: 'failed', message: 'Error: hostile global hook pre-commit rejected the operation\nsecond line of the file failure', assertionResults: [] },
+      ],
+    };
+
+    const message = guardFailureSummary(run, report);
+    expect(message).toContain(run.output);
+    expect(message).toContain('failed file /repo/tests/mixed-file.test.ts');
+    expect(message).toContain('failed test /repo/tests/mixed-file.test.ts > mixed failing case: Error: ENOSPC: no space left on device');
+    expect(message).toContain('failed file /repo/tests/broken-file.test.ts: Error: hostile global hook pre-commit rejected the operation');
+    for (const absent of ['passed-file.test.ts', 'passed file case', 'mixed passing case', 'second line of the test failure', 'second line of the file failure', 'a later failure']) {
+      expect(message, absent).not.toContain(absent);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0115-10000000_TC-REPORT-UNREADABLE
+  it('WI-0115-10000000_TC-REPORT-UNREADABLE keeps the child output when the child report cannot be read', async () => {
+    const run: ChildRun = { code: 1, output: 'distinctive child output 7f3a9c' };
+    const missing = join(scratch, 'missing-guard-report.json');
+    const invalid = join(scratch, 'invalid-guard-report.json');
+    await writeFile(invalid, 'JSON report written to nowhere {');
+
+    for (const reportPath of [missing, invalid]) {
+      const message = await guardFailureMessage(run, reportPath);
+      expect(message, reportPath).toContain(run.output);
+      expect(message, reportPath).toContain(reportPath);
+    }
   });
 });
