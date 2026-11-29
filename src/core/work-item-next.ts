@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { discoverWorkItems, type WorkItemSummary } from './discovery.js';
 import { repositoryIdentifier } from './global-reference.js';
-import { declaredDependencies, type DeclaredDependency } from './work-item-dependencies.js';
+import { declaredDependencies, invalidDependencyReason, type DeclaredDependency } from './work-item-dependencies.js';
 import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
 export const WORK_ITEM_NEXT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2' as const;
@@ -105,9 +105,9 @@ async function readSelectionFacts(repositoryRoot: string, currentRepositoryId: s
 
 /** One finding naming a work item that `next` does not select and every entry it cannot evaluate. */
 function unevaluableFinding(item: WorkItemSummary, unevaluable: readonly DeclaredDependency[]): string {
-  const entries = unevaluable.map((dependency) => dependency.kind === 'foreign'
-    ? `$.dependsOn[${dependency.index}] ${JSON.stringify(dependency.entry)} (${dependency.workItemId} of repository ${dependency.repositoryId}, which is not read)`
-    : `$.dependsOn[${dependency.index}] ${JSON.stringify(dependency.entry) ?? String(dependency.entry)} (neither a work-item ID nor a global work-item reference)`);
+  const entries = unevaluable.map((dependency) => dependency.kind === 'invalid'
+    ? `$.dependsOn[${dependency.index}] ${JSON.stringify(dependency.entry) ?? String(dependency.entry)} (${invalidDependencyReason(dependency)})`
+    : `$.dependsOn[${dependency.index}] ${JSON.stringify(dependency.entry)} (${dependency.workItemId} of repository ${dependency.repositoryId}, which is not read)`);
   return `${item.workItemId} is not selected: its dependsOn has entries work-item next cannot evaluate: ${entries.join('; ')}.`;
 }
 

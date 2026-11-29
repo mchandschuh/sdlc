@@ -522,6 +522,36 @@ describe('work-item v4 global dependsOn entries', { timeout: 60_000 }, () => {
     expect(report.findings.some((finding) => finding.startsWith('Dependency policy:') && finding.includes('WI-0002') && finding.includes('not-a-work-item')), label).toBe(true);
   });
 
+  // SDLC-TEST-CASE: WI-0142-10000000_TC-UNDECODABLE-ROOT-ENTRY
+  it('WI-0142-10000000_TC-UNDECODABLE-ROOT-ENTRY reports a schema-accepted root entry whose repository segment does not decode, and a schema-rejected entry only once', async () => {
+    const { root } = await v4Repository();
+    const undecodable = 'sdlc://repo/%C3/WI-0003#work-item.json%23work-item/WI-0003';
+    await setDependsOn(root, 'WI-0001', ['WI-0002', undecodable]);
+    let report = await validate(root);
+    let object = workItemObject(report);
+    let label = object.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    expect((object.schemaFindings ?? []).filter((finding) => /\/dependsOn\/1\b/u.test(finding)), label).toEqual([]);
+    expect(object.findings.filter((finding) => finding.startsWith('Dependency policy: $.dependsOn[1]') && finding.includes(undecodable)), label).toHaveLength(1);
+
+    await setDependsOn(root, 'WI-0001', ['WI-0002', 'not-a-work-item']);
+    report = await validate(root);
+    object = workItemObject(report);
+    label = object.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    expect((object.schemaFindings ?? []).some((finding) => /\/dependsOn\/1\b/u.test(finding)), label).toBe(true);
+    expect(object.findings.filter((finding) => finding.startsWith('Dependency policy: $.dependsOn[1]')), label).toEqual([]);
+
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V3, FIXTURE_BASELINE);
+    await setDependsOn(root, 'WI-0001', ['WI-0002', undecodable]);
+    report = await validate(root);
+    object = workItemObject(report);
+    label = object.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    expect((object.schemaFindings ?? []).some((finding) => /\/dependsOn\/1\b/u.test(finding)), label).toBe(true);
+    expect(object.findings.filter((finding) => finding.startsWith('Dependency policy: $.dependsOn[1]')), label).toEqual([]);
+  });
+
   // SDLC-TEST-CASE: WI-0142-10000000_TC-IDENTITY-DUPLICATES
   it('WI-0142-10000000_TC-IDENTITY-DUPLICATES detects duplicate dependencies by repository and work-item identity', async () => {
     const { root, current } = await v4Repository();

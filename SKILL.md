@@ -648,6 +648,11 @@ declaration:
 
 - the schema rejects a non-array value, non-string or malformed entries, and
   duplicated entries;
+- in a work-item/v4 record, a global work-item reference whose repository
+  segment is not valid percent-encoding (an escape that does not decode as
+  UTF-8, such as `%C3`) has the string shape the schema accepts but names no
+  repository: it is a `Dependency policy:` finding at its
+  `$.dependsOn[<index>]`;
 - an entry whose identity repeats an earlier entry written differently, such
   as a bare ID and a global reference to the same work item of the current
   repository, is a `Dependency policy:` duplicate finding at the later
@@ -669,8 +674,9 @@ declaration:
   finding, though overlapping cycles are not all listed), and a deeper
   dependency record that cannot be read is reported once. An entry of a
   traversed dependency record that is neither a bare ID nor a global work-item
-  reference is a `Dependency policy:` finding naming that record and the entry;
-  entries naming another repository are not followed.
+  reference, or whose repository segment is not valid percent-encoding, is a
+  `Dependency policy:` finding naming that record and the entry; entries naming
+  another repository are not followed.
 
 Any of these findings makes the work item invalid. Validation does not check
 whether dependencies are complete, and `work-item start`, merges, and hooks do
