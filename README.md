@@ -87,10 +87,15 @@ The schemas are JSON Schema 2020-12 documents. Validate the complete tree with
 the locally installed schema validator:
 
 ```bash
-schema-validate \
+HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate \
   --root schemas \
   $(find schemas -type f -name '*.schema.json' -print | sort)
 ```
+
+The command points HOME at a directory that does not exist and removes
+SDLC_CONFIG, so schema-validate does not load the home registry
+(`~/.schema-validate/config.json`), which can list another checkout's `schemas`
+directory and would make every schema `$id` a duplicate in a linked worktree.
 
 Schema validation establishes static contract evidence only. It does not prove
 runtime execution, provider availability, process completeness, persistence,
