@@ -529,7 +529,7 @@ describe('WI-0148 installer help, argument checks, and hook prerequisites', () =
     for (const flag of ['-h', '--help']) {
       const run = await runInstaller(layout, [flag]);
       expect(run.code, `${flag}: ${run.stderr}`).toBe(0);
-      for (const text of ['-h', '--help', '--hooks', '--skill <dir>', '--no-agents', 'Git hooks', '~/.sdlc/config.json', 'SKILL.md', '~/.claude/agents']) {
+      for (const text of ['-h', '--help', '--hooks', '--skill <dir>', '--no-agents', 'Git hooks', '~/.sdlc/config.json', 'repositories', 'SKILL.md', '~/.claude/agents']) {
         expect(run.stdout, `${flag} names ${text}`).toContain(text);
       }
       await expectNothingChanged(layout);
