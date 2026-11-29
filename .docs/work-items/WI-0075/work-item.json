@@ -1,0 +1,134 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0075",
+  "status": "planned",
+  "title": "Ensure schema-validate passes on schemas directory",
+  "priority": "medium",
+  "type": "maintenance",
+  "objective": "Make sure that schema-validate passes for every schema under schemas/, using the schema gate documented in SKILL.md section 8 (`HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)`), and that any failure is either fixed by correcting description and examples annotations or raised to the user. When this item was planned the gate already passed for all 74 schema files, on master and in a linked worktree, because WI-0071 conformed the 19 schemas that failed when this request was written; the work is therefore to confirm the gate on the context branch after its last rebase, fix any schema that reached master since and fails it, and raise to the user any failure that annotations cannot fix. No schema-validate rule needs loosening, and none can be loosened in this repository: the rules are fixed in the json-schema-authoring tool.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0075-schema-gate-passes",
+      "created": false,
+      "rationale": "Isolates the recorded schema gate run, and any annotation fix it needs, from master until the gate, the suite, and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nEnsure running schema-validate on all schemas in our directory pass.\nIf there's failures we don't know what to do with, raise them to the user.\nIf some of the validation restrictions seem too strict, such as ever field having an example,\nwe can loosen them if necessary",
+    "sha256": "dc3116dd4031af61b13fbaf8a463c7aa95f939db207b656be6f38a465ee7493d"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "schema-gate-run",
+      "description": "Run the schema gate documented in SKILL.md section 8 over every `*.schema.json` file under schemas/ from the root of the context-branch worktree after its last rebase onto master, and record the exit status and the PASS, FAIL, and schema-file counts in the implementation result.",
+      "reason": "Request: \"Ensure running schema-validate on all schemas in our directory pass.\""
+    },
+    {
+      "name": "annotation-fixes-or-escalation",
+      "description": "If a schema fails the gate, fix it by adding or correcting `description` and `examples` annotations only, after a scope request adds that schema file to the implementation task's ownedPaths; if a failure cannot be fixed that way (it needs a changed validation constraint or a looser rule, or its cause is not understood), do not suppress it: commit what is sound and raise the failure to the user with `STATE flag`.",
+      "reason": "Request: \"If there's failures we don't know what to do with, raise them to the user.\" No schema fails today, so the implementation task owns no schema file."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "loosen-validator-rules",
+      "description": "Do not loosen, disable, or bypass any schema-validate rule, and do not change the json-schema-authoring tool. No rule is too strict for the current schemas: all of them pass. A failure that only a looser rule could fix is raised to the user.",
+      "reason": "Request: \"If some of the validation restrictions seem too strict ... we can loosen them if necessary.\" It is not necessary, and the rules are hard-coded in json-schema-authoring (src/core/schema/rules/index.ts) with no option or configuration in this repository to select them.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "schema-constraints-and-files",
+      "description": "Do not add, remove, or change any non-annotation keyword of any schema, and do not add, delete, move, or rename a schema file, to make the gate pass.",
+      "reason": "The CLI and the pre-commit hook validate records against these schemas; the request asks for the gate to pass, not for different validation behavior.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "gate-in-test-suite-or-orchestrator",
+      "description": "Do not add a test that runs the gate over the repository's schemas/ tree inside `yarn test`, and do not add the schema gate back to the `gates` list of .claude/sdlc-orchestrator.json. Do not change the gate invocation documented in SKILL.md section 8 and README.md, or the scripts and agent definitions.",
+      "reason": "The user removed the schema gate from the orchestrator gate list at d1e8f40, 18 seconds after writing this request, and the merged WI-0071 plan kept the real schemas/ tree out of `yarn test` so that the suite does not become the schema gate; restoring the gate by either route is the user's decision. WI-0071 settled the documented invocation.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        ".claude/scripts/",
+        ".claude/agents/",
+        "src/",
+        "scripts/",
+        "bin/",
+        "SKILL.md",
+        "README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "operator-home-registry",
+      "description": "Do not edit the operator's ~/.schema-validate/config.json or any other HOME file. A plain `schema-validate --root schemas ...` run in a linked worktree with that registry still reports \"Duplicate local schema identifier\" for 8 schemas, because the registry lists the primary checkout's schemas directory; the documented gate does not load it.",
+      "reason": "WI-0071 resolved the duplicate-registry failure by documenting a home-independent invocation and declared HOME changes out of scope; the registry belongs to the operator.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-items",
+      "description": "Do not edit other work items' records or branches, including the schemas that open work items WI-0050, WI-0051, WI-0073, WI-0085, WI-0098, and WI-0101 add or change on their own branches.",
+      "reason": "Those schemas reach master through their own work items, whose implementers run the same gate.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0075_REQ_001",
+        "name": "schema-tree-passes-gate",
+        "description": "Every `*.schema.json` file under schemas/ must pass the schema gate documented in SKILL.md section 8.",
+        "reason": "Request: \"Ensure running schema-validate on all schemas in our directory pass.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0075_REQ_001_AC_001",
+            "description": "Run from the root of the WI-0075 context-branch worktree after its last rebase onto master, the gate invocation documented in SKILL.md section 8 exits 0 and prints a PASS line for every `*.schema.json` file under schemas/ and no FAIL line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0075_REQ_002",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from annotation fixes to schemas that fail the gate, existing behavior must stay unchanged and the quality gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it also holds the request's \"raise them to the user\" and \"loosen them if necessary\" to their conditions: a failure is fixed by annotations or raised, never by changing constraints or rules.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0075_REQ_002_AC_001",
+            "description": "After the final edit, `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0075 --json` exit 0, and `git diff --name-status master...HEAD` lists no path outside .docs/work-items/WI-0075/ other than schema files added to the implementation task's ownedPaths by an approved scope request, each changed only in `description` and `examples` annotations."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0075/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "No command, schema constraint, or output contract changes; at most schema description and examples annotations change.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema constraint, workflow, or compatibility contract."
+  }
+}

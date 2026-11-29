@@ -1,0 +1,111 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0075
+taskUid: WI-0075-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Confirm that every schema passes the schema gate
+objective: Run the schema gate documented in SKILL.md section 8 over every schema on the rebased context branch, fix any failing schema with annotation changes under an approved scope request or raise the failure to the user, and record the gate and quality-gate runs.
+references:
+  required:
+  - .docs/work-items/WI-0075/work-item.json
+  - .docs/work-items/WI-0075/steps/WI-0075-10000000-test-strategy.yaml
+  - SKILL.md
+  - README.md
+  informational:
+  - tests/schema-gate.test.ts
+  - .docs/work-items/WI-0071/steps/WI-0071-20000000-implementation.yaml
+  - .claude/sdlc-orchestrator.json
+dependsOn:
+- WI-0075-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0075/steps/WI-0075-20000000-implementation.yaml
+  commitSubject: 'WI-0075: chore(schemas): record the schema gate run'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0075
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A recorded run of the documented schema gate over the whole schemas/ tree on the rebased context branch, and of the quality gates. When planned, all 74 schema files passed, so no source change is expected; a schema that fails at implementation time is fixed with description and examples annotations after a scope request, or raised to the user.
+    changeTypes:
+    - documentation
+    changeIntent: maintenance
+    inputs:
+    - id: WI-0075-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0075#work-item.json#requirement/WI-0075_REQ_001
+      purpose: Every schema passes the documented gate.
+      required: true
+    - id: WI-0075-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0075#work-item.json#requirement/WI-0075_REQ_002
+      purpose: Existing behavior otherwise unchanged; gates pass.
+      required: true
+    objectives:
+    - id: WI-0075-20000000_OBJ-001
+      statement: Every schema under schemas/ passes the documented gate on the context branch after its last rebase.
+      inputRefs:
+      - WI-0075-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0075-10000000#test-case/WI-0075-10000000_TC-SCHEMA-TREE-PASSES
+    - id: WI-0075-20000000_OBJ-002
+      statement: The quality gates pass and the branch changes nothing outside the work item's records except annotation fixes approved by a scope request.
+      inputRefs:
+      - WI-0075-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0075-10000000#test-case/WI-0075-10000000_TC-QUALITY-GATES
+    ownedPaths:
+    - .docs/work-items/WI-0075/steps/WI-0075-20000000-implementation.yaml
+    nonGoals:
+    - Do not change any non-annotation schema keyword, and do not add, delete, move, or rename a schema file.
+    - Do not loosen, disable, or bypass a schema-validate rule, do not exclude a schema from the gate run, and do not change the json-schema-authoring tool or the operator's HOME configuration.
+    - Do not add a test that runs the real schemas/ tree inside `yarn test`, do not add the schema gate to .claude/sdlc-orchestrator.json, and do not change the gate invocation in SKILL.md and README.md.
+    - Do not edit other work items' records or branches.
+    steps:
+    - After rebasing the context branch onto master, run the gate invocation documented in SKILL.md section 8 from the root of the context-branch worktree, and save its output in the scratch directory.
+    - 'If every schema passes, change no source file. If a schema fails, do not edit it outside ownedPaths. When every failure can be fixed by adding or correcting `description` and `examples` annotations, request a scope extension naming each failing schema file (`STATE scope-request`), and after approval fix only those annotations, never a constraint to fit an example. When a failure needs a changed validation constraint or a looser rule, or its cause is not understood, commit what is sound and raise it to the user with `STATE flag`, naming the schema, the finding codes, and why annotations cannot fix it.'
+    - No executable test case is planned, so add no test and no `// SDLC-TEST-CASE:` marker; set `testImplementations` to an empty list.
+    - Record the result with one documentation change for the lifecycle of the task records (this task from planned to implemented, and the strategy's status change, as WI-0077 and WI-0081 recorded theirs), plus one schema change per approved annotation fix if any.
+    - Re-run the gate and the quality gates after the final edit and record verification.tests entries for TC-SCHEMA-TREE-PASSES (exit status, PASS, FAIL, and schema-file counts, and the saved output path) and TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, work-item validate for WI-0075, and the `git diff --name-status master...HEAD` listing).
+  result: null
