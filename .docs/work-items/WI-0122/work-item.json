@@ -1,0 +1,177 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0122",
+  "status": "planned",
+  "title": "Re-review a rebased work item only when the rebase stopped on a conflict",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Carry out the user's decision of 2026-11-29T01:06:51Z: when the integrator's rebase of an accepted work item onto the primary branch finishes without stopping on a conflict and every gate passes on the rebased tip, the work item is merged without a re-review, also when the primary branch changed files that the work item changes, and the merge commit names those files. A rebase that stopped on a conflict still records a re-review request (`STATE rereview`) and stops, however the conflict was resolved. The rule is stated the same way in the integrator definition (.claude/agents/sdlc-integrator.md, stage `integrate`), the sdlc guide (SKILL.md, section 7), the trigger sentence of the reviewer's Re-review section, the `rereview` usage text of the orchestrator state script, and the re-review reason of the dispatch classification (.claude/scripts/sdlc-dispatch-preview.mjs), with tests in tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts. The classification already honours only recorded re-review requests after a rebase, so its rules do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0122-rereview-only-after-conflict",
+      "created": false,
+      "rationale": "Isolates the integrator, guide, state-script and classification wording changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc. Sources: the orchestrator event log (`.git/sdlc-orchestrator/events.jsonl`), the reviewer\nruns of the dispatcher session that started at 2026-11-29T00:31:47Z, and the process reviews of 2026-11-29.\n\nToday the integrator sends an accepted work item back to the reviewer whenever its rebase onto the primary\nbranch meets a file that both the primary branch and the work item changed, also when the rebase is clean.\nThe event log holds 23 `rereview` events since 2026-11-28T17:05Z. Seven fall between 2026-11-29T01:07:25Z and\n02:12:07Z:\n\n| Time | Work item | Shared files | Rebase |\n| --- | --- | --- | --- |\n| 01:09:16 | WI-0050 | SKILL.md, tests/command-discovery.test.ts | by the implementer after a handoff |\n| 01:10:19 | WI-0064 | SKILL.md | clean |\n| 01:10:56 | WI-0069 | SKILL.md | clean |\n| 01:19:43 | WI-0064 | SKILL.md | clean |\n| 01:22:06 | WI-0050 | SKILL.md, tests/cli-parse-failure.test.ts | conflict in SKILL.md, resolved |\n| 01:28:36 | WI-0050 | .claude/agents/sdlc-implementer.md | clean |\n| 01:52:45 | WI-0065 | SKILL.md, tests/agent-definitions.test.ts, tests/command-discovery.test.ts | conflicts, resolved |\n\nNine re-review runs ended in that time. They used 260,688 output tokens and 71 minutes of reviewer time. Seven\naccepted the branch unchanged. Two ended with a high finding, and neither finding came from the rebase:\nWI-0051 FIND-009 is in code that predates the rebase, and WI-0050 FIND-012 is the time limit of the work\nitem's own test under load. WI-0064 was accepted three times after clean rebases, each time overtaken by\nanother landing in SKILL.md, and was merged at 01:50:33, 48 minutes after its first re-review started. The\nearlier reviews of 2026-11-29 counted 13 finished re-reviews with one defect, in a shared pinned-list test.\n\nThe user decided on 2026-11-29T01:06:51Z, in the dispatcher session, in answer to proposal P5 of the process\nreview: \"yes, if the rebase is clean no/op and tests still pass, we can proceed w/ merge confidently\".\n\n## Required behavior\n\nWhen the integrator's rebase of an accepted work item onto the primary branch finishes without stopping on a\nconflict, and every gate passes on the rebased tip, the work item is merged without a re-review. This holds\nalso when the primary branch changed files that the work item changes; the merge commit names those files.\n\nA rebase that stopped on a conflict still requires a re-review of the rebased branch, however the conflict\nwas resolved, as today.\n\nThe rule reads the same wherever it is written or computed: the integrator definition, the sdlc guide\n(SKILL.md, section 7), the orchestrator state script and the dispatch classification, and the tests that pin\nthem.\n\n## Scope limits\n\nThe review before the first integration, the gates, the round limits and the handoff to an implementer do\nnot change. A branch that received new commits from an implementer after its accepted review is still\nreviewed again. This request narrows the independent review only as far as the user's decision quoted above.\nWI-0086 (holding integrations that would outdate a re-review in progress) and WI-0084 (shared pinned-list\ntests) are separate work items on the same ground.",
+    "sha256": "1b251211d71e227d8d6a0179d504a713cc22751f160a48ed119f7e4251722104"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "integrator-rebase-rule",
+      "description": "In stage `integrate` of .claude/agents/sdlc-integrator.md, replace the Gate step that records a re-review whenever a file is in both `git diff --name-only <old base> <primary>` and `git diff --name-only <primary>...HEAD`: a rebase that finished without stopping on a conflict goes on to the gate step and, when every gate passes, to the merge, with no `STATE rereview`, also when files are in both lists; a rebase that stopped on a conflict, however it was resolved, records `STATE rereview` with the rebased tip, naming the files in both lists as today and any file whose conflict was resolved that is not among them, releases the lock, reports `re-review-required`, and stops without merging.",
+      "reason": "Request, \"Required behavior\", first and second paragraphs."
+    },
+    {
+      "name": "merge-commit-names-shared-files",
+      "description": "The integrator's merge message for stage `integrate` gets one paragraph naming every file in both lists when there is any, between the subject and the trailer.",
+      "reason": "Request, \"Required behavior\", first paragraph: \"the merge commit names those files.\""
+    },
+    {
+      "name": "rule-texts",
+      "description": "State the same rule in SKILL.md section 7 (the bullet that says the review has to be repeated when the primary branch changed files an already reviewed work item also changes), in the sentence of the Re-review section of .claude/agents/sdlc-reviewer.md that says why a re-review happens, in the `rereview` usage text at the top of .claude/scripts/sdlc-orchestrator-state.mjs and the message with which it refuses a request without `--file`, and in the doc comment of `reReviewFiles` and the `reason` that `classifyBranch` of .claude/scripts/sdlc-dispatch-preview.mjs gives for a re-review taken from a recorded request.",
+      "reason": "Request, \"Required behavior\", third paragraph: \"The rule reads the same wherever it is written or computed: the integrator definition, the sdlc guide (SKILL.md, section 7), the orchestrator state script and the dispatch classification, and the tests that pin them.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/agent-definitions.test.ts (text pins of the integrator, reviewer and guide, after the WI-0076 integrator tests and their `integratorBody`, `markdownSection` and `flat` helpers) and tests/claude-entry-dispatch.test.ts (classification and state-script cases on temporary repositories, after the WI-0086 cases and their `rereviewFixture`, `requestReReview`, `commitReview`, `state` and `dispatch` helpers).",
+      "reason": "Request, \"Required behavior\", third paragraph: \"and the tests that pin them.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "process-otherwise-unchanged",
+      "description": "Do not change the review before the first integration, the gates (`STATE gates` and the integrator's other gate commands), the review and strategy round limits, the integrator's handoff to an implementer, the implementer's rebase and its `STATE rereview` after a handoff, or the review that follows new implementer commits after an accepted review.",
+      "reason": "Request, \"Scope limits\": \"The review before the first integration, the gates, the round limits and the handoff to an implementer do not change. A branch that received new commits from an implementer after its accepted review is still reviewed again.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/sdlc-orchestrator.json",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "classification-rules-unchanged",
+      "description": "Do not change when the dispatch classification sends a work item to review: a recorded re-review request still stands until a review commit lands on top of its tip, the re-review found from a merge of the primary branch into a context branch (`mergedOverlap`) is kept with its reason, and the hold of integrations during a re-review (WI-0086) is unchanged. Do not change what a re-review covers.",
+      "reason": "Request, \"Scope limits\": \"This request narrows the independent review only as far as the user's decision quoted above. WI-0086 (holding integrations that would outdate a re-review in progress) and WI-0084 (shared pinned-list tests) are separate work items on the same ground.\" The user's decision concerns a clean rebase only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-dispatch-command",
+      "description": "Do not change `sdlc work-item dispatch`, its core module, its tests or its schema; it has no re-review check and does not replace the interim script (WI-0119 owns that).",
+      "reason": "The request names the orchestrator state script and the dispatch classification that sdlc-claude-entry runs; the CLI command classifies a complete branch as `integrate` without a re-review check.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "tests/work-item-dispatch.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-data",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network.",
+      "reason": "Repository test policy; the request's figures come from the live event log, which tests must not read.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0122_REQ_001",
+        "name": "clean-rebase-merges",
+        "description": "When the integrator's rebase of an accepted work item onto the primary branch finishes without stopping on a conflict, and every gate passes on the rebased tip, the work item must be merged without a re-review, also when the primary branch changed files that the work item changes.",
+        "reason": "Request: \"When the integrator's rebase of an accepted work item onto the primary branch finishes without stopping on a conflict, and every gate passes on the rebased tip, the work item is merged without a re-review. This holds also when the primary branch changed files that the work item changes\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0122_REQ_001_AC_001",
+            "description": "In stage `integrate` of .claude/agents/sdlc-integrator.md, a rebase that finished without stopping on a conflict leads to the gate step (every command `STATE gates` prints, `sdlc work-item validate`, and `sdlc hook precommit testCase`) and, when every gate passes, to the merge, with no `STATE rereview`, and the definition says this holds also when files are in both `git diff --name-only <old base> <primary>` and `git diff --name-only <primary>...HEAD`. No sentence of the definition makes a file in both lists alone a reason for a re-review."
+          },
+          {
+            "id": "WI-0122_REQ_001_AC_002",
+            "description": "In the dispatch classification, a completed work item with an accepted review whose branch was rebased onto a primary-branch commit that changed a file the branch also changes, with no re-review request recorded, is listed `integrate`, not `review`, and has no `reReview`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0122_REQ_002",
+        "name": "merge-commit-names-shared-files",
+        "description": "When the primary branch changed files that the work item changes, the merge commit of a work item merged after a clean rebase must name those files.",
+        "reason": "Request: \"This holds also when the primary branch changed files that the work item changes; the merge commit names those files.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0122_REQ_002_AC_001",
+            "description": "The Merge section of stage `integrate` of .claude/agents/sdlc-integrator.md gives the merge message, between the subject and the trailer, a paragraph that names every file in both lists of the Gate when there is any."
+          }
+        ]
+      },
+      {
+        "id": "WI-0122_REQ_003",
+        "name": "conflicted-rebase-rereview",
+        "description": "A rebase that stopped on a conflict must still require a re-review of the rebased branch, however the conflict was resolved, as today.",
+        "reason": "Request: \"A rebase that stopped on a conflict still requires a re-review of the rebased branch, however the conflict was resolved, as today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0122_REQ_003_AC_001",
+            "description": "In stage `integrate` of .claude/agents/sdlc-integrator.md, a rebase that stopped on a conflict, once resolved (by the integrator alone or after consulting the advisor) and the test suite passes, is recorded with `STATE rereview --work-item <ID> --tip \"$(git rev-parse HEAD)\" --by sdlc-integrator --file <f> ...`, naming the files in both lists and any file whose conflict was resolved that is not among them; the integrator releases the lock, reports `re-review-required`, and stops without merging."
+          },
+          {
+            "id": "WI-0122_REQ_003_AC_002",
+            "description": "In the dispatch classification, a completed work item with an accepted review and a re-review request recorded for its rebased tip is listed `review` with `reReview: true` and the recorded files as `sharedFiles`, with a `reason` saying that its rebase onto the primary branch stopped on a conflict, and the reviewer's prompt in `start` has the `Re-review:` line naming those files."
+          }
+        ]
+      },
+      {
+        "id": "WI-0122_REQ_004",
+        "name": "rule-reads-the-same",
+        "description": "The rule must read the same in the sdlc guide (SKILL.md, section 7), in the reviewer's statement of why a re-review happens, and in the orchestrator state script's `rereview` usage text and refusal message, as in the integrator definition.",
+        "reason": "Request: \"The rule reads the same wherever it is written or computed: the integrator definition, the sdlc guide (SKILL.md, section 7), the orchestrator state script and the dispatch classification, and the tests that pin them.\" The integrator definition and the classification are covered by the requirements above; the reviewer's Re-review section also states the trigger.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0122_REQ_004_AC_001",
+            "description": "Section 7 of SKILL.md says that a rebase that finished without stopping on a conflict, with every gate passing, is merged without a re-review also when the primary branch changed files the work item changes, that the merge commit names those files, and that a rebase that stopped on a conflict requires a re-review however the conflict was resolved; the sentence \"When the primary branch changed files that an already reviewed work item also changes, the review has to be repeated after the rebase.\" is gone."
+          },
+          {
+            "id": "WI-0122_REQ_004_AC_002",
+            "description": "The Re-review section of .claude/agents/sdlc-reviewer.md says that the re-review follows a rebase that stopped on a conflict (or a merge of the primary branch into the branch), not that the primary branch changed files this work item also changed; what the section requires a re-review to check is unchanged."
+          },
+          {
+            "id": "WI-0122_REQ_004_AC_003",
+            "description": "The `rereview` entry of the usage text at the top of .claude/scripts/sdlc-orchestrator-state.mjs says that it records a rebase that stopped on a conflict, and the command still refuses a request without `--file` with exit 1 and records nothing, with a message that asks for the files of the conflicted rebase: the files both the primary branch and the work item changed and every file whose conflict was resolved."
+          }
+        ]
+      },
+      {
+        "id": "WI-0122_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the review before the first integration, the gates, the round limits, the handoff to an implementer, and the review after new implementer commits.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it carries the request's \"Scope limits\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0122_REQ_005_AC_001",
+            "description": "The diff against master changes no forbidden path of the non-goals; every existing test of tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts passes with its assertions unchanged; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0122 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0122/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only agent definitions, the sdlc guide, comment and reason text of the orchestrator scripts, and their tests change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
