@@ -75,7 +75,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -151,4 +151,101 @@ task:
       - "Replace `sdlc work-item validate --work-item <ID> --json` with `STATE validate --work-item <ID>` in the implementer's `Gates and commits`, the reviewer's `Review criteria`, step 4 of the integrator's stage-integrate gate, and step 2 of the scope-request reviewer's `Approve`, keeping the surrounding text (for the implementer, that it validates work-item.json and every task). Leave the integrator's plan-integrate step 4, its `Clean up after a merge` reference to it, and the planner's gate as they are."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0197-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The orchestrator state command `validate --work-item <ID>` runs `<sdlc>/bin/cli.js work-item validate --work-item <ID> --json` of the sdlc checkout the state script belongs to, with node, in the resolved repository root, and exits with the CLI's status, its standard output and standard error passed through. In the sdlc repository (isSdlcRepository: the root shares the checkout's Git common directory, as every context worktree does) the run gets an SDLC_CONFIG layer, a temporary directory removed afterwards, whose config.json is the caller's SDLC_CONFIG layer, when one is set, with `schema` defaulted and `schemaRegistryRoot` set to the repository root, so the CLI validates against the schemas/ of the worktree's own tree through its existing schemaRegistryRoot configuration. In any other repository the CLI runs with the caller's environment and the installed CLI's schemas. The implementer's `Gates and commits`, the reviewer's `Review criteria`, the integrator's stage-integrate gate step 4 and the scope-request reviewer's `Approve` step 2 name `STATE validate --work-item <ID>` instead of `sdlc work-item validate --work-item <ID> --json`; the integrator's plan-integrate step 4, its cleanup reference and the planner's gate are unchanged. Six marked tests are added, one of them for a test case added during implementation, and the gates pass."
+      changes:
+        - id: WI-0197-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new command `validate`. workItem(options) checks --work-item (missing or not a work-item identifier is a usage error before anything runs: exit 1, one `sdlc-orchestrator-state:` line). New helpers: callerConfigLayer() returns the caller's SDLC_CONFIG config.json as an object, {} when SDLC_CONFIG is unset or its directory has no config.json, and undefined when the CLI itself refuses the caller's layer (not an absolute path to a real directory, or a config.json that is not a regular file holding a JSON object); runPassingThrough(args, cwd, environment) runs process.execPath with stdin ignored and stdout/stderr inherited, returns the exit status, throws when the process cannot be started and returns 1 with one line when it was terminated by a signal. In the sdlc repository with a carryable caller layer, the command writes { schema: <sdlc config/v1>, ...caller layer, schemaRegistryRoot: <root> } to config.json in a mkdtemp directory, runs the CLI with SDLC_CONFIG set to it, and removes it in finally; otherwise it runs the CLI with the caller's environment, so a caller layer the CLI refuses is still reported by the CLI. The command writes no event and no state. The usage comment documents the command. The `node:path` import adds isAbsolute."
+          objectiveRefs:
+            - WI-0197-20000000_OBJ-001
+            - WI-0197-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0197-20000000_CHANGE-002
+          type: documentation
+          summary: "Agent definitions: .claude/agents/sdlc-implementer.md `Gates and commits` names `STATE validate --work-item <ID>` (it validates work-item.json and every task, against the schemas of the worktree's own tree); .claude/agents/sdlc-reviewer.md `Review criteria` requires `STATE validate --work-item <ID>` to pass; .claude/agents/sdlc-integrator.md stage `integrate`, `Gate (in the work item's worktree)` step 4 runs `STATE validate --work-item <ID>` between the gates and `sdlc hook precommit testCase`; .claude/agents/sdlc-scope-request-reviewer.md `Approve` step 2 requires `STATE validate --work-item <ID>`, run in the worktree, to report the work item and its tasks valid. Each definition already defines STATE. The integrator's plan-integrate step 4 (main checkout), the `Clean up after a merge` reference to it, and .claude/agents/sdlc-planner.md are unchanged."
+          objectiveRefs:
+            - WI-0197-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-reviewer.md
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-scope-request-reviewer.md
+        - id: WI-0197-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new block `WI-0197 STATE validate with the schemas of the worktree's tree` with five marked tests and its helpers: wi0197Record (a work-item/v4 record of WI-0001 whose context branch is the worktree's branch, optionally without context.branch.rationale, which only the schema requires (SR-1), and without scope[0].reason); disposableSdlcCli (the WI-0147 disposableSdlc checkout plus this checkout's bin/, package.json and schemas/, committed, and its built dist/, ignored); treeSchemasWorktree (FIX-DISPOSABLE-SDLC-WORKTREE: a linked worktree on the record's context branch WI-0001-tree-schemas (SR-2) whose commit removes `rationale` from context.branch.required of schemas/work-item/v4 and adds the record; each test builds its own (SR-3)); wi0197Run/stateValidate/cliValidate run the state script (in the worktree as cwd, as agents run it) and the checkout's CLI with HOME set to a temporary directory and the caller's SDLC_CONFIG removed. tests/agent-definitions.test.ts: one marked test at the end of `sdlc agent definitions` reading the four sections with markdownSection and the plan-integrate stage. No existing test changed."
+          objectiveRefs:
+            - WI-0197-20000000_OBJ-001
+            - WI-0197-20000000_OBJ-002
+            - WI-0197-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0197-20000000_CHANGE-004
+          type: documentation
+          summary: "Test strategy: test case WI-0197-10000000_TC-CALLER-CONFIG-KEPT added during implementation (required, executable, in COV-001 and minimumRequiredTestCaseRefs). Reason: the CLI reads one SDLC_CONFIG layer, so the layer the command adds would replace a caller's layer and silently drop its configuration (for example a `repositories` registry used to resolve dependencies on other repositories); the command carries the caller's layer over and the case proves it. The strategy status is set to awaiting-review; no existing case changed."
+          objectiveRefs:
+            - WI-0197-20000000_OBJ-001
+          paths:
+            - .docs/work-items/WI-0197/steps/WI-0197-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0197-10000000#test-case/WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0197 STATE validate with the schemas of the worktree's tree WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED validate accepts a record that conforms to the linked worktree's schemas but not to the main checkout's"
+          traceMarker: "SDLC-TEST-CASE: WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED"
+        - testCaseRef: WI-0197-10000000#test-case/WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0197 STATE validate with the schemas of the worktree's tree WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED validate still fails a record that violates the linked worktree's schemas, with the CLI's findings, and changes nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED"
+        - testCaseRef: WI-0197-10000000#test-case/WI-0197-10000000_TC-VALIDATE-USAGE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0197 STATE validate with the schemas of the worktree's tree WI-0197-10000000_TC-VALIDATE-USAGE validate refuses a missing or malformed --work-item"
+          traceMarker: "SDLC-TEST-CASE: WI-0197-10000000_TC-VALIDATE-USAGE"
+        - testCaseRef: WI-0197-10000000#test-case/WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0197 STATE validate with the schemas of the worktree's tree WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS validate keeps the installed CLI's schemas in a consumer repository that has a schemas/ directory of its own"
+          traceMarker: "SDLC-TEST-CASE: WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS"
+        - testCaseRef: WI-0197-10000000#test-case/WI-0197-10000000_TC-CALLER-CONFIG-KEPT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0197 STATE validate with the schemas of the worktree's tree WI-0197-10000000_TC-CALLER-CONFIG-KEPT validate keeps the caller's SDLC_CONFIG layer when it selects the worktree's schemas"
+          traceMarker: "SDLC-TEST-CASE: WI-0197-10000000_TC-CALLER-CONFIG-KEPT"
+        - testCaseRef: WI-0197-10000000#test-case/WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND
+          path: tests/agent-definitions.test.ts
+          selector: "sdlc agent definitions WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND The four context-worktree gates name STATE validate and no longer name sdlc work-item validate"
+          traceMarker: "SDLC-TEST-CASE: WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0197-20000000_OBJ-001
+        - WI-0197-20000000_OBJ-002
+        - WI-0197-20000000_OBJ-003
+      tests:
+        - id: WI-0197-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0197-10000000#test-case/WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED
+            - WI-0197-10000000#test-case/WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED
+            - WI-0197-10000000#test-case/WI-0197-10000000_TC-VALIDATE-USAGE
+            - WI-0197-10000000#test-case/WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS
+            - WI-0197-10000000#test-case/WI-0197-10000000_TC-CALLER-CONFIG-KEPT
+            - WI-0197-10000000#test-case/WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND
+          target: tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts on the WI-0197 context branch (base aa9abc7)
+          command: "Fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t 'WI-0197' with the tests written and the state script and definitions unchanged; the same command after the change; three mutations of the state script, each run with the same command and reverted; final gate run: yarn test"
+          status: passed
+          result: "Before the change all six failed (.claude/.scratch/WI-0197/implementer-fail-before.txt: 6 failed): the four state-script cases with `unknown command \"validate\"` (TC-TREE-SCHEMAS-REFUSED as a JSON parse error of the empty standard output; TC-VALIDATE-USAGE because the one stderr line names no --work-item problem; TC-CALLER-CONFIG-KEPT because stderr does not name the unsupported property), and TC-AGENT-GATES-NAME-COMMAND because the implementer's section does not name `STATE validate --work-item <ID>`. None passes either way. After the change: 6 passed (implementer-pass-after.txt). Mutations: carrying no caller layer fails only TC-CALLER-CONFIG-KEPT (implementer-mutation-drop-caller-layer.txt); running without a layer in the sdlc repository fails TC-TREE-SCHEMAS-ACCEPTED and TC-TREE-SCHEMAS-REFUSED (implementer-mutation-no-layer.txt); adding the layer in every repository fails TC-CONSUMER-INSTALLED-SCHEMAS (implementer-mutation-layer-everywhere.txt). Final gate run: 41 files, 774 passed, 1 skipped."
+        - id: WI-0197-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0197-10000000#test-case/WI-0197-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0197 context-branch worktree after the final source, definition and test edit
+          command: git diff --name-only <merge-base aa9abc7>; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0197 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "The diff against the merge base lists .claude/agents/sdlc-implementer.md, sdlc-integrator.md, sdlc-reviewer.md, sdlc-scope-request-reviewer.md, .claude/scripts/sdlc-orchestrator-state.mjs, the two test files and the WI-0197 task records: neither scripts/git_hooks.mjs nor .claude/agents/sdlc-planner.md, and no path under src/, bin/, schemas/, .claude/hooks/, .docs/work-items/WI-0109/ or .docs/work-items/WI-0180/ (.claude/.scratch/WI-0197/implementer-scope.txt). yarn typecheck exit 0; yarn build exit 0; yarn test exit 0: 41 files, 774 passed, 1 skipped (.claude/.scratch/WI-0197/implementer-gates-1.txt); work-item validate and hook precommit testCase were run after the result was recorded, see the commit's Validation section. Only the two WI-0197 task records changed after the gate run."
+    limitations:
+      - "The tests run the command of a disposable sdlc checkout; an agent run in a real context worktree is not exercised. A smoke run of this worktree's state script, `validate --work-item WI-0197` in this worktree with the real HOME, exited 0 with valid true and left the status unchanged and no temporary layer behind (.claude/.scratch/WI-0197/implementer-smoke-validate.json)."
+      - "The command runs the CLI of the checkout the state script belongs to (through ~/.claude/agents, the main checkout); in the sdlc repository that CLI's code validates with the worktree's schemas. A branch that changes validation code as well as schemas is still validated by the main checkout's code; the request asks only for the schemas."
+      - "When the caller's SDLC_CONFIG layer is one the CLI refuses, the run keeps the caller's environment, so the CLI reports it as it does today and the worktree's schemas are not selected for that failing run."
+      - "Text assertions on the agent definitions prove what they say, not what an agent run does."

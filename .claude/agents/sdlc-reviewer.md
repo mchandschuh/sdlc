@@ -83,8 +83,8 @@ finding. After committing the re-review, run
   it by reasoning or by mutating a temporary copy outside the worktree.
 - Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths.
 - Tests are deterministic and isolated: no live `.docs` data, HOME, network, providers, or ordering.
-- Every command that `STATE gates` prints passes, and so does
-  `sdlc work-item validate --work-item <ID> --json`.
+- Every command that `STATE gates` prints passes, and so does `STATE validate --work-item <ID>`, which
+  validates the work item against the schemas of the worktree's own tree.
 Consult the advisor only when you cannot decide whether a finding is `high`; state the finding and the
 evidence, and record the decision as yours.
 
