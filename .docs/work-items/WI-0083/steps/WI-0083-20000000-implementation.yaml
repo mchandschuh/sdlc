@@ -4,7 +4,7 @@ taskUid: WI-0083-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: List the work-item data and task data commands in SKILL.md
 objective: Add `work-item data` and `task data` to the SKILL.md section 2 command table and read-only check examples, and document their path contract and output modes as WI-0045 implemented them.
 references:
@@ -65,7 +65,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -121,4 +121,74 @@ task:
       - Add `node ./bin/cli.js work-item data --work-item <id> --path <json-path>` and `node ./bin/cli.js task data --task <task-id> --path <json-path>` lines to the "Typical read-only checks" block.
       - In section 2, state the path contract and the output modes as TC-CONTRACT-DOCUMENTED lists them, checking each statement against src/core/data-path.ts, src/core/record-data.ts, and the commands' `--help`.
       - The test cases are inspection and operational, so no `// SDLC-TEST-CASE:` marker is added. Run the gates and record verification.tests entries for TC-COMMANDS-LISTED and TC-CONTRACT-DOCUMENTED (inspection) and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "SKILL.md section 2 now lists `work-item data` and `task data` in the \"Implemented command families\" table and in the \"Typical read-only checks\" block, and a new \"Reading record data\" subsection at the end of section 2 states their path contract (absolute RFC 6901 JSON Pointer, `~1`/`~0` escapes, object properties only, no array indexing, no JSONPath syntax, task paths starting with `/intent` or `/result`) and their output modes (the selected value as JSON by default, the `sdlc-cli-data/v1` response with `--json`). Every statement was checked against src/core/data-path.ts, src/core/record-data.ts, both commands' `--help`, and a smoke run of the built CLI. No source, schema, test, or agent definition changed. The planned rebase step was a no-op: the branch was cut by `work-item start` at the master tip (01ec924), so it already contained everything on master."
+      changes:
+        - id: WI-0083-20000000_CHANGE-001
+          type: documentation
+          summary: "SKILL.md section 2 table: a `work-item data` row (after `work-item summary`) and a `task data` row (after `task validate`), each saying the command prints, read-only, the value at an exact `--path` of one work item's `work-item.json` or below one task's `intent` or `result`. No existing row changed."
+          objectiveRefs:
+            - WI-0083-20000000_OBJ-001
+          paths:
+            - SKILL.md
+        - id: WI-0083-20000000_CHANGE-002
+          type: documentation
+          summary: "SKILL.md section 2 read-only checks: `node ./bin/cli.js work-item data --work-item <id> --path <json-path> --json` and `node ./bin/cli.js task data --task <task-id> --path <json-path> --json`, after the `task validate` line. No existing example line changed."
+          objectiveRefs:
+            - WI-0083-20000000_OBJ-001
+          paths:
+            - SKILL.md
+        - id: WI-0083-20000000_CHANGE-003
+          type: documentation
+          summary: "New SKILL.md subsection `### Reading record data`, the last part of section 2 before `## 3.`: both commands read one value and change nothing; `--path` is an absolute JSON Pointer (RFC 6901) over object properties only; segments are literal names, `~1` decodes to `/` and `~0` to `~`, any other `~` escape is rejected, and `/` alone and empty segments are rejected; array indexing is not supported (a path may end at an array but an array or scalar cannot be traversed, a boundary finding); JSONPath syntax is not supported (non-absolute paths, `*`, `**`, `.`, `..` segments, segments containing `[ ] ? ( ) $ @ *`, and `__proto__`/`constructor`/`prototype` are rejected); `work-item data` evaluates against `work-item.json`; `task data` evaluates against the envelope's `task` object and must start with `/intent` or `/result`; default output is the selected value as JSON (including `null`); `--json` prints the `sdlc-cli-data/v1` response (`https://schemas.handschuh.dev/sdlc/cli-data/v1`) with `data` only when `valid`; an invalid path, missing property, boundary, or missing record exits 1, with findings on stderr without `--json`."
+          objectiveRefs:
+            - WI-0083-20000000_OBJ-002
+          paths:
+            - SKILL.md
+        - id: WI-0083-20000000_CHANGE-004
+          type: documentation
+          summary: "Lifecycle: the test strategy WI-0083-10000000 moved from defined to awaiting-review (its file is outside this task's ownedPaths, as in the WI-0062 implementation commit 66676b3); no test case was added, removed, or changed. This task moved from planned to implemented. work-item.json was already `active` from the start commit 01ec924 and is unchanged on the branch."
+          objectiveRefs:
+            - WI-0083-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0083/steps/WI-0083-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0083/steps/WI-0083-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0083-20000000_OBJ-001
+        - WI-0083-20000000_OBJ-002
+        - WI-0083-20000000_OBJ-003
+      tests:
+        - id: WI-0083-20000000_EXEC-001
+          type: inspection
+          testCaseRefs:
+            - WI-0083-10000000#test-case/WI-0083-10000000_TC-COMMANDS-LISTED
+          target: The "Implemented command families" table and the "Typical read-only checks" block of SKILL.md section 2
+          command: "git diff -U0 master -- SKILL.md; grep -n \"work-item data\\|task data\\|--path\" SKILL.md; read both blocks and compare with master at the branch point 01ec924"
+          status: passed
+          result: "The table has a row with command cell `work-item data` (line 121) and a row with command cell `task data` (line 129), each describing a read-only print of the value at an exact `--path` of one work item's work-item.json or below one task's intent or result. The example block has `node ./bin/cli.js work-item data --work-item <id> --path <json-path> --json` (line 151) and `node ./bin/cli.js task data --task <task-id> --path <json-path> --json` (line 152). The diff against master has only added lines (hunks -120,0 +121; -127,0 +129; -148,0 +151,2; -156,0 +161,32), so every earlier table row and example line is still present. Evidence: .claude/.scratch/WI-0083/implementer-skill-hunks.txt and implementer-skill-mentions.txt in the worktree."
+        - id: WI-0083-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0083-10000000#test-case/WI-0083-10000000_TC-CONTRACT-DOCUMENTED
+          target: SKILL.md after the final edit, against src/core/data-path.ts, src/core/record-data.ts, and both commands' --help
+          command: "Read `### Reading record data`; grep -n \"work-item data\\|task data\\|--path\" SKILL.md and grep -n -i \"jsonpath\\|array ind\" SKILL.md; compare with src/core/data-path.ts (parseDataPath, selectDataSegments), src/core/record-data.ts (readTaskData, TASK_PATH_ROOTS, CLI_DATA_SCHEMA), src/cli/commands/{work-item,task}/data.command.ts (printDataResponse), `node ./bin/cli.js work-item data --help`, `node ./bin/cli.js task data --help`, and a smoke run of the built CLI"
+          status: passed
+          result: "All seven points are stated for both commands: absolute JSON Pointer (RFC 6901); `~1` decodes to `/` and `~0` to `~`; object properties only; array indexing not supported; JSONPath syntax not supported; a `task data` path starts with `/intent` or `/result`; default output is the selected value as JSON and `--json` prints the `sdlc-cli-data/v1` response. Each statement matches the source: parseDataPath requires a leading `/`, rejects empty segments, malformed `~` escapes, `*`/`**`/`.`/`..`, selector characters `[ ] ? ( ) $ @ *`, and prototype names; decodeSegment maps `~1` then `~0`; selectDataSegments ends traversal at any non-plain-object (arrays and scalars) with a boundary finding; readTaskData requires the first segment in {intent, result} and selects from document.task; printDataResponse prints JSON.stringify(data) by default, the full response with --json, findings on stderr otherwise, and returns 1 when not valid. The help texts say \"Absolute JSON Pointer path\", \"starting with /intent or /result\", and \"Emit the sdlc-cli-data/v1 JSON response\". Smoke run (.claude/.scratch/WI-0083/implementer-data-smoke.txt): /title exit 0; /requirements/items/0 exit 1 boundary (array); /, title, $.title, /a~2b, /requirements/items/* exit 1 invalid path; task /status and /taskUid exit 1 (must begin with /intent or /result); task /result prints null exit 0; missing work item exit 1; --json success and failure match the sdlc-cli-data/v1 shape. The only SKILL.md mentions of JSONPath and array indexing say they are not supported; no sentence claims array indices, JSONPath expressions, relative paths, or task paths outside /intent and /result are accepted (line 67's \"task data\" is unrelated prose about treating record content as data, and the other --path hits are the scope-request option)."
+        - id: WI-0083-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0083-10000000#test-case/WI-0083-10000000_TC-SCOPE-AND-GATES
+          target: The WI-0083 context-branch worktree after the final SKILL.md edit
+          command: "git diff --name-only master...HEAD (after the commit); git diff -U0 master -- SKILL.md; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0083 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "Every SKILL.md hunk lies between `## 2. Current CLI boundary` (line 86) and `## 3. Work-item intake and qualification` (line 193): new lines 121, 129, 151-152, 161-192. The branch changes only SKILL.md, .docs/work-items/WI-0083/steps/WI-0083-10000000-test-strategy.yaml, and .docs/work-items/WI-0083/steps/WI-0083-20000000-implementation.yaml. After the final SKILL.md edit, in one sequence (.claude/.scratch/WI-0083/implementer-gates-run-1.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 28 test files passed, 489 tests passed, 1 skipped, 0 failed. work-item validate exit 0 with valid true and sdlc hook precommit testCase exit 0 with no findings, both rerun after this record was written."
+    limitations:
+      - "No new executable test: the strategy proves the guide by inspection and a recorded gate run, so there is no fail-without-change proof; the unchanged command behavior rests on the existing WI-0045 tests (tests/data-command.test.ts, tests/data-path.test.ts), which pass as written."
+      - "The smoke run read this repository's own WI-0083 records through the built CLI as an inspection aid; no test reads .docs data."
+      - "The worktree had no node_modules after `work-item start`; `yarn install --frozen-lockfile` was run there before the gates, changing no tracked file."
+      - "Inspection of the guide does not prove that agents follow it."
