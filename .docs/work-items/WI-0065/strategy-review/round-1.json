@@ -1,0 +1,80 @@
+{
+  "workItemId": "WI-0065",
+  "round": 1,
+  "commit": "968abae6da55ec4aad2192caf3010e838460dcde",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 3,
+      "subject": "WI-0065_REQ_006, WI-0065_REQ_008, WI-0065-10000000 test cases",
+      "problem": "Tier is moderate (at most 6 requirements and 15 test cases), but the plan has 8 requirements (WI-0065_REQ_001..008) and 19 test cases. The Decisions section only argues the tier choice and gives no reason for the excess. Two requirements do not trace to a sentence of the request: REQ_006's reason is 'Adding a command changes the pinned lists and the agent guide', and REQ_008's is 'Every work item must leave the suite green'. Their coverage entries, COV-006 and COV-008, hold exactly four test cases that no other coverage entry names: TC-COMMAND-REGISTERED, TC-PINNED-LISTS, TC-SKILL-GUIDANCE, and TC-QUALITY-GATES.",
+      "fix": "Delete requirements WI-0065_REQ_006 (with WI-0065_REQ_006_AC_001 and WI-0065_REQ_006_AC_002) and WI-0065_REQ_008 (with WI-0065_REQ_008_AC_001) from work-item.json, leaving 6 requirements. Delete test cases WI-0065-10000000_TC-COMMAND-REGISTERED, _TC-PINNED-LISTS, _TC-SKILL-GUIDANCE, and _TC-QUALITY-GATES, leaving 15. Also delete what depends on them. In the strategy: inputs WI-0065-10000000_INPUT-REQ-006, _INPUT-AC-013, _INPUT-AC-014, _INPUT-REQ-008, _INPUT-AC-016; strategy requirements REQ-006, REQ-006-AC-001, REQ-006-AC-002, REQ-008, REQ-008-AC-001; objectives _OBJ-006 and _OBJ-008; invariant _INV-005; coverage COV-006 and COV-008; the four minimumRequiredTestCaseRefs entries; and the REQ_006 and REQ_008 sourceRefs of FIX-QUALITY-GATES. In the implementation task: inputs WI-0065-20000000_INPUT-REQ-006 and _INPUT-REQ-008, and objectives _OBJ-006 and _OBJ-008. Keep the pinned-list and SKILL.md edits as implementation steps. The existing tests in tests/command-discovery.test.ts and tests/agent-definitions.test.ts fail without those edits, and every main() run of `work-item trace` proves registration. Keep typecheck, build, test, and work-item validation as the implementation task's governance.validationProcedures, which already list them."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "FIX-TRACE-REPO",
+      "problem": "Every executable case runs the command through main(). resolveCommandContext then calls commandContext in src/core/configuration.ts, which calls resolveSdlcConfig and so reads the user's sdlc configuration (HOME, XDG_CONFIG_HOME, SDLC_CONFIG); a user config can select a different schemaRegistryRoot. The fixture's git commands and the command's own `git grep`/`git rev-parse` also read the user's global and system Git configuration (for example commit.gpgsign or core.hooksPath). FIX-TRACE-REPO sets only a local identity, so the cases depend on the user's HOME and configuration. The plan's own tests-isolation non-goal forbids this.",
+      "fix": "Add to FIX-TRACE-REPO setup what tests/data-command.test.ts lines 30-34 do. For the duration of each test, set process.env.HOME to an empty temporary directory and delete SDLC_CONFIG and XDG_CONFIG_HOME, restoring them afterwards. Run fixture git commands, and the command under main(), with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1 in the environment."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0065-10000000_TC-TEXT-GAP-OUTPUT, _TC-JSON-RESPONSE-SCHEMA, _TC-READ-ONLY",
+      "problem": "These cases say 'Reuse the UNPAIRED-ROWS repository' or run 'on the CLEAN-MATRIX, UNPAIRED-ROWS, and EXECUTION-RESULTS repositories'. Read literally, a test would depend on a repository another test built, so test order and side effects would matter.",
+      "fix": "State that each test builds its own repository with a shared builder for the named scenario (for example buildUnpairedRowsRepository()) and removes it afterwards."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0065-20000000 step 'Collect markers from HEAD only'",
+      "problem": "scanMarkers(path, content) in src/core/staged-test-case-markers.ts splits the content it is given and returns 1-based line numbers relative to that content. Feeding it single `git grep -n` output lines yields line 1 for every marker, so the path-and-line locations that TC-COMMITTED-MARKERS asserts would be wrong unless the implementer substitutes git grep's line numbers.",
+      "fix": "Change the step to: list candidate paths with `git grep -l -I -F -e SDLC-TEST-CASE: HEAD` (exit 1 means none), then scan each file whole with scanMarkers(path, <git show HEAD:path>), which applies fences for Markdown and gives correct line numbers for every file."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0065_REQ_004_AC_003 / WI-0065-10000000_TC-INVOCATION-ERRORS (WI-0005)",
+      "problem": "discoverTasks (src/core/discovery.ts) does not throw on an unparseable task record. It pushes `Invalid YAML task document: <absolute path>` into findings, with an absolute path and no parse cause, and returns the other tasks. resolveReference's strategy lookup ignores those findings. The required one stderr line with the repository-relative path and the parse cause therefore cannot come from discoverTasks as the implementation step implies.",
+      "fix": "In the implementation step, say that the trace fails when discoverTasks returns findings, and that it re-parses the failing record itself to produce `<repository-relative path>: <parse cause>`. Alternatively, it can parse each task file directly before the join."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0065_REQ_004_AC_002 / WI-0065-10000000_TC-JSON-RESPONSE-SCHEMA",
+      "problem": "The criterion says the JSON report carries the same rows, gaps, unresolved references, and exit status as text mode. The pass criteria compare only gap codes and ids and the exit codes, so a text formatter that drops rows or unresolved references would still pass.",
+      "fix": "Add to the pass criteria that the text summary's row, gap, and unresolved counts equal the lengths in the JSON report, and that each unresolved ref in the JSON appears in the text output."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0065-10000000_TC-UNBORN-HEAD",
+      "problem": "The pass criteria assert that 'the report states no commit (null)', but no acceptance criterion, scope entry, or implementation step defines a commit field in the report or the response schema. The case asserts a field the plan never specifies.",
+      "fix": "Either drop that assertion, or name the field (for example `commit: string | null`) in the response-schema scope and the implementation step."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-6"],
+    "2": "pass",
+    "3": ["SR-1"],
+    "4": ["SR-4", "SR-5", "SR-7"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-2", "SR-3"]
+  },
+  "unverified": [
+    "The test suite was not run. `work-item validate --work-item WI-0065 --json` and the `ref resolve` probes used the planning worktree's existing dist/, which may lag src/ (output: .claude/.scratch/WI-0065/strategy-reviewer-validate.json).",
+    "I did not execute the exact stdout of main(['work-item', '--help']) or the yargs handling of a duplicated --work-item for a new command.",
+    "The discoverTasks behavior for unparseable task records (SR-5) comes from reading the source, not from running it.",
+    "I did not check whether any agent definition cites `sdlc work-item trace` with a form that the registered-command pattern would not match after PLANNED_COMMANDS changes."
+  ]
+}
