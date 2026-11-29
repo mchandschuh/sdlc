@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withCommandSelection } from './command-discovery.js';
 import { runDiscoveredCommands } from './command-runner.js';
 import { runInSelectedRepository, selectRepository } from '../core/repository-selection.js';
 
@@ -17,10 +18,11 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
     // WI-0138: a leading `--repository <name>` is taken off before the runner sees the arguments, and the
     // rest run with the registered repository as the start of every repository lookup.
     const selection = await selectRepository(args);
-    if (!selection) return await runDiscoveredCommands(args, import.meta.url, packageRoot, await version()) ?? 0;
-    const commandArgs = selection.args;
-    const packageVersion = await version();
-    return await runInSelectedRepository(selection.root, () => runDiscoveredCommands(commandArgs, import.meta.url, packageRoot, packageVersion)) ?? 0;
+    const commandArgs = selection ? selection.args : args;
+    const currentVersion = await version();
+    // Import only the command modules this invocation can select; see withCommandSelection.
+    const run = () => withCommandSelection(import.meta.url, commandArgs, () => runDiscoveredCommands(commandArgs, import.meta.url, packageRoot, currentVersion));
+    return await (selection ? runInSelectedRepository(selection.root, run) : run()) ?? 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Command failed');
     return 1;

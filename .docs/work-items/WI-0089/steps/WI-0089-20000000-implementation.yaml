@@ -71,7 +71,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -152,4 +152,61 @@ task:
       - "Add the three executable tests in a new describe block after the existing one in tests/test-case-correlation.test.ts, so the member test still makes the file's first `main()` call; use its `repository()` and `run()` helpers, add lines only, and put new imports on new lines. TC-START-LOADS-OWN-GROUP starts the built bin/cli.js as a child process with a recorder that sees every imported module (for example a `--import` preload using node:module registerHooks, which recorded all 23 command modules for every start on unchanged code while planning). Mark each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0089-10000000_TC-* id and put the id in the test title."
       - "Measure after the final source edit and `yarn build` with the request's procedure and write .docs/work-items/WI-0089/performance-report.md; keep reporters, the recorder, and raw output in .claude/.scratch/WI-0089/."
       - Run the gates and record verification.tests entries for TC-MEMBER-TESTS-KEPT, TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "main() runs the command runner inside withCommandSelection, an AsyncLocalStorage context that src/cli/command-discovery.ts reads: discoverCommands for main's module URL imports only commands/<first argument>.command.* and the files below commands/<first argument>/, and every command module when there is no first argument, it starts with '-', no file matches it, or no selected module declares a command whose path starts with it. Outside that context, as for the two-argument discoverCommands calls and direct runDiscoveredCommands calls of the tests, every module is imported as before. Three marked tests were added in a new describe block of tests/test-case-correlation.test.ts. The measurement and the performance report are still to come."
+      changes:
+        - id: WI-0089-20000000_CHANGE-001
+          type: production-code
+          summary: "src/cli/command-discovery.ts: an AsyncLocalStorage holds the module URL and arguments of one CLI start, set by the exported withCommandSelection(moduleUrl, args, operation). discoverCommands enumerates every command file as before, then, when the store holds its own moduleUrl, keeps the files whose first path segment under commands/ is the first argument (a directory) or the first argument plus the command suffix (a top-level file); it compares path segments and never builds a path from the argument. It loads every file when the first argument is absent, empty, or starts with '-', when no file matches, and when no selected module declares a command whose first path token is the first argument. Loading, validation, and duplicate detection moved unchanged into loadCommands. enumerateCommandFiles is unchanged."
+          objectiveRefs:
+            - WI-0089-20000000_OBJ-001
+            - WI-0089-20000000_OBJ-002
+          paths:
+            - src/cli/command-discovery.ts
+        - id: WI-0089-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/main.ts: main() reads the version as before, then runs runDiscoveredCommands(args, import.meta.url, packageRoot, version) inside withCommandSelection(import.meta.url, args, ...). The runner (src/cli/command-runner.ts, not owned) is unchanged; its two-argument discoverCommands call receives the selection through the context."
+          objectiveRefs:
+            - WI-0089-20000000_OBJ-001
+          paths:
+            - src/cli/main.ts
+        - id: WI-0089-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/test-case-correlation.test.ts: three new imports on new lines and a new describe block 'WI-0089 selective command module loading' after the existing one, with the three marked tests of the strategy. TC-START-LOADS-OWN-GROUP starts the built bin/cli.js with `node --import <recorder>`, a node:module registerHooks load hook written to the test's temporary directory that logs every file URL the process loads, with HOME in the temporary directory and SDLC_CONFIG removed; the expected sets come from a listing of dist/cli/commands. TC-HELP-LISTINGS-COMPLETE and TC-FAILURE-EXITS-UNCHANGED run main() through the existing run() helper in a repository() fixture. No existing line changed."
+          objectiveRefs:
+            - WI-0089-20000000_OBJ-001
+            - WI-0089-20000000_OBJ-002
+          paths:
+            - tests/test-case-correlation.test.ts
+      testImplementations:
+        - testCaseRef: WI-0089-10000000#test-case/WI-0089-10000000_TC-START-LOADS-OWN-GROUP
+          path: tests/test-case-correlation.test.ts
+          selector: WI-0089 selective command module loading WI-0089-10000000_TC-START-LOADS-OWN-GROUP imports only the invoked command group when the built CLI starts
+          traceMarker: "SDLC-TEST-CASE: WI-0089-10000000_TC-START-LOADS-OWN-GROUP"
+        - testCaseRef: WI-0089-10000000#test-case/WI-0089-10000000_TC-HELP-LISTINGS-COMPLETE
+          path: tests/test-case-correlation.test.ts
+          selector: WI-0089 selective command module loading WI-0089-10000000_TC-HELP-LISTINGS-COMPLETE keeps every discovered command in the root, group, and command help
+          traceMarker: "SDLC-TEST-CASE: WI-0089-10000000_TC-HELP-LISTINGS-COMPLETE"
+        - testCaseRef: WI-0089-10000000#test-case/WI-0089-10000000_TC-FAILURE-EXITS-UNCHANGED
+          path: tests/test-case-correlation.test.ts
+          selector: WI-0089 selective command module loading WI-0089-10000000_TC-FAILURE-EXITS-UNCHANGED keeps the exit codes and messages of unknown commands and parse failures
+          traceMarker: "SDLC-TEST-CASE: WI-0089-10000000_TC-FAILURE-EXITS-UNCHANGED"
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0089-20000000_OBJ-001
+        - WI-0089-20000000_OBJ-002
+      tests:
+        - id: WI-0089-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0089-10000000#test-case/WI-0089-10000000_TC-START-LOADS-OWN-GROUP
+            - WI-0089-10000000#test-case/WI-0089-10000000_TC-HELP-LISTINGS-COMPLETE
+            - WI-0089-10000000#test-case/WI-0089-10000000_TC-FAILURE-EXITS-UNCHANGED
+          command: "Fail-without-change: yarn build, then npx vitest run tests/test-case-correlation.test.ts with the new tests and unchanged src/ and dist/ (output in .claude/.scratch/WI-0089/implementer-fail-without-change.txt); then the same file after the change and yarn build."
+          status: passed
+          result: "Unchanged code: 1 failed, 18 passed of 19. TC-START-LOADS-OWN-GROUP failed: its --help control recorded all 24 command modules, and the start of `hook precommit testCase --json` imported 21 modules outside hook/ (every ref, repository, stat, task, and work-item module). TC-HELP-LISTINGS-COMPLETE and TC-FAILURE-EXITS-UNCHANGED passed on unchanged code by design: they are regression guards that pin the current help listings and failure exits, which the change must keep. After the change: 19 of 19 passed."
+    limitations:
+      - "Measurement and performance report not yet done."
