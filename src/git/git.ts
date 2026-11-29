@@ -25,6 +25,29 @@ export interface CommitToBranchOptions {
   readonly branch: string;
   readonly files: readonly string[];
   readonly message: string;
+  /**
+   * The commit the branch must point at. When set, the commit is created on it and the
+   * branch update is a compare-and-swap against it: a branch that has moved fails with no
+   * commit. When omitted, the commit is created on the branch's current tip.
+   */
+  readonly expectedParent?: string;
+}
+
+/**
+ * Thrown by `commitToBranch` when the branch was already updated to `commit` but staging the
+ * files in the checkout that has the branch checked out failed afterwards. The commit is on
+ * the branch; the caller decides whether to keep it or roll it back.
+ */
+export class CommittedButNotStagedError extends Error {
+  readonly commit: string;
+  readonly branch: string;
+
+  constructor(branch: string, commit: string, cause: unknown) {
+    super(`Committed ${commit} to ${branch}, but staging the files in the checkout of ${branch} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'CommittedButNotStagedError';
+    this.branch = branch;
+    this.commit = commit;
+  }
 }
 
 export interface CommitScopedAdditionsOptions {
@@ -135,7 +158,7 @@ export class Git {
   }
 
   async commitToBranch(options: CommitToBranchOptions): Promise<string> {
-    const { branch, files, message } = options;
+    const { branch, files, message, expectedParent } = options;
     if (!branch) throw new Error('Branch is required');
     if (files.length === 0) throw new Error('No files specified');
     const ref = `refs/heads/${branch}`;
@@ -145,6 +168,9 @@ export class Git {
     }
 
     const parent = (await this.#client.raw(['rev-parse', '--verify', ref])).trim();
+    if (expectedParent !== undefined && parent !== expectedParent) {
+      throw new Error(`Branch ${branch} moved: expected ${expectedParent}, found ${parent}`);
+    }
     const temporaryDirectory = await mkdtemp(join(tmpdir(), 'git-index-'));
     const indexPath = join(temporaryDirectory, 'index');
 
@@ -158,7 +184,11 @@ export class Git {
       const commit = (await isolatedGit.raw(['commit-tree', tree, '-p', parent, '-m', message])).trim();
       await this.#client.raw(['update-ref', '-m', message, ref, commit, parent]);
       if (checkedOutWorktree !== undefined) {
-        await this.#client.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
+        try {
+          await this.#client.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
+        } catch (error) {
+          throw new CommittedButNotStagedError(branch, commit, error);
+        }
       }
       return commit;
     } finally {

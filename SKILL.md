@@ -119,7 +119,7 @@ The current command registry exposes these families:
 | `work-item next` | Select the first discovered work item whose status is not `complete`. |
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
-| `work-item start` | Create/select the declared context branch and commit `context.branch.created=true`. |
+| `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
 | `work-item <collection> list` | Read a registered work-item collection such as requirements or acceptance criteria. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
@@ -286,38 +286,67 @@ The branch policy is part of the work-item contract:
   planning; and
 - detached HEAD and unrelated branches are invalid processing contexts.
 
-After the planning commit and with a clean worktree, run from the merge target:
+After the planning commit, run from a checkout on the merge target:
 
 ```bash
 node ./bin/cli.js work-item start --work-item <id> --json
 ```
 
-The implemented start operation:
+The implemented start operation never switches the checkout it runs in. It:
 
-1. reads the declared merge and context branches;
-2. validates branch availability and naming;
-3. requires the current branch to be the merge target;
-4. requires a clean worktree and a context branch that does not already exist;
-5. creates and switches to the context branch;
-6. writes `context.branch.created: true`; and
-7. commits that work-item state transition as
-   `<id>: chore(work-item): start processing branch`.
+1. reads the work item from the merge-target tip and requires `status: planned`;
+2. requires the current checkout to be on the merge target, the work item's
+   `work-item.json` to have no uncommitted change in the index or working tree,
+   and neither the context branch nor the worktree path to exist yet (other
+   uncommitted or untracked files do not block start and are left untouched);
+3. validates the started record, with `status: active` and
+   `context.branch.created: true`, as the pre-commit hook would;
+4. commits only that `work-item.json` change to the merge target as
+   `<id>: chore(work-item): start processing branch`, with an isolated index
+   and a compare-and-swap against the tip it read, so a merge target that moved
+   in the meantime fails the start with nothing committed;
+5. creates the context branch at that start commit; and
+6. adds a linked worktree for the branch at
+   `<parent of the main checkout>/<main checkout directory name>-<context branch>`.
 
-It does **not** automatically change `work-item.status` to `active`. Work-item
-status, branch-created state, task status, processing status, result status,
-review decision, and validation outcome are independent facts. Do not infer one
-from another or claim implementation from a branch-start commit. Repeating start
-on the selected created context branch is an idempotent no-op; it does not repair
-unrelated lifecycle or content problems.
+The report (`https://schemas.handschuh.dev/sdlc/work-item-start/v2`) names the
+branch, the start commit as `primaryCommit`, and the absolute `worktreePath`.
+Do all work on the work item in that worktree only; the main checkout stays on
+the merge target, and other agents may be using it.
 
-If start fails, follow the complete error: switch to the declared merge target,
-clean or commit only authorized changes, resolve the branch conflict, or repair
-the work-item record through the authoritative process. Do not bypass the check.
+The merge target therefore records which work items have a branch in progress:
+start is what sets `work-item.status` to `active`. Task status, processing
+status, result status, review decision, and validation outcome remain
+independent facts; start changes no task record, and a start commit is not
+evidence of implementation.
+
+A failure at any step leaves the merge target, the checkout, branches, and
+worktrees as they were: if anything fails after the start commit reached the
+merge target (staging the record in the checkout, creating the branch, or
+adding the worktree), start removes what it created, moves the merge target
+back, and restores the checkout's record and index entry. If the merge target
+moved again before that rollback, start removes the branch and worktree,
+leaves the merge target alone, and names the start commit to revert. Any
+rollback step that cannot be applied, for example because another Git process
+holds the index lock, is named in the error; start reports the rollback as
+complete only when every step succeeded.
+
+Re-running start, from the main checkout or from inside the worktree, on an
+`active` work item whose branch and worktree exist is a no-op that reports
+`started: false` and the same `worktreePath`. An `active` work item whose
+branch or worktree is missing fails naming what is missing; start does not
+repair it. A work item in any other status is refused.
+
+If start fails, follow the complete error: run it from a checkout on the merge
+target, commit or discard changes to the work item's `work-item.json`, resolve
+the branch or path conflict, or repair the work-item record through the
+authoritative process. Do not bypass the check.
 
 After start, commit task processing and other work-item-specific implementation
-changes only on `context.branch.name`. Planning changes are allowed on the merge
-target only when the repository's branch policy and the work-item explicitly
-permit them. Re-run branch and worktree checks after any branch operation.
+changes only in the worktree, on `context.branch.name`. Planning changes are
+allowed on the merge target only when the repository's branch policy and the
+work-item explicitly permit them. Re-run branch and worktree checks after any
+branch operation.
 
 Agents keep their temporary files in the worktree they work in, under
 `.claude/.scratch/<id>/`: scripts, captured output, measurements, request
