@@ -4,7 +4,7 @@ taskUid: WI-0107-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0107-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the scratch-directory exclusion from test collection
 objective: Independently review the WI-0107 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,93 @@ task:
       ref: .docs/work-items/WI-0107/steps/WI-0107-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 5115e2f (WI-0107-scratch-test-exclusion, two commits on merge base 6aeabd6). Master has moved 29 commits since the merge base but changed none of the branch's files; it adds tests/work-item-list-filter.test.ts, which the new test picks up dynamically. vitest.config.ts sets `exclude: [...configDefaults.exclude, '.claude/.scratch/**']` and no include, dir or root; setupFiles is unchanged. tests/vitest-collection.test.ts runs a child `vitest list --filesOnly --json` with the repository configuration over a temporary root that mirrors the names of tests/*.test.ts and holds one same-named file under .claude/.scratch/WI-0000/, and asserts the list holds no scratch path and equals the tests/ stubs. In tests/live-work-items-guard.test.ts only the body of WI-0056-10000000_TC-GUARD-REGISTRATION changed: `exclude` left the forbidden-key loop and new lines require exactly one `exclude:` key whose loaded value equals the default list plus the scratch pattern. The reviewer's full suite, all four launchers with 36 scratch test files present (one always failing), and six mutations confirm the behavior and that both changed tests fail when it breaks. No high finding; one lesser finding, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff: vitest.config.ts imports configDefaults from vitest/config and sets `exclude: [...configDefaults.exclude, '.claude/.scratch/**']`; it has no include, dir or root key, and setupFiles is the same two entries as on master. The pattern is relative to the vitest root, the directory of vitest.config.ts, which is the root of the repository or of a worktree, so `yarn test` and `npm run test` (both the package script `vitest run`) and `npx vitest run [<filter>]` all use it. The reviewer reproduced TC-LAUNCHERS (EVID-003) from the worktree root with 36 `*.test.ts` files under .claude/.scratch/WI-0107/: a full git-archive copy of the branch (35 test files) and one always-failing reviewer-work-item-summary.test.ts. yarn test, npm run test and npx vitest run each exited 0 and reported exactly the 35 files of `git ls-files 'tests/*.test.ts'`, none under .claude/.scratch/, 629 passed, 0 failed; `npx vitest run work-item-summary` exited 0 and reported only tests/work-item-summary.test.ts (19 passed), although the filter also matches the scratch file. No other tracked file in the repository matches vitest's default include pattern, so the 35 files are every test file vitest collected before. The implementer's control run (EXEC-003) and the reviewer's no-exclusion mutant (EVID-004) show the fixture is collected without the exclusion."
+      evidenceRefs:
+      - WI-0107-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0107-30000000_FIND-001"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Trace: `work-item trace --work-item WI-0107` exit 0, 12 rows, 0 gaps, 0 unresolved references. The one executable case, TC-SCRATCH-LEFT-OUT, has exactly one testImplementations entry (tests/vitest-collection.test.ts, selector equal to the test title) and exactly one marker, at line 59 directly above the `it(` whose title starts with the id; `git grep 'SDLC-TEST-CASE: WI-0107' HEAD` finds no other marker outside the implementation record's traceMarker. The four operational cases each have a passed verification entry (EXEC-002 to EXEC-005), which the reviewer reproduced (EVID-002, EVID-003, EVID-004). No test case was added during implementation. The test writes only in a realpath'd mkdtemp directory under os.tmpdir(), removed in afterEach; it reads only the names of the repository's tests/*.test.ts files and runs the repository's vitest binary, with no .docs data, network or provider. It asserts both that no listed path is under .claude/.scratch/ (and the specific scratch file is absent) and that the list equals the tests/ stubs. Fail-without-change: the implementer recorded the failure with the exclusion removed (EXEC-002); the reviewer reproduced it on a scratch copy (`expected [ …(36) ] to not include '.claude/.scratch/WI-0000/agent-defini…'`), and a mutant that narrows include to tests/[a-cv]*.test.ts also fails it (`expected [ …(7) ] to deeply equal [ …(35) ]`), so both halves of the assertion can fail (EVID-004)."
+      evidenceRefs:
+      - WI-0107-20000000#result/implementation
+      - EVID-002
+      - EVID-004
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "`git diff --name-status master...HEAD` lists vitest.config.ts (M), tests/vitest-collection.test.ts (A), tests/live-work-items-guard.test.ts (M) and the WI-0107 strategy and implementation records, all inside ownedPaths or the work item's records; no forbiddenFileWrites path (.gitignore, .claude/agents/, .claude/scripts/, scripts/, SKILL.md, package.json, src/, tests/support/, .env) changed. The guard-test diff is one hunk inside WI-0056-10000000_TC-GUARD-REGISTRATION: the forbidden-key loop keeps include, dir and root; five lines are added (comment, single-occurrence check, two dynamic imports, value check); the title, marker, setupFiles check and module-relative-root checks are unchanged, and no line outside the test changed. The adapted check rejects other exclude lists: on a scratch copy it failed with an extra `**/fixtures/**` entry, with the defaults dropped, and with `**/.scratch/**` in place of `.claude/.scratch/**`, and passed with the committed configuration (EVID-004). The strategy status change defined to awaiting-review is the implementer's lifecycle step under its agent definition. Gates: yarn typecheck 0, yarn build 0, yarn test 0 with the JSON reporter (35 files, 630 tests, 629 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), `work-item validate --work-item WI-0107 --json` 0 (valid, 0 findings, 0 pending), task validate true for all three tasks (EVID-002)."
+      evidenceRefs:
+      - WI-0107-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-004
+      findingRefs: []
+    findings:
+    - id: WI-0107-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The exclusion `.claude/.scratch/**` is relative to the vitest root, so a `.claude/.scratch/` directory nested below the root (for example inside a tree exported under tests/) is still collected. The request and SKILL.md place the scratch directory at the root of the repository or of a worktree, the strategy's non-goals leave nested scratch directories out, and the implementation records this as a limitation. Not pursued: no observed occurrence, and widening the pattern would change what the adapted guard check pins without a request."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - vitest.config.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0107-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 5115e2f: vitest.config.ts (+4/-1), tests/vitest-collection.test.ts (+71), tests/live-work-items-guard.test.ts (+7/-1), the strategy status line and the implementation record. It also read work-item.json, all three task records, guardedRepositoryRoot in tests/support/live-work-items-guard.ts, and the implementer lifecycle rules in .claude/agents/sdlc-implementer.md. `git log 6aeabd6..master` on the three changed files is empty; WI-0068 and WI-0094, which also changed them, landed before the merge base."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0107/reviewer-suite-run-1.json
+      claim: "Every `STATE gates` command at 5115e2f: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), yarn test with the JSON reporter exit 0, 35 files, 630 tests, 629 passed, 0 failed, 1 skipped (reviewer-suite-run-1.json, reviewer-suite-run-1.txt); TC-SCRATCH-LEFT-OUT and TC-GUARD-REGISTRATION passed. `work-item trace` exit 0, 12 rows, 0 gaps (reviewer-trace.txt); `work-item validate --json` exit 0, valid (reviewer-validate.json); `task validate` valid for WI-0107-10000000, -20000000 and -30000000."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0107/reviewer-launchers-analysis.txt
+      claim: "TC-LAUNCHERS reproduced from the worktree root with 36 scratch test files present: yarn test, npm run test --, npx vitest run and npx vitest run work-item-summary, each with the JSON reporter (reviewer-launcher-<yarn|npm|npx|npx-filter>.json and .txt). All exit 0; the three unfiltered runs report exactly the 35 tracked tests/*.test.ts files, the filtered run only tests/work-item-summary.test.ts; no run reports a path under .claude/.scratch/ or a failed test. The scratch fixtures were deleted afterwards."
+      tier: integration
+      source: host
+    - id: EVID-004
+      kind: test
+      ref: .claude/.scratch/WI-0107/reviewer-mutations.txt
+      claim: "Mutations on a git-archive copy of 5115e2f under the reviewer's scratch directory, deleted afterwards, with the worktree unchanged. Control (committed configuration): both changed tests pass. Exclusion removed: TC-SCRATCH-LEFT-OUT fails. include narrowed to tests/[a-cv]*.test.ts: TC-SCRATCH-LEFT-OUT fails. Extra `**/fixtures/**` entry, defaults dropped, and `**/.scratch/**` instead of `.claude/.scratch/**`: TC-GUARD-REGISTRATION fails each time. All five mutants were killed."
+      tier: unit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "TC-LAUNCHERS was reproduced from the linked worktree only, not from the main checkout, which agents do not write in; both use the same configuration with the root at the directory of vitest.config.ts."
+    - "The branch is behind master (merge base 6aeabd6, 29 commits), but master changed none of its files; no re-review is expected unless that changes before integration."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0107-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T17:58:00Z
+      finishedAt: 2026-11-29T18:10:00Z
