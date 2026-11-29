@@ -1,0 +1,139 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0178",
+  "status": "planned",
+  "title": "Ability to mark work-item to prevent dispatching",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Let the user mark a work item that they are handling manually so that the sdlc dispatcher starts no agent for it, and remove the mark when they hand it back. The mark is orchestrator runtime state, like the `needsUser` flag: a new `hold --work-item <ID> [--reason <text>]` command of .claude/scripts/sdlc-orchestrator-state.mjs records it in the work item's state in the Git common directory, and `clear --work-item <ID> --key hold` removes it. The dispatch classification of .claude/scripts/sdlc-dispatch-preview.mjs, the dispatcher's only source of truth, lists a marked work item with stage `blocked` and a reason saying it is held for manual handling, whatever stage it would otherwise be in, so it never appears in the start list. Nothing is committed to mark an item, and no schema, CLI command, hook or agent definition changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0178-dispatch-hold",
+      "created": false,
+      "rationale": "Isolates the hold mark of the orchestrator state script and the dispatch classifier, and their tests, from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nSometimes I'll pick up a work item to handle it manually. We need a mechanism to inform\nthe dispatcher to prevent dispatching to the work item if it's been marked to avoid\ndispatching",
+    "sha256": "22a5525fe5e14c1a74d7523ba8e94108bc35c27b8365dea54827c8e048d19aac"
+  },
+  "scope": [
+    {
+      "name": "hold-command",
+      "description": "Add `hold --work-item <ID> [--reason <text>]` to .claude/scripts/sdlc-orchestrator-state.mjs, recording the mark in the work item's orchestrator state, and a `hold` key to its `clear` command that removes it; document both in the script's usage comment.",
+      "reason": "Request: \"Sometimes I'll pick up a work item to handle it manually. We need a mechanism to inform the dispatcher\"."
+    },
+    {
+      "name": "dispatch-respects-hold",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, list a marked work item with stage `blocked` and a reason naming the hold, whatever stage it would otherwise be in, so it is never a start candidate; an unmarked work item classifies as before.",
+      "reason": "Request: \"to prevent dispatching to the work item if it's been marked to avoid dispatching\"."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, which runs the state script and `classifyRepository` against temporary repositories, with the hold cases.",
+      "reason": "Every acceptance criterion is proven by a test case."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-committed-mark",
+      "description": "Do not add a status, a front-matter key or any other committed field for the mark, and do not change the sdlc CLI (including `sdlc work-item dispatch`, which classifies without orchestrator state), any schema, the Git hooks or the agent guard. Permanent withdrawal of a work item is WI-0143's `withdrawn` status, not this mark.",
+      "reason": "The request asks to inform the dispatcher, whose runtime facts that Git does not carry (flags, upgrade and send-back requests) already live in orchestrator state; a committed mark would be a schema change and would overlap WI-0143.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/git_hooks.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-agent-definition-change",
+      "description": "Do not change the agent definitions, the dispatcher's watch or status scripts, or SKILL.md; the dispatcher reads only the classification, so a held item reaches it through the classification. A hold does not stop an agent that is already running; it prevents the next start.",
+      "reason": "The request asks for a mark the dispatcher honours; the classification is the dispatcher's only source of truth, so nothing beyond it needs to change.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/sdlc-dispatch-watch.mjs",
+        ".claude/scripts/sdlc-status.mjs",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0178_REQ_001",
+        "name": "mark-and-unmark",
+        "description": "The orchestrator state script must let the user mark a work item they handle manually, and remove the mark.",
+        "reason": "Request: \"Sometimes I'll pick up a work item to handle it manually. We need a mechanism to inform the dispatcher\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0178_REQ_001_AC_001",
+            "description": "`sdlc-orchestrator-state.mjs hold --work-item <ID> [--reason <text>]` exits 0 and records the mark, with the reason when one is given, in the work item's orchestrator state, where the `status` command shows it. Without `--work-item`, or with a value that is not a work-item identifier, it exits 1 and writes no work-item state."
+          },
+          {
+            "id": "WI-0178_REQ_001_AC_002",
+            "description": "`sdlc-orchestrator-state.mjs clear --work-item <ID> --key hold` exits 0 and removes the mark, so `status` no longer shows it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0178_REQ_002",
+        "name": "marked-item-not-dispatched",
+        "description": "While a work item is marked, the dispatch classification must start no agent for it and must report it as held; once the mark is removed, the work item is dispatched as before.",
+        "reason": "Request: \"to prevent dispatching to the work item if it's been marked to avoid dispatching\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0178_REQ_002_AC_001",
+            "description": "`classifyRepository` lists a marked work item with stage `blocked` and a reason that begins with `held for manual handling` and contains the recorded reason when there is one, and its `start` list has no entry for that work item; this holds for a request-only work item that would otherwise be `plan` and for a work item with a work-item.json that would otherwise be `implement`, `review`, `rework` or `integrate`. The agent slot a marked work item would have taken under the configured caps goes to the next candidate of that role."
+          },
+          {
+            "id": "WI-0178_REQ_002_AC_002",
+            "description": "After `clear --key hold`, `classifyRepository` gives the work item the same stage, reason and start entry it had before it was marked."
+          }
+        ]
+      },
+      {
+        "id": "WI-0178_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: work items without a mark classify as before, the existing tests keep their assertions, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0178_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0178/; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0178 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0178/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator scripts and their tests change: one new state-script command and a new reason for the existing `blocked` stage; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
