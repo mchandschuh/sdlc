@@ -1,0 +1,39 @@
+{
+  "workItemId": "WI-0177",
+  "round": 1,
+  "commit": "6352af235a1597b3890580eb070e9ede948b57f9",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND",
+      "problem": "WI-0177_REQ_001 asks that a forwarded signal reach every process of the command, but in the planned case the gate whose pid is checked is a direct child of the shell gate-run starts (`node gate.mjs ...; <mark command>`). A fix that signals only the shell and its direct children, for example `pkill -P <shell pid>` or one level of /proc children, passes the case. Real gates such as `yarn test` run processes several levels below the shell, and those would keep running.",
+      "fix": "In the existing case, start the held gate at least one level below the shell's direct child, for example with `sh -c '<gate command>; :'` as the first command of the line (under dash the inner shell does not exec the gate). Keep checking the pid the gate records. This changes no requirement and adds no case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0177_REQ_003_AC_001",
+      "problem": "The implementation step expects the likely fix to move the command into its own process group, and the planning commit says so. With that change, a signal or SIGKILL sent to the process group gate-run runs in (the agent's group, as when a harness or timeout kills the agent's command) reaches gate-run but no longer reaches the gate. gate-run dies, its turn is freed because holdsTurn checks the gate-run pid, and the gate keeps running: the outcome the request names (\"an interrupted gate does not keep running after its turn is freed\"). Today the gate shares that group and dies with it. WI-0108's TC-RUNNER-KILLED kills gate-run's group with SIGKILL but makes no assertion about the gate, so nothing in the plan notices this regression. The file's comment \"one SIGKILL ends gate-run and its gate together\" also becomes false.",
+      "fix": "No new test case. Add a sentence to implementation step 2: a mechanism that takes the command out of gate-run's process group must state in the implementation result's limitations that a SIGKILL to gate-run's group no longer ends the gate, or a mechanism that keeps the command in that group must be chosen. Add the same check to review CRIT-001."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The planner's dash reproductions and probes were not re-run. Their recorded outputs (.claude/.scratch/WI-0177/planner-repro-signals-output.txt, planner-probe-group-signal-output.txt, planner-probe-self-kill-output.txt) were read and support the expected exit statuses 143/130/129 and 137/143.",
+    "gate-run, FORWARDED_SIGNALS, exitStatus and tests/orchestrator-gate-run.test.ts were checked on WI-0108-limit-concurrent-gate-runs at a2ac4b8 only. WI-0108 is not on master yet, so the code the implementation finds may differ.",
+    "How the agent harness ends a Bash command on timeout or interruption (process-group signal, SIGKILL, or a process-tree walk) was not verified. SR-2's practical impact depends on it."
+  ]
+}
