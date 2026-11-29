@@ -1,0 +1,55 @@
+{
+  "workItemId": "WI-0085",
+  "round": 1,
+  "commit": "f1a307c6ea687c99318b72ff609da45a45a71be6",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0085-10000000_TC-V4-BRANCH-POLICY",
+      "problem": "The pass criteria say the test fails on the current src/core/work-item-validation.ts \"which ... reports the v4 record valid\", and the implementation step runs the new tests before the source change. At that point schemas/work-item/v4/work-item.schema.json does not exist either, so the v4 record fails on schema resolution, not because the branch policy is skipped. The recorded fail-without-change run would then not show that the branch-policy condition (line 555, `endsWith('/work-item/v3')`) is what the test detects.",
+      "fix": "In the TC-V4-BRANCH-POLICY pass criteria (and the matching implementation step), say that the fail-without-change run is taken with the v4 schema file added and src/core/work-item-validation.ts unchanged, where the v4 record is reported valid on the foreign branch."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0085_REQ_001",
+      "problem": "The request asks to remove `baseline` \"in schemas/*\" and routes an unsafe removal to the user for confirmation. The planner judged in-place removal from work-item v2/v3 unsafe (closed schemas, 26 currently valid records, .cline/README.md lines 62-63: \"never silently change an existing version's meaning\") and planned a new work-item/v4 instead, without taking the user-confirmation branch. The reasoning is recorded in the planning commit's Decisions and is sound, but the user has not confirmed this reading of the request.",
+      "fix": "No change to the plan. The integrator should quote the Decisions verdict (safe through a new v4 contract, unsafe in place; v2/v3 and existing records keep `baseline`) in the merge commit so the user sees it."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0085-10000000_TC-V4-CONTRACT",
+      "problem": "The case requires every v4 root example to validate against v4 but does not say how. tests/work-item-dependencies.test.ts already has validatorExecutable() and runs schema-validate with HOME redirected into the fixture (TC-OUTPUT-SCHEMA); a different validator would add a second validation path.",
+      "fix": "Name the existing pattern in the case's target: validate each example by writing it to a temporary file and running validatorExecutable() with `--root <package>/schemas --schema schemas/work-item/v4/work-item.schema.json`, with HOME redirected as TC-OUTPUT-SCHEMA does."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "scope work-item-v4-schema",
+      "problem": "The scope entry and implementation step require the v4 description and `$comment` not to mention `baseline` (v3's `$comment` mentions \"branch and baseline state\" and \"Optional type, baseline, and source fields\"), but no acceptance criterion, test case, or review criterion checks it; TC-V4-CONTRACT lists prose as a limitation.",
+      "fix": "Either add \"the root `$comment` does not mention `baseline`\" to review criterion CRIT-001, or drop the `$comment` wording from the scope entry and implementation step; do not add a test case."
+    }
+  ],
+  "checklist": {
+    "1": "pass",
+    "2": "pass",
+    "3": ["SR-2", "SR-4"],
+    "4": ["SR-1"],
+    "5": "pass",
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "That schema-validate reports a single root additional-property finding for one extra `baseline` key (TC-V4-REJECTS-BASELINE expects exactly one work-item.json finding); not run, because the v4 schema does not exist yet.",
+    "WI-0072 (dependency, active, no commits on its branch yet) may add checks keyed on the work-item/v3 URI outside src/core/work-item-validation.ts; the implementation's first step greps for them and scope-requests any path, but such a path would also break REQ_004_AC_001's exact diff list.",
+    "Plan validity was checked with the main checkout's CLI against the planning worktree (.claude/.scratch/WI-0085/strategy-reviewer-validate.json: valid, 5 pending references); the planning worktree has no dist/."
+  ]
+}
