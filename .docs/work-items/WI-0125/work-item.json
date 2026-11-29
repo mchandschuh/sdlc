@@ -1,0 +1,161 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0125",
+  "status": "planned",
+  "title": "BUG: a failed staging step leaves the request edit commit on the primary branch",
+  "type": "bugfix",
+  "priority": "medium",
+  "objective": "Confirm and record that `sdlc work-item new edit` on master already behaves as the request requires when its commit fails after master moved to the edit commit, and change no source file. The request was filed from WI-0051 finding WI-0051-30000000_FIND-009 at commit 99a89a1, before WI-0051 was merged. WI-0051 resolved that finding in its round 3 and was merged as bbfb859: on `CommittedButNotStagedError`, src/core/work-item-new-edit.ts moves master back to the parent with a compare-and-swap `update-ref`, restores the request file and its index entry, and reports one line naming the cause; when master moved again it leaves the checkout's request in place and reports one line naming the edit commit and `git reset -- <request path>`; and tests/work-item-new-edit.test.ts has the marked index-lock test WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK. Planning ran the compiled CLI on master with `.git/index.lock` held and the bug did not reproduce. This work item proves each required behavior on the context branch with recorded runs and inspections, including that the marked test fails on the request-edit code of 99a89a1.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0125-edit-staging-rollback",
+      "created": false,
+      "rationale": "Holds the verification records for the request-edit rollback apart from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [
+    "WI-0051",
+    "WI-0061"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc. Source: the review record of WI-0051 at commit 99a89a1 on branch\n`WI-0051-work-item-new-edit` (`.docs/work-items/WI-0051/steps/WI-0051-30000000-review.yaml`), finding\nWI-0051-30000000_FIND-009, priority high, status open, found in the second re-review of round 2. One\noccurrence, reproduced by the reviewer (its evidence EVID-010).\n\n`Git.commitToBranch` in `src/git/git.ts` moves `refs/heads/master` with `update-ref` and only then stages the\nrequest in the checkout of master. When that staging fails, for example because another Git process holds\n`.git/index.lock`, which happens when agents share the main checkout, `editWorkItemRequest` in\n`src/core/work-item-new-edit.ts` treats it like a failure before the commit: it restores the old request file\nand exits 1 with a fragment of Git's lock message that names neither the lock nor the commit. The edit commit\nstays on master. The working tree and the index hold the old request, so `git status` shows a staged\nreversion: the next ordinary commit in that checkout reverts the edit, and a retry makes a second edit\ncommit. No WI-0051 test covers a failure after the ref update.\n\nThe code is on the WI-0051 branch only. WI-0051 used its last review round with this finding open. The user\ndecided on 2026-11-29T01:14:25Z, in the dispatcher session: \"Merge as is, create a new sdlc work-item to track\nFIND-009 independently.\" At 02:20Z WI-0051 was not merged yet.\n\n## Required behavior\n\nWhen the commit of a request edit fails after the primary branch has moved to the edit commit, the command\nmoves the primary branch back to the parent with a compare-and-swap, restores the request file and the index\nentry, and reports one line that says the edit was not committed and names the cause, for example the index\nlock. `CommittedButNotStagedError`, which WI-0061 added on master, identifies the case.\n\nWhen the compare-and-swap fails because the primary branch moved again, the command restores nothing over\nthe checkout and reports one line that names the edit commit and the command that repairs the checkout.\n\nA marked test holds `.git/index.lock` on a master checkout and asserts the exit code, the single stderr line,\nan unchanged master commit, and an unchanged working tree, index and `git status --porcelain`. It fails on\nthe code of 99a89a1.\n\n## Scope limits\n\nOnly the request edit that WI-0051 adds; the work applies once WI-0051 is on the primary branch. The same\nflaw when a request is first filed is WI-0103. No change to `Git.commitToBranch` for other callers beyond\nwhat the fix needs.",
+    "sha256": "e9ff1aa96a768620343cf55aecbfca585307b0ef814fa76cba6292c66336fcae"
+  },
+  "scope": [
+    {
+      "name": "verify-rollback-after-staging-failure",
+      "description": "Prove with a recorded test run, a compiled-CLI run in a temporary repository, and an inspection of src/core/work-item-new-edit.ts that a request edit whose staging fails after master moved is rolled back with a compare-and-swap, leaves master, the request file, the index, and `git status --porcelain` as they were, and is reported in one line that says nothing was committed and names the cause.",
+      "reason": "The request: \"When the commit of a request edit fails after the primary branch has moved to the edit commit, the command moves the primary branch back to the parent with a compare-and-swap, restores the request file and the index entry, and reports one line that says the edit was not committed and names the cause\". The behavior exists on master (WI-0051), so the work is to prove it."
+    },
+    {
+      "name": "verify-report-when-master-moved-again",
+      "description": "Prove with a recorded test run and an inspection that, when master moved past the edit commit before the rollback, the command leaves master and the checkout's request in place and reports one line naming the edit commit and `git reset -- <request path>`.",
+      "reason": "The request: \"When the compare-and-swap fails because the primary branch moved again, the command restores nothing over the checkout and reports one line that names the edit commit and the command that repairs the checkout.\""
+    },
+    {
+      "name": "verify-marked-index-lock-test",
+      "description": "Prove that tests/work-item-new-edit.test.ts has a marked test that holds `.git/index.lock` on a master checkout and asserts the listed results, that it passes on the context branch, and that it fails on the request-edit code of 99a89a1.",
+      "reason": "The request: \"A marked test holds `.git/index.lock` on a master checkout and asserts the exit code, the single stderr line, an unchanged master commit, and an unchanged working tree, index and `git status --porcelain`. It fails on the code of 99a89a1.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "source-and-tests-unchanged",
+      "description": "Do not change src/core/work-item-new-edit.ts, tests/work-item-new-edit.test.ts, src/git/git.ts (`Git.commitToBranch`, `CommittedButNotStagedError`), src/core/work-item-new.ts, or src/core/work-item-start.ts. The required behavior and the marked test exist on master; a failure found while proving them is reported as a finding and handled through a scope request, not fixed silently.",
+      "reason": "The request: \"No change to `Git.commitToBranch` for other callers beyond what the fix needs.\" The fix is already on master, so no change is needed.",
+      "forbiddenFileWrites": [
+        "src/git/git.ts",
+        "src/core/work-item-start.ts",
+        "src/core/work-item-new.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-new-staging-failure",
+      "description": "Do not address the same flaw in `work-item new`, which first files a request; that is WI-0103.",
+      "reason": "The request: \"The same flaw when a request is first filed is WI-0103.\"",
+      "forbiddenFileWrites": [
+        "tests/work-item-new.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Runs and tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0125_REQ_001",
+        "name": "roll-back-after-staging-failure",
+        "description": "When the commit of a request edit fails after master has moved to the edit commit, `work-item new edit` must move master back to the parent with a compare-and-swap, restore the request file and the index entry, and report one line that says the edit was not committed and names the cause; `CommittedButNotStagedError` identifies the case.",
+        "reason": "The request, Required behavior, first paragraph: \"When the commit of a request edit fails after the primary branch has moved to the edit commit, the command moves the primary branch back to the parent with a compare-and-swap, restores the request file and the index entry, and reports one line that says the edit was not committed and names the cause, for example the index lock. `CommittedButNotStagedError`, which WI-0061 added on master, identifies the case.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0125_REQ_001_AC_001",
+            "description": "With `.git/index.lock` held in a master checkout while `work-item new edit --work-item <id> --title <new title>` runs on a request-only work item, the command exits 1 with exactly one stderr line that starts with `Unable to commit the <id> request edit to master: ` and contains `index.lock` and `nothing was committed`; afterwards master points at the commit it pointed at before the run, and the request file's bytes, `git ls-files -s`, and `git status --porcelain` are as before the run."
+          },
+          {
+            "id": "WI-0125_REQ_001_AC_002",
+            "description": "In src/core/work-item-new-edit.ts, the rollback runs only when `Git.commitToBranch` throws `CommittedButNotStagedError`, and it moves master with `git update-ref refs/heads/master <parent> <edit commit>`, where `<parent>` is the master commit the request was read from and the edit commit is the expected old value."
+          }
+        ]
+      },
+      {
+        "id": "WI-0125_REQ_002",
+        "name": "report-when-master-moved-again",
+        "description": "When the compare-and-swap fails because master moved again, `work-item new edit` must restore nothing over the checkout and report one line that names the edit commit and the command that repairs the checkout.",
+        "reason": "The request, Required behavior, second paragraph: \"When the compare-and-swap fails because the primary branch moved again, the command restores nothing over the checkout and reports one line that names the edit commit and the command that repairs the checkout.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0125_REQ_002_AC_001",
+            "description": "With `.git/index.lock` held and master moved to a later commit after the edit commit and before the rollback, the command exits 1 with exactly one stderr line that names the edit commit and `git reset -- <request path>`; master stays at the later commit."
+          },
+          {
+            "id": "WI-0125_REQ_002_AC_002",
+            "description": "In src/core/work-item-new-edit.ts, when that compare-and-swap fails, the command writes no pre-edit bytes to the request file and does not set the index entry to the pre-edit commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0125_REQ_003",
+        "name": "marked-index-lock-test",
+        "description": "A marked test must hold `.git/index.lock` on a master checkout and assert the exit code, the single stderr line, an unchanged master commit, and an unchanged working tree, index, and `git status --porcelain`, and it must fail on the code of 99a89a1.",
+        "reason": "The request, Required behavior, third paragraph: \"A marked test holds `.git/index.lock` on a master checkout and asserts the exit code, the single stderr line, an unchanged master commit, and an unchanged working tree, index and `git status --porcelain`. It fails on the code of 99a89a1.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0125_REQ_003_AC_001",
+            "description": "tests/work-item-new-edit.test.ts has a test, directly preceded by exactly one `// SDLC-TEST-CASE:` marker that names a defined test case, which holds `.git/index.lock` on a master checkout while the edit runs and asserts exit code 1, exactly one stderr line, an unchanged master commit, and an unchanged request file, `git ls-files -s`, and `git status --porcelain`; the test passes on the context branch."
+          },
+          {
+            "id": "WI-0125_REQ_003_AC_002",
+            "description": "Run with src/core/work-item-new-edit.ts as it is at commit 99a89a1 and every other file as on the context branch, that test fails on one of its assertions, not on a module load, compile, or fixture error."
+          }
+        ]
+      },
+      {
+        "id": "WI-0125_REQ_004",
+        "name": "otherwise-unchanged",
+        "description": "Nothing outside the WI-0125 records changes, and the gates pass.",
+        "reason": "The request's scope limits: \"Only the request edit that WI-0051 adds\" and \"No change to `Git.commitToBranch` for other callers beyond what the fix needs.\" The fix is on master, so no source change is needed; this is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0125_REQ_004_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only paths under .docs/work-items/WI-0125/; `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0125 --json` exit 0 after the final change."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0125/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "No command, option, schema, output, or exit code changes; the work item records proof of behavior already on master.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
