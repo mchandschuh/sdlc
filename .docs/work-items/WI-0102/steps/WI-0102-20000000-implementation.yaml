@@ -4,7 +4,7 @@ taskUid: WI-0102-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Stop the agent guard from analysing data heredocs
 objective: Teach the agent guard to recognise heredocs, skip the body of a data heredoc, keep analysing heredocs that run or cannot be classified, apply the write rules to a data heredoc's redirect target, and add the marked guard tests.
 references:
@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -146,4 +146,115 @@ task:
       - Change how .claude/hooks/sdlc-agent-guard.mjs splits a command line so that it recognises heredoc operators, delimiters (quoted or not), and bodies, classifies each heredoc as the requirements describe, skips the body of a data heredoc (analysing only the command substitutions of an unquoted one), and applies checkWrite to the resolved redirect target of a data heredoc's reader; update the header comment to say what is and is not analysed.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0102-10000000_TC-* id, with the id in the test title."
       - Run the gates, the diff checks, and the inspection, and record verification.tests entries for TC-EXISTING-GUARD-CASES and TC-LOGGING-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The agent guard now finds the heredocs of a Bash command line before it splits the line into simple commands, and takes out the body of each heredoc that is data, so the command rules never see it; of an unquoted (`<<EOF`) data heredoc only the command substitutions stay, because the shell runs them. The file a data heredoc's reader redirects its standard output into is decided by checkWrite, the rule a Write tool call gets. A heredoc read by or piped into a shell, evaluated, read by a program the guard does not recognise, with a redirect target it cannot resolve, or inside a construct the scanner does not follow is left in the command line and analysed as today. Six marked tests in the `sdlc agent guard` describe block prove the decisions; no existing test changed, logBlock is unchanged, and the change stays in the guard, its test, and the WI-0102 records."
+      changes:
+        - id: WI-0102-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: new exported withoutDataHeredocs(command, cwd), which returns { command, writes }: the command line with the data heredoc bodies (and their terminator lines) taken out, and the files their readers write. A scanner follows quoting (single, double, backslash, line continuation), comments, `$(...)` substitutions as nested contexts also inside double quotes, `(...)` and `{ ...; }` groups, pipelines, `;`/`&&`/`||`/`&`/newline separators, redirection operators with file-descriptor prefixes, and heredoc operators (`<<`, `<<-`, quoted or unquoted delimiter), and reads each body at the next newline, as the shell does. A heredoc is data when its command's head word, after assignments and the guard's existing WRAPPERS, is a literal `cat`, `git`, `python`, `python3`, or `node` (DATA_READERS), every later command of its pipeline is one too, it is not inside a group or an if/while/until/for/select body, and, inside a `$(...)`, the substitution is an argument (not the head) of a command that is itself data by the same rule, so `git commit -m \"$(cat <<'EOF' ... EOF)\"` is data and `eval \"$(cat <<'EOF' ...)\"` or `X=$(cat <<'EOF' ...)` are not. Its reader's standard-output redirections (`>`, `>>`, `>|`, `&>`, `&>>`, `>&file`, with no fd or fd 1) must each resolve: the target word is evaluated with quote removal, `~`, and `$NAME`/`${NAME}` of variables assigned a literal value earlier in the line by a stand-alone assignment at top level, and a relative target is resolved against the directory tracked through `cd` (a cd that cannot be resolved, pushd/popd, source, `.`, and eval make the directory unknown; export/declare/read/unset and similar clear the known variables); `/dev/null` and fd duplications are not writes; an unresolvable target makes the heredoc not data. The guard leaves the whole line unchanged when it meets a construct it does not follow: an unterminated heredoc or quote, `case`, a function definition, process substitution, arithmetic `$((...))`/`${...}`/backticks containing `<<`, a heredoc whose body would be read in another context, or any error in the scanner (try/catch). Lines without a heredoc are returned unchanged before classification."
+          objectiveRefs:
+            - WI-0102-20000000_OBJ-001
+            - WI-0102-20000000_OBJ-002
+            - WI-0102-20000000_OBJ-003
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0102-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: checkBash runs toolCalls on withoutDataHeredocs(command, cwd).command instead of the raw command, keeps every existing rule and its order, and after the command rules applies checkWrite(role, path, directory) to each returned write, returning its reason. The path for calls from other agents (universal rules only) also analyses the stripped command line, without write checks, as before for Write calls. simpleCommands, toolCalls, checkUniversal, the role rules, checkWrite, decide's other branches, logBlock, and main are unchanged. The header comment now says which heredoc bodies are not analysed, that the substitutions of an unquoted data heredoc are, that the redirect target follows the write rules, which heredocs are analysed as commands, and that scripts written or read through a data heredoc are not analysed."
+          objectiveRefs:
+            - WI-0102-20000000_OBJ-001
+            - WI-0102-20000000_OBJ-003
+            - WI-0102-20000000_OBJ-004
+            - WI-0102-20000000_OBJ-005
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0102-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: at the end of the `sdlc agent guard` describe block, a heredocFixture helper (fixtureRepository plus a WI-0001-planning worktree, a scratch-path helper, and a Bash runner through the existing runGuard), two reason constants, and six marked tests. TC-OBSERVED-DATA-HEREDOCS decides the calls (a) to (d) of WI-0102_REQ_001_AC_001 and the unquoted `cat > <scratch>/x.txt <<EOF` with the body `git rebase master`, and expects exit 0 for each; the reviewer's message has no parentheses, because with them master's substitution regex does not match the `$(cat <<'EOF' ...)` form and master would allow it. TC-SHELL-HEREDOCS-ANALYSED expects `bash <<'EOF'`, `cat <<'EOF' | sh`, and `eval \"$(cat <<'EOF' ... EOF)\"` with the body `git rebase master` to exit 2 with the planner's rebase reason. TC-UNQUOTED-SUBSTITUTION-ANALYSED expects the push reason for `$(git push origin master)` in an unquoted data heredoc. TC-UNTOLD-HEREDOC-ANALYSED expects the rebase reason for `$RUNNER <<'EOF'` and `cat > $TARGET/x.txt <<'EOF'`. TC-REDIRECT-TARGET-WRITE-RULES expects the redirects into the main checkout and into the planning worktree's src/a.ts to exit 2 with stderr equal to the Write tool decision for that file (which exits 2 as well), and the scratch, `cd <base> && cat > notes.txt`, and /dev/null redirects to exit 0. TC-RUNNING-COMMANDS-ANALYSED expects the push reason for `git push origin master` on the operator line and after the terminator, and the planner's commit reason for `git commit -F - <<'EOF'` in the main checkout. Every hook input carries tool_name, tool_input, and a cwd inside the temporary fixture, and neither session_id nor hook_event_name. No existing line of the file changed."
+          objectiveRefs:
+            - WI-0102-20000000_OBJ-001
+            - WI-0102-20000000_OBJ-002
+            - WI-0102-20000000_OBJ-003
+            - WI-0102-20000000_OBJ-004
+            - WI-0102-20000000_OBJ-005
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0102-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records: the test strategy moves from defined to awaiting-review (result.status stays defined), and this implementation task from planned to implemented with processingStatus processing_completed. WI-0102's work-item.json was already `active` from the start commit on master, so it is not changed. No test case was added to the strategy."
+          objectiveRefs:
+            - WI-0102-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0102/steps/WI-0102-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0102/steps/WI-0102-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0102-10000000#test-case/WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS allows the data heredocs the request reports as false blocks
+          traceMarker: "SDLC-TEST-CASE: WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS"
+        - testCaseRef: WI-0102-10000000#test-case/WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED analyses a heredoc that a shell reads or evaluates
+          traceMarker: "SDLC-TEST-CASE: WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED"
+        - testCaseRef: WI-0102-10000000#test-case/WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED analyses the command substitutions of an unquoted data heredoc
+          traceMarker: "SDLC-TEST-CASE: WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED"
+        - testCaseRef: WI-0102-10000000#test-case/WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED analyses a heredoc whose reader or target the guard cannot tell
+          traceMarker: "SDLC-TEST-CASE: WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED"
+        - testCaseRef: WI-0102-10000000#test-case/WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES
+          path: tests/agent-definitions.test.ts
+          selector: WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES applies the role's write rules to the file a data heredoc is redirected into
+          traceMarker: "SDLC-TEST-CASE: WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES"
+        - testCaseRef: WI-0102-10000000#test-case/WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED decides the commands around a data heredoc as today
+          traceMarker: "SDLC-TEST-CASE: WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0102-20000000_OBJ-001
+        - WI-0102-20000000_OBJ-002
+        - WI-0102-20000000_OBJ-003
+        - WI-0102-20000000_OBJ-004
+        - WI-0102-20000000_OBJ-005
+      tests:
+        - id: WI-0102-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+          target: tests/agent-definitions.test.ts in the WI-0102 worktree
+          command: npx vitest run tests/agent-definitions.test.ts -t 'sdlc agent guard'
+          status: passed
+          result: "With the change, the guard block passes: 18 passed, 20 skipped (other describe blocks) (.claude/.scratch/WI-0102/implementer-guard-block-run.txt); the whole file passes with 38 tests. Fail without the change: with the final tests and the guard replaced by master's copy (.claude/.scratch/WI-0102/implementer-master-guard.mjs, then restored and compared byte for byte), TC-OBSERVED-DATA-HEREDOCS and TC-REDIRECT-TARGET-WRITE-RULES fail and the other four new tests and all 12 existing guard tests pass (.claude/.scratch/WI-0102/implementer-fail-without-change-2.txt: 2 failed, 16 passed). Because vitest stops at the first failed expect, .claude/.scratch/WI-0102/implementer-compare.mjs decides every hook input of the six tests with master's guard and the changed guard in the same fixture (output implementer-compare-run-2.txt): master blocks (a) with 'the planner creates only its planning worktree, on a branch named <ID>-planning', each of the three (b) forms with 'the reviewer reviews the branch as it is; it never merges, rebases, or cherry-picks', (c) with 'the planner runs git commit only in its planning worktree ...', (d) with 'bypassing Git hooks with --no-verify is never allowed', and the unquoted plain line with the planner's rebase reason; the changed guard allows all seven. Master allows the redirects into the main checkout and the planning source file; the changed guard blocks them with 'the planner writes only inside a linked worktree, never the main checkout' and 'the planner writes only under .docs/work-items/WI-0001/', the Write tool's reasons for those files. TC-SHELL-HEREDOCS-ANALYSED, TC-UNQUOTED-SUBSTITUTION-ANALYSED, TC-UNTOLD-HEREDOC-ANALYSED, and TC-RUNNING-COMMANDS-ANALYSED pass either way by design: they pin decisions master already makes, and both guards give the same reason for each of their inputs; the scratch, temporary-directory, and /dev/null redirects are allowed by both."
+        - id: WI-0102-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-EXISTING-GUARD-CASES
+          target: the `sdlc agent guard` describe block on the WI-0102 context branch after the final edit
+          command: git diff master...HEAD -- tests/agent-definitions.test.ts; npx vitest run tests/agent-definitions.test.ts -t 'sdlc agent guard'
+          status: passed
+          result: "The diff of tests/agent-definitions.test.ts against the branch point (master has not changed the file since) adds 93 lines at the end of the describe block and removes or changes none (.claude/.scratch/WI-0102/implementer-test-diff.txt, run on the final working tree before the commit; the commit contains the same change). The vitest run of the block exits 0: the 12 tests that exist on master and the 6 new ones pass, 18 passed and 20 skipped (.claude/.scratch/WI-0102/implementer-guard-block-run.txt)."
+        - id: WI-0102-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0102-10000000#test-case/WI-0102-10000000_TC-LOGGING-SCOPE-AND-GATES
+          target: the WI-0102 context branch worktree after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- .claude/hooks/sdlc-agent-guard.mjs; yarn typecheck && yarn build && yarn test && node ./bin/cli.js work-item validate --work-item WI-0102 --json && node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "After the final code edit: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 with 34 test files passed and 596 tests passed, 1 skipped (597) (.claude/.scratch/WI-0102/implementer-test-run-1.txt). The guard diff removes only the three header-comment lines it rewrites, the `const calls = toolCalls(command, cwd);` line of checkBash, and the other-agent return line of decide, each replaced by its stripped-command form; logBlock and its call in main are untouched (.claude/.scratch/WI-0102/implementer-guard-diff.txt). The changed paths are .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and the two WI-0102 step records. Inspection of the six new tests: every hook input is built by runGuard from { tool_name: 'Bash' | 'Write', tool_input, cwd }, with cwd the fixture's main checkout, planning worktree, or feature worktree under a mkdtemp directory, and none carries session_id or hook_event_name. work-item validate and hook precommit testCase results after the record edit are given in the commit body."
+    limitations:
+      - "The guard is a best-effort backstop: the tests prove its decisions for the hook inputs named, not that every shell construct is classified. Constructs the scanner does not follow leave the line analysed as before, so they can still produce a false block, but never a skipped body."
+      - "A script written through a data heredoc and run later (for example `cat > x.sh <<'EOF' ... EOF` followed by `sh x.sh`), and a script an interpreter reads from a data heredoc, are not analysed; the request and the other-writes non-goal accept this, and the header comment says so."
+      - "Git aliases (for example `git -c alias.x='!sh' x <<'EOF'`) can make git run its input through a shell; the guard treats git as a data reader regardless."
+      - "Roles whose write rules forbid every file (read-only, used by the advisor, and dispatcher, used by sdlc-claude-entry) are now blocked from redirecting a data heredoc into any file, the temporary directory included, as a Write call to that file would be; `/dev/null` and heredocs without a redirect stay allowed. The agent definitions do not use heredoc redirects."
+      - "Variable and directory tracking for redirect targets is literal only: a target through a variable assigned from a substitution, a cd through an unknown variable, or a cd in a subshell or pipeline makes the target unresolvable, and the body is analysed as before."

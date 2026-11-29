@@ -2848,6 +2848,107 @@ describe('sdlc agent guard', () => {
       expectReplacementReason(result.stderr, command);
     }
   });
+
+  /** A fixture repository with a WI-0001-planning worktree next to the WI-0001-feature worktree. */
+  async function heredocFixture() {
+    const { main, worktree } = await fixtureRepository();
+    const planning = join(main, '..', 'planning');
+    await git(main, ['worktree', 'add', '--quiet', '-b', 'WI-0001-planning', planning]);
+    const scratch = (root: string, file: string) => join(root, '.claude', '.scratch', 'WI-0001', file);
+    const bash = (role: string, command: string, cwd: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd });
+    return { base: join(main, '..'), main, worktree, planning, scratch, bash };
+  }
+
+  const PLANNER_REBASE = 'the planner never rebases or cherry-picks';
+  const PUSH = 'pushing is never allowed';
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS
+  it('WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS allows the data heredocs the request reports as false blocks', async () => {
+    const { main, worktree, planning, scratch, bash } = await heredocFixture();
+    const message = 'WI-0001: review: inspect the change\n\nThe integrator ran git rebase master before the merge.';
+    const calls: Array<readonly [string, string, string, string]> = [
+      ['(a) planner script naming git worktree add', 'planner', planning,
+        `cat > ${scratch(planning, 'x.py')} <<'EOF'\nimport subprocess\n# creates the context worktree: git worktree add ../x WI-0001-x\nsubprocess.run(['git', 'worktree', 'add', '../x', 'WI-0001-x'], check=True)\nEOF`],
+      ['(b) reviewer message file', 'reviewer', worktree, `cat > ${scratch(worktree, 'msg.txt')} <<'EOF'\n${message}\nEOF`],
+      ['(b) reviewer commit -F -', 'reviewer', worktree, `git commit -F - <<'EOF'\n${message}\nEOF`],
+      ['(b) reviewer commit -m "$(cat <<EOF)"', 'reviewer', worktree, `git commit -m "$(cat <<'EOF'\n${message}\nEOF\n)"`],
+      ['(c) planner script through a variable, from the main checkout', 'planner', main,
+        `S=${join(planning, '.claude', '.scratch', 'WI-0001')}; cat > $S/planner-repro.sh <<'EOF'\n#!/bin/sh\ngit commit -m x\nEOF`],
+      ['(d) steward script quoting --no-verify', 'steward', main,
+        'python3 - <<\'EOF\'\n# the guard blocks git commit --no-verify\nNOTE = \'agents never run `git commit --no-verify`\'\nprint(NOTE)\nEOF'],
+      ['unquoted delimiter, plain line', 'planner', planning, `cat > ${scratch(planning, 'x.txt')} <<EOF\ngit rebase master\nEOF`],
+    ];
+    for (const [label, role, cwd, command] of calls) {
+      const result = await bash(role, command, cwd);
+      expect(result.status, `${label}: ${result.stderr}`).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
+  it('WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED analyses a heredoc that a shell reads or evaluates', async () => {
+    const { planning, bash } = await heredocFixture();
+    for (const command of [
+      'bash <<\'EOF\'\ngit rebase master\nEOF',
+      'cat <<\'EOF\' | sh\ngit rebase master\nEOF',
+      'eval "$(cat <<\'EOF\'\ngit rebase master\nEOF\n)"',
+    ]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PLANNER_REBASE);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED
+  it('WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED analyses the command substitutions of an unquoted data heredoc', async () => {
+    const { planning, scratch, bash } = await heredocFixture();
+    const result = await bash('planner', `cat > ${scratch(planning, 'x.txt')} <<EOF\nbuilt from $(git push origin master)\nEOF`, planning);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(PUSH);
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
+  it('WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED analyses a heredoc whose reader or target the guard cannot tell', async () => {
+    const { planning, bash } = await heredocFixture();
+    for (const command of ['$RUNNER <<\'EOF\'\ngit rebase master\nEOF', 'cat > $TARGET/x.txt <<\'EOF\'\ngit rebase master\nEOF']) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PLANNER_REBASE);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES
+  it('WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES applies the role\'s write rules to the file a data heredoc is redirected into', async () => {
+    const { base, main, planning, scratch, bash } = await heredocFixture();
+    for (const target of [join(main, 'notes.txt'), join(planning, 'src', 'a.ts')]) {
+      const write = await runGuard('planner', { tool_name: 'Write', tool_input: { file_path: target }, cwd: planning });
+      const redirect = await bash('planner', `cat > ${target} <<'EOF'\nhello\nEOF`, planning);
+      expect(write.status, `Write ${target}`).toBe(2);
+      expect(redirect.status, `redirect into ${target}`).toBe(2);
+      expect(redirect.stderr, `redirect into ${target}`).toBe(write.stderr);
+    }
+    for (const command of [
+      `cat > ${scratch(planning, 'notes.txt')} <<'EOF'\nhello\nEOF`,
+      `cd ${base} && cat > notes.txt <<'EOF'\nhello\nEOF`,
+      'cat > /dev/null <<\'EOF\'\nhello\nEOF',
+    ]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, `${command}: ${result.stderr}`).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+  it('WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED decides the commands around a data heredoc as today', async () => {
+    const { main, planning, scratch, bash } = await heredocFixture();
+    const file = scratch(planning, 'x.txt');
+    for (const command of [`cat > ${file} <<'EOF' && git push origin master\nhello\nEOF`, `cat > ${file} <<'EOF'\nhello\nEOF\ngit push origin master`]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+    const commit = await bash('planner', 'git commit -F - <<\'EOF\'\nplan\nEOF', main);
+    expect(commit.status).toBe(2);
+    expect(commit.stderr).toContain('the planner runs git commit only in its planning worktree');
+  });
 });
 
 /**

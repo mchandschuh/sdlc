@@ -45,9 +45,19 @@
 // state. Every role, the roles that otherwise change nothing included, may ask, resolve and withdraw a question; only the
 // dispatcher runs `answer`, and only to record an answer the user gave. `question list` and `question show` change nothing.
 //
-// The guard is a best-effort backstop, not a sandbox: shell redirection, indirect writes and scripts
-// that call Git themselves are not analysed. The merge rules are temporary and are to be removed once
-// agents merge through a deterministic `sdlc work-item merge` command.
+// The body of a heredoc that is data is not analysed: one read by `cat`, `git`, `python3` or `node` (and
+// piped only into such programs), outside any group, loop, condition, or command substitution that the
+// shell runs, such as a file written with `cat > file <<'EOF'` or a commit message read with
+// `git commit -F - <<'EOF'`. The command substitutions in the body of an unquoted (`<<EOF`) data heredoc
+// are still analysed, because the shell runs them. The file a data heredoc is redirected into is decided
+// by the role's write rules, as a Write call to it would be. A heredoc that a shell reads or evaluates,
+// whose reader the guard does not recognise, whose redirect target it cannot resolve, or that it cannot
+// otherwise follow is analysed as commands, like every command word outside a heredoc body.
+//
+// The guard is a best-effort backstop, not a sandbox: other shell redirection, indirect writes, and
+// scripts that call Git themselves, including scripts written or read through a data heredoc, are not
+// analysed. The merge rules are temporary and are to be removed once agents merge through a
+// deterministic `sdlc work-item merge` command.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -428,6 +438,421 @@ function scan(command, keep, firstOnly, comments) {
   }
   if (!stop) endCommand();
   return result;
+}
+
+// Programs that read a heredoc as data, never as shell commands.
+const DATA_READERS = new Set(['cat', 'git', 'python', 'python3', 'node']);
+const COMPOUND_OPENERS = new Set(['if', 'while', 'until', 'for', 'select']);
+const COMPOUND_CLOSERS = new Set(['fi', 'done']);
+// Commands that may change a shell variable without a plain NAME=value assignment.
+const VARIABLE_SETTERS = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'unset', 'read', 'mapfile', 'readarray', 'printf', 'getopts', 'source', '.', 'eval']);
+const STDOUT_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>', '>&']);
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=/u;
+
+/**
+ * The literal value of a shell word given as source text, or undefined when it depends on anything the
+ * guard cannot evaluate: a command substitution, an unknown variable, or a glob. `variables` maps names
+ * assigned a literal value earlier in the command line.
+ */
+function literalWord(raw, variables) {
+  let value = '';
+  let quote = null;
+  for (let index = 0; index < raw.length; index += 1) {
+    const character = raw[index];
+    if (quote === '\'') {
+      if (character === '\'') quote = null;
+      else value += character;
+    } else if (character === '\\' && index + 1 < raw.length) {
+      const next = raw[++index];
+      if (quote === '"' && !'$`"\\'.includes(next)) value += character;
+      value += next;
+    } else if (character === '$') {
+      const name = /^\{([A-Za-z_][A-Za-z0-9_]*)\}|^([A-Za-z_][A-Za-z0-9_]*)/u.exec(raw.slice(index + 1));
+      if (!name || !variables.has(name[1] ?? name[2])) return undefined;
+      value += variables.get(name[1] ?? name[2]);
+      index += name[0].length;
+    } else if (character === '`') {
+      return undefined;
+    } else if (quote === '"') {
+      if (character === '"') quote = null;
+      else value += character;
+    } else if (character === '\'' || character === '"') {
+      quote = character;
+    } else if ('*?['.includes(character)) {
+      return undefined;
+    } else {
+      value += character;
+    }
+  }
+  if (quote) return undefined;
+  return /^~(?=\/|$)/u.test(raw) ? value.replace(/^~/u, process.env.HOME ?? '~') : value;
+}
+
+/** The command substitutions of an unquoted heredoc body, the text the shell evaluates in it. */
+function bodySubstitutions(body) {
+  const found = [];
+  for (let index = 0; index < body.length; index += 1) {
+    const character = body[index];
+    if (character === '\\') {
+      index += 1;
+    } else if (character === '$' && body[index + 1] === '(') {
+      let depth = 0;
+      let end = index + 1;
+      for (; end < body.length; end += 1) {
+        if (body[end] === '(') depth += 1;
+        else if (body[end] === ')' && --depth === 0) break;
+      }
+      found.push(body.slice(index, end + 1));
+      index = end;
+    } else if (character === '`') {
+      let end = index + 1;
+      while (end < body.length && body[end] !== '`') end += body[end] === '\\' ? 2 : 1;
+      found.push(body.slice(index, end + 1));
+      index = end;
+    }
+  }
+  return found;
+}
+
+/**
+ * Find the heredocs of a command line and take out the bodies that are data, so the command rules never
+ * see them. A heredoc is data when the program that reads it and every program its output is piped into
+ * are DATA_READERS, it is not inside a group, loop, or condition, and it is not inside a command
+ * substitution whose text the shell runs; its reader's standard-output redirections must resolve to
+ * files, which are returned in `writes` for the write rules. Of an unquoted data heredoc, the command
+ * substitutions stay, because the shell runs them. Anything the scanner does not follow leaves the
+ * command line exactly as it is, and so does an error in the scanner.
+ */
+export function withoutDataHeredocs(command, cwd) {
+  try {
+    return scanHeredocs(command, cwd);
+  } catch {
+    return { command, writes: [] };
+  }
+}
+
+function scanHeredocs(command, cwd) {
+  const unchanged = { command, writes: [] };
+  const heredocs = [];
+  const pending = [];
+  let directory = cwd;
+  let variables = new Map();
+  let untellable = false;
+
+  const newCommand = (context) => ({ context, tokens: [], heredocs: [], group: false, compound: context.compound, directory, variables: new Map(variables) });
+  const newContext = (kind, parent) => {
+    const context = { kind, parent, parentCommand: parent?.command, parentToken: parent?.command.tokens.length, quote: null, compound: 0, pipeline: [], afterPipe: false, word: null, redirect: null };
+    context.command = newCommand(context);
+    return context;
+  };
+  let context = newContext('top', undefined);
+
+  const startWord = (index) => {
+    if (!context.word) context.word = { value: '', start: index, literal: true };
+    return context.word;
+  };
+  const endWord = (index) => {
+    const word = context.word;
+    context.word = null;
+    if (!word) return;
+    const token = { value: word.value, raw: command.slice(word.start, index), literal: word.literal };
+    if (context.redirect) {
+      context.command.tokens.push({ ...context.redirect, target: token });
+      context.redirect = null;
+    } else {
+      context.command.tokens.push({ word: true, ...token });
+    }
+  };
+  const headIndex = (current) => {
+    const words = current.tokens;
+    for (let index = 0; index < words.length; index += 1) {
+      if (!words[index].word || ASSIGNMENT.test(words[index].value) || WRAPPERS.has(words[index].value)) continue;
+      return index;
+    }
+    return undefined;
+  };
+  const endCommand = (index) => {
+    endWord(index);
+    const current = context.command;
+    if (context.redirect) {
+      current.tokens.push({ ...context.redirect, target: undefined });
+      context.redirect = null;
+    }
+    if (current.tokens.length > 0 || current.heredocs.length > 0 || current.group) {
+      const head = headIndex(current);
+      const name = head === undefined ? undefined : current.tokens[head].value;
+      // A case pattern's ')' and a function body, run later, are not followed.
+      if (name === 'case' || name === 'function') untellable = true;
+      if (COMPOUND_OPENERS.has(name)) context.compound += 1;
+      if (COMPOUND_CLOSERS.has(name)) context.compound -= 1;
+      current.pipeline = context.pipeline;
+      context.pipeline.push(current);
+    }
+    context.command = newCommand(context);
+  };
+  // Effects of the commands that ran in this shell, applied once a pipeline of one command ends.
+  const endPipeline = (index) => {
+    endCommand(index);
+    const [only, ...rest] = context.pipeline;
+    context.pipeline = [];
+    context.afterPipe = false;
+    if (only && rest.length === 0 && !only.group) applyEffects(only);
+    // The next command sees the directory and variables as they are now.
+    context.command = newCommand(context);
+  };
+  const applyEffects = (only) => {
+    const head = headIndex(only);
+    const name = head === undefined ? undefined : only.tokens[head].value;
+    const persists = context.kind === 'top' || context.kind === 'brace';
+    if (VARIABLE_SETTERS.has(name)) variables = new Map();
+    if (name === 'source' || name === '.' || name === 'eval') directory = undefined;
+    if (name === 'cd' || name === 'pushd' || name === 'popd') {
+      const argument = only.tokens.slice(head + 1).find((token) => token.word);
+      const target = name === 'cd' && argument !== undefined && argument.value !== '-' ? literalWord(argument.raw, only.variables) : undefined;
+      if (persists) directory = target !== undefined && only.directory !== undefined && context.kind === 'top' && context.compound === 0 ? resolveDirectory(target, only.directory) : undefined;
+    }
+    if (head === undefined) {
+      for (const token of only.tokens.filter((candidate) => candidate.word && ASSIGNMENT.test(candidate.value))) {
+        const name = ASSIGNMENT.exec(token.value)[1];
+        const value = context.kind === 'top' && context.compound === 0 ? literalWord(token.raw.slice(token.raw.indexOf('=') + 1), only.variables) : undefined;
+        if (!persists) continue;
+        if (value === undefined) variables.delete(name);
+        else variables.set(name, value);
+      }
+    }
+  };
+  const readBodies = (newline) => {
+    let position = newline + 1;
+    for (const heredoc of pending.splice(0)) {
+      if (heredoc.command.context !== context) return -1;
+      heredoc.start = position;
+      for (;;) {
+        if (position >= command.length) return -1;
+        const lineEnd = command.indexOf('\n', position);
+        const line = command.slice(position, lineEnd < 0 ? command.length : lineEnd);
+        const next = lineEnd < 0 ? command.length : lineEnd + 1;
+        if ((heredoc.stripTabs ? line.replace(/^\t+/u, '') : line) === heredoc.delimiter) {
+          heredoc.bodyEnd = position;
+          heredoc.end = next;
+          position = next;
+          break;
+        }
+        position = next;
+      }
+    }
+    return position;
+  };
+  // Read a heredoc delimiter word starting at `index`; returns its end, or -1.
+  const readHeredoc = (index, stripTabs) => {
+    let position = index;
+    while (command[position] === ' ' || command[position] === '\t') position += 1;
+    const start = position;
+    let delimiter = '';
+    let quoted = false;
+    while (position < command.length && !/[\s;|&<>()]/u.test(command[position])) {
+      const character = command[position];
+      if (character === '\'' || character === '"') {
+        const close = command.indexOf(character, position + 1);
+        if (close < 0) return -1;
+        delimiter += command.slice(position + 1, close);
+        quoted = true;
+        position = close + 1;
+      } else if (character === '\\' && position + 1 < command.length) {
+        delimiter += command[position + 1];
+        quoted = true;
+        position += 2;
+      } else {
+        delimiter += character;
+        position += 1;
+      }
+    }
+    if (position === start || delimiter.length === 0 || delimiter.includes('\n')) return -1;
+    const heredoc = { delimiter, quoted, stripTabs, command: context.command };
+    context.command.heredocs.push(heredoc);
+    heredocs.push(heredoc);
+    pending.push(heredoc);
+    return position;
+  };
+  // Skip from an opening character to its matching close, for text the scanner does not descend into.
+  const skipBalanced = (index, open, close) => {
+    let depth = 0;
+    for (let position = index; position < command.length; position += 1) {
+      if (command[position] === '\\') position += 1;
+      else if (command[position] === open) depth += 1;
+      else if (command[position] === close && --depth === 0) return position;
+    }
+    return -1;
+  };
+
+  for (let index = 0; index < command.length && !untellable; index += 1) {
+    const character = command[index];
+    const next = command[index + 1];
+    const quote = context.quote;
+    if (character === '\\' && next !== undefined) {
+      if (next !== '\n') {
+        const word = startWord(index);
+        if (quote === '"' && !'$`"\\'.includes(next)) word.value += character;
+        word.value += next;
+      }
+      index += 1;
+    } else if (character === '"' && quote === '"') {
+      context.quote = null;
+    } else if (character === '$' && next === '(' && command[index + 2] === '(') {
+      const end = skipBalanced(index + 1, '(', ')');
+      if (end < 0 || command.slice(index, end).includes('<<')) untellable = true;
+      startWord(index).literal = false;
+      index = end;
+    } else if (character === '$' && next === '(') {
+      startWord(index).literal = false;
+      context.word.value += '$(';
+      context = newContext('sub', context);
+      index += 1;
+    } else if (character === '$' && next === '{') {
+      const end = skipBalanced(index + 1, '{', '}');
+      if (end < 0 || command.slice(index, end).includes('<<')) untellable = true;
+      startWord(index).literal = false;
+      context.word.value += command.slice(index, end + 1);
+      index = end;
+    } else if (character === '`') {
+      let end = index + 1;
+      while (end < command.length && command[end] !== '`') end += command[end] === '\\' ? 2 : 1;
+      if (end >= command.length || command.slice(index, end).includes('<<')) untellable = true;
+      startWord(index).literal = false;
+      context.word.value += command.slice(index, end + 1);
+      index = end;
+    } else if (character === '$') {
+      startWord(index).literal = false;
+      context.word.value += character;
+    } else if (quote === '"') {
+      startWord(index).value += character;
+    } else if (character === '\'') {
+      const close = command.indexOf('\'', index + 1);
+      if (close < 0) untellable = true;
+      startWord(index).value += command.slice(index + 1, close);
+      index = close;
+    } else if (character === '"') {
+      startWord(index);
+      context.quote = '"';
+    } else if (character === '#' && !context.word) {
+      const lineEnd = command.indexOf('\n', index);
+      index = (lineEnd < 0 ? command.length : lineEnd) - 1;
+    } else if (character === ' ' || character === '\t') {
+      endWord(index);
+    } else if (character === '\n') {
+      endWord(index);
+      const continues = context.afterPipe && context.command.tokens.length === 0;
+      if (pending.length > 0) {
+        const resume = readBodies(index);
+        if (resume < 0) untellable = true;
+        else index = resume - 1;
+      }
+      if (!continues) endPipeline(index);
+    } else if (character === ';') {
+      endPipeline(index);
+    } else if (character === '&' && next === '>') {
+      endWord(index);
+      const append = command[index + 2] === '>';
+      context.redirect = { op: append ? '&>>' : '&>' };
+      index += append ? 2 : 1;
+    } else if (character === '&' || (character === '|' && next === '|')) {
+      endPipeline(index);
+      if (next === character) index += 1;
+    } else if (character === '|') {
+      endCommand(index);
+      context.afterPipe = true;
+      if (next === '&') index += 1;
+    } else if (character === '<' || character === '>') {
+      let fd;
+      if (context.word && /^[0-9]+$/u.test(context.word.value) && command.slice(context.word.start, index) === context.word.value) {
+        fd = context.word.value;
+        context.word = null;
+      } else {
+        endWord(index);
+      }
+      if (context.redirect) untellable = true;
+      const operator = /^(?:<<-|<<<|<<|<>|<&|<|>>|>\||>&|>)/u.exec(command.slice(index))[0];
+      index += operator.length - 1;
+      if (command[index + 1] === '(') untellable = true;
+      else if (operator === '<<' || operator === '<<-') {
+        const end = readHeredoc(index + 1, operator === '<<-');
+        if (end < 0) untellable = true;
+        else index = end - 1;
+      } else {
+        context.redirect = { op: operator, fd };
+      }
+    } else if (character === '(') {
+      if (context.word || context.command.tokens.length > 0 || context.redirect) untellable = true;
+      context.command.group = true;
+      context = newContext('group', context);
+    } else if (character === ')') {
+      endPipeline(index);
+      if (context.kind !== 'sub' && context.kind !== 'group') untellable = true;
+      else if (pending.some((heredoc) => heredoc.command.context === context)) untellable = true;
+      else context = context.parent;
+    } else if (character === '{' && !context.word && context.command.tokens.length === 0 && /\s/u.test(next ?? '')) {
+      context.command.group = true;
+      context = newContext('brace', context);
+    } else if (character === '}' && !context.word && context.command.tokens.length === 0 && context.kind === 'brace') {
+      endPipeline(index);
+      context = context.parent;
+    } else {
+      startWord(index).value += character;
+    }
+  }
+  if (untellable || heredocs.length === 0) return unchanged;
+  endPipeline(command.length);
+  if (context.kind !== 'top' || context.quote || context.word || pending.length > 0) return unchanged;
+
+  const isReader = (current) => {
+    if (current.group) return false;
+    const head = headIndex(current);
+    if (head === undefined || !current.tokens[head].literal) return false;
+    return DATA_READERS.has(basename(current.tokens[head].value));
+  };
+  // The reader, every program its output is piped into, and, inside a substitution, the command that
+  // takes the substitution as an argument, all read data.
+  const isData = (current) => {
+    const { context: where, pipeline } = current;
+    if (current.compound !== 0 || !isReader(current) || !pipeline) return false;
+    if (!pipeline.slice(pipeline.indexOf(current) + 1).every(isReader)) return false;
+    if (where.kind === 'top') return true;
+    if (where.kind !== 'sub') return false;
+    const head = headIndex(where.parentCommand);
+    return head !== undefined && head < where.parentToken && isData(where.parentCommand);
+  };
+  // The files the reader's standard output is redirected into, or undefined when one cannot be resolved.
+  const outputFiles = (current) => {
+    const files = [];
+    for (const token of current.tokens) {
+      if (token.word || !STDOUT_REDIRECTS.has(token.op) || (token.fd !== undefined && token.fd !== '1')) continue;
+      if (token.target === undefined) return undefined;
+      if (token.op === '>&' && /^(?:[0-9]+|-)$/u.test(token.target.value)) continue;
+      const value = literalWord(token.target.raw, current.variables);
+      if (value === undefined || value.length === 0) return undefined;
+      if (value === '/dev/null') continue;
+      if (!isAbsolute(value) && current.directory === undefined) return undefined;
+      files.push({ path: isAbsolute(value) ? value : resolve(current.directory, value), directory: current.directory ?? cwd });
+    }
+    return files;
+  };
+
+  const decided = new Map();
+  const writes = [];
+  let result = '';
+  let copied = 0;
+  for (const heredoc of [...heredocs].sort((left, right) => left.start - right.start)) {
+    const current = heredoc.command;
+    if (!decided.has(current)) {
+      const files = isData(current) ? outputFiles(current) : undefined;
+      decided.set(current, files);
+      if (files) writes.push(...files);
+    }
+    if (decided.get(current) === undefined) continue;
+    const body = command.slice(heredoc.start, heredoc.bodyEnd);
+    result += command.slice(copied, heredoc.start) + (heredoc.quoted ? '' : bodySubstitutions(body).map((text) => `${text}\n`).join(''));
+    copied = heredoc.end;
+  }
+  return { command: result + command.slice(copied), writes };
 }
 
 function resolveDirectory(target, current) {
@@ -1051,7 +1476,8 @@ function isReadOnlyViolation(call) {
 }
 
 function checkBash(role, command, cwd) {
-  const calls = toolCalls(command, cwd);
+  const { command: analysed, writes } = withoutDataHeredocs(command, cwd);
+  const calls = toolCalls(analysed, cwd);
   const universal = checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd);
   if (universal) return universal;
   if (role !== 'dispatcher' && runsMergeAsIs(command)) {
@@ -1153,8 +1579,15 @@ function checkBash(role, command, cwd) {
       return 'the steward never switches branches, merges, or rebases';
     }
   }
-  // Checked last, so every block of the rules above keeps its own reason.
-  return checkSharedConfig(calls, cwd);
+  // Checked after the rules above, so every block of those rules keeps its own reason.
+  const shared = checkSharedConfig(calls, cwd);
+  if (shared) return shared;
+  // A data heredoc's body is not analysed, but the file it is written to is decided like a Write call.
+  for (const write of writes) {
+    const reason = checkWrite(role, 'Write', write.path, write.directory);
+    if (reason) return reason;
+  }
+  return undefined;
 }
 
 function checkWrite(role, tool, filePath, cwd) {
@@ -1239,7 +1672,7 @@ export function decide(role, input, agent) {
   const caller = typeof input?.agent_type === 'string' ? input.agent_type : undefined;
   if (agent !== undefined && caller !== undefined && caller !== agent) {
     if (input?.tool_name !== 'Bash' || typeof toolInput.command !== 'string') return undefined;
-    const calls = toolCalls(toolInput.command, cwd);
+    const calls = toolCalls(withoutDataHeredocs(toolInput.command, cwd).command, cwd);
     return checkUniversal(calls) ?? checkPrimaryReplacement(calls, cwd) ?? checkSharedConfig(calls, cwd);
   }
   if (input?.tool_name === 'Bash') return typeof toolInput.command === 'string' ? checkBash(role, toolInput.command, cwd) : undefined;
