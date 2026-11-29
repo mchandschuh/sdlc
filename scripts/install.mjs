@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-import { chmod, lstat, mkdir, readFile, readlink, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readlink, rename, symlink, unlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
 
 const START = '# >>> sdlc managed hook >>>';
@@ -84,15 +84,44 @@ function withManagedBlock(content, name) {
   return lines.join('\n');
 }
 
-async function installConfig() {
+const CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
+
+function jsonObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * WI-0138: record the repository the installer runs in, as `repositories[<basename of root>] = root`,
+ * in ~/.sdlc/config.json. A missing file is created with `schema` and `repositories`; an existing file
+ * keeps every other property and entry, and is rewritten only when the entry changes. A file that is
+ * not a JSON object, or whose `repositories` is not one, is refused with one line and left unchanged.
+ */
+async function installConfig(root) {
   const home = process.env.HOME;
   if (!home) throw new Error('HOME is required to install ~/.sdlc/config.json.');
   const directory = resolve(home, '.sdlc');
   const path = resolve(directory, 'config.json');
-  if (existsSync(path)) return { path, created: false };
-  await mkdir(directory, { recursive: true });
-  await writeFile(path, `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1' }, null, 2)}\n`, 'utf8');
-  return { path, created: true };
+  const name = basename(root);
+  if (!existsSync(path)) {
+    await mkdir(directory, { recursive: true });
+    await writeFile(path, `${JSON.stringify({ schema: CONFIG_SCHEMA, repositories: { [name]: root } }, null, 2)}\n`, 'utf8');
+    return { path, created: true };
+  }
+  let config;
+  try {
+    config = JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new Error(`Cannot update ${path}: it does not contain valid JSON. Fix or remove it and rerun the installer.`);
+  }
+  if (!jsonObject(config)) throw new Error(`Cannot update ${path}: its content is not a JSON object. Fix or remove it and rerun the installer.`);
+  const repositories = config.repositories ?? {};
+  if (!jsonObject(repositories)) throw new Error(`Cannot update ${path}: its repositories property is not a JSON object. Fix or remove it and rerun the installer.`);
+  if (Object.hasOwn(repositories, name) && repositories[name] === root) return { path, created: false };
+  const updated = { ...config, repositories: { ...repositories, [name]: root } };
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
+  await rename(temporary, path);
+  return { path, created: false };
 }
 
 async function installHooks(root) {
@@ -191,7 +220,7 @@ async function installAgents() {
 try {
   const skillDirectory = optionValue(process.argv.slice(2), 'skill');
   const root = repositoryRoot();
-  const config = await installConfig();
+  const config = await installConfig(root);
   const hooks = process.argv.includes('--hooks') ? await installHooks(root) : [];
   const skill = skillDirectory ? await installSkill(skillDirectory) : null;
   const agents = await installAgents();

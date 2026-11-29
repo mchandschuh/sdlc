@@ -12,6 +12,8 @@ export interface SdlcConfig {
   /** Deprecated legacy field; retained for config compatibility but never selected. */
   readonly repositoryRoot?: string;
   readonly schemaRegistryRoot?: string;
+  /** WI-0138: registered repositories, name to absolute root; `sdlc --repository <name>` selects one. */
+  readonly repositories?: Readonly<Record<string, string>>;
 }
 
 export interface SdlcCommandContext {
@@ -57,14 +59,34 @@ function assertConfigPath(value: unknown, label: string): string {
   return value;
 }
 
+/**
+ * The `repositories` registry: an object of absolute paths without parent traversal. Registered paths are not
+ * checked for existence here; only the one `--repository` selects is, so a removed repository fails no other command.
+ */
+function assertRepositories(value: unknown): Readonly<Record<string, string>> {
+  const registry = objectValue(value);
+  if (!registry) throw new DiscoveryError('repositories must be an object mapping names to absolute paths.');
+  // Object.fromEntries defines own properties, so a name such as `__proto__` stays a plain entry.
+  return Object.fromEntries(Object.entries(registry).map(([name, path]) => {
+    if (name.length === 0) throw new DiscoveryError('repositories must not contain an empty name.');
+    return [name, assertConfigPath(path, `repositories.${name}`)];
+  }));
+}
+
 function assertConfig(value: Record<string, unknown>): SdlcConfig {
-  const allowed = new Set(['schema', 'repositoryRoot', 'schemaRegistryRoot']);
+  const allowed = new Set(['schema', 'repositoryRoot', 'schemaRegistryRoot', 'repositories']);
   const unexpected = Object.keys(value).find((key) => !allowed.has(key));
   if (unexpected) throw new DiscoveryError(`Unsupported sdlc config property: ${unexpected}`);
   if (value.schema !== SDLC_CONFIG_SCHEMA) throw new DiscoveryError(`Configuration schema must be ${SDLC_CONFIG_SCHEMA}.`);
   const repositoryRoot = value.repositoryRoot === undefined ? undefined : assertConfigPath(value.repositoryRoot, 'repositoryRoot');
   const schemaRegistryRoot = value.schemaRegistryRoot === undefined ? undefined : assertConfigPath(value.schemaRegistryRoot, 'schemaRegistryRoot');
-  return { schema: SDLC_CONFIG_SCHEMA, ...(repositoryRoot ? { repositoryRoot } : {}), ...(schemaRegistryRoot ? { schemaRegistryRoot } : {}) };
+  const repositories = value.repositories === undefined ? undefined : assertRepositories(value.repositories);
+  return {
+    schema: SDLC_CONFIG_SCHEMA,
+    ...(repositoryRoot ? { repositoryRoot } : {}),
+    ...(schemaRegistryRoot ? { schemaRegistryRoot } : {}),
+    ...(repositories ? { repositories } : {}),
+  };
 }
 
 export async function resolveSdlcConfig(options: SdlcConfigResolutionOptions = {}): Promise<SdlcConfigResolution> {

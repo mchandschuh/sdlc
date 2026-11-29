@@ -54,6 +54,13 @@ this repository's `SKILL.md`; see `SKILL.md` §7 for details.
 Every run also links `~/.claude/agents` to this repository's `.claude/agents/`
 (the sdlc agent definitions) unless `--no-agents` is given.
 
+Every run also registers the Git repository it runs in, in the `repositories`
+map of `~/.sdlc/config.json`, as `<directory name of the repository root>` =>
+`<absolute repository root>`, keeping the rest of the file. A registered
+repository can then be used from anywhere with `--repository <name>` as the first
+argument, for example `sdlc --repository sdlc work-item new --title <title>
+--request <file>`; see `SKILL.md` §2 and §7.
+
 The schema set currently covers:
 
 - work items and work-item assessments;
