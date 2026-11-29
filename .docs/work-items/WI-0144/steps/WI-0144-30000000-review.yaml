@@ -1,0 +1,110 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0144
+taskUid: WI-0144-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0144-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the primary-gates rerun and admission
+objective: Independently review the WI-0144 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0144/work-item.json
+    - .docs/work-items/WI-0144/steps/WI-0144-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0144/steps/WI-0144-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-integrator.md
+dependsOn:
+  - WI-0144-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0144/steps/WI-0144-30000000-review.yaml
+  commitSubject: "WI-0144: review(orchestrator): inspect the primary-gates rerun and admission"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0144
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the rerun, the reuse default, the admission and its lapse, that no admission relaxes a gate, the dispatcher's answer list, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0144-20000000
+      result:
+        ref: WI-0144-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`primary-gates-rerun` runs the gates on an unchanged tip and records, logs, prints and exits exactly as `primary-gates` does when it runs them, replacing the record; when the gates cannot be run it exits 1 and leaves the record as it was; `primary-gates` still reuses a result recorded for the current tip."
+        purpose: Verify the rerun and the reuse default.
+        required: true
+        evidenceRefs:
+          - WI-0144-20000000#result/implementation
+      - id: CRIT-002
+        statement: "`primary-gates-admit` writes only the work item's orchestrator state, and only when a failing result names the current tip; the classification keeps only an admitted item that would be `integrate` at `integrate`, with its ordinary start entry, only for the failing tip it was admitted for; the attention entry and every other held item stay; the integrator definition and its gates are unchanged; the dispatcher's answer list names both commands."
+        purpose: Verify the admission, that it relaxes no gate, and the dispatcher wording.
+        required: true
+        evidenceRefs:
+          - WI-0144-20000000#result/implementation
+      - id: CRIT-003
+        statement: Every executable test case has exactly one marker, the tests fail on the unchanged code and definition as recorded, TC-SCOPE-AND-GATES has a verification entry, no hook, integrator definition, configuration, src or schemas path changed, and the gates pass.
+        purpose: Verify traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0144-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0144-20000000#result/implementation
+        purpose: Inspect the script, classification and definition changes and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0144/steps/WI-0144-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
