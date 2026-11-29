@@ -254,6 +254,23 @@ export async function createTracedRepository(fixture: CliFixture): Promise<CliFi
   return copy;
 }
 
+/** The request-only work item of FIX-PRIORITIZED, whose front-matter request states a priority. */
+export const PRIORITIZED_WORK_ITEM = 'WI-0906';
+
+/**
+ * FIX-PRIORITIZED (added by WI-0165 for `work-item update-priority`, which exits 0 only for a work item whose request
+ * states a priority, and no FIX-CLI-REPO work item has one): a copy with WI-0906 committed, a request-only work item
+ * whose front-matter request has the priority `medium`. Nothing else in the copy changes.
+ */
+export async function createPrioritizedRepository(fixture: CliFixture): Promise<CliFixture> {
+  const copy = await copyCliRepository(fixture, 'sdlc-wi0060-prioritized-');
+  const path = join('.docs', 'work-items', PRIORITIZED_WORK_ITEM, 'work-item-request.md');
+  await writeText(join(copy.root, path), '---\ntitle: Prioritized fixture\npriority: medium\n---\n\nA request that states its priority.\n');
+  await fixtureGit(copy, ['add', '--', path]);
+  await fixtureGit(copy, ['commit', '--quiet', '-m', 'prioritized fixture']);
+  return copy;
+}
+
 /** Remove a fixture, including any worktree a row created. */
 export async function removeCliFixture(fixture: CliFixture | undefined): Promise<void> {
   if (!fixture) return;
@@ -442,7 +459,7 @@ export function commandGroups(modules: readonly string[]): string[] {
 // Row table
 
 /** Which fixture a row runs in. `fresh` rows get a clean copy of FIX-CLI-REPO. */
-export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced';
+export type RowFixture = 'cli' | 'fresh' | 'staged' | 'staged-undefined' | 'traced' | 'prioritized';
 
 export type RowKind =
   | 'success' | 'json' | 'missing' | 'invalid' | 'unknown' | 'bare'
@@ -658,6 +675,19 @@ const MODULE_ROWS: Readonly<Record<string, readonly ModuleRowSpec[]>> = {
     { kind: 'invalid', args: ['--work-item', 'WI-0902', '--work-item', 'WI-0902'], label: 'duplicate' },
     { kind: 'unknown', args: ['--work-item', 'WI-0902', '--bogus'] },
   ],
+  'work-item update-priority': [
+    { kind: 'success', args: ['--work-item', 'WI-0906', '--priority', 'high'], fixture: 'prioritized', mutating: true },
+    { kind: 'success', args: ['--work-item', 'WI-0906', '--priority', 'medium'], fixture: 'prioritized', mutating: true, label: 'unchanged' },
+    { kind: 'json', args: ['--work-item', 'WI-0906', '--priority', 'low', '--json'], fixture: 'prioritized', mutating: true },
+    { kind: 'missing', args: ['--priority', 'high'], omits: 'work-item' },
+    { kind: 'missing', args: ['--work-item', 'WI-0904', '--json'], omits: 'priority' },
+    { kind: 'invalid', args: ['--work-item', 'wi-0904', '--priority', 'high'], label: 'malformed' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--priority', 'someday'], label: 'priority' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--priority', 'high', '--priority', 'low'], label: 'duplicate' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0902', '--priority', 'high'], label: 'no-request' },
+    { kind: 'invalid', args: ['--work-item', 'WI-0904', '--priority', 'high'], label: 'legacy-request' },
+    { kind: 'unknown', args: ['--work-item', 'WI-0904', '--priority', 'high', '--bogus'] },
+  ],
   'work-item validate': [
     { kind: 'success', args: ['--work-item', 'WI-0902'] },
     { kind: 'json', args: ['--work-item', 'WI-0902', '--json'] },
@@ -808,6 +838,7 @@ export async function fixtureForRow(row: CliRow, fixtures: RowFixtures): Promise
   if (row.fixture === 'fresh') return { fixture: await copyCliRepository(fixtures.cli), owned: true };
   if (row.fixture === 'staged') return { fixture: await createStagedMarkerRepository(fixtures.cli), owned: true };
   if (row.fixture === 'traced') return { fixture: await createTracedRepository(fixtures.cli), owned: true };
+  if (row.fixture === 'prioritized') return { fixture: await createPrioritizedRepository(fixtures.cli), owned: true };
   return { fixture: await createStagedMarkerRepository(fixtures.cli, `${WI_0902_TEST_STRATEGY}_TC-NOT-DEFINED`), owned: true };
 }
 
@@ -938,6 +969,7 @@ export const PARSER_SNAPSHOT: Readonly<Record<string, ParserConfiguration>> = {
   "work-item start": {"command":"work-item start","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item summary": {"command":"work-item summary","keys":["help","json","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
   "work-item trace": {"command":"work-item trace","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
+  "work-item update-priority": {"command":"work-item update-priority","keys":["help","json","priority","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","priority":"string","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":["priority","work-item"],"positionals":[]},
   "work-item validate": {"command":"work-item validate","keys":["help","json","repository-root","version","work-item"],"aliases":{"help":["h"],"version":["v"]},"types":{"help":"boolean","json":"boolean","repository-root":"string","version":"boolean","work-item":"string"},"defaults":{"json":false},"demanded":[],"positionals":[]},
 };
 
@@ -1252,4 +1284,21 @@ export const CAPTURED_ROWS: Readonly<Record<string, CapturedRow>> = {
   "help : work-item new edit --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
   "control : work-item new edit --bogus": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item","Unknown option: --bogus"]},
   "help #token : work-item new edit help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "success @prioritized : work-item update-priority --work-item WI-0906 --priority high": {"code":0,"stdout":["Set the priority of WI-0906 to high on master (<oid>)."],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0906: chore(work-item): set priority to high"],"files":{".docs/work-items/WI-0906/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0906/work-item-request.md":"b9eecf758d8ef93131b5dd2cf0c35767b2b2543efed501682daaf5c601f0bbb4"}}},
+  "success @prioritized #unchanged : work-item update-priority --work-item WI-0906 --priority medium": {"code":0,"stdout":["WI-0906 already has priority medium; nothing was committed."],"stderr":[],"effects":{"head":null,"refs":[],"status":[],"commits":[],"files":{},"contents":{}}},
+  "json @prioritized : work-item update-priority --work-item WI-0906 --priority low --json": {"code":0,"stdout":["{\n  \"schema\": \"https://schemas.handschuh.dev/sdlc/cli-work-item-update-priority/v1\",\n  \"workItemId\": \"WI-0906\",\n  \"priority\": \"low\",\n  \"changed\": true,\n  \"branches\": [\n    {\n      \"branch\": \"master\",\n      \"commit\": \"<oid>\",\n      \"paths\": [\n        \".docs/work-items/WI-0906/work-item-request.md\"\n      ]\n    }\n  ],\n  \"message\": \"WI-0906: chore(work-item): set priority to low\"\n}"],"stderr":[],"effects":{"head":null,"refs":["refs/heads/master changed"],"status":[],"commits":["WI-0906: chore(work-item): set priority to low"],"files":{".docs/work-items/WI-0906/work-item-request.md":"written"},"contents":{".docs/work-items/WI-0906/work-item-request.md":"f53a5f5fda900363cb09deb113e17467df2f03d5fdbfbf13de2f5cdcdf63f1d3"}}},
+  "missing : work-item update-priority --priority high": {"code":1,"stdout":[],"stderr":["Missing required argument: work-item"]},
+  "missing : work-item update-priority --work-item WI-0904 --json": {"code":1,"stdout":[],"stderr":["Missing required argument: priority"]},
+  "invalid #malformed : work-item update-priority --work-item wi-0904 --priority high": {"code":1,"stdout":[],"stderr":["--work-item must be a work-item identifier such as WI-0001: \"wi-0904\""]},
+  "invalid #priority : work-item update-priority --work-item WI-0904 --priority someday": {"code":1,"stdout":[],"stderr":["--priority must be one of urgent, high, medium, low, nit."]},
+  "invalid #duplicate : work-item update-priority --work-item WI-0904 --priority high --priority low": {"code":1,"stdout":[],"stderr":["Duplicate --priority option."]},
+  "invalid #no-request : work-item update-priority --work-item WI-0902 --priority high": {"code":1,"stdout":[],"stderr":["WI-0902 has no request on master: .docs/work-items/WI-0902/work-item-request.md; nothing was changed."]},
+  "invalid #legacy-request : work-item update-priority --work-item WI-0904 --priority high": {"code":1,"stdout":[],"stderr":["WI-0904 is request-only and its request .docs/work-items/WI-0904/work-item-request.md on master is a legacy \"# <title>\" document, which states no priority; nothing was changed."]},
+  "unknown : work-item update-priority --work-item WI-0904 --priority high --bogus": {"code":1,"stdout":[],"stderr":["Unknown option: --bogus"]},
+  "help : work-item update-priority --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : work-item update-priority -h": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help @prioritized #valid-options : work-item update-priority --work-item WI-0906 --priority high --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "help : work-item update-priority --bogus --help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
+  "control : work-item update-priority --bogus": {"code":1,"stdout":[],"stderr":["Missing required arguments: work-item, priority","Unknown option: --bogus"]},
+  "help #token : work-item update-priority help": {"code":0,"stdoutEmpty":false,"stderrEmpty":true},
 };
