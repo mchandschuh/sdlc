@@ -609,8 +609,13 @@ blocks the commit with findings and remediation; it never edits files:
 
 - Every marker line the commit adds must name exactly one defined test case and
   must be the only marker for that test case. Deleting the only marker of a
-  minimum required test case, or removing a test case whose marker remains, is
-  blocked unless the marker and the definition change together.
+  minimum required test case is blocked when the staged strategy defines the
+  case as `executable` (or gives no other execution mode), unless the marker is
+  restored, or the case is reclassified or removed in the same commit. It is
+  accepted when the staged case's `procedure.executionMode` is `operational`,
+  `inspection`, `manual`, or `provider`: the strategy in the index decides, not
+  the one at HEAD. Removing a test case whose marker remains is blocked unless
+  the marker is removed in the same commit.
 - When a staged implementation or validation task record changes `task.status` to
   `implemented`, `implemented-unproven`, or `complete` (or is added with one of
   those statuses), every minimum required test case with
