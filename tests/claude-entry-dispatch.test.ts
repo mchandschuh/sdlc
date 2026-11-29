@@ -2682,3 +2682,388 @@ describe('WI-0170 sdlc steward state in ~/.sdlc/steward/state.json', () => {
     expect(await checkoutSnapshot(sdlc), 'sdlc checkout status and index').toEqual(before);
   }, WI0147_TIMEOUT);
 });
+
+interface GateEntry {
+  readonly command: string;
+  readonly passed: boolean;
+  readonly exitCode: number | null;
+  readonly summary: string | null;
+}
+
+interface GatesRecord {
+  readonly branch: string;
+  readonly commit: string;
+  readonly passed: boolean;
+  readonly gates: readonly GateEntry[];
+}
+
+interface GatesShow {
+  readonly branch: string;
+  readonly tip: string;
+  readonly current: boolean;
+  readonly result: GatesRecord | null;
+}
+
+interface GatesAttention {
+  readonly kind: string;
+  readonly stage: string;
+  readonly branch?: string;
+  readonly commit?: string;
+  readonly gates?: readonly string[];
+  readonly reason: string;
+}
+
+interface GatesClassification {
+  readonly locks: { readonly integrator: unknown };
+  readonly claims: readonly unknown[];
+  readonly counts: Record<string, number>;
+  readonly attention: readonly GatesAttention[];
+  readonly items: ReadonlyArray<HoldItem & { readonly round?: number }>;
+  readonly start: readonly HoldStart[];
+}
+
+const Z = 'WI-0009';
+
+const GATE_SCRIPTS: Record<string, string> = {
+  'gates/ok.mjs': 'process.exit(0);\n',
+  // Many lines of noise, then the line that names the failure: a summary must keep the end of the output.
+  'gates/fail.mjs': [
+    "for (let line = 1; line <= 200; line += 1) console.log(`noise line ${line} of the failing gate`);",
+    "console.error('FAILING-GATE-LAST-LINE');",
+    'process.exit(7);',
+    '',
+  ].join('\n'),
+  // Counts its runs in a file outside the repository, then exits with the given status.
+  'gates/count.mjs': [
+    "import { appendFileSync } from 'node:fs';",
+    "appendFileSync(process.argv[2], 'run\\n');",
+    'process.exit(Number(process.argv[3] ?? 0));',
+    '',
+  ].join('\n'),
+  // Passes only while the committed gates/flag.txt it is run beside reads "ok".
+  'gates/flag.mjs': [
+    "import { readFileSync } from 'node:fs';",
+    "const flag = readFileSync(new URL('./flag.txt', import.meta.url), 'utf8').trim();",
+    'console.log(`flag is ${flag}`);',
+    "process.exit(flag === 'ok' ? 0 : 1);",
+    '',
+  ].join('\n'),
+  'gates/flag.txt': 'ok\n',
+};
+
+const OK_GATE = 'node gates/ok.mjs';
+const FAIL_GATE = 'node gates/fail.mjs';
+const FLAG_GATE = 'node gates/flag.mjs';
+
+/**
+ * FIX-GATES-REPO: the base fixture (its uncommitted draft stashed) with committed gate scripts on master
+ * and a second work item, WI-0009, complete on its own context branch beside WI-0007. `effects` is a
+ * directory outside the repository where counting gates record their runs.
+ */
+async function gatesFixture(): Promise<{ root: string; effects: string }> {
+  const root = await fixture();
+  await git(root, ['stash', '--include-untracked', '--quiet']);
+  const effects = await mkdtemp(join(tmpdir(), 'sdlc-primary-gates-effects-'));
+  temporaryDirectories.push(effects);
+  for (const [path, content] of Object.entries(GATE_SCRIPTS)) await write(root, path, content);
+  await write(root, `${ITEMS}/${Z}/work-item.json`, workItem(Z, 'planned'));
+  await write(root, `${ITEMS}/${Z}/steps/${Z}-20000000-implementation.yaml`, task('implementation', 'planned'));
+  await write(root, `${ITEMS}/${Z}/steps/${Z}-30000000-review.yaml`, task('review', 'planned'));
+  await commitAll(root, 'gate scripts and WI-0009 planned');
+  await git(root, ['switch', '--quiet', '-c', `${Z}-branch`]);
+  await write(root, `${ITEMS}/${Z}/work-item.json`, workItem(Z, 'complete'));
+  await commitAll(root, `${Z} complete`);
+  await git(root, ['switch', '--quiet', 'master']);
+  return { root, effects };
+}
+
+/** A gate that counts its runs in `counter` and exits with `status`. */
+function countingGate(counter: string, status = 0): string {
+  return `node gates/count.mjs ${JSON.stringify(counter)} ${status}`;
+}
+
+async function runs(counter: string): Promise<number> {
+  try {
+    return (await readFile(counter, 'utf8')).split('\n').filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Write the gate list into the fixture's orchestrator configuration, where `primary-gates` reads it, and
+ * return the same configuration (integrator cap 1) for classifyRepository.
+ */
+async function setGates(root: string, gates: readonly string[]): Promise<Record<string, unknown>> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...DEFAULT_CONFIG, caps: { ...DEFAULT_CONFIG.caps, integrator: 1 }, gates };
+  await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify(config, null, 2)}\n`);
+  return config;
+}
+
+async function classifyWith(root: string, config: Record<string, unknown>): Promise<GatesClassification & { item(id: string): (HoldItem & { round?: number }) | undefined; failures: GatesAttention[] }> {
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): GatesClassification };
+  const result = classifyRepository(root, { config });
+  return {
+    ...result,
+    item: (id) => result.items.find((entry) => entry.workItemId === id),
+    failures: result.attention.filter((entry) => entry.kind === 'primary-gates-failed'),
+  };
+}
+
+async function primaryGates(root: string, args: readonly string[] = []): Promise<{ status: number; result: GatesRecord }> {
+  const run = await state(root, ['primary-gates', ...args]);
+  return { status: run.status, result: run.output as unknown as GatesRecord };
+}
+
+async function showGates(root: string): Promise<{ status: number; show: GatesShow }> {
+  const run = await state(root, ['primary-gates-show']);
+  return { status: run.status, show: run.output as unknown as GatesShow };
+}
+
+/** Every file of the fixture's orchestrator state directory with its content. */
+async function stateSnapshot(root: string, withEvents = true): Promise<Record<string, string>> {
+  const directory = join(root, '.git', 'sdlc-orchestrator');
+  const snapshot: Record<string, string> = {};
+  let names: string[];
+  try {
+    names = (await readdir(directory, { recursive: true })).map(String).sort();
+  } catch {
+    return snapshot;
+  }
+  for (const name of names) {
+    if (!withEvents && name === 'events.jsonl') continue;
+    if ((await stat(join(directory, name))).isFile()) snapshot[name] = await readFile(join(directory, name), 'utf8');
+  }
+  return snapshot;
+}
+
+async function commitOnMaster(root: string, path: string, content: string): Promise<string> {
+  await write(root, path, content);
+  await commitAll(root, `master changes ${path}`);
+  return git(root, ['rev-parse', 'master']);
+}
+
+describe('sdlc-claude-entry primary-branch gate result', () => {
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-RUN-PASS
+  it('WI-0097-10000000_TC-RUN-PASS primary-gates records a passing result for the primary tip', async () => {
+    const { root, effects } = await gatesFixture();
+    const gates = [OK_GATE, countingGate(join(effects, 'count'))];
+    await setGates(root, gates);
+    const run = await primaryGates(root);
+    expect(run.status).toBe(0);
+    expect(run.result.commit).toBe(await git(root, ['rev-parse', 'master']));
+    expect(run.result.branch).toBe('master');
+    expect(run.result.passed).toBe(true);
+    expect(run.result.gates.map((gate) => gate.command), 'every configured gate in order').toEqual(gates);
+    expect(run.result.gates.every((gate) => gate.passed && gate.exitCode === 0)).toBe(true);
+    const shown = await showGates(root);
+    expect(shown.status).toBe(0);
+    expect(shown.show.result, 'recorded as printed').toEqual(run.result);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-RUN-FAIL
+  it('WI-0097-10000000_TC-RUN-FAIL primary-gates records a failing gate with its exit code and output summary, and still runs the later gates', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    const gates = [OK_GATE, FAIL_GATE, countingGate(counter)];
+    await setGates(root, gates);
+    const run = await primaryGates(root);
+    expect(run.status).toBe(3);
+    expect(run.result.passed).toBe(false);
+    expect(run.result.gates.map((gate) => gate.command)).toEqual(gates);
+    const [first, failing, third] = run.result.gates;
+    expect(first.passed).toBe(true);
+    expect(failing).toMatchObject({ passed: false, exitCode: 7 });
+    expect(failing.summary, 'the end of the output').toContain('FAILING-GATE-LAST-LINE');
+    expect(failing.summary).toContain('noise line 200 of the failing gate');
+    expect(failing.summary, 'not the start of the output').not.toContain('noise line 1 of the failing gate');
+    expect(third.passed, 'the gate after the failure ran').toBe(true);
+    expect(await runs(counter)).toBe(1);
+    expect((await showGates(root)).show.result, 'recorded as printed').toEqual(run.result);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-CLEAN-CHECKOUT
+  it('WI-0097-10000000_TC-CLEAN-CHECKOUT runs the gates on the committed primary tip, not the main checkout, and changes nothing in the main checkout or its refs', async () => {
+    const { root } = await gatesFixture();
+    await setGates(root, [FLAG_GATE]);
+    const tip = await git(root, ['rev-parse', 'master']);
+    // The main checkout is on another branch on which the gate fails, with a staged and an unstaged change that also fail it.
+    await git(root, ['switch', '--quiet', '-c', 'other']);
+    await write(root, 'gates/flag.txt', 'bad\n');
+    await commitAll(root, 'other: flag is bad');
+    await write(root, 'gates/flag.txt', 'staged\n');
+    await git(root, ['add', 'gates/flag.txt']);
+    await write(root, 'gates/flag.txt', 'worse\n');
+    const snapshot = async (): Promise<string[]> => Promise.all([
+      git(root, ['rev-parse', 'HEAD']), git(root, ['status', '--porcelain']), git(root, ['diff', '--cached']),
+      git(root, ['for-each-ref', 'refs/heads']), git(root, ['worktree', 'list', '--porcelain']),
+    ]);
+    const before = await snapshot();
+    const run = await primaryGates(root);
+    expect(run.status).toBe(0);
+    expect(run.result.commit, 'the primary tip, not HEAD').toBe(tip);
+    expect(run.result.passed).toBe(true);
+    expect(await snapshot(), 'HEAD, status, index, branch refs and worktrees are unchanged').toEqual(before);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-NO-PRIMARY
+  it('WI-0097-10000000_TC-NO-PRIMARY primary-gates exits 1 and records nothing when the primary branch does not exist', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    await setGates(root, [countingGate(counter)]);
+    const before = await stateSnapshot(root, false);
+    expect((await primaryGates(root, ['--primary', 'no-such-branch'])).status).toBe(1);
+    expect(await runs(counter), 'no gate ran').toBe(0);
+    expect(await stateSnapshot(root, false), 'nothing recorded').toEqual(before);
+    // The same gate does run, and is recorded, for a branch that exists.
+    expect((await primaryGates(root, ['--primary', 'master'])).status).toBe(0);
+    expect(await runs(counter)).toBe(1);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-REUSE
+  it('WI-0097-10000000_TC-REUSE a second run on the same primary tip reuses the recorded result', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    await setGates(root, [countingGate(counter, 5)]);
+    const first = await primaryGates(root);
+    const second = await primaryGates(root);
+    expect(first.status).toBe(3);
+    expect(second.status, 'same exit status').toBe(3);
+    expect(second.result, 'the recorded result').toEqual(first.result);
+    expect(await runs(counter), 'the gate ran once').toBe(1);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-NEW-TIP
+  it('WI-0097-10000000_TC-NEW-TIP a new primary tip runs the gates again and records the new commit', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    await setGates(root, [countingGate(counter)]);
+    const first = await primaryGates(root);
+    const tip = await commitOnMaster(root, 'notes.txt', 'a new primary commit\n');
+    const second = await primaryGates(root);
+    expect(await runs(counter), 'the gate ran again').toBe(2);
+    expect(second.status).toBe(0);
+    expect(second.result.commit).toBe(tip);
+    expect(second.result.commit).not.toBe(first.result.commit);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-HOLD
+  it('WI-0097-10000000_TC-HOLD reports a failing primary tip once and holds every integration, which stays visible', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    const config = await setGates(root, [countingGate(counter), FAIL_GATE]);
+    const before = await classifyWith(root, config);
+    expect(before.item(W)?.stage).toBe('integrate');
+    expect(before.item(Z)?.stage).toBe('integrate');
+
+    expect((await primaryGates(root)).status).toBe(3);
+    const tip = await git(root, ['rev-parse', 'master']);
+    const after = await classifyWith(root, config);
+    expect(await runs(counter), 'classifying runs no gate').toBe(1);
+    expect(after.locks.integrator, 'integrator lock is free').toBeNull();
+    expect(after.claims, 'no agent runs').toEqual([]);
+    expect(after.failures, 'reported once').toHaveLength(1);
+    const [failure] = after.failures;
+    expect(failure).toMatchObject({ stage: 'needs-user', branch: 'master', commit: tip, gates: [FAIL_GATE] });
+    expect(failure.reason).toContain(tip);
+    expect(failure.reason).toContain(FAIL_GATE);
+    for (const id of [W, Z]) {
+      const held = after.item(id);
+      expect(held?.stage, `${id} is held`).toBe('blocked');
+      expect(held?.reason).toContain(tip);
+      expect(held?.reason).toContain(FAIL_GATE);
+    }
+    expect(after.items.some((item) => item.stage === 'integrate')).toBe(false);
+    expect(after.counts.integrate).toBeUndefined();
+    expect(after.start.filter((entry) => entry.stage === 'integrate'), 'no integrator is started').toEqual([]);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-RELEASE-PASS
+  it('WI-0097-10000000_TC-RELEASE-PASS ends the hold when a new primary tip passes', async () => {
+    const { root } = await gatesFixture();
+    const config = await setGates(root, [FLAG_GATE]);
+    await commitOnMaster(root, 'gates/flag.txt', 'bad\n');
+    expect((await primaryGates(root)).status).toBe(3);
+    const held = await classifyWith(root, config);
+    expect([held.item(W)?.stage, held.item(Z)?.stage], 'held while the tip fails').toEqual(['blocked', 'blocked']);
+
+    await commitOnMaster(root, 'gates/flag.txt', 'ok\n');
+    expect((await primaryGates(root)).status).toBe(0);
+    const released = await classifyWith(root, config);
+    expect([released.item(W)?.stage, released.item(Z)?.stage], 'listed again').toEqual(['integrate', 'integrate']);
+    expect(released.start.filter((entry) => entry.stage === 'integrate').map((entry) => entry.workItemId), 'the lower id starts').toEqual([W]);
+    expect(released.failures).toEqual([]);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-STALE-FAILURE
+  it('WI-0097-10000000_TC-STALE-FAILURE a failing result for an earlier commit holds nothing', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    const config = await setGates(root, [countingGate(counter), FAIL_GATE]);
+    const failed = await primaryGates(root);
+    expect(failed.status).toBe(3);
+    const tip = await commitOnMaster(root, 'notes.txt', 'a new primary commit\n');
+    const result = await classifyWith(root, config);
+    expect(await runs(counter), 'classifying runs no gate').toBe(1);
+    expect(result.item(W)?.stage).toBe('integrate');
+    expect(result.item(Z)?.stage).toBe('integrate');
+    expect(result.failures).toEqual([]);
+    const shown = await showGates(root);
+    expect(shown.show).toMatchObject({ tip, current: false });
+    expect(shown.show.result, 'the failing result is still recorded').toEqual(failed.result);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-SHOW
+  it('WI-0097-10000000_TC-SHOW primary-gates-show prints the recorded result against the current tip and writes nothing', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    await setGates(root, [countingGate(counter, 9)]);
+    const recorded = await primaryGates(root);
+    expect(recorded.status).toBe(3);
+    const before = await stateSnapshot(root);
+
+    const current = await showGates(root);
+    expect(current.status).toBe(0);
+    expect(current.show).toMatchObject({ branch: 'master', tip: await git(root, ['rev-parse', 'master']), current: true });
+    expect(current.show.result).toEqual(recorded.result);
+
+    const tip = await commitOnMaster(root, 'notes.txt', 'a new primary commit\n');
+    const stale = await showGates(root);
+    expect(stale.status).toBe(0);
+    expect(stale.show).toMatchObject({ branch: 'master', tip, current: false });
+    expect(stale.show.result).toEqual(recorded.result);
+
+    expect(await runs(counter), 'only primary-gates ran the gate').toBe(1);
+    expect(await stateSnapshot(root), 'state and event log unchanged').toEqual(before);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0097-10000000_TC-SHOW-NONE
+  it('WI-0097-10000000_TC-SHOW-NONE primary-gates-show with no recorded result prints a null result, and classification without a result is unchanged and runs no gate', async () => {
+    const { root, effects } = await gatesFixture();
+    const counter = join(effects, 'count');
+    const config = await setGates(root, [countingGate(counter)]);
+    const before = await stateSnapshot(root);
+
+    const shown = await showGates(root);
+    expect(shown.status).toBe(0);
+    expect(shown.show).toEqual({ branch: 'master', tip: await git(root, ['rev-parse', 'master']), current: false, result: null });
+
+    const result = await classifyWith(root, config);
+    const stages = Object.fromEntries(result.items.map((item) => [item.workItemId, { stage: item.stage, round: item.round }]));
+    expect(stages).toEqual({
+      'WI-0001': { stage: 'plan', round: undefined },
+      'WI-0002': { stage: 'implement', round: undefined },
+      'WI-0003': { stage: 'blocked', round: undefined },
+      'WI-0005': { stage: 'review', round: 1 },
+      'WI-0006': { stage: 'rework', round: 2 },
+      'WI-0007': { stage: 'integrate', round: undefined },
+      'WI-0008': { stage: 'other', round: undefined },
+      [Z]: { stage: 'integrate', round: undefined },
+    });
+    expect(result.start.filter((entry) => entry.stage === 'integrate').map((entry) => entry.workItemId)).toEqual([W]);
+    expect(result.failures).toEqual([]);
+    expect(await runs(counter), 'no gate ran').toBe(0);
+    expect(await stateSnapshot(root), 'nothing written').toEqual(before);
+  }, HOLD_TIMEOUT);
+});

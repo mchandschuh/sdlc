@@ -24,7 +24,7 @@ import { resolve } from 'node:path';
 import YAML from 'yaml';
 import {
   entryOwner, git, isStale, listClaims, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  repositoryRoot, stewardCovered, withCommonDirectoryMemo,
+  readPrimaryGates, repositoryRoot, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
@@ -661,6 +661,37 @@ export function fallbackPrimaryBranch(root) {
   return refExists(new CommittedObjects(root), 'refs/heads/master') ? 'master' : 'main';
 }
 
+/**
+ * A failing gate on the primary branch fails every integration, so it is reported once instead of being
+ * found by each integrator. While the result recorded by `sdlc-orchestrator-state.mjs primary-gates` for
+ * the current tip of a primary branch failed, one `primary-gates-failed` attention entry asks the user, and
+ * every `integrate` item of that primary branch is listed `blocked` with the same reason. Only the
+ * recorded result is read; no gate is run. A passing result, a result for an earlier commit, or no result
+ * holds nothing. No other stage changes.
+ */
+function holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention) {
+  const failing = new Map();
+  const branches = new Set([fallbackPrimary]);
+  for (const item of items) if (item.stage === 'integrate') branches.add(item.primaryBranch ?? fallbackPrimary);
+  for (const branch of branches) {
+    const result = readPrimaryGates(root, branch);
+    if (!result || result.passed) continue;
+    const tip = git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])?.trim();
+    if (!tip || result.commit !== tip) continue;
+    const gates = result.gates.filter((gate) => gate?.passed !== true).map((gate) => String(gate?.command));
+    const reason = `the gates fail on the tip ${tip} of the primary branch ${branch}: ${gates.join(', ')}; every integration waits until that branch passes them`;
+    failing.set(branch, reason);
+    attention.push({ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit: tip, gates, reason });
+  }
+  if (failing.size === 0) return;
+  for (const item of items) {
+    const reason = item.stage === 'integrate' ? failing.get(item.primaryBranch ?? fallbackPrimary) : undefined;
+    if (reason === undefined) continue;
+    item.stage = 'blocked';
+    item.reason = reason;
+  }
+}
+
 /** Classify every work item of `root` and decide what to start. */
 export function classifyRepository(root, options = {}) {
   return withCommonDirectoryMemo(() => classify(root, options));
@@ -762,6 +793,7 @@ function classify(root, options) {
   }
 
   holdIntegrationsDuringReReview(root, fallbackPrimary, items);
+  holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
 
   // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
   const locks = { integrator: lockOwner(root, 'integrator'), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };
