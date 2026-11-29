@@ -1,0 +1,55 @@
+{
+  "workItemId": "WI-0131",
+  "round": 1,
+  "commit": "0aeb57f644574d54aba34ca6f78c09ff44fefeb7",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0131-10000000_TC-RECORD-DECISION",
+      "problem": "WI-0131_REQ_003_AC_001 names `git status --porcelain` of the context worktree and the review record's bytes, but FIX-DECISION-REPO only guarantees a linked worktree of W's context branch \"where the guard case needs one\". If TC-RECORD-DECISION runs without that worktree, an implementation that edits the review record (or any file) in the context worktree passes: the committed blob and every ref stay the same.",
+      "fix": "State in TC-RECORD-DECISION that it runs with the linked worktree of W's context branch present, and that the pass criteria compare that worktree's `git status --porcelain` and the bytes of W's review record file in that worktree before and after the command."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0131-10000000_TC-RECORD-REFUSED",
+      "problem": "WI-0131_REQ_001_AC_002 says W's item state is unchanged after a refusal, but the pass criteria check only that no item state file holds a decision. A refusal that writes some other key would pass. Also, the step \"a `--finding` that is resolved or not in the record\" lets the test exercise only one of the two inputs.",
+      "fix": "In the pass criteria, require each named work item's item state file to be byte-identical (or still absent) after every refused run. In the steps, run both a resolved finding id and an id that is not in the record."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "FIX-DECISION-REPO",
+      "problem": "The fixture says W has \"an implementation commit and then a review commit\" whose record requests changes \"in the last allowed round\". Read literally, the pinned limit is 1. With a limit of 1, the refusal case's third work item, whose latest review requests changes below the limit, cannot be built: any review after an implementation commit that requests changes is round 1 or later.",
+      "fix": "State that the fixture pins `reviewRounds` to at least 2, and that W and X have as many implementation-then-review rounds as the pinned limit, the last one requesting changes. The third work item has fewer rounds."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 5,
+      "subject": "WI-0131-10000000_INV-002",
+      "problem": "INV-002 says the tests never read the repository's own .docs data. Every in-process `classifyRepository` call reads the sdlc repository's `.docs/process-reviews/state.json` (`readStewardState`) and the steward lock in the sdlc repository's Git common directory (`lockOwner(root, 'steward')`), whatever fixture root it is given. No asserted value depends on either, and neither is `.docs/work-items` data, so isolation holds. The invariant as written overstates it.",
+      "fix": "Narrow INV-002 to say the tests never read the repository's `.docs/work-items` data, live orchestrator item state, event log or .claude/sdlc-orchestrator.json, and assert nothing that depends on the steward state."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1"],
+    "2": ["SR-2"],
+    "3": "pass",
+    "4": "pass",
+    "5": ["SR-4"],
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The user's choice of mechanism A is not in the request on master. It was confirmed only from the dispatcher transcript f952ac6e-e411-451b-a654-d57a9b57715f.jsonl: the dispatcher's 03:45:16Z message defines question 3 as A (recorded override) or B (extra review round), and the 03:48:09Z human queued message ends \"3. A\".",
+    "That a work item whose work-item.json is `complete` while its implementation task stays `implemented` and its review task `reviewed` passes the pre-commit hook and the pre-push completed-impact check was checked only by reading the source: no rule in src/ ties work-item `complete` to task statuses, and `work-item trace` does not read the review decision. No hook was run.",
+    "The enum values of the test cases' type, executionMode and evidenceTier were not checked one by one. They were accepted because `work-item validate --work-item WI-0131 --repository-root <planning worktree> --json` reports the work item valid with 0 findings and 6 pending references (.claude/.scratch/WI-0131/strategy-reviewer-validate-round-1.json)."
+  ]
+}

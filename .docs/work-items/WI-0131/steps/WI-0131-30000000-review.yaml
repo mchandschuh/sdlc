@@ -1,0 +1,119 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0131
+taskUid: WI-0131-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0131-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review carrying out the user's merge-as-is decision
+objective: Independently review the WI-0131 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0131/work-item.json
+    - .docs/work-items/WI-0131/steps/WI-0131-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0131/steps/WI-0131-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .claude/agents/sdlc-integrator.md
+    - .claude/agents/sdlc-claude-entry.md
+    - SKILL.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-reviewer.md
+dependsOn:
+  - WI-0131-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0131/steps/WI-0131-30000000-review.yaml
+  commitSubject: "WI-0131: review(orchestrator): inspect the merge-as-is decision"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0131
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the `merge-as-is` command, the classification of a covered work item, the guard rules, the integrator and dispatcher definitions, the SKILL.md sentence, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0131-20000000
+      result:
+        ref: WI-0131-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`merge-as-is` records the work item, the review record, the accepted findings, the reason and that the user decided, only at the review-round limit and for the latest review record with all its open blocking findings named; it refuses everything else with exit 1 and no record, and writes no file, index or ref."
+        purpose: Verify REQ_001 and REQ_003_AC_001.
+        required: true
+        evidenceRefs:
+          - WI-0131-20000000#result/implementation
+      - id: CRIT-002
+        statement: A covering decision lists the work item `integrate` with a `User decision:` prompt line naming the record, reason and every open finding, also after a rebase that keeps the record; an open re-review request sends it to `review`; a changed later review record or another work item is not covered; without a decision the item is `needs-user` with today's reason plus the filled-in command.
+        purpose: Verify REQ_002, REQ_005, REQ_006_AC_001 and REQ_007_AC_001.
+        required: true
+        evidenceRefs:
+          - WI-0131-20000000#result/implementation
+      - id: CRIT-003
+        statement: The guard blocks `merge-as-is` for every role except the dispatcher, in the `STATE` form and a plain path, and lets the integrator write only the work item's work-item.json and only on a recorded decision; the integrator definition, the dispatcher definition and SKILL.md state their part as the requirements say; no review record or reviewer definition changes.
+        purpose: Verify REQ_003_AC_002, REQ_003_AC_003, REQ_004, REQ_006_AC_002, REQ_006_AC_003, REQ_007_AC_002 and REQ_007_AC_003.
+        required: true
+        evidenceRefs:
+          - WI-0131-20000000#result/implementation
+      - id: CRIT-004
+        statement: Every executable WI-0131 test case has exactly one marker; the tests use only temporary repositories with the round limit and orchestrator state in their own Git common directory; no existing assertion changed; .claude/sdlc-orchestrator.json, src/ and schemas/ are unchanged; and the gates pass.
+        purpose: Verify tests, traceability, non-goals and gates.
+        required: true
+        evidenceRefs:
+          - WI-0131-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0131-20000000#result/implementation
+        purpose: Inspect the script, guard, definition, guide and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0131/steps/WI-0131-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
