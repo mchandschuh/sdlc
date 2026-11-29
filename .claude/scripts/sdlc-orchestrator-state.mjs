@@ -46,6 +46,12 @@
 //            rejected (reason required) sends it to needs-user.
 //
 //   event --type <name> [--work-item <ID>] [--agent <name>] [--detail <text>]   Append to the event log.
+//   usage [--transcripts <dir>]           Print one usage record per agent run the dispatcher started in this
+//            repository (work item, task, stage, round, agent, model, start and end, duration, finished,
+//            model turns, output and input tokens), built from the Claude Code subagent transcripts under
+//            <dir>, and their sums per agent, stage and work item, with the tier of each work item's last
+//            planning event in the event log. <dir> defaults to ~/.claude/projects/<the main working tree's
+//            path with every character other than an ASCII letter or digit replaced by "-">. Read-only.
 //   steward-baseline                      Record this repository's completed work items as already reviewed,
 //                                         only if it has no baseline yet (used by scripts/launch.mjs).
 //
@@ -55,6 +61,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
+import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner, logEvent,
   readItemState, readJsonFile, readStewardState, releaseLock, repositoryRoot, stateDirectory, STEWARD_STATE_FILE, updateItemState,
@@ -343,6 +350,15 @@ const commands = {
     if (options.agent) event.agent = options.agent;
     if (options.detail) event.detail = options.detail;
     logEvent(root, event);
+  },
+
+  // Read-only: no logEvent and no write, so the state directory and the transcripts stay as they are.
+  usage(root, options) {
+    const repository = mainWorkingTree(root);
+    const transcripts = options.transcripts === undefined ? defaultTranscriptsDirectory(repository) : resolve(options.transcripts);
+    if (!isDirectory(transcripts)) throw new UsageError(`transcripts directory does not exist: ${transcripts}`);
+    const tiers = planningTiers(join(stateDirectory(root), 'events.jsonl'));
+    print(usageReport(repository, runRecords(transcripts, repository), tiers));
   },
 
   'steward-baseline'(root) {
