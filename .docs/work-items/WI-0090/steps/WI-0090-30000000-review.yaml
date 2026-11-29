@@ -4,7 +4,7 @@ taskUid: WI-0090-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0090-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review caching repository identity lookups
 objective: Independently review the WI-0090 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,111 @@ task:
         ref: .docs/work-items/WI-0090/steps/WI-0090-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 2b0af49 (WI-0090-cache-repository-identity, base caf79ff; three implementation commits bb789ab, 5f647c9, 2b0af49). The decision is accepted: no high finding. resolveRepositoryRoot keeps the root and Git directory per starting directory and repositoryIdentifier keeps the origin per repository root, both in module-level Maps that live only as long as the process; failed lookups are dropped, a cached Git directory that no longer exists is looked up again, and errors still name each call's requested path. The reviewer reproduced the fail-without-change proof on a copy with master's two source files (TC-REF-FEWER-LOOKUPS `expected 9 to be less than 9`, TC-STAT-FEWER-LOOKUPS `expected 6 to be less than 6`) and two mutations that key either cache on one global key, which fail TC-IDENTITY-PER-REPOSITORY (and TC-OUTSIDE-REPOSITORY for the root cache). A shim count of `validates every root example from every marked reference schema` gives 178 identity lookups (60/60/58) on unchanged source and 3 (1/1/1) on the branch. Trace: 8 test cases, 5 executable with one testImplementations entry and one marker each directly above a test whose full name equals the selector, 3 operational with verification entries; `work-item trace` 0 gaps; `work-item validate` valid. Gates: yarn typecheck 0 and yarn build 0. `yarn test` exited 0 (32 files, 523 passed, 1 skipped) in a run started after 5 s with no other vitest process on the machine, at 090e6d0, which differs from 2b0af49 only in WI-0090 records. Three earlier `yarn test` runs exited 1 while 61 to 92 other agents' vitest processes ran, on failures in tests that pass alone and in the passing runs (EVID-002). Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "src/core/repository-root.ts and src/core/global-reference.ts no longer start the three identity lookups again for a repository already resolved in the process. TC-REF-FEWER-LOOKUPS and TC-STAT-FEWER-LOOKUPS count every git process that finds git through PATH with a logging shim, and each first proves with a control that a direct lookup is counted (exactly one). On unchanged source they count 9 and 6 and fail (reproduced, EVID-003); on the branch they pass (EVID-002). The root-example member test falls from 178 identity lookups to 3 (EVID-004)."
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The root cache is keyed by the call's starting directory and the origin cache by the resolved root, so each repository gets its own answer; TC-IDENTITY-PER-REPOSITORY checks A, B (other origin), C (no origin), and A again from a nested directory, plus `repository info` against `git rev-parse` run by the test, and fails when either cache is keyed globally (EVID-003). Nothing is written outside the process; TC-ORIGIN-CHANGE-SEPARATE-PROCESSES runs two child processes on the working tree's TypeScript source through tsx and sees the new origin. `Path not found` is still raised by the per-call stat before the cache; `No Git repository found from path: <requested path>` is built per call, and failures are not cached; TC-OUTSIDE-REPOSITORY covers `stat` and `repository info` outside any repository after a successful lookup. Expected values come from fixture paths, the origins the test set, and `git rev-parse`. One in-process staleness beyond the plan's permitted origin case is recorded as FIND-001 (lesser)."
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0090-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --numstat master...HEAD` gives `217 0 tests/cli.test.ts` and no other member test file. The additions are two import lines and one describe block at the end of the file; its helpers change PATH only inside countIdentityLookups and restore it in finally, and console spies are restored by the file's existing afterEach, so existing tests run as before. All five member tests passed by file and full name in each of the reviewer's four full runs (EVID-002). The performance report lists 20 attempts with their foreign-vitest counts before, during, and after, 3 used runs (4, 14, 20) whose vitest.json values the reviewer spot-checked against the table, rows for all 5 member tests and 4 member files with baseline, median, and ratios to tests/data-path.test.ts, and the count 178 (60/60/58) before and 3 after."
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists src/core/repository-root.ts, src/core/global-reference.ts, tests/cli.test.ts, and three files under .docs/work-items/WI-0090/; every changed path is inside the implementation task's ownedPaths except the test strategy's status line, which the implementer sets by convention; no forbiddenFileWrites path changes. Each executable case has exactly one marker and one testImplementations entry; the operational cases have EXEC-002 to EXEC-004. The tests use only mkdtemp directories, fixture repositories, and a temporary HOME for the child processes. typecheck, build, work-item validate, and `yarn test` exit 0. `yarn test` passed on a quiet machine at 090e6d0, which adds only WI-0090 records to 2b0af49 (EVID-005). Three earlier `yarn test` runs under heavy load exited 1 in tests unrelated to this change (EVID-002)."
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0090-30000000_FIND-002"
+    findings:
+      - id: WI-0090-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Within one process, a directory resolved inside repository A keeps A's root and Git directory after a nested `git init` (or another repository) appears between it and A's root, because the cache is checked only for A's Git directory still existing. Unchanged code would report the nested repository. The plan permitted only the in-process origin change as a difference. Not reachable in production: each CLI command is one process and resolves its working directory or `--repository-root` once (configuration.ts, repository.ts, reference-resolution.ts, staged-test-case-markers.ts); `work-item start` creates the worktree outside the checkout and never resolves it through resolveRepositoryRoot (src/core/work-item-start.ts:177-227). Vitest isolates module state per test file and the whole suite passes. The implementer records it as a limitation. Filing it would add little value."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/repository-root.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0090-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. tests/cli.test.ts gains a second `import ... from 'node:path'` line (basename, delimiter, isAbsolute) beside the existing one. This is style only, and the plan asked for new imports on new lines so the member file keeps 0 deleted lines."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0090-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 2b0af49 (6 files: the two source files, tests/cli.test.ts, the performance report, and the strategy and implementation records), the full new repository-root.ts and the callers of both functions, and all five new tests and their helpers."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/cli.test.ts
+        claim: "Five full-suite runs (.claude/.scratch/WI-0090/reviewer-suite-run-1.json, reviewer-suite-run-2.json, reviewer-quiet-suite-3.json, reviewer-suite-timeout30-4.json at 2b0af49, and reviewer-quiet-suite-5.json at 090e6d0, which changes only WI-0090 records; each checked by reviewer-check-run.mjs, output in reviewer-check-run-1.txt to -5.txt). In every run the five WI-0090 tests (by path and exact selector) and the five member tests (by file and full name) passed. Run 5, plain `yarn test` started after 5 s with no other vitest process (no foreign vitest process before or after it), exited 0: 32 files, 523 passed, 1 skipped (the pre-existing conditional skip). Runs 1 to 3, plain `yarn test` with 61 to 92 other agents' vitest processes running, exited 1 with 4, 1, and 2 failures. Run 1: claude-entry-dispatch scope-request refusal and data-command TC-JSON-LOSSLESS timed out at 5 s. data-command TC-SCOPE-ISOLATION then parsed an 8-key `--json` data response from a call made without `--json`, so its output came from the timed-out test before it. git-config-isolation TC-HOSTILE-GUARD failed after 63 s on its child vitest run's exit code 1; the child's report was in a temporary directory that was removed, so its cause was not captured, and the child runs none of the files this change touches. Runs 2 and 3: only 5 s timeouts, in tests/cli.test.ts `reports pending references in work-item validation without failing it`, `validates every object in a complete work item`, and the same claude-entry-dispatch test. Each failing file passed when rerun alone (reviewer-rerun-failed-1.txt, reviewer-cli-file-alone.txt) and in runs 4 and 5. Run 4 (`yarn test --testTimeout=30000` under the same load) exited 0."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/cli.test.ts
+        claim: "Mutation checks on a copy of 2b0af49 outside the worktree, running `vitest run tests/cli.test.ts -t WI-0090`: with master's two source files, TC-REF-FEWER-LOOKUPS fails (9 < 9) and TC-STAT-FEWER-LOOKUPS fails (6 < 6), and the other three pass (reviewer-mutation-unchanged.txt). With the root cache on one global key, TC-IDENTITY-PER-REPOSITORY and TC-OUTSIDE-REPOSITORY fail (reviewer-mutation-root-global-key.txt). With the origin cache on one global key, TC-IDENTITY-PER-REPOSITORY fails (reviewer-mutation-origin-global-key.txt)."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0090/performance-report.md
+        claim: "Identity-lookup count of `CLI interface validates every root example from every marked reference schema`, run alone with `-t` and a logging git shim first on PATH. This is a whole-run count, not X-TRACE's per-test window. Unchanged source: 183 git processes, of which 178 are identity lookups (60 `rev-parse --show-toplevel`, 60 `rev-parse --absolute-git-dir`, 58 `config --get remote.origin.url`), as the request states (reviewer-xtrace-git-before.log). Branch: 8 git processes, 3 lookups (1/1/1) (reviewer-xtrace-git-after.log), matching the report. Report values for runs 4, 14, and 20 were spot-checked against implementer-run-<n>/vitest.json (root-example 443.8/862.6/501.6 ms, TC-SCHEMA-EXAMPLE-SET 391.8/328.1/343.9 ms, 523 passed each) and their ps logs."
+        tier: cli-audit
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0090/steps/WI-0090-20000000-implementation.yaml
+        claim: "TC-SCOPE-AND-GATES reproduced. `STATE gates` prints yarn typecheck, yarn build, and yarn test. Results: at 2b0af49, yarn typecheck exit 0 and yarn build exit 0 (reviewer-typecheck.txt, reviewer-build.txt); yarn test exit 0 at 090e6d0 (records only on top of 2b0af49) on a quiet machine, 523 passed, 1 skipped (reviewer-quiet-suite-5.txt and .json), after three load-affected exit-1 runs (EVID-002); `work-item validate --work-item WI-0090 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate-1.json); `work-item trace --work-item WI-0090 --json` exit 0, 18 rows, 0 gaps, 0 unresolved (reviewer-trace.json). `git grep 'SDLC-TEST-CASE: WI-0090' HEAD` shows one marker per executable case, at tests/cli.test.ts:2679, 2706, 2731, 2769, and 2789. `git diff --name-only master...HEAD` stays in scope. `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The passing `yarn test` gate run was made at 090e6d0, the first commit of this review (records only), not at 2b0af49; the source and tests are byte-identical. The machine was shared with other agents throughout; three runs under that load exited 1 (EVID-002), and the cause of the TC-HOSTILE-GUARD child failure in run 1 was not captured. The implementer's measurement runs were spot-checked, not repeated."
+      - "Master moved past this branch's base caf79ff and changes tests/cli.test.ts (among other files), so a rebase and a re-review are expected before integration."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result. This is round 1 and not a re-review, so `STATE clear --key rereview` was not run."
+      - "The reviewer's identity-lookup count is a whole-run count under `-t`, not the windowed X-TRACE count; the per-run medians of the performance report were spot-checked, not recomputed."
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0090-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T15:45:00Z
+      finishedAt: 2026-11-29T16:30:00Z
