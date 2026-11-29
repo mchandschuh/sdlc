@@ -1,0 +1,198 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0138",
+  "status": "planned",
+  "title": "Support creating work items from different directories",
+  "type": "feature",
+  "priority": "urgent",
+  "objective": "Let sdlc run on another repository from anywhere. Every run of scripts/install.mjs records the Git repository it runs in, as `<basename of the repository root> => <absolute repository root>`, in a new `repositories` map of ~/.sdlc/config.json, keeping everything else in the file; the sdlc/config/v1 schema and the CLI configuration reader accept that map. `sdlc --repository <name> <command> ...`, with `--repository <name>` as the first two arguments, runs `<command>` on the repository registered under `<name>` as if sdlc had been started in its root, so that, for example, `sdlc --repository sdlc work-item new --title <bug> --request <file> --priority <priority>` run in ~/src/github/llm files the request in the sdlc repository. Path-valued arguments such as `--request <file>` keep resolving against the caller's working directory. An unregistered name, a missing name, or a registered path that is not a directory fails with one line before any command runs; `--repository` anywhere else stays an unknown option. Invocations without a leading `--repository` behave as before.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0138-repository-option",
+      "created": false,
+      "rationale": "Isolates the installer registry, the configuration contract change, the `--repository` option and their tests from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [],
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nWe want a directory listing of repositories.\nWhen we run ./scripts/install.mjs in a new repository we want to update ~/.sdlc/config.json\nIt can maintain a map of repositories: { name => path }\nWith this information we can accept a --repository command line argument that runs sdlc\nas if it were in that repository. This is aimed at allowing other repositories to add bug\nrequests to other repositories. For example, if ~/src/github/llm runs into a bug using the\nsdlc tool, it can do 'sdlc --repository sdlc work-item new --title <bug> --request <request --priority <priority>'\nand then the sdlc claude agent swarm eventually gets to it.\n\nThe goal of this task is to support the initial --repository option that must be specified immediately following\nthe sdlc command as it selects where we're running sdlc.\n",
+    "sha256": "32b4c3d4bdaaecfe7d1c42f3462b558a7c4d41b3b4a04b7dd5e55deac6dfbbd6"
+  },
+  "scope": [
+    {
+      "name": "installer-repository-registry",
+      "description": "scripts/install.mjs sets `repositories[<basename of the repository root>] = <absolute repository root>` in ~/.sdlc/config.json on every run, for the repository it already resolves from its working directory. It creates the file with `schema` and `repositories` when it does not exist, and otherwise keeps every other property and entry of the existing JSON object, including properties the CLI does not know. An existing file that is not a JSON object makes the installer exit non-zero with one line naming the file, leaving it unchanged.",
+      "reason": "Request: \"We want a directory listing of repositories. When we run ./scripts/install.mjs in a new repository we want to update ~/.sdlc/config.json It can maintain a map of repositories: { name => path }\". The request's example names ~/src/github/sdlc `sdlc`, its directory name."
+    },
+    {
+      "name": "configuration-contract",
+      "description": "schemas/sdlc-config/v1/sdlc-config.schema.json gains an optional `repositories` object whose values are absolute paths, in place; src/core/configuration.ts accepts and returns it instead of rejecting it as an unsupported property.",
+      "reason": "Request: \"It can maintain a map of repositories\" and \"With this information we can accept a --repository command line argument\". `assertConfig` rejects every property but `schema`, `repositoryRoot` and `schemaRegistryRoot`, so without this every sdlc command would fail once the installer wrote the map."
+    },
+    {
+      "name": "repository-option",
+      "description": "When the first argument of `sdlc` is `--repository` and the second a name, the CLI looks the name up in the `repositories` map of the resolved sdlc configuration and runs the remaining arguments with every repository lookup that starts from the working directory starting from the registered path instead; path-valued arguments still resolve against the caller's working directory. An unregistered name, a missing name, or a registered path that is not a directory exits 1 with one stderr line before any command runs.",
+      "reason": "Request: \"we can accept a --repository command line argument that runs sdlc as if it were in that repository\", its `sdlc --repository sdlc work-item new ...` example, and \"the initial --repository option that must be specified immediately following the sdlc command as it selects where we're running sdlc.\""
+    },
+    {
+      "name": "documentation",
+      "description": "SKILL.md section 2 describes `--repository <name>` and section 7 the registry the installer maintains; the README installation section mentions the registry.",
+      "reason": "SKILL.md section 1: a work item that changes a process updates the guide; agents (WI-0141) will be told to use the option."
+    },
+    {
+      "name": "tests",
+      "description": "Installer cases in tests/foreign-repository-hooks.test.ts on its createLayout layout; configuration and `--repository` cases in a new tests/repository-option.test.ts; and the config-bytes assertion of WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE in tests/foreign-repository-hooks.test.ts updated to the registry entry the installer now adds.",
+      "reason": "Every requirement needs a test, and that existing assertion pins that the installer leaves an existing config byte-identical, which the request reverses."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-registry-management",
+      "description": "Do not add commands or installer options that list, add, rename or remove registry entries, do not let `--repository` take a path, and do not change `--repository-root`, the deprecated `repositoryRoot` config property, or the installer's hooks, SKILL.md link, agents link or JSON report.",
+      "reason": "The request asks for the map the installer maintains and the `--repository <name>` option only. Installer help and option checking are WI-0148; the `.gitignore` rule is WI-0140.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-dispatch-and-help",
+      "description": "Do not change command discovery, the command runner, or the root help text; the option is taken off the arguments before they reach them.",
+      "reason": "The request does not ask for help output; WI-0060 (planned) rebuilds the help system in src/cli/command-runner.ts and WI-0089 (active) changes src/cli/command-discovery.ts.",
+      "forbiddenFileWrites": [
+        "src/cli/command-runner.ts",
+        "src/cli/command-discovery.ts",
+        "src/cli/command-types.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "neighbouring-requests",
+      "description": "Do not change the agent definitions (WI-0141), resolve dependsOn entries or references in other repositories (WI-0142, WI-0151), change repository identity or root resolution (WI-0090), or record where a request came from (WI-0150).",
+      "reason": "Separate requests that build on this one; this request asks only for the registry and the option.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/core/repository-root.ts",
+        "src/core/global-reference.ts",
+        "src/core/reference-resolution.ts",
+        "src/core/work-item-dependencies.ts",
+        "src/core/work-item-new.ts",
+        "schemas/sdlc-cli-work-item-new/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, the user's HOME or ~/.sdlc/config.json, SDLC_CONFIG, or the network; they use temporary repositories and a temporary HOME. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0138_REQ_001",
+        "name": "installer-registers-repository",
+        "description": "Every run of scripts/install.mjs must record the Git repository it runs in, as the basename of its root mapped to its absolute root, in the `repositories` map of ~/.sdlc/config.json, keeping everything else in the file.",
+        "reason": "Request: \"We want a directory listing of repositories. When we run ./scripts/install.mjs in a new repository we want to update ~/.sdlc/config.json It can maintain a map of repositories: { name => path }\". \"Update\" means an existing file keeps its content; a file the installer cannot read as a JSON object cannot be updated.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0138_REQ_001_AC_001",
+            "description": "Run in a Git repository with a HOME that has no `.sdlc/config.json`, the installer exits 0 and creates `~/.sdlc/config.json` whose JSON value has `schema` `https://schemas.handschuh.dev/sdlc/config/v1` and a `repositories` object with exactly one entry: the basename of the repository root mapped to the absolute repository root."
+          },
+          {
+            "id": "WI-0138_REQ_001_AC_002",
+            "description": "Run in a repository with a HOME whose `~/.sdlc/config.json` already holds other properties, including one the CLI does not know, and a `repositories` entry for another repository, the installer exits 0 and the file keeps every other property and that entry with their values and gains the entry for this repository; a second run in the same repository leaves the file byte-identical."
+          },
+          {
+            "id": "WI-0138_REQ_001_AC_003",
+            "description": "When `~/.sdlc/config.json` exists and is not valid JSON, the installer exits non-zero, writes one stderr line that names the file's path, and leaves the file byte-identical."
+          }
+        ]
+      },
+      {
+        "id": "WI-0138_REQ_002",
+        "name": "configuration-accepts-registry",
+        "description": "The sdlc configuration contract must accept the `repositories` map: the sdlc/config/v1 schema documents it, and the CLI runs with a configuration that holds it.",
+        "reason": "Request: \"It can maintain a map of repositories: { name => path }\" and \"With this information we can accept a --repository command line argument\". Today src/core/configuration.ts rejects the property (`Unsupported sdlc config property`) and the v1 schema is closed, so every sdlc command would fail once the installer wrote the map.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0138_REQ_002_AC_001",
+            "description": "schemas/sdlc-config/v1/sdlc-config.schema.json accepts the config the installer writes in WI-0138_REQ_001_AC_001 and rejects a config whose `repositories` maps a name to a relative path."
+          },
+          {
+            "id": "WI-0138_REQ_002_AC_002",
+            "description": "With a HOME whose `~/.sdlc/config.json` the installer has just written, `sdlc work-item list --json`, run in that repository without `--repository`, exits 0 and prints the same output as with a HOME that has no sdlc configuration."
+          }
+        ]
+      },
+      {
+        "id": "WI-0138_REQ_003",
+        "name": "repository-option-selects-repository",
+        "description": "`sdlc --repository <name> <command> ...` must run `<command>` on the repository registered under `<name>`, as if sdlc had been started in that repository's root, while path-valued arguments keep resolving against the caller's working directory.",
+        "reason": "Request: \"we can accept a --repository command line argument that runs sdlc as if it were in that repository. This is aimed at allowing other repositories to add bug requests to other repositories. For example, if ~/src/github/llm runs into a bug using the sdlc tool, it can do 'sdlc --repository sdlc work-item new --title <bug> --request <request --priority <priority>'\". In the example the request file belongs to the caller; `--request` treats a value that names no file as inline text, so resolving it in the selected repository would silently file the path string as the request.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0138_REQ_003_AC_001",
+            "description": "Run from repository B with a HOME that registers repository A under `<name>`, `sdlc --repository <name> work-item list --json` exits 0 and lists A's work items and none of B's."
+          },
+          {
+            "id": "WI-0138_REQ_003_AC_002",
+            "description": "Run from repository B, `sdlc --repository <name> work-item new --title <title> --request <path of a file, relative to the caller's directory in B> --priority high --json` exits 0 and commits to A's master one new `.docs/work-items/<id>/work-item-request.md` whose title is `<title>`, whose priority is `high` and whose body is that file's content; B's branches, HEAD and `git status --porcelain` are as before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0138_REQ_004",
+        "name": "repository-option-position-and-errors",
+        "description": "`--repository` must select a repository only as the first argument after `sdlc`, and a selection that cannot be resolved must fail before any command runs.",
+        "reason": "Request: \"The goal of this task is to support the initial --repository option that must be specified immediately following the sdlc command as it selects where we're running sdlc.\" A selection fails when the name is not registered, when no name follows the option, or when the registered path is gone.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0138_REQ_004_AC_001",
+            "description": "`sdlc work-item new --repository <name> --title <title>`, with the option after the command, is not a selection: it exits non-zero with stderr naming `--repository` as an unknown option, as today, and creates no commit in A or B."
+          },
+          {
+            "id": "WI-0138_REQ_004_AC_002",
+            "description": "`sdlc --repository <unregistered name> work-item new --title <title>`, `sdlc --repository` with no further argument, and `sdlc --repository <name> work-item new --title <title>` where `<name>` is registered to a path that is not a directory each exit 1 with exactly one stderr line, which names the unregistered name, `--repository`, or the registered path respectively, and create no commit in A or B."
+          }
+        ]
+      },
+      {
+        "id": "WI-0138_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Invocations without a leading `--repository`, including those with `--repository-root`, must behave as before, only the owned files may change, and the gates must pass.",
+        "reason": "The one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0138_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0138/; no existing test is removed, and the only existing assertion that changes is the config-bytes assertion of WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE in tests/foreign-repository-hooks.test.ts, which then expects the earlier config plus the consumer repository's `repositories` entry; `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0138 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0138/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the global `--repository <name>` CLI option, an optional `repositories` property to the sdlc/config/v1 contract, and installer behavior that updates ~/.sdlc/config.json; existing invocations and documents stay valid.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
