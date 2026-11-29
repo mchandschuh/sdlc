@@ -1087,6 +1087,27 @@ describe('sdlc agent definitions', () => {
     expect(paragraph, 'the exception').toMatch(/a work item whose last allowed review round requested changes may be merged on the user's recorded `merge-as-is` decision instead of an accepting review/u);
     expect(paragraph, 'every other gate').toMatch(/every other gate still applies/u);
   });
+
+  // SDLC-TEST-CASE: WI-0144-10000000_TC-DISPATCHER-ANSWERS
+  it('WI-0144-10000000_TC-DISPATCHER-ANSWERS names the primary-gates rerun and admission among the answers the dispatcher carries out for a primary-gates-failed question', async () => {
+    const section = definitionSection(await agentBody('sdlc-claude-entry.md'), 'Ask the user (AskUserQuestion), never decide');
+    const start = section.indexOf("Carry out the user's answer with the state script, and only with it:");
+    const end = section.indexOf('Anything the answer requires beyond these', start);
+    expect(start, 'the answer list').toBeGreaterThanOrEqual(0);
+    expect(end, 'the sentence that ends the answer list').toBeGreaterThan(start);
+    // Only the list counts: a command named elsewhere in the definition is not an answer the dispatcher carries out.
+    const answers = section.slice(start, end).split('\n').filter((line) => line.startsWith('- '));
+    const rerun = answers.filter((line) => line.includes('`primary-gates-rerun'));
+    expect(rerun, 'one rerun answer').toHaveLength(1);
+    expect(rerun[0]).toContain('`primary-gates-failed`');
+    expect(rerun[0]).toMatch(/\bthe gates again on the same primary tip\b/u);
+    const admit = answers.filter((line) => line.includes('`primary-gates-admit --work-item <ID>'));
+    expect(admit, 'one admission answer').toHaveLength(1);
+    expect(admit[0]).toContain('`primary-gates-failed`');
+    expect(admit[0]).toMatch(/\bfixes the failing gate\b/u);
+    expect(admit[0]).toMatch(/\bbe integrated\b/u);
+    expect(section.slice(end), 'anything beyond the list stays the user\'s to do').toMatch(/^Anything the answer requires beyond these \([^)]*\) is the user's to do\b/u);
+  });
 });
 
 /** The sentences of a one-line step: split after a period that a capital letter or backtick follows. */
