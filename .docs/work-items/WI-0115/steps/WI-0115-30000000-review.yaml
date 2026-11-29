@@ -4,7 +4,7 @@ taskUid: WI-0115-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0115-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the hostile Git configuration guard's failure summary
 objective: Independently review the WI-0115 change to tests/git-config-isolation.test.ts against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,102 @@ task:
       ref: .docs/work-items/WI-0115/steps/WI-0115-10000000-test-strategy.yaml
       purpose: Check each test case against the change and the recorded evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 0da41e9 (WI-0115-guard-failure-summary, base 0ac2761; one implementation commit). The decision is accepted: no high finding. WI-0068-10000000_TC-HOSTILE-GUARD now builds the message of its exit-code assertion with guardFailureMessage(run, guardReport), which reads and parses the child's JSON report inside the test, before the assertion and so before afterAll removes the scratch directory. The message is the child output, a heading, and one line per failed file (with the first line of its message) and per failed test (file, title, first line of its first failureMessages entry); a missing or non-JSON report gives the child output and the read error, and nothing throws. That is the only change to the guard: the diff removes two lines (the JsonReport assertionResults type and the old exit-code assertion). Reviewer runs at 0da41e9: yarn typecheck 0, yarn build 0, full suite (`yarn test --reporter=json`) exit 0 with 677 tests, 676 passed, 0 failed, 1 pre-existing opt-in skip, all five tests of tests/git-config-isolation.test.ts passed, the guard among them. work-item validate valid with 0 findings; work-item trace 8 rows, 0 gaps, 0 unresolved; task validate 0 for all three tasks; merge-check is not registered. TC-INDUCED-CHILD-FAILURE was reproduced on a copy outside the worktree with a different guarded file and test, and five mutations of the message builders were each caught by the new tests. Two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code at 0da41e9, not only through the tests. guardFailureSummary iterates report.testResults; a file with status 'failed' gives '  failed file <name>' plus ': <first line of message>' when that line is non-empty, and each assertionResults entry with status 'failed' gives '  failed test <file> > <title>: <first line of failureMessages[0]>'. Passed files and tests add nothing, and firstLine keeps only the text before the first newline. The whole iteration is inside a try/catch, and guardFailureMessage wraps the read and the parse in a second one whose fallback is the child output plus the report path and the error's first line, so building the message cannot throw in place of the assertion and cannot turn a failing child into a passing test (INV-001): the assertion is still expect(run.code, ...).toBe(0). The message is built by an await inside the test body before afterAll, so the report still exists (REQ_001_AC_002). TC-FAILURE-SUMMARY covers a passed file, a failed file with a passed and a failed test whose first failure message has two lines plus a second failure message, and a failed file with no tests and a two-line message; it asserts every named item and the absence of the passed file, both passed tests, both second lines, and the later failure message (REQ_001_AC_001). TC-REPORT-UNREADABLE covers a missing path and a non-JSON file and asserts the child output and the path are in the message (the failure-message clause of REQ_002_AC_001). Real run reproduced (EVID-003): with an induced two-line Error thrown in tests/git.test.ts 'supports bare repository creation' on a copy of HEAD, the guard exited 1 and its failure named the file, the test, and 'Error: reviewer induced first line', and the second line occurred 0 times. Because the copy is not a Git repository, a second, unplanned failure in tests/work-item-new.test.ts was also named with its first line, which shows that several failures are listed."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0115-30000000_FIND-001"
+          - "#finding/WI-0115-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-GUARD-UNCHANGED reproduced by reading `git diff master...HEAD -- tests/git-config-isolation.test.ts`: exactly two removed lines, the one-line assertionResults type (now multi-line with the optional failureMessages, next to an added optional message) and `expect(run.code, run.output).toBe(0)` (now the same assertion with the guardFailureMessage message). Every other assertion of TC-HOSTILE-GUARD keeps its expected value and order. GUARDED_FILES, HOSTILE_GIT_FAILURE, runVitest, hostileChildEnvironment, createHostileHome, startChildRuns (the arguments of both child runs, including --reporter=json and --outputFile), beforeAll, afterAll, TC-HOSTILE-CONTROL, and TC-SYSTEM-CONFIG-SKIPPED are unchanged, with their titles and markers. No added line writes to the console or another stream, so a passing run prints nothing new. TC-HOSTILE-GUARD is a test the diff modifies, and it keeps its WI-0068 marker and title, as the guard-assertions-kept non-goal requires. Scope: `git diff --name-only master...HEAD` lists tests/git-config-isolation.test.ts and two WI-0115 task records; nothing under src/, scripts/, vitest.config.ts, or tests/support/. The strategy record's status change (defined to awaiting-review) lies outside the implementation task's ownedPaths but is the transition the implementer definition prescribes and stays under .docs/work-items/WI-0115/. Master has not changed the test file, tests/support/, or vitest.config.ts since the base 0ac2761. Gates: `STATE gates` prints yarn typecheck, yarn build, yarn test; all exit 0 (EVID-002). `work-item validate --work-item WI-0115 --json` is valid with 0 findings and 0 pending."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-005
+        findingRefs: []
+    findings:
+      - id: WI-0115-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The inner try/catch of guardFailureSummary, for a report that parses as JSON but has another shape (for example `null` or a non-iterable testResults), is not exercised by any test. If it were removed, the outer catch of guardFailureMessage would still catch the TypeError, so the guard would still not throw; only the partial listing would be lost. No acceptance criterion requires the partial listing, and the vitest version is pinned, so the value of another test is low."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0115-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. firstLine returns the first line, trimmed, so a failure message whose first line is blank would be listed with an empty cause ('failed test <file> > <title>: '). The file and test are still named, which is the main purpose. Vitest failure messages start with the error name ('Error: ...', 'AssertionError: ...'), as both real runs show (EVID-003), so this does not occur in practice."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0115-20000000#result/implementation
+        claim: "The reviewer read work-item.json, the three task records, the implementation commit message, the full `git diff master...HEAD` at 0da41e9 (3 files), and tests/git-config-isolation.test.ts in full: the JsonReport extension, firstLine, guardFailureSummary, guardFailureMessage, the one changed line of TC-HOSTILE-GUARD, and the new describe block 'WI-0115 hostile guard failure message' with its two tests. The new tests use in-memory reports and files in the suite's mkdtemp scratch directory, which the file-level beforeAll creates and afterAll removes; they start no child run and read no .docs data, HOME, or network."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/git-config-isolation.test.ts
+        claim: "Gate runs by the reviewer at 0da41e9, load average 16 to 20: yarn typecheck exit 0 (.claude/.scratch/WI-0115/reviewer-gate-typecheck.txt), yarn build exit 0 (reviewer-gate-build.txt), `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0115/reviewer-suite-run-1.json` exit 0: 677 tests, 676 passed, 0 failed, 1 skipped (the pre-existing opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), success true. In tests/git-config-isolation.test.ts all five passed: WI-0068-10000000_TC-HOSTILE-GUARD (14.2 s), TC-HOSTILE-CONTROL, TC-SYSTEM-CONFIG-SKIPPED, WI-0115-10000000_TC-FAILURE-SUMMARY, and WI-0115-10000000_TC-REPORT-UNREADABLE."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/git-config-isolation.test.ts
+        claim: "TC-INDUCED-CHILD-FAILURE reproduced on a copy of `git archive HEAD` in the session scratchpad, outside the worktree, with node_modules linked and dist and bin copied; the worktree was never edited. In the copy's tests/git.test.ts (a GUARDED_FILES entry), 'supports bare repository creation' first got a failing expect with a custom message, then `throw new Error('reviewer induced first line\\nreviewer induced second line')`. Each time `node node_modules/vitest/vitest.mjs run tests/git-config-isolation.test.ts -t TC-HOSTILE-GUARD` exited 1. The second run's failure read 'AssertionError: JSON report written to /tmp/sdlc-git-config-isolation-.../guard-report.json', 'Failed child files and tests from the child JSON report:', '  failed file <copy>/tests/git.test.ts', '  failed test <copy>/tests/git.test.ts > supports bare repository creation: Error: reviewer induced first line', and the same two lines for tests/work-item-new.test.ts 'rejects empty request before repository mutation' (failing only because the copy is not a Git repository). 'reviewer induced second line' occurs 0 times. Outputs: .claude/.scratch/WI-0115/reviewer-induced.txt and reviewer-induced-2.txt."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: tests/git-config-isolation.test.ts
+        claim: "Mutations on the same copy, each restored from a byte copy before the next (cmp with the worktree file equal at the end), run with `-t WI-0115`: (m1) firstLine returns the whole string: TC-FAILURE-SUMMARY fails. (m2) passed tests are listed (status !== 'skipped'): TC-FAILURE-SUMMARY fails. (m3) failed files are never listed: TC-FAILURE-SUMMARY fails. (m4) the last instead of the first failure message: TC-FAILURE-SUMMARY fails. (m5) the unreadable-report fallback drops the child output: TC-REPORT-UNREADABLE fails. The implementer's recorded fail-without-change proof (both builders returning run.output; the outer try/catch removed) is consistent with this: the tests fail when the behavior they cover breaks."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0115/steps/WI-0115-20000000-implementation.yaml
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0115` exit 0: 8 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0115/reviewer-trace.txt). The two executable cases each have one testImplementations entry and one `// SDLC-TEST-CASE:` marker, at tests/git-config-isolation.test.ts:238 and 270, directly above the `it(` whose title holds the id and matches the recorded selector; `git grep` finds no other WI-0115 marker. The three operational and inspection cases have verification entries EXEC-002 to EXEC-004 with command, status, and result; EXEC-004's gates and EXEC-003's inspection were reproduced (EVID-001, EVID-002), and EXEC-002 by EVID-003. No test case was added during implementation. `work-item validate --work-item WI-0115 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json); `task validate` exit 0 for WI-0115-10000000, -20000000, and -30000000 (reviewer-task-validate-*.json). `sdlc work-item merge-check` is not registered in this build (`sdlc work-item --help` lists data, dispatch, list, new, new edit, next, start, summary, trace, validate)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The induced failures were made on a copy outside the worktree; neither host load nor a full temporary file system, the causes observed in the request, was reproduced."
+      - "A child run that exits non-zero without writing a report entry for its failure is shown only through the child output and the 'names no failed file or test' line; this is the recorded implementation limitation, not tested further."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0115-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:40:00Z
+      finishedAt: 2026-11-29T18:58:00Z
