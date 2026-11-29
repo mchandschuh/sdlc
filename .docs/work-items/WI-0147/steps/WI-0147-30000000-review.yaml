@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0147
+taskUid: WI-0147-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0147-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review keeping a consumer repository's steward state in its Git common directory
+objective: Independently review the WI-0147 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0147/work-item.json
+    - .docs/work-items/WI-0147/steps/WI-0147-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0147/steps/WI-0147-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-steward.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - scripts/launch.mjs
+    - .docs/process-reviews/state.json
+    - .claude/hooks/sdlc-agent-guard.mjs
+dependsOn:
+  - WI-0147-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0147/steps/WI-0147-30000000-review.yaml
+  commitSubject: "WI-0147: review(orchestrator): inspect consumer steward state"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0147
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review where steward state is read and written for consumer repositories and for sdlc, the new steward-reviewed command, the steward's Record section, the state.json migration, the tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0147-20000000
+      result:
+        ref: WI-0147-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: For a consumer repository, steward-baseline and the classifier use only `<git-common-dir>/sdlc-orchestrator/steward.json`, and no code path run by launch.mjs for a consumer writes into the sdlc checkout.
+        purpose: Verify WI-0147_REQ_001 and WI-0147_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0147-20000000#result/implementation
+      - id: CRIT-002
+        statement: steward-reviewed adds work items to the right repository's state and refuses missing or malformed identifiers before writing; the steward's Record section uses it, commits only in sdlc, and no longer keys state by an absolute root.
+        purpose: Verify WI-0147_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0147-20000000#result/implementation
+      - id: CRIT-003
+        statement: state.json is migrated with the same identifiers and reviewedAt; the sdlc repository (any checkout sharing its Git common directory) uses it; no steward state the scripts write or the repository commits holds an absolute path.
+        purpose: Verify WI-0147_REQ_004 and WI-0147_REQ_005.
+        required: true
+        evidenceRefs:
+          - WI-0147-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0147/, and no forbidden path; stewardEvery, the due rule and the review-content sections of the steward definition are unchanged; no test reads the real state.json; no existing test is removed or has an assertion changed; each executable WI-0147 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0147_REQ_006, the non-goals, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0147-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0147-20000000#result/implementation
+        purpose: Inspect the script, definition, state-file and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0147/steps/WI-0147-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

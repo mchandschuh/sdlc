@@ -1,0 +1,196 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0147",
+  "status": "planned",
+  "title": "BUG: launching another repository modifies the sdlc repository's tracked steward state",
+  "type": "bugfix",
+  "priority": "urgent",
+  "objective": "Stop `scripts/launch.mjs` from modifying the sdlc repository when it launches the orchestrator for another repository. Today `sdlc-orchestrator-state.mjs steward-baseline` writes every repository's steward baseline into `<sdlc>/.docs/process-reviews/state.json`, a tracked file of the sdlc repository, keyed by the launched repository's absolute path (reproduced during planning: a run for a fresh consumer repository added its absolute path as a key of that file). Of the two places the request allows, this work item keeps a consumer repository's steward state in its Git common directory, at `<git-common-dir>/sdlc-orchestrator/steward.json` beside config.json and events.jsonl, where steward-baseline creates it and the dispatch classifier reads it. The steward records the work items a review covered through a new `steward-reviewed` command of the orchestrator state script, and commits its process reviews in the sdlc repository only, as today; nothing is committed in a consumer repository. The sdlc repository's own state stays in the committed state.json, migrated from the object keyed by its absolute path to a plain `covered` list, so no absolute, machine-specific path remains in committed steward state.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0147-consumer-steward-state",
+      "created": false,
+      "rationale": "Isolates the steward-state change of the orchestrator scripts, the steward definition and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound while preparing to launch the orchestrator in ~/src/github/llm. `scripts/launch.mjs` runs\n`sdlc-orchestrator-state.mjs steward-baseline --repository <root>` on every launch. `steward-baseline`\nwrites `STEWARD_STATE_FILE`, which `.claude/scripts/sdlc-orchestrator-lib.mjs` defines as\n`<SDLC_ROOT>/.docs/process-reviews/state.json`, a file tracked in the sdlc repository, and keys it by\nthe launched repository's absolute path (`state.covered[root]`). Launching llm therefore modifies a\ntracked file in the sdlc main checkout with a machine-specific path, which makes sdlc's own launch\nwarn about modified tracked files and holds up the sdlc integrator until someone commits or reverts it.\nToday the file holds only `/home/michael/src/github/sdlc`.\n\n## Required behavior\n\n- Launching the orchestrator for a repository other than sdlc never modifies a file in the sdlc\n  repository's working tree or index.\n- The steward state of a consumer repository lives with that repository: either in its Git common\n  directory (`<git-common-dir>/sdlc-orchestrator/`, beside config.json and events.jsonl) or in a file\n  committed in that repository. Decide which, and where the steward commits its process reviews for a\n  consumer repository.\n- The sdlc repository's own steward state keeps working; existing entries are migrated or left\n  readable.\n- No absolute, machine-specific path is committed to any repository.\n- Tests launch (or call steward-baseline) for a temporary consumer repository and assert the sdlc\n  checkout's status is unchanged.\n\n## Scope limits\n\n- No change to the steward's review cadence (`stewardEvery`) or review content.",
+    "sha256": "10f10adad438464251da9e712c4553b42d4ae36103bdaae6ae3d1b3f4de3bc79"
+  },
+  "scope": [
+    {
+      "name": "consumer-state-in-common-directory",
+      "description": "For a repository whose Git common directory is not that of the sdlc checkout running the scripts (a consumer repository), `steward-baseline` writes and the dispatch classifier (`classifyRepository` in .claude/scripts/sdlc-dispatch-preview.mjs) reads the steward state at `<git-common-dir>/sdlc-orchestrator/steward.json`, holding a `covered` list of work-item identifiers. Nothing is written into the sdlc checkout for a consumer repository.",
+      "reason": "Request, \"Required behavior\": \"Launching the orchestrator for a repository other than sdlc never modifies a file in the sdlc repository's working tree or index.\" and \"The steward state of a consumer repository lives with that repository: either in its Git common directory (`<git-common-dir>/sdlc-orchestrator/`, beside config.json and events.jsonl) or in a file committed in that repository. Decide which\"."
+    },
+    {
+      "name": "steward-reviewed-command",
+      "description": "Add `steward-reviewed --work-item <ID> [--work-item <ID> ...]` to .claude/scripts/sdlc-orchestrator-state.mjs: it adds the named work items to the `covered` list of the steward state of the repository it runs for (the consumer's steward.json, or state.json for the sdlc repository). The Record section of .claude/agents/sdlc-steward.md uses it instead of editing a list keyed by the repository's absolute root, and commits the process review and state.json in the sdlc repository only.",
+      "reason": "Request, \"Required behavior\": \"Decide which, and where the steward commits its process reviews for a consumer repository.\" The steward's guard lets it write files only in the sdlc repository, so it records a consumer's coverage through the orchestrator state script."
+    },
+    {
+      "name": "sdlc-state-migrated",
+      "description": "The sdlc repository keeps its steward state in the committed .docs/process-reviews/state.json, with `reviewedAt` and a `covered` list; the implementation migrates the existing entry keyed by `/home/michael/src/github/sdlc` to that list, with the same identifiers and the same `reviewedAt`.",
+      "reason": "Request, \"Required behavior\": \"The sdlc repository's own steward state keeps working; existing entries are migrated or left readable.\" and \"No absolute, machine-specific path is committed to any repository.\""
+    },
+    {
+      "name": "comments",
+      "description": "Update the state-file comments of .claude/scripts/sdlc-orchestrator-lib.mjs (its runtime-state list and the steward-state reader), the usage comment of sdlc-orchestrator-state.mjs, and the comment before the steward-baseline call in scripts/launch.mjs, which says the steward commits the baseline file.",
+      "reason": "These comments describe where steward state lives, which this work item changes."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, which runs sdlc-orchestrator-state.mjs and classifyRepository against temporary repositories, with the steward-state cases, and tests/agent-definitions.test.ts with a text pin of the steward's Record section.",
+      "reason": "Request, \"Required behavior\": \"Tests launch (or call steward-baseline) for a temporary consumer repository and assert the sdlc checkout's status is unchanged.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-scope-limits",
+      "description": "Do not change the steward review cadence (`stewardEvery`, and the rule that the steward is due once that many completed work items are not covered) or the content of a process review: the Evidence, classification, Improve, and File sections of the steward definition stay as they are.",
+      "reason": "Request, \"Scope limits\": \"No change to the steward's review cadence (`stewardEvery`) or review content.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-guard-hook-or-cli-change",
+      "description": "Do not change the agent guard, the Git hooks, the sdlc CLI, or any schema. The steward keeps its write boundary; it records a consumer repository's coverage through the orchestrator state script, which it may already run.",
+      "reason": "The common-directory choice needs no change to the steward's write boundary; committing state in a consumer repository would.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        "scripts/git_hooks.mjs",
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-committed-paths",
+      "description": "Do not rewrite the existing process-review records or the `repository.root` field of work-item records. The absolute-path rule of this work item applies to steward state.",
+      "reason": "The request is about steward state. Process-review text is review content, which its scope limits exclude, and `repository.root` is an absolute path required by the work-item schema, which this bug does not concern.",
+      "forbiddenFileWrites": [
+        ".docs/process-reviews/2026-11-28.md",
+        ".docs/process-reviews/2026-11-29.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network; tests run the orchestrator scripts from a disposable sdlc checkout, so a failing run cannot write the real .docs/process-reviews/state.json. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0147_REQ_001",
+        "name": "consumer-launch-leaves-sdlc-unchanged",
+        "description": "Launching the orchestrator for a repository other than sdlc must not modify any file in the sdlc repository's working tree or index.",
+        "reason": "Request, \"Required behavior\": \"Launching the orchestrator for a repository other than sdlc never modifies a file in the sdlc repository's working tree or index.\" and \"Tests launch (or call steward-baseline) for a temporary consumer repository and assert the sdlc checkout's status is unchanged.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0147_REQ_001_AC_001",
+            "description": "`sdlc-orchestrator-state.mjs steward-baseline --repository <consumer>`, the step through which scripts/launch.mjs wrote into the sdlc checkout, run for a temporary consumer repository exits 0 and leaves the output of `git status --porcelain --untracked-files=all --ignored` and the index of the sdlc checkout whose scripts ran identical to before the run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0147_REQ_002",
+        "name": "consumer-state-in-common-directory",
+        "description": "The steward state of a consumer repository must live in that repository's Git common directory, at `<git-common-dir>/sdlc-orchestrator/steward.json`, written by steward-baseline and read by the dispatch classifier.",
+        "reason": "Request, \"Required behavior\": \"The steward state of a consumer repository lives with that repository: either in its Git common directory (`<git-common-dir>/sdlc-orchestrator/`, beside config.json and events.jsonl) or in a file committed in that repository. Decide which\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0147_REQ_002_AC_001",
+            "description": "For a consumer repository without steward state, steward-baseline writes `<git-common-dir>/sdlc-orchestrator/steward.json` whose `covered` list holds the repository's completed work items in sorted order, and prints `created: true` with that file's path; run again, after another work item completed, it prints `created: false` and leaves the file byte-identical."
+          },
+          {
+            "id": "WI-0147_REQ_002_AC_002",
+            "description": "For a consumer repository, `classifyRepository` takes the covered list from that file: `steward.baseline` is true when the file exists, and false with a `steward-baseline-missing` attention entry when it does not; `steward.completedSinceReview` lists the completed work items that are not covered; `steward.due` is true exactly when that list has at least `stewardEvery` entries."
+          }
+        ]
+      },
+      {
+        "id": "WI-0147_REQ_003",
+        "name": "steward-records-consumer-review",
+        "description": "The steward must record the work items a review of a consumer repository covered in that repository's steward state, through the orchestrator state script, and commit its process reviews in the sdlc repository only.",
+        "reason": "Request, \"Required behavior\": \"Decide which, and where the steward commits its process reviews for a consumer repository.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0147_REQ_003_AC_001",
+            "description": "`sdlc-orchestrator-state.mjs steward-reviewed --work-item <ID> [--work-item <ID> ...]` exits 0 and adds each named work item once to the `covered` list of the steward state of the repository it runs for, keeping the entries already there; for a consumer repository it changes that repository's steward.json and leaves the sdlc checkout's status and index unchanged. Without `--work-item`, or with a value that is not a work-item identifier, it exits 1 and changes no steward state."
+          },
+          {
+            "id": "WI-0147_REQ_003_AC_002",
+            "description": "The Record section of .claude/agents/sdlc-steward.md tells the steward to run `STATE steward-reviewed` with the work items in its prompt and `--repository` set to the repository in its prompt, to set `reviewedAt` in .docs/process-reviews/state.json, to commit the process review and state.json in the sdlc repository, and to commit nothing in a consumer repository; its JSON example keyed by `<absolute repository root>` is gone."
+          }
+        ]
+      },
+      {
+        "id": "WI-0147_REQ_004",
+        "name": "sdlc-own-state-keeps-working",
+        "description": "The sdlc repository's own steward state must keep working: it stays in the committed .docs/process-reviews/state.json, and its existing entry is migrated.",
+        "reason": "Request, \"Required behavior\": \"The sdlc repository's own steward state keeps working; existing entries are migrated or left readable.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0147_REQ_004_AC_001",
+            "description": "On the context branch, .docs/process-reviews/state.json has the same `reviewedAt` as on master and a `covered` list holding exactly the work items of master's `/home/michael/src/github/sdlc` entry."
+          },
+          {
+            "id": "WI-0147_REQ_004_AC_002",
+            "description": "For the sdlc repository (a repository sharing the Git common directory of the sdlc checkout whose scripts run), steward-baseline, `classifyRepository` and steward-reviewed use the `covered` list of that checkout's .docs/process-reviews/state.json: with the file present steward-baseline prints `created: false` and leaves it byte-identical; without it, steward-baseline writes it with `reviewedAt: null` and the completed work items; the classifier computes `steward.completedSinceReview` from it; steward-reviewed adds to it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0147_REQ_005",
+        "name": "no-absolute-path-in-steward-state",
+        "description": "No absolute, machine-specific path may be committed in steward state.",
+        "reason": "Request, \"Required behavior\": \"No absolute, machine-specific path is committed to any repository.\" Applied to steward state; see the non-goal other-committed-paths.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0147_REQ_005_AC_001",
+            "description": "The steward state that steward-baseline and steward-reviewed write, the sdlc state.json and a consumer's steward.json, holds no repository path as a key or value; the committed .docs/process-reviews/state.json contains no absolute path; and a consumer's steward state is not a tracked file of any repository."
+          }
+        ]
+      },
+      {
+        "id": "WI-0147_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the steward cadence and review content, the agent guard, and the existing tests stay as they are, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the request's scope limit \"No change to the steward's review cadence (`stewardEvery`) or review content.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0147_REQ_006_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0147/; the Evidence, classification, Improve and File sections of sdlc-steward.md and the `stewardEvery` default are unchanged; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0147 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0147/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator scripts, the steward definition, the sdlc steward state file and their tests change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
