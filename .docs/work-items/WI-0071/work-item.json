@@ -1,0 +1,181 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0071",
+  "status": "planned",
+  "title": "BUG: schema-validate gate fails on master and in worktrees",
+  "type": "bugfix",
+  "objective": "Make the repository schema gate pass on master and in linked worktrees: bring every schema that `schema-validate --root schemas` over the schemas/ tree reports (19 on master today) into conformance with the schema-validate authoring rules by adding or correcting `description` and `examples` annotations and by making the two non-compiling schemas compile, without changing any schema's validation constraints; and replace the gate invocation documented in SKILL.md section 8 and README.md with one that does not load the operator's home schema registry, so that running it in a linked worktree does not load the primary checkout's schemas as duplicates.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0071-schema-gate-conformance",
+      "created": false,
+      "rationale": "Isolates the schema annotation fixes, the documented gate invocation, and their tests from master until the gate, the suite, and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nThe repository gate `schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)`\n(printed by the orchestrator's `gates` command and listed in SKILL.md section 8) exits 1 on master.\nIt was observed during the round-2 review of WI-0042 (review task WI-0042-30000000, finding\nWI-0042-30000000_FIND-008).\n\nEvidence, from a `git archive` export of master at cf5194d with HOME pointed at an empty directory\n(so that no home schema registry is loaded):\n\n- 19 schemas fail, 48 pass. The failure codes are FIELD_MISSING_EXAMPLE (91), FIELD_MISSING_DESCRIPTION (73),\n  EXAMPLE_INVALID (24), SCHEMA_COMPILE_ERROR (2), MISSING_DESCRIPTION (1), MISSING_EXAMPLES (1), and\n  ROOT_EXAMPLE_INVALID (1).\n- Failing schemas include common/v1/sdlc-acceptance-criterion, sdlc-cli-dependency-linearization/v1,\n  sdlc-cli-task-next/v1, sdlc-cli-work-item-next/v1, sdlc-collection-list/v1, sdlc-config/v1,\n  sdlc-ref/v1/sdlc-ref-work-item-migration, sdlc-task-decision/v1, sdlc-task-decomposition/v1,\n  sdlc-task-delivery/v1, sdlc-task-design/v1, sdlc-task-implementation/v1, sdlc-task-research/v1,\n  sdlc-task-review/v1, sdlc-task-rework/v1, sdlc-task-test-strategy/v1 and v2, sdlc-task-validation/v1,\n  and sdlc-work-item-validation/v1.\n- The WI-0042 branch fails the same 19 schemas and no other, so the failure predates WI-0042.\n\nA second, environmental failure adds to it: the home registry `~/.schema-validate/config.json` lists the\nprimary checkout's `schemas` directory. When the gate runs in a linked worktree or any other copy of the\nrepository, each schema `$id` is found twice and `schema-validate` reports SCHEMA_COMPILE_ERROR\n\"Duplicate local schema identifier\" for further schemas (common/v1/sdlc-evidence and\ncommon/v1/sdlc-task-result-reference in addition to the 19 above).\n\nBecause the gate fails everywhere, reviewers and integrators cannot use it to detect a schema regression;\na new failure would be hidden among the existing ones.\n\n## Request\n\nMake the schema gate pass on master and in linked worktrees:\n\n1. Bring the 19 failing schemas into conformance with the `schema-validate` authoring rules (descriptions\n   and examples for every named field and reusable definition, examples that validate, and schemas that\n   compile), without changing any schema's validation behavior.\n2. Make the gate independent of the operator's home schema registry, for example by documenting and using\n   an invocation that ignores the home configuration, or a repository-local configuration, so that running\n   it in a worktree does not load the primary checkout's schemas as duplicates.\n",
+    "sha256": "154b662b63abad8d2996e400d5bebcfcd852d6f6f383560a1ed12f949b1dc6bc"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "schema-annotation-conformance",
+      "description": "Add or correct `description` and `examples` annotations in every schema file under schemas/ that the gate reports, so that every named property and reusable definition has a description and examples and every example validates against the subschema that declares it. Measured on this branch (68 schema files, HOME pointed at an empty directory): 19 files fail, exactly the 19 the request names: schemas/common/v1/sdlc-acceptance-criterion.schema.json, schemas/sdlc-cli-dependency-linearization/v1/sdlc-cli-dependency-linearization.schema.json, schemas/sdlc-cli-task-next/v1/sdlc-cli-task-next.schema.json, schemas/sdlc-cli-work-item-next/v1/sdlc-cli-work-item-next.schema.json, schemas/sdlc-collection-list/v1/sdlc-collection-list.schema.json, schemas/sdlc-config/v1/sdlc-config.schema.json, schemas/sdlc-ref/v1/sdlc-ref-work-item-migration.schema.json, schemas/sdlc-task-decision/v1/sdlc-task-decision.schema.json, schemas/sdlc-task-decomposition/v1/sdlc-task-decomposition.schema.json, schemas/sdlc-task-delivery/v1/sdlc-task-delivery.schema.json, schemas/sdlc-task-design/v1/sdlc-task-design.schema.json, schemas/sdlc-task-implementation/v1/sdlc-task-implementation.schema.json, schemas/sdlc-task-research/v1/sdlc-task-research.schema.json, schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, schemas/sdlc-task-rework/v1/sdlc-task-rework.schema.json, schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json, schemas/sdlc-task-test-strategy/v2/sdlc-task-test-strategy.schema.json, schemas/sdlc-task-validation/v1/sdlc-task-validation.schema.json, schemas/sdlc-work-item-validation/v1/sdlc-work-item-validation.schema.json. The finding codes are FIELD_MISSING_EXAMPLE (91), FIELD_MISSING_DESCRIPTION (73), EXAMPLE_INVALID (24), SCHEMA_COMPILE_ERROR (2), MISSING_DESCRIPTION (1), MISSING_EXAMPLES (1), and ROOT_EXAMPLE_INVALID (1). Invalid examples are corrected to satisfy the constraints they illustrate (for example acceptance-criterion ids in the `<work item>_REQ_<nnn>_AC_<nnn>` form, objects with every required property, non-empty arrays where minItems applies); a constraint is never changed to fit an example.",
+      "reason": "Request item 1: descriptions and examples for every named field and reusable definition, and examples that validate."
+    },
+    {
+      "name": "schema-compile-fixes",
+      "description": "Make schemas/common/v1/sdlc-acceptance-criterion.schema.json and schemas/sdlc-task-rework/v1/sdlc-task-rework.schema.json compile in the gate run. Both fail with \"No registered schema matches: https://schemas.handschuh.dev/sdlc/<acceptance-criterion|task-result-reference>/sdlc-any-reference.schema.json\": a relative `$ref` in a schema that another schema reaches is resolved against that schema's `$id` instead of its file. Rework v1 reaches three common/v1 files with such references: sdlc-acceptance-criterion (`sdlc-any-reference.schema.json`, `sdlc-objective-reference.schema.json`), sdlc-task-result-reference (`sdlc-any-reference.schema.json`, `../../sdlc-task-delivery/v1/sdlc-artifact-digest.schema.json`), and sdlc-evidence (`sdlc-any-reference.schema.json`, `sdlc-evidence-tier.schema.json`). A `$ref` may be rewritten only to name the same target file, by relative path or by that file's `$id`. In a scratch copy, naming the six targets by `$id` and correcting rework's acceptance-criterion id examples left rework v1 with one FIELD_MISSING_EXAMPLE and no compile error, and its root example then validated in `--schema/--document` mode; the deeper references surfaced only after the examples were corrected.",
+      "reason": "Request item 1: schemas that compile. The rework compile errors originate in the three common/v1 files it reaches, so sdlc-task-result-reference and sdlc-evidence are owned although the gate does not report them on master."
+    },
+    {
+      "name": "home-independent-gate-invocation",
+      "description": "Replace the schema-tree gate invocation in SKILL.md section 8 (\"Validation and review\") and in README.md (\"Schema validation\") with one invocation, identical in both, that runs schema-validate with `--root schemas` over every `*.schema.json` under schemas/, sorted, without loading the operator's home registry (~/.schema-validate/config.json), and say in one sentence why. A form that does this is to set HOME, for that one command, to a directory that does not exist (for example `HOME=\"$PWD/.schema-validate-home\"`) and to remove SDLC_CONFIG, the isolation validateDocument in src/core/work-item-validation.ts already uses; the implementer may choose another form that meets the criteria.",
+      "reason": "Request item 2. schema-validate's validate mode has no option to skip the home configuration: its registry always loads the app (`<cwd>/.config/config.json`) and home locations, and the env location when SDLC_CONFIG is set (json-schema-authoring src/core/schema/registry.ts, rootsFor('all')), so a repository-local configuration alone cannot exclude the home registry."
+    },
+    {
+      "name": "pinned-lint-test-update",
+      "description": "In tests/test-strategy-schema-guidance.test.ts (WI-0046), change the TC-SCHEMA-LINT-BASELINE expectation from the three pre-existing test-strategy v1 findings to no findings, and remove the TC-CONSTRAINTS-UNCHANGED assertion that test-strategy v2 is byte-identical to the WI-0046 baseline commit. Every other assertion and every SDLC-TEST-CASE marker stays.",
+      "reason": "Those two assertions pin the defects this work item fixes (test-strategy v1 has three gate findings and v2 eighteen), so the suite fails without the change."
+    },
+    {
+      "name": "gate-invocation-tests",
+      "description": "Add tests/schema-gate.test.ts (new): tests that run the invocation documented in SKILL.md section 8 against fixture schema directories in temporary directories, with a fake HOME whose registry lists a second copy of the fixture schemas.",
+      "reason": "No existing test exercises the documented gate; executable tests show the invocation ignores a duplicate-registering home registry and still fails on a non-conforming schema."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "validation-behavior-change",
+      "description": "Do not add, remove, or change any non-annotation keyword of any schema (type, required, properties, enum, const, pattern, format, minItems, uniqueItems, oneOf/anyOf/allOf branches, additionalProperties, $defs entries, x-sdlc-* metadata, or any other), and do not add, delete, move, or rename a schema file. Only `description` and `examples` values change, plus the same-target `$ref` rewrites of schema-compile-fixes.",
+      "reason": "The request says \"without changing any schema's validation behavior\"; the CLI and the pre-commit hook validate committed task records against these schemas.",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "orchestrator-gate-list",
+      "description": "Do not add the schema gate back to the `gates` list of .claude/sdlc-orchestrator.json and do not change the orchestrator scripts or agent definitions. The user removed the gate from that list at d1e8f40, after this request was written; whether to restore it is the user's decision.",
+      "reason": "The request asks to document and use a home-independent invocation; it does not ask to change the orchestrator configuration, and the removal postdates it.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        ".claude/scripts/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validator-and-operator-configuration",
+      "description": "Do not change the schema-validate tool (the json-schema-authoring repository) or its authoring rules, do not loosen any rule, and do not edit the operator's ~/.schema-validate/config.json or any other HOME file.",
+      "reason": "The request asks for conformance with the existing rules and an invocation independent of the home registry. Loosening rules is what WI-0075 asks the user to consider.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-schema-validate-invocations",
+      "description": "Do not change the single-document invocation in SKILL.md section 3.3 or any other schema-validate use; src/core/work-item-validation.ts already isolates HOME for its own runs. Instance validation in `--schema/--document` mode is not a requirement of this item; no committed task record uses task-rework/v1.",
+      "reason": "The request concerns the schema-tree gate only.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-records-and-installed-skill",
+      "description": "Do not edit other work items' records (including WI-0046, whose criteria REQ_003_AC_001 and REQ_003_AC_004 this item supersedes in its test file) or the installed skill copies outside the repository.",
+      "reason": "Completed task records are immutable; the repository SKILL.md is the source the installed links point to.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0046/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0071_REQ_001",
+        "name": "schema-tree-passes-gate",
+        "description": "Every schema file under schemas/ must pass the repository schema gate: descriptions and examples for every named field and reusable definition, examples that validate, and schemas that compile.",
+        "reason": "Request: \"Make the schema gate pass on master and in linked worktrees\" and item 1.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0071_REQ_001_AC_001",
+            "description": "Run from the root of a linked worktree on the context branch, with the operator's HOME unchanged, the gate invocation documented in SKILL.md section 8 exits 0 and prints a PASS line for every `*.schema.json` file under schemas/ and no FAIL line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0071_REQ_002",
+        "name": "validation-constraints-unchanged",
+        "description": "The change must not alter any schema's validation constraints: only description and examples annotations change, plus `$ref` rewrites that name the same target schema.",
+        "reason": "Request item 1: \"without changing any schema's validation behavior\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0071_REQ_002_AC_001",
+            "description": "Every schemas/ path that `git diff --name-status master...HEAD` lists has status M; with every `description` and `examples` keyword removed at schema positions (properties or definitions with those names are kept), each listed file is deep-equal to the same projection of its merge-base version, except `$ref` values rewritten under schema-compile-fixes, each of which names the same file as the old value resolved relative to the schema file's directory (by relative path or by that file's `$id`); and the comparison reports a difference for a scratch copy with an added `required` entry and for one with a changed `enum` value."
+          }
+        ]
+      },
+      {
+        "id": "WI-0071_REQ_003",
+        "name": "home-independent-gate-invocation",
+        "description": "The documented schema gate invocation must not load the operator's home schema registry, so that running it in a linked worktree does not load the primary checkout's schemas as duplicates, and it must still fail on a non-conforming schema.",
+        "reason": "Request item 2, and the observed need: a gate that fails everywhere cannot detect a schema regression.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0071_REQ_003_AC_001",
+            "description": "SKILL.md section 8 and README.md \"Schema validation\" each show exactly one schema-tree gate invocation, the same command in both, which runs schema-validate with `--root schemas` over every `*.schema.json` under schemas/."
+          },
+          {
+            "id": "WI-0071_REQ_003_AC_002",
+            "description": "In a temporary directory holding conforming fixture schemas, one of which references another by `$id`, with HOME set to a directory whose .schema-validate/config.json registers a second copy of the same fixture schemas, the documented invocation exits 0 with a PASS line for each fixture schema and no \"Duplicate local schema identifier\" output, while the previous invocation `schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)` in the same environment reports \"Duplicate local schema identifier\"."
+          },
+          {
+            "id": "WI-0071_REQ_003_AC_003",
+            "description": "In the same environment with an added fixture schema whose property has no description, the documented invocation exits non-zero, prints a FAIL line naming that file with a FIELD_MISSING_DESCRIPTION finding, and still prints a PASS line for each conforming fixture schema."
+          }
+        ]
+      },
+      {
+        "id": "WI-0071_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; the CLI and hooks read these schemas.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0071_REQ_004_AC_001",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0071 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0071/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only schema description and examples annotations, same-target `$ref` rewrites, documentation, and tests change; no validation constraint, command, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema constraint, workflow, or compatibility contract."
+  }
+}
