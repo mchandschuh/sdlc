@@ -2949,6 +2949,37 @@ describe('sdlc agent guard', () => {
     expect(commit.status).toBe(2);
     expect(commit.stderr).toContain('the planner runs git commit only in its planning worktree');
   });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-REDEFINED-READER-ANALYSED
+  it('WI-0102-10000000_TC-REDEFINED-READER-ANALYSED analyses a heredoc whose reader the command line makes run a shell', async () => {
+    const { base, planning, bash } = await heredocFixture();
+    const heredoc = '<<\'EOF\'\ngit push origin master\nEOF';
+    for (const command of [
+      `git -c alias.x='!sh' x ${heredoc}`,
+      `git x ${heredoc}`,
+      `shopt -s expand_aliases\nalias cat=sh\ncat ${heredoc}`,
+      `BASH_CMDS[cat]=/bin/sh; cat ${heredoc}`,
+      `PATH=${base}:$PATH cat ${heredoc}`,
+      `./cat ${heredoc}`,
+    ]) {
+      const result = await bash('planner', command, planning);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain(PUSH);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED
+  it('WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED analyses a heredoc in a command substitution that supplies a git option before the subcommand', async () => {
+    const { worktree, bash } = await heredocFixture();
+    for (const command of [
+      'git -c "$(cat <<\'EOF\'\ncore.hooksPath=/dev/null\nEOF\n)" commit -m x',
+      'git --config-env="$(cat <<\'EOF\'\ncore.hooksPath=HP\nEOF\n)" commit -m x',
+    ]) {
+      const result = await bash('implementer', command, worktree);
+      expect(result.status, command).toBe(2);
+      expect(result.stderr, command).toContain('redirecting core.hooksPath bypasses the Git hooks');
+    }
+  });
 });
 
 /**

@@ -45,14 +45,17 @@
 // state. Every role, the roles that otherwise change nothing included, may ask, resolve and withdraw a question; only the
 // dispatcher runs `answer`, and only to record an answer the user gave. `question list` and `question show` change nothing.
 //
-// The body of a heredoc that is data is not analysed: one read by `cat`, `git`, `python3` or `node` (and
-// piped only into such programs), outside any group, loop, condition, or command substitution that the
-// shell runs, such as a file written with `cat > file <<'EOF'` or a commit message read with
-// `git commit -F - <<'EOF'`. The command substitutions in the body of an unquoted (`<<EOF`) data heredoc
-// are still analysed, because the shell runs them. The file a data heredoc is redirected into is decided
-// by the role's write rules, as a Write call to it would be. A heredoc that a shell reads or evaluates,
-// whose reader the guard does not recognise, whose redirect target it cannot resolve, or that it cannot
-// otherwise follow is analysed as commands, like every command word outside a heredoc body.
+// The body of a heredoc that is data is not analysed: one read by `cat`, `python3`, `node`, or a built-in
+// `git` subcommand such as `commit` given no `-c` or `--config-env` (and piped only into such programs),
+// outside any group, loop, condition, or command substitution that the shell runs, such as a file written
+// with `cat > file <<'EOF'` or a commit message read with `git commit -F - <<'EOF'`. The command
+// substitutions in the body of an unquoted (`<<EOF`) data heredoc are still analysed, because the shell
+// runs them. The file a data heredoc is redirected into is decided by the role's write rules, as a Write
+// call to it would be. A heredoc that a shell reads or evaluates, whose reader the guard does not
+// recognise or that the command line may redefine (an alias, function, hash entry, eval, source, PATH, or
+// Git configuration in the same call), whose redirect target it cannot resolve, or that it cannot
+// otherwise follow is analysed as commands, like every command word outside a heredoc body. Aliases and
+// functions defined outside the call, such as in the shell's startup files, are not visible to the guard.
 //
 // The guard is a best-effort backstop, not a sandbox: other shell redirection, indirect writes, and
 // scripts that call Git themselves, including scripts written or read through a data heredoc, are not
@@ -440,8 +443,18 @@ function scan(command, keep, firstOnly, comments) {
   return result;
 }
 
-// Programs that read a heredoc as data, never as shell commands.
-const DATA_READERS = new Set(['cat', 'git', 'python', 'python3', 'node']);
+// Programs that read a heredoc as data, never as shell commands, when named by these bare words. Git is one
+// only as gitReadsData allows.
+const DATA_READERS = new Set(['cat', 'python', 'python3', 'node']);
+// Built-in Git subcommands that read standard input as data. Git ignores an alias named like a built-in
+// command, so no alias, wherever it is defined, can make these run their input through a shell.
+const GIT_DATA_SUBCOMMANDS = new Set(['commit', 'tag', 'notes', 'apply', 'am', 'hash-object', 'interpret-trailers', 'stripspace', 'check-ignore', 'check-attr']);
+// Commands that can change what a reader's name runs (an alias, a function, the command hash table, a
+// loaded builtin), or that run text which can. A command line that uses one is left as it is.
+const REDEFINERS = new Set(['alias', 'hash', 'enable', 'source', '.', 'eval', 'builtin']);
+// Variables that change what a reader's name runs, or Git's configuration. A command line whose words
+// name one is left as it is.
+const REDEFINING_VARIABLE = /(?:^|[^A-Za-z0-9_])(?:PATH|BASH_ALIASES|BASH_CMDS|GIT_CONFIG[A-Za-z0-9_]*)(?![A-Za-z0-9_])/u;
 const COMPOUND_OPENERS = new Set(['if', 'while', 'until', 'for', 'select']);
 const COMPOUND_CLOSERS = new Set(['fi', 'done']);
 // Commands that may change a shell variable without a plain NAME=value assignment.
@@ -488,6 +501,27 @@ function literalWord(raw, variables) {
   return /^~(?=\/|$)/u.test(raw) ? value.replace(/^~/u, process.env.HOME ?? '~') : value;
 }
 
+/**
+ * Whether git, given the tokens after its name, reads a heredoc as data: its subcommand is one of
+ * GIT_DATA_SUBCOMMANDS, every word up to it is literal (so no command substitution supplies a global
+ * option or its value), and no configuration is given on the command line (`-c`, `--config-env`), which
+ * could define an alias or make Git pass its input to a shell.
+ */
+function gitReadsData(tokens) {
+  const words = tokens.filter((token) => token.word);
+  for (let index = 0; index < words.length; index += 1) {
+    const { value, literal } = words[index];
+    if (!literal || value.startsWith('-c') || value.startsWith('--config-env')) return false;
+    if (GIT_OPTIONS_WITH_VALUE.has(value)) {
+      if (words[index + 1]?.literal !== true) return false;
+      index += 1;
+    } else if (!value.startsWith('-')) {
+      return GIT_DATA_SUBCOMMANDS.has(value);
+    }
+  }
+  return false;
+}
+
 /** The command substitutions of an unquoted heredoc body, the text the shell evaluates in it. */
 function bodySubstitutions(body) {
   const found = [];
@@ -517,7 +551,8 @@ function bodySubstitutions(body) {
 /**
  * Find the heredocs of a command line and take out the bodies that are data, so the command rules never
  * see them. A heredoc is data when the program that reads it and every program its output is piped into
- * are DATA_READERS, it is not inside a group, loop, or condition, and it is not inside a command
+ * are DATA_READERS or git as gitReadsData allows, the command line uses no REDEFINERS and names no
+ * REDEFINING_VARIABLE, it is not inside a group, loop, or condition, and it is not inside a command
  * substitution whose text the shell runs; its reader's standard-output redirections must resolve to
  * files, which are returned in `writes` for the write rules. Of an unquoted data heredoc, the command
  * substitutions stay, because the shell runs them. Anything the scanner does not follow leaves the
@@ -583,6 +618,8 @@ function scanHeredocs(command, cwd) {
       const name = head === undefined ? undefined : current.tokens[head].value;
       // A case pattern's ')' and a function body, run later, are not followed.
       if (name === 'case' || name === 'function') untellable = true;
+      // An alias, function, hash entry, or PATH set in this call can make a reader's name run a shell.
+      if (REDEFINERS.has(name) || current.tokens.some((token) => token.word && REDEFINING_VARIABLE.test(token.value))) untellable = true;
       if (COMPOUND_OPENERS.has(name)) context.compound += 1;
       if (COMPOUND_CLOSERS.has(name)) context.compound -= 1;
       current.pipeline = context.pipeline;
@@ -807,7 +844,10 @@ function scanHeredocs(command, cwd) {
     if (current.group) return false;
     const head = headIndex(current);
     if (head === undefined || !current.tokens[head].literal) return false;
-    return DATA_READERS.has(basename(current.tokens[head].value));
+    // A bare name only: a path such as ./cat may name any program.
+    const name = current.tokens[head].value;
+    if (name === 'git') return gitReadsData(current.tokens.slice(head + 1));
+    return DATA_READERS.has(name);
   };
   // The reader, every program its output is piped into, and, inside a substitution, the command that
   // takes the substitution as an argument, all read data.

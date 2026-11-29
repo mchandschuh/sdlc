@@ -50,7 +50,7 @@ task:
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
   intent:
-    summary: Six marked tests in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts decide Bash hook inputs with heredocs through the existing runGuard and fixtureRepository helpers; the unchanged existing guard cases, logging, scope, and gates are recorded command runs and an inspection.
+    summary: Eight marked tests (two added during implementation after review round 1) in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts decide Bash hook inputs with heredocs through the existing runGuard and fixtureRepository helpers; the unchanged existing guard cases, logging, scope, and gates are recorded command runs and an inspection.
     inputs:
       - id: WI-0102-10000000_INPUT-REQ-001
         kind: requirement
@@ -411,6 +411,38 @@ task:
         fixtureRefs: *a1
         limitations:
           - Proves the guard's decision for the hook inputs named, not every shell construct.
+      - id: WI-0102-10000000_TC-REDEFINED-READER-ANALYSED
+        title: Analyse a heredoc whose reader the command line makes run a shell
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: review round 1 (WI-0102-30000000_FIND-001 and _FIND-003) found heredocs read by a name the guard took for a data reader while the command line makes that name run its input through a shell. Negative case: covers WI-0102_REQ_002_AC_001, a heredoc that feeds a shell is analysed as today."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for a role and Bash hook input, checked through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in repositories built by its fixtureRepository helper plus a WI-0001-planning worktree
+          steps:
+            - "Decide, for the planner in its planning worktree, each with the body `git push origin master`: `git -c alias.x='!sh' x <<'EOF'` (a git alias defined on the command line), `git x <<'EOF'` (a git subcommand that is not built in, so possibly an alias from a configuration file), `shopt -s expand_aliases`, `alias cat=sh`, and `cat <<'EOF'` on three lines, `BASH_CMDS[cat]=/bin/sh; cat <<'EOF'`, `PATH=<a directory>:$PATH cat <<'EOF'`, and `./cat <<'EOF'`."
+        expectedOutcome: Each call is blocked (exit 2) with the push reason.
+        passCriteria: The test passes when every call exits 2 and stderr names the push reason, and fails when any of them is allowed. It passes on master's guard by design; the guard of review round 1 allows the calls, which the implementation result records.
+        evidenceTier: unit
+        fixtureRefs: *a1
+        limitations:
+          - Proves the guard's decision for the hook inputs named, not every shell construct; aliases and functions defined outside the command line, such as in the shell's startup files or a Git configuration file read by a built-in subcommand, are not visible to the guard.
+      - id: WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED
+        title: Analyse a heredoc in a command substitution that supplies a git option before the subcommand
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: review round 1 (WI-0102-30000000_FIND-002) found a data heredoc inside a command substitution that gives git a configuration value before the subcommand, which hid a core.hooksPath override from the universal rule. Negative case: covers WI-0102_REQ_004_AC_001, the words of the command that reads the heredoc are analysed as today."
+        procedure:
+          executionMode: executable
+          target: the guard's decision for a role and Bash hook input, checked through the runGuard helper of the `sdlc agent guard` describe block in tests/agent-definitions.test.ts, in repositories built by its fixtureRepository helper plus a WI-0001-planning worktree
+          steps:
+            - "Decide, for the implementer in its context worktree, `git -c \"$(cat <<'EOF' ... EOF)\" commit -m x` whose heredoc body is `core.hooksPath=/dev/null`, and `git --config-env=\"$(cat <<'EOF' ... EOF)\" commit -m x` whose heredoc body is `core.hooksPath=HP`."
+        expectedOutcome: Both calls are blocked (exit 2) with the core.hooksPath reason.
+        passCriteria: The test passes when both exit 2 and stderr names the core.hooksPath reason, and fails when either is allowed. It passes on master's guard by design; the guard of review round 1 allows both, which the implementation result records.
+        evidenceTier: unit
+        fixtureRefs: *a1
+        limitations:
+          - Proves the guard's decision for the hook inputs named, not every shell construct.
       - id: WI-0102-10000000_TC-EXISTING-GUARD-CASES
         title: Keep the decision of every existing guard test
         type: operational
@@ -493,7 +525,8 @@ task:
           - WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
           - WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED
           - WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
-        rationale: A shell reader, a pipe into a shell, eval, an unquoted substitution, and an unidentified reader each stay blocked.
+          - WI-0102-10000000_TC-REDEFINED-READER-ANALYSED
+        rationale: A shell reader, a pipe into a shell, eval, an unquoted substitution, an unidentified reader, and a reader the command line makes run a shell each stay blocked.
       - id: COV-003
         requirementRefs:
           - REQ-003
@@ -519,8 +552,9 @@ task:
           - WI-0102-10000000_OBJ-004
         testCaseRefs:
           - WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+          - WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED
           - WI-0102-10000000_TC-EXISTING-GUARD-CASES
-        rationale: Commands on the operator line, after the terminator, and as the reader stay blocked, and the existing guard tests keep their assertions and pass.
+        rationale: Commands on the operator line, after the terminator, and as the reader, including a git option supplied through a heredoc, stay blocked, and the existing guard tests keep their assertions and pass.
       - id: COV-005
         requirementRefs:
           - REQ-005
@@ -539,6 +573,8 @@ task:
       - WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
       - WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES
       - WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+      - WI-0102-10000000_TC-REDEFINED-READER-ANALYSED
+      - WI-0102-10000000_TC-GIT-OPTION-SUBSTITUTION-ANALYSED
       - WI-0102-10000000_TC-EXISTING-GUARD-CASES
       - WI-0102-10000000_TC-LOGGING-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
