@@ -13,9 +13,11 @@ export const HELP: CommandHelp = {
     'Allocates the next WI-#### identifier from the work-item directories on master, writes .docs/work-items/<id>/work-item-request.md as a front-matter document with the title and priority and the request as its body, and commits only that file to master.',
   ],
   options: [
-    { name: 'title', type: 'string', placeholder: 'title', description: 'Work-item title.', required: true, demandOption: true },
+    // Not global: `work-item new edit` is nested under this command and must not inherit the demanded title.
+    { name: 'title', type: 'string', placeholder: 'title', description: 'Work-item title.', required: true, demandOption: true, global: false },
     { name: 'request', type: 'string', placeholder: 'request | file path', description: 'Request text, or the path of a file that contains it.' },
-    { name: 'priority', type: 'string', placeholder: 'priority', description: `Request priority, one of ${REQUEST_PRIORITIES.join(', ')}; medium when omitted.` },
+    // Not global either: the nested edit has no priority and must reject `--priority` as unknown.
+    { name: 'priority', type: 'string', placeholder: 'priority', description: `Request priority, one of ${REQUEST_PRIORITIES.join(', ')}; medium when omitted.`, global: false },
     { name: 'repository-root', type: 'string', placeholder: 'path', description: 'Use an explicit repository root instead of the current directory.' },
     { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-new/v1 JSON response.' },
   ],

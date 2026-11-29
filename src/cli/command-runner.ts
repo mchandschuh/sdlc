@@ -33,7 +33,8 @@ function commandTree(group: string, commands: readonly SdlcCommandModule[]): Com
   return root;
 }
 
-type NodeHandler = (module: SdlcCommandModule, argv: ArgumentsCamelCase<Record<string, unknown>>) => Promise<void>;
+/** Runs the handler of a tree node: its module, or the bare group behavior of a node without one. */
+type NodeHandler = (node: CommandNode, path: string, argv: ArgumentsCamelCase<Record<string, unknown>>) => Promise<void>;
 
 function registerCommandNode(argv: Argv<any>, node: CommandNode, path: string, run: NodeHandler): void {
   argv.command(
@@ -45,7 +46,7 @@ function registerCommandNode(argv: Argv<any>, node: CommandNode, path: string, r
       return built.showHelpOnFail(false);
     },
     async (handlerArgv: ArgumentsCamelCase<Record<string, unknown>>) => {
-      if (node.module) await run(node.module, handlerArgv);
+      await run(node, path, handlerArgv);
     },
   );
 }
@@ -135,8 +136,11 @@ export async function runDiscoveredCommands(
     const nested = groupCommands.some((command) => !command.command.includes('<') && command.command.split(/\s+/u).length > 2);
     if (nested) {
       // Nested groups (for example `hook precommit testCase`) register one yargs command per path token.
-      registerCommandNode(parser, commandTree(group, groupCommands), group, async (module, argv) => {
-        exitCode = await invokeHandler(module, argv, () => parseFailed) ?? exitCode;
+      registerCommandNode(parser, commandTree(group, groupCommands), group, async (node, path, argv) => {
+        if (node.module) exitCode = await invokeHandler(node.module, argv, () => parseFailed) ?? exitCode;
+        // A bare group node without a module (`sdlc work-item`, nested since `work-item new edit`) prints its group
+        // help, like a bare flat group; nothing else reaches it without output.
+        else if (!parseFailed && outputEntries === 0 && argv._.length === path.split(' ').length) console.log(help.render(path));
       });
       continue;
     }

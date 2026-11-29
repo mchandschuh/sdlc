@@ -17,14 +17,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CommandHelp, SdlcCommandHelp, SdlcCommandModule } from '../src/cli/command-types.js';
 import {
   CAPTURED_ROWS,
-  COLLECTION_MODULES,
   FACADE_GROUPS,
   INFORMATIONAL_GROUPS,
   PACKAGE_ROOT,
   capturedUsageCount,
   characterizationRows,
-  collectionGroup,
-  collectionPairs,
   commandGroups,
   copyCliRepository,
   createCliRepository,
@@ -34,7 +31,6 @@ import {
   hasCapturedOutput,
   helpTokenRows,
   helpTriggerRows,
-  moduleOfPath,
   parserConfiguration,
   removeCliFixture,
   repositorySnapshot,
@@ -83,16 +79,15 @@ afterAll(async () => {
   await removeCliFixture(cli);
 });
 
-/** The invocation that prints the help of a target: `root`, a group, an expanded path, or a collection module. */
+/** The invocation that prints the help of a target: `root`, a group, or an expanded path. */
 function helpArguments(target: string): string[] {
   if (target === 'root') return ['--help'];
-  if (COLLECTION_MODULES.includes(target)) return [collectionGroup(target), 'bogus', 'list', '--help'];
   return [...target.split(' '), '--help'];
 }
 
-/** Every help target: the root, every group, every expanded path, and every collection module's generic entry. */
+/** Every help target: the root, every group, and every expanded path. */
 function helpTargets(): string[] {
-  return ['root', ...groups, ...paths, ...COLLECTION_MODULES.filter((module) => moduleNames.includes(module))];
+  return ['root', ...groups, ...paths];
 }
 
 async function helpText(target: string, fixture: CliFixture = cli!, environment: Readonly<Record<string, string | undefined>> = {}): Promise<string> {
@@ -104,12 +99,9 @@ async function golden(target: string): Promise<string | undefined> {
   return readFile(join(GOLDEN_DIRECTORY, goldenFileName(target)), 'utf8').catch(() => undefined);
 }
 
-/** The help metadata of an expanded path or collection module, as its module declares it. */
+/** The help metadata of an expanded path or facade group, as its module declares it. */
 function metadataOf(path: string): SdlcCommandHelp | undefined {
-  const module = modules.find((candidate) => candidate.command === path);
-  if (module) return module.help;
-  const owner = modules.find((candidate) => candidate.command === moduleOfPath(path, moduleNames));
-  return owner?.expandedHelp?.find((entry) => entry.path === path);
+  return modules.find((candidate) => candidate.command === path)?.help;
 }
 
 function commandMetadata(path: string): CommandHelp {
@@ -143,20 +135,13 @@ describe('WI-0060 help metadata', () => {
     expect(facades).toEqual([...FACADE_GROUPS].sort());
     for (const facade of facades) expect(paths.some((path) => path.startsWith(`${facade} `)), facade).toBe(true);
 
-    const collectionModules = moduleNames.filter((name) => COLLECTION_MODULES.includes(name));
-    const expanded = modules.flatMap((module) => {
-      if (module.help?.kind === 'group') return [];
-      if (COLLECTION_MODULES.includes(module.command)) return (module.expandedHelp ?? []).map((entry) => entry.path);
-      return [module.command];
-    }).sort();
+    const expanded = modules.filter((module) => module.help?.kind !== 'group').map((module) => module.command).sort();
     expect(expanded).toEqual([...paths]);
-    const collectionNames = collectionModules.reduce((count, module) => count + paths.filter((path) => moduleOfPath(path, moduleNames) === module).length, 0);
-    expect(paths.length).toBe(moduleNames.length - FACADE_GROUPS.length - collectionModules.length + collectionNames);
-    expect(collectionModules.map((module) => modules.find((candidate) => candidate.command === module)?.help?.path)).toEqual(collectionModules);
+    expect(paths.length).toBe(moduleNames.length - FACADE_GROUPS.length);
+    for (const path of paths) expect(metadataOf(path)?.path, path).toBe(path);
 
     const entries: MetadataEntry[] = [
       ...paths.map((path) => ({ path, kind: 'command' as const, help: metadataOf(path) })),
-      ...collectionModules.map((path) => ({ path, kind: 'generic' as const, help: metadataOf(path) })),
       ...FACADE_GROUPS.map((path) => ({ path, kind: 'group' as const, help: metadataOf(path) })),
     ];
     expect(metadataFindings(entries)).toEqual([]);
@@ -210,15 +195,12 @@ describe('WI-0060 help origin', () => {
       return count.stdout + count.stderr > 0;
     });
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.some((row) => row.args.join(' ') === 'task bogus list')).toBe(true);
-    expect(rows.some((row) => row.args.join(' ') === 'work-item bogus list')).toBe(true);
     const problems: string[] = [];
     for (const row of rows) {
       const captured = CAPTURED_ROWS[row.id]!;
       const result = await runRow(row, { cli: cli! });
       if (result.run.code !== captured.code) problems.push(`${row.id}: exit ${result.run.code}`);
-      const target = row.kind === 'unregistered' ? row.module : row.path;
-      const expected = usageBlockOf(await helpText(target));
+      const expected = usageBlockOf(await helpText(row.path));
       for (const stream of ['stdout', 'stderr'] as const) {
         const entries = result.run[stream].filter((entry) => entry.startsWith('Usage: sdlc '));
         if (entries.length !== capturedUsageCount(captured)[stream]) problems.push(`${row.id}: ${entries.length} usage entries on ${stream}`);
@@ -227,9 +209,6 @@ describe('WI-0060 help origin', () => {
           if (block !== expected) problems.push(`${row.id}: ${JSON.stringify(block)} != ${JSON.stringify(expected)}`);
           for (const fragment of YARGS_FRAGMENTS) if (entry.includes(fragment)) problems.push(`${row.id}: ${fragment}`);
         }
-      }
-      if (/^(task|work-item) [a-z-]+ list$/u.test(target) && !target.includes('<')) {
-        if (!(expected ?? '').startsWith(`Usage: sdlc ${target} `)) problems.push(`${row.id}: usage does not name ${target}`);
       }
     }
     expect(problems).toEqual([]);
@@ -262,15 +241,14 @@ describe('WI-0060 help accuracy', () => {
   it('WI-0060-10000000_TC-OPTIONS-MATCH-PARSER documents exactly the options each parser registers', async () => {
     const version = '0.0.0-help';
     const findings: string[] = [];
-    for (const path of [...paths, ...COLLECTION_MODULES.filter((module) => moduleNames.includes(module))]) {
-      const module = modules.find((candidate) => candidate.command === (moduleOfPath(path, moduleNames) ?? path))!;
+    for (const path of paths) {
+      const module = modules.find((candidate) => candidate.command === path)!;
       const help = metadataOf(path);
       if (help?.kind !== 'command') {
         findings.push(`${path}: no command metadata`);
         continue;
       }
       const registered = parserConfiguration(module, version);
-      expect(registered.keys).not.toContain('collection');
       for (const finding of optionDriftFindings(path, registered, help, await helpText(path))) findings.push(`${finding.path}: ${finding.rule} ${finding.detail ?? ''}`);
     }
     expect(findings).toEqual([]);
@@ -341,13 +319,13 @@ describe('WI-0060 help accuracy', () => {
           if (result.run.code === 0) problems.push(`${omission.id}: exit 0 without --${option.name}`);
           if (JSON.stringify(result.after) !== JSON.stringify(result.before)) problems.push(`${omission.id}: changed the repository`);
           if (conditional) {
-            const outside = rows.find((row) => row.path === path && (row.kind === 'success' || row.kind === 'dispatch') && !row.args.includes(`--${option.name}`));
+            const outside = rows.find((row) => row.path === path && row.kind === 'success' && !row.args.includes(`--${option.name}`));
             if (!outside) problems.push(`${path}: no success row outside the condition of --${option.name}`);
             else if ((await runRow(outside, { cli: cli! })).run.code !== 0) problems.push(`${outside.id}: does not succeed without --${option.name}`);
           }
         }
       }
-      for (const row of rows.filter((candidate) => candidate.path === path && (candidate.kind === 'success' || candidate.kind === 'dispatch'))) {
+      for (const row of rows.filter((candidate) => candidate.path === path && candidate.kind === 'success')) {
         for (const name of required) if (!row.args.includes(`--${name}`)) problems.push(`${row.id}: succeeds without required --${name}`);
       }
     }
@@ -375,7 +353,7 @@ describe('WI-0060 help accuracy', () => {
       const run = await runCli(cli!, [...path.split(' '), '--help']);
       if (run.code !== 0 || !(run.stdout[0] ?? '').startsWith(`Usage: sdlc ${path} `)) problems.push(`${path} --help: ${run.code} ${run.stdout[0]}`);
       if (groups.includes(path)) continue;
-      const success = rows.find((row) => row.path === path && (row.kind === 'success' || row.kind === 'dispatch') && CAPTURED_ROWS[row.id] !== undefined);
+      const success = rows.find((row) => row.path === path && row.kind === 'success' && CAPTURED_ROWS[row.id] !== undefined);
       if (!success) {
         problems.push(`${path}: no success row`);
         continue;
@@ -393,7 +371,7 @@ describe('WI-0060 help accuracy', () => {
   // SDLC-TEST-CASE: WI-0060-10000000_TC-EXAMPLES-VALID
   it('WI-0060-10000000_TC-EXAMPLES-VALID uses only valid invocations as examples', async () => {
     const problems: string[] = [];
-    for (const path of [...paths, ...COLLECTION_MODULES.filter((module) => moduleNames.includes(module))]) {
+    for (const path of paths) {
       const help = metadataOf(path);
       if (help?.kind !== 'command') {
         problems.push(`${path}: no command metadata`);
@@ -417,9 +395,8 @@ describe('WI-0060 help accuracy', () => {
   it('WI-0060-10000000_TC-EXIT-STATUS-DOCUMENTED documents exactly the exit statuses each command produces', async () => {
     const rows = [...characterizationRows(), ...helpTriggerRows(moduleNames)].filter((row) => row.kind !== 'help' && row.kind !== 'version');
     const problems: string[] = [];
-    for (const path of [...paths, ...COLLECTION_MODULES.filter((module) => moduleNames.includes(module))]) {
-      const module = moduleOfPath(path, moduleNames) ?? path;
-      const observed = [...new Set(rows.filter((row) => row.module === module && CAPTURED_ROWS[row.id]).map((row) => CAPTURED_ROWS[row.id]!.code))].sort();
+    for (const path of paths) {
+      const observed = [...new Set(rows.filter((row) => row.module === path && CAPTURED_ROWS[row.id]).map((row) => CAPTURED_ROWS[row.id]!.code))].sort();
       const documented = [...new Set(documentedExitCodes(await helpText(path)))].sort();
       for (const code of observed) if (!documented.includes(code)) problems.push(`${path}: exit ${code} is observed but not documented`);
       for (const code of documented) if (!observed.includes(code)) problems.push(`${path}: exit ${code} is documented but not observed`);
@@ -446,7 +423,11 @@ describe('WI-0060 help layout', () => {
       if (group) {
         if (headings.join('|') !== 'Commands:|Options:') problems.push(`${target}: headings ${headings.join('|')}`);
         if (!lines.at(-1)!.includes('sdlc <command> --help')) problems.push(`${target}: closing line ${lines.at(-1)}`);
-      } else if (headings.join('|') !== 'Options:|Examples:|Exit status:') problems.push(`${target}: headings ${headings.join('|')}`);
+      } else {
+        // A command path that prefixes other paths (`work-item new`, parent of `work-item new edit`) lists them first.
+        const commands = paths.some((path) => path.startsWith(`${target} `)) ? 'Commands:|' : '';
+        if (headings.join('|') !== `${commands}Options:|Examples:|Exit status:`) problems.push(`${target}: headings ${headings.join('|')}`);
+      }
     }
     expect(problems).toEqual([]);
 
@@ -594,14 +575,11 @@ describe('WI-0060 golden help and coverage', () => {
   // SDLC-TEST-CASE: WI-0060-10000000_TC-COVERAGE-GUARD
   it('WI-0060-10000000_TC-COVERAGE-GUARD covers every discovered path with a golden file and characterization rows', async () => {
     const rows = characterizationRows();
-    const pair = (name: string, documentType: string): string => `${name} | ${documentType}`;
     const findings = coverageFindings({
       helpTargets: helpTargets(),
       goldenFiles: (await readdir(GOLDEN_DIRECTORY)).sort(),
       modules: moduleNames,
       rows: rows.map((row) => ({ module: row.module, path: row.path })),
-      pairs: collectionPairs().map((entry) => pair(entry.name, entry.documentType)),
-      dispatchPairs: rows.filter((row) => row.kind === 'dispatch' && row.collection).map((row) => pair(row.collection!.name, row.collection!.documentType)),
     });
     expect(findings).toEqual([]);
   });
@@ -613,8 +591,6 @@ describe('WI-0060 golden help and coverage', () => {
       goldenFiles: ['root.txt', 'alpha.txt', 'alpha-run.txt'],
       modules: ['alpha run'],
       rows: [{ module: 'alpha run', path: 'alpha run' }],
-      pairs: ['one | type'],
-      dispatchPairs: ['one | type'],
     };
     expect(coverageFindings(valid)).toEqual([]);
     const findings = coverageFindings({
@@ -622,15 +598,12 @@ describe('WI-0060 golden help and coverage', () => {
       goldenFiles: [...valid.goldenFiles, 'alpha-gone.txt'],
       modules: [...valid.modules, 'alpha walk'],
       rows: [...valid.rows, { module: 'alpha run', path: 'alpha fly' }],
-      pairs: [...valid.pairs, 'two | type'],
-      dispatchPairs: valid.dispatchPairs,
     });
     expect(findings.map((finding) => `${finding.rule}: ${finding.path}`)).toEqual([
       'missing-golden-file: alpha walk',
       'stale-golden-file: alpha-gone.txt',
       'module-without-rows: alpha walk',
       'row-for-undiscovered-path: alpha fly',
-      'pair-without-dispatch-row: two | type',
     ]);
   });
 });

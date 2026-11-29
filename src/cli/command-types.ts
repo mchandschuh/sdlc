@@ -32,6 +32,11 @@ export interface HelpOption {
   readonly default?: string | number | boolean;
   /** The option may be given more than once. */
   readonly repeatable?: boolean;
+  /**
+   * `false` registers the option with yargs `global: false`, so a command nested under this one (`work-item new
+   * edit` under `work-item new`) neither inherits nor accepts it.
+   */
+  readonly global?: false;
 }
 
 /** One exit status a command produces. */
@@ -43,7 +48,7 @@ export interface HelpExitStatus {
 /** The help of one command path. */
 export interface CommandHelp {
   readonly kind: 'command';
-  /** The command path, for example `task list` or `task test-case list`. */
+  /** The command path, for example `task list` or `work-item new edit`. */
   readonly path: string;
   /** One sentence that names what the command does. */
   readonly summary: string;
@@ -73,10 +78,8 @@ export interface SdlcCommandModule {
   readonly handler: SdlcCommandHandler;
   /** Exit code when argument parsing fails for this command; defaults to the runner's rule. */
   readonly parseFailureExitCode?: number;
-  /** The help metadata of the module; for a parameterized module, the generic entry of its command string. */
+  /** The help metadata of the module. */
   readonly help?: SdlcCommandHelp;
-  /** For a parameterized module (`<group> <collection> list`): one help entry per registered collection name. */
-  readonly expandedHelp?: readonly CommandHelp[];
 }
 
 export type SdlcCommandFactory = (context: SdlcCommandContext) => SdlcCommandModule;
