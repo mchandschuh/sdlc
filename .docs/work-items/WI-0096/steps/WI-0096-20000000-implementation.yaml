@@ -4,7 +4,7 @@ taskUid: WI-0096-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Report agent run usage from the dispatcher's transcripts
 objective: Add the read-only `usage` command to .claude/scripts/sdlc-orchestrator-state.mjs, backed by the new .claude/scripts/sdlc-run-usage.mjs, which builds one record per dispatcher-started run from its Claude Code transcript and sums the records per agent, stage and work item with the planning tier from the event log; add the WI-0096 tests.
 references:
@@ -66,7 +66,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -154,4 +154,127 @@ task:
     - 'Add one test per executable test case of WI-0096-10000000 to tests/claude-entry-dispatch.test.ts, in a new `describe` block, using its `state()` helper or an equivalent child-process run that also captures stderr, with fixture transcripts written to a temporary directory and HOME set to a temporary directory in TC-DEFAULT-LOCATION. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0096-10000000_TC-* id, and put that id in the test title.'
     - Run TC-RUN-RECORD and TC-SUMS-AND-TIER before the command exists and record that they fail (fail-without-change evidence); then run them after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0096).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Added the read-only command `usage [--transcripts <dir>]` to .claude/scripts/sdlc-orchestrator-state.mjs, backed by the new .claude/scripts/sdlc-run-usage.mjs. It reads `<dir>/<session>/subagents/agent-<id>.jsonl` with its `agent-<id>.meta.json`, keeps the transcripts whose meta `agentType` is one of the seven dispatched agents and whose first user entry starts with the sdlc prompt header naming the main working tree in `Repository:`, and builds one record per transcript: agentId, workItemId, task, stage, round, agent, model, startedAt, endedAt, durationMs, finished, turns, outputTokens and inputTokens (uncached, cacheCreation, cacheRead). It prints `repository`, `runs`, `byAgent`, `byStage` and `byWorkItem`, each work item with the tier of its last `planning` event in the event log. `<dir>` defaults to `~/.claude/projects/<main working tree with every character other than an ASCII letter or digit replaced by \"-\">`, also from a linked worktree. Nothing is written; a missing directory exits 1 with the directory named on stderr and nothing on stdout. Eight executable WI-0096 tests were appended to tests/claude-entry-dispatch.test.ts in a new describe block; no existing test or assertion changed."
+      changes:
+        - id: WI-0096-20000000_CHANGE-001
+          type: production-code
+          summary: "New module .claude/scripts/sdlc-run-usage.mjs: mainWorkingTree (first `worktree` of `git worktree list --porcelain`), defaultTranscriptsDirectory, runRecord, runRecords, planningTiers, usageReport and isDirectory. runRecord reads the meta file first and opens the transcript only for a dispatched agent; it stops at the first user entry when its header's `Repository:` is not the main working tree. The header is the leading run of `Key: value` lines of the prompt (string content, or the text blocks of array content), first occurrence of each key; `Work item:`, `Stage:`, `Round:` and `Task:` are printed only when they match a work-item id, a lowercase-kebab stage, a positive integer (printed as a number) or a task uid, otherwise null. A model turn is a distinct `message.id` among assistant entries whose `message.model` is not `<synthetic>`; its usage is taken once. `model` is the first model turn's `message.model` (null when there is none or it does not look like a model id). startedAt and endedAt are the first and last valid entry `timestamp` values in file order, printed as normalized ISO dates; entries without a timestamp are ignored for them. `finished` is true only when the meta file has `finished: true`. Unreadable files and unparseable lines are skipped silently, so no JSON.parse message can quote transcript text into stderr. Runs are ordered by startedAt, then agentId. Sums leave a run with a null stage out of byStage and a run without a work item (the steward) out of byWorkItem."
+          objectiveRefs:
+            - WI-0096-20000000_OBJ-001
+            - WI-0096-20000000_OBJ-002
+            - WI-0096-20000000_OBJ-003
+            - WI-0096-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-run-usage.mjs
+        - id: WI-0096-20000000_CHANGE-002
+          type: production-code
+          summary: "Added the `usage` command and its entry in the usage comment of .claude/scripts/sdlc-orchestrator-state.mjs. It resolves the main working tree, defaults `--transcripts` to its Claude Code project directory under the home directory (os.homedir(), which follows HOME), resolves a given `--transcripts` against the current directory, throws a UsageError `transcripts directory does not exist: <dir>` (exit 1, stderr only) when the directory is missing, reads tiers from `<git-common-dir>/sdlc-orchestrator/events.jsonl`, and prints the report. It calls no logEvent, mkdirSync, loadConfig or other writer. No other command, nor the orchestrator library, changed."
+          objectiveRefs:
+            - WI-0096-20000000_OBJ-003
+            - WI-0096-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0096-20000000_CHANGE-003
+          type: test-code
+          summary: "Appended the describe block 'sdlc-orchestrator-state usage' with one test per executable test case, each preceded by its single SDLC-TEST-CASE marker and titled with its id, and helpers: usage() runs the state script's `usage` as a child process and captures stdout, stderr, exit status and an optional HOME; usageRepository() is FIX-USAGE-REPO (a temporary repository with one empty commit, path from `git rev-parse --show-toplevel`); writeRun()/entries() write FIX-TRANSCRIPTS (prompt entry, then per turn one assistant entry per content block and a tool result 5 s later, plus extra entries); expectedTotals() computes sums from the fixture specs, independently of the command; snapshot() records every file's bytes under a directory. Orchestrator state (planning events, item state, a claim) is written with the existing state() helper. The only change to existing lines is the extended `node:fs/promises` and `node:path` imports and a new `node:fs` import; every test has a 60 s timeout."
+          objectiveRefs:
+            - WI-0096-20000000_OBJ-001
+            - WI-0096-20000000_OBJ-002
+            - WI-0096-20000000_OBJ-003
+            - WI-0096-20000000_OBJ-004
+            - WI-0096-20000000_OBJ-005
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0096-20000000_CHANGE-004
+          type: documentation
+          summary: "Recorded this result, set the implementation task to implemented and the test strategy WI-0096-10000000 to awaiting-review."
+          objectiveRefs:
+            - WI-0096-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0096/steps/WI-0096-20000000-implementation.yaml
+            - .docs/work-items/WI-0096/steps/WI-0096-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-RUN-RECORD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-RUN-RECORD reports one record per finished dispatched run with every requested field
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-RUN-RECORD"
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-NOT-DISPATCHED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-NOT-DISPATCHED reports no record for other agents and for other repositories
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-NOT-DISPATCHED"
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-CUT-OFF
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-CUT-OFF reports a transcript not marked finished as unfinished with the usage of its turns
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-CUT-OFF"
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-SUMS-AND-TIER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-SUMS-AND-TIER sums runs per agent, stage and work item, with the tier from the event log
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-SUMS-AND-TIER"
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-READ-ONLY
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-READ-ONLY changes no file in the orchestrator state directory or the transcripts directory
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-READ-ONLY"
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-DEFAULT-LOCATION
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-DEFAULT-LOCATION reads the main working tree's Claude Code project directory from the main and a linked worktree
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-DEFAULT-LOCATION"
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-MISSING-DIR
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-MISSING-DIR fails with an error naming a missing transcripts directory and writes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-MISSING-DIR"
+        - testCaseRef: WI-0096-10000000#test-case/WI-0096-10000000_TC-NO-CONTENT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0096-10000000_TC-NO-CONTENT prints no transcript content beyond the record values
+          traceMarker: "SDLC-TEST-CASE: WI-0096-10000000_TC-NO-CONTENT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0096-20000000_OBJ-001
+        - WI-0096-20000000_OBJ-002
+        - WI-0096-20000000_OBJ-003
+        - WI-0096-20000000_OBJ-004
+        - WI-0096-20000000_OBJ-005
+      tests:
+        - id: WI-0096-20000000_EXEC-001
+          type: integration
+          testCaseRefs: &wi0096-executable
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-RUN-RECORD
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-NOT-DISPATCHED
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-CUT-OFF
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-SUMS-AND-TIER
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-READ-ONLY
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-DEFAULT-LOCATION
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-MISSING-DIR
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-NO-CONTENT
+          command: "Fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0096 with the new tests written and .claude/scripts/sdlc-orchestrator-state.mjs unchanged from the start commit 91a730f (sdlc-run-usage.mjs not yet written)"
+          status: passed
+          result: "8 failed, 24 skipped, exit 1. Seven failed at their first exit-status assertion with stderr `sdlc-orchestrator-state: unknown command \"usage\"`; TC-MISSING-DIR failed at `expected 'sdlc-orchestrator-state: unknown comm…' to contain '<missing dir>'` (its exit status 1 matched, but the error did not name the directory). No test passed without the change."
+        - id: WI-0096-20000000_EXEC-002
+          type: integration
+          testCaseRefs: *wi0096-executable
+          command: npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0096 (after the change; also run inside every full yarn test below)
+          status: passed
+          result: "8 passed, 24 skipped, exit 0."
+        - id: WI-0096-20000000_EXEC-003
+          type: integration
+          testCaseRefs:
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-RUN-RECORD
+          command: "Mutation checks, each restored afterwards: (a) count every assistant entry instead of each distinct message.id; (b) count `<synthetic>` entries as model turns. npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0096 after each."
+          status: passed
+          result: "Both mutations fail TC-RUN-RECORD (1 failed, 7 passed each), so the turn-counting rule is pinned by the test."
+        - id: WI-0096-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0096-10000000#test-case/WI-0096-10000000_TC-SCOPE-AND-GATES
+          command: "git diff --name-only master...HEAD and git diff master...HEAD -- tests/claude-entry-dispatch.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0096 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final code edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 files, 589 passed, 1 skipped (the opt-in WI-0056 live-data case), including all 32 tests of tests/claude-entry-dispatch.test.ts (the 24 existing ones and the 8 WI-0096 ones). git diff --name-only master...HEAD lists only .claude/scripts/sdlc-orchestrator-state.mjs, .claude/scripts/sdlc-run-usage.mjs, tests/claude-entry-dispatch.test.ts and the two WI-0096 task records under .docs/work-items/WI-0096/steps/; none is under a non-goal's forbiddenFileWrites. The diff of tests/claude-entry-dispatch.test.ts is 419 insertions and 2 deletions; the deletions are the `node:fs/promises` and `node:path` import lines, replaced by the same imports plus readdir, readFile and relative, and no test or assertion was removed or changed. node ./bin/cli.js work-item validate --work-item WI-0096 --json exit 0 (valid, 0 findings, 0 pending references); node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings. Rerun on the committed tree: one full yarn test run (machine load average about 26) failed 1 of 590 when the existing, unchanged test 'sdlc-claude-entry scope requests > refuses the whole request when any path fails a deterministic check, and records nothing' hit vitest's default 5000 ms timeout (5040 ms; 4.2 s in the passing runs); the next run passed 589 with 1 skipped. That load-dependent timeout is the one WI-0106 (written) records; this work item does not touch that test."
+    limitations:
+      - "durationMs is the time from the first to the last timestamped entry of the transcript, as the scope defines it. A run that was resumed later (for example the WI-0062 implementer run, whose last turn is at 2026-11-29T00:04Z although the dispatcher logged it finished at 20:57Z) includes the idle time between."
+      - "Tier rule: the tier of the work item's last `planning` event that carries a `tier`. A `planning` event logged after `clear --key planning` without `--tier` has no tier; taking it literally would turn a known tier into null, so such events are skipped. TC-SUMS-AND-TIER does not distinguish the two readings."
+      - "A run still in progress has no `finished` in its meta file and is reported unfinished, like a cut-off run; the request does not ask to tell them apart."
+      - "The tests read fixture transcripts in the layout observed in this repository's transcripts on 2026-11-28 and 2026-11-29; they do not run Claude Code, the dispatcher or agents, and do not prove that the layout stays stable. A manual read-only run against this repository's real transcript directory (output kept in the implementer's scratch directory, not committed) reported 470 runs in 3.3 s and, for the WI-0062 implementer run, 173 turns, 183,699 output, 800,084 cache-creation and 37,137,796 cache-read input tokens, the figures of the request."
+      - Local tests do not establish remote publication or production readiness.

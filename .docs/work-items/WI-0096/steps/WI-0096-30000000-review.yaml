@@ -4,7 +4,7 @@ taskUid: WI-0096-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0096-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent run usage records
 objective: Independently review the WI-0096 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,199 @@ task:
       ref: .docs/work-items/WI-0096/steps/WI-0096-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1, re-review after rebase, of branch tip a73470c. The integrator rebased the branch from merge base 91a730f onto master 32b5814, giving implementation commit 884389c and round-1 review commit a73470c; `git range-diff 91a730f..4804ac2 32b5814..a73470c` marks the review commit `=` and shows the implementation commit changed only in its import lines and diff context. Between those bases master changed the two shared files in four commits. tests/claude-entry-dispatch.test.ts: WI-0073 (c23362d) added three start-order tests for WI-0073_REQ_003 (AC_001 to AC_003); WI-0091 (1f4e8ca) added seven characterization tests and WI0091_EXPECTED for WI-0091_REQ_002 (AC_001 to AC_003) and REQ_003; WI-0095 (01ef414) added ROUND_LIMITS and pinRoundLimits, called from fixture() and dispatch(), and restored four round-limit tests, for WI-0095_REQ_001 and REQ_002. .claude/scripts/sdlc-orchestrator-state.mjs: WI-0091 (7c038d1) imported fallbackPrimaryBranch for overlap, scope-request and scope-check and wrapped every command in withCommonDirectoryMemo, for WI-0091_REQ_001 (fewer git processes) under REQ_002_AC_002 (same state-command results). The demands do not compete. The import conflict was resolved by keeping both imports. `usage` now runs inside withCommonDirectoryMemo, which only memoizes the common directory for one process and writes nothing. `usage` reads no configuration and classifies nothing, so neither WI-0091's recorded state-command results nor WI-0095's pinned limits apply to it; the state commands the WI-0096 tests call (planning, clear, claim) do not reach loadConfig or classifyRepository either, so FIX-USAGE-REPO, which does not use fixture(), needs no pinned config and reads no live .claude/sdlc-orchestrator.json. In the rebased test file the WI-0096 block is appended after WI0091_EXPECTED, its only removed line is the `node:path` import, and the readdir and readFile it needs come from master's existing `node:fs/promises` import line. All tests of the four work items pass on a73470c. The trace gate and the review criteria were rerun on a73470c (EVID-007 to EVID-010). No high finding; one new lesser finding, FIND-005, not pursued. The decision stays accepted. Original round-1 summary follows. Round 1 review of branch tip 6283081 (WI-0096-run-usage-records, one commit on merge base 91a730f). Master has moved 64 commits since then but changed nothing under .claude/scripts/ and not tests/claude-entry-dispatch.test.ts. The new .claude/scripts/sdlc-run-usage.mjs reads `<dir>/<session>/subagents/agent-<id>.jsonl` with its meta file, keeps transcripts whose meta agentType is one of the seven dispatched agents and whose first user entry's header names the main working tree in `Repository:`, and builds one record per transcript with exactly the fourteen requested fields. The `usage [--transcripts <dir>]` command of .claude/scripts/sdlc-orchestrator-state.mjs prints `repository`, `runs`, `byAgent`, `byStage` and `byWorkItem` with the tier from the event log, defaults to the main working tree's Claude Code project directory, calls no writer, and fails with exit 1 and a stderr-only error for a missing directory. The eight executable cases are marked once each and pass; the twelve reviewer mutations were each killed by at least one of them. Against this repository's real transcripts the command reproduced the request's WI-0062 implementer figures exactly, and every one of 19,195 real message ids repeats identical usage across its entries, which confirms the count-once rule. Gates: typecheck, build and validate pass; yarn test exited 1 twice at load average 43 to 59 on a pre-existing timeout WI-0106 owns, and exit 0 on the third run (589 passed, 0 failed, 1 skipped). No high finding; four lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff: runRecord reads the meta file first and returns no record unless agentType is in DISPATCHED_AGENTS (the seven agents the scope names). It reads the transcript only then, and returns no record when the first user entry's header `Repository:` is not the main working tree. Header keys are taken from the leading run of `Key: value` lines; `Work item`, `Stage`, `Round` and `Task` are null when absent. A model turn is a distinct message.id among assistant entries whose model is not `<synthetic>`, and its usage is added once. startedAt and endedAt are the first and last valid entry timestamps, durationMs their difference, and finished is `meta.finished === true`. A transcript without `finished` therefore gets finished false with every turn it has. TC-RUN-RECORD asserts both records with toStrictEqual, including a turn written as two entries, a `<synthetic>` entry, a later non-assistant entry an hour on (endedAt and durationMs), and an entry without a timestamp. TC-NOT-DISPATCHED covers a general-purpose transcript and another repository; TC-CUT-OFF covers an unfinished run with three turns ending on a tool result. Reviewer mutations M2 (no repository check), M9 (no agent filter), M3 (finished always true), M7 (endedAt from assistant entries only) and M12 (no `<synthetic>` filter) each fail a test (EVID-003). The implementer's own mutations (no dedupe; synthetic counted) also fail TC-RUN-RECORD. Real transcripts: 19,195 message ids, 14,208 with several entries, 0 with differing usage across entries (EVID-005), so counting the first entry's usage once is correct for the real layout. Re-review at a73470c: `git range-diff` shows .claude/scripts/sdlc-run-usage.mjs unchanged by the rebase; the reviewer reran the same twelve mutations on a copy of the rebased scripts and test file, and M2, M3, M7, M9 and M12 again each fail a test (EVID-009). TC-RUN-RECORD, TC-NOT-DISPATCHED and TC-CUT-OFF pass in the full suite run on a73470c (EVID-008)."
+      evidenceRefs:
+      - WI-0096-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-005
+      - EVID-008
+      - EVID-009
+      findingRefs:
+      - "#finding/WI-0096-30000000_FIND-003"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "The `usage` command resolves the main working tree from `git worktree list --porcelain` (also from a linked worktree), defaults `--transcripts` to `<homedir>/.claude/projects/<path with every non-alphanumeric ASCII character replaced by ->`, throws UsageError when the directory is missing (exit 1, stderr only, nothing printed), reads tiers from `<git-common-dir>/sdlc-orchestrator/events.jsonl` with jsonLines, and prints the report. It calls no logEvent, mkdirSync or writer; stateDirectory only computes a path. usageReport sums runs, durationMs, turns, outputTokens and the three input counts per agent, per non-null stage and per non-null work item, so a steward run stays out of byWorkItem. TC-SUMS-AND-TIER computes expected sums from the fixtures, independently of the command, and runs `planning --tier high` then `clear --key planning` before asserting tier `high`. TC-READ-ONLY compares every file's bytes in the state and transcripts directories; TC-DEFAULT-LOCATION runs with HOME set to a temporary directory from the main and a linked worktree; TC-MISSING-DIR checks exit 1, stderr naming the path, empty stdout and unchanged state. Mutations M1 (tier not from the event log), M5 (default directory from the linked worktree's root), M6 (logEvent in usage), M8 (steward in byWorkItem) and M10 (missing directory exits 0) each fail the matching test (EVID-003). The tier is that of the last planning event that carries a tier, not literally the last planning event; see FIND-002. Re-review at a73470c: the `usage` command body is unchanged by the rebase and now runs inside WI-0091's withCommonDirectoryMemo, which memoizes the common directory and writes nothing; `usage` still calls no loadConfig, logEvent or writer. Mutations M1, M5, M6, M8 and M10 again each fail the matching test (EVID-009), the four tests pass in the full suite (EVID-008), and a read-only run against the real default directory exits 0 with 629 runs and leaves the event log's sha256 unchanged (EVID-010)."
+      evidenceRefs:
+      - WI-0096-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-006
+      - EVID-008
+      - EVID-009
+      - EVID-010
+      findingRefs:
+      - "#finding/WI-0096-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "From a transcript the code reads only the header lines, entry timestamps (printed as normalized ISO dates), and message.id, message.model and the four usage counts of assistant entries. Header values are printed only when they match a work-item id, a kebab-case stage, a positive integer or a task uid, and the model only when it matches a model-id shape; agentType is printed only when it is one of the seven fixed names; agentId comes from the file name; `repository` comes from Git, not the transcript. Unreadable files and unparseable lines are skipped without a message, so no JSON.parse error can quote transcript text, and the only new error message names the directory the caller passed. TC-NO-CONTENT puts a marker in a prompt line after the header, assistant text, tool input, tool result and the meta description, and asserts it is on neither stream and that each record has exactly the record fields. Mutations M4 (meta description copied into the record) and M11 (prompt text written to stderr) fail it (EVID-003). The ids of message entries are read to count turns but not printed. Re-review at a73470c: the module is byte-identical to the accepted one, the only new error path is still the directory message, and M4 and M11 again fail TC-NO-CONTENT (EVID-009)."
+      evidenceRefs:
+      - WI-0096-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-009
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-004"
+      status: satisfied
+      summary: "`git diff --name-only master...HEAD` lists .claude/scripts/sdlc-orchestrator-state.mjs, .claude/scripts/sdlc-run-usage.mjs, tests/claude-entry-dispatch.test.ts and the WI-0096 strategy and implementation records, all in ownedPaths; nothing under .claude/agents/, .claude/hooks/, .claude/sdlc-orchestrator.json, scripts/launch.mjs, the orchestrator library, the dispatch scripts, src/ or schemas/ changed. The diff adds no cost, budget or limit and touches no claim, release, lock or dispatch code. The only removed lines of the test file are two import lines, replaced by the same imports with readdir, readFile, relative and a node:fs existsSync import; no existing test or assertion changed. Trace: `work-item trace --work-item WI-0096` exit 0, 24 rows, 0 gaps, 0 unresolved references. Each of the eight executable cases has exactly one testImplementations entry and exactly one marker directly above an `it(` whose title is the recorded selector (lines 797, 840, 869, 894, 950, 976, 999, 1016), with no other WI-0096 marker in HEAD; every added test is marked. TC-SCOPE-AND-GATES (operational) has verification entry EXEC-004, which the reviewer reproduced. No test case was added during implementation. The implementer's fail-without-change record (.claude/.scratch/WI-0096/implementer-fail-without-change.txt) shows all eight new tests failing on `unknown command \"usage\"`. Tests use mkdtemp directories only, with HOME redirected in the one case that omits --transcripts, and never .docs data or live state. Gates: yarn typecheck 0, yarn build 0, `work-item validate --work-item WI-0096 --json` 0 (valid, 0 findings, 0 pending); yarn test run 3 exit 0, 34 files, 590 tests, 589 passed, 0 failed, 1 skipped (the opt-in WI-0056 live-data case), after runs 1 and 2 each failed only the pre-existing timeout of FIND-001 (EVID-002). Re-review at a73470c: `git diff --name-only master...HEAD` lists the two scripts, tests/claude-entry-dispatch.test.ts, the three WI-0096 step records and the WI-0096 work-item.json, all in ownedPaths or under .docs/work-items/WI-0096/, and no forbiddenFileWrites path. The test-file diff removes one line, the `node:path` import (replaced with the same import plus relative), and adds a `node:fs` existsSync import; WI-0073's, WI-0091's and WI-0095's tests and helpers are kept unchanged. `work-item trace --work-item WI-0096` exit 0, 24 rows, 0 gaps, 0 unresolved references; the eight markers are now at lines 1979, 2022, 2051, 2076, 2132, 2158, 2181 and 2198, each directly above the `it(` whose title is the recorded selector, and `git grep` at HEAD finds no other WI-0096 marker outside the implementation record's traceMarker fields. Gates: yarn typecheck 0, yarn build 0, yarn test exit 0 on the first run (34 files, 618 tests, 617 passed, 0 failed, 1 skipped, the opt-in WI-0056 live-data case; load average about 23), `work-item validate --work-item WI-0096 --json` 0 (valid, 0 findings, 0 pending) (EVID-008). `sdlc work-item merge-check` is not registered."
+      evidenceRefs:
+      - WI-0096-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-004
+      - EVID-007
+      - EVID-008
+      findingRefs:
+      - "#finding/WI-0096-30000000_FIND-001"
+      - "#finding/WI-0096-30000000_FIND-004"
+      - "#finding/WI-0096-30000000_FIND-005"
+    findings:
+    - id: WI-0096-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates this work item; not pursued because WI-0106 (planned) names this exact test. Full yarn test runs 1 and 2 (load average 43 to 59) each exited 1 with one failure, tests/claude-entry-dispatch.test.ts 'refuses the whole request when any path fails a deterministic check, and records nothing', `Test timed out in 5000ms` (5042 ms and 5055 ms). The file alone also failed it at 5051 ms and passed 32 of 32 with --testTimeout=60000 (6544 ms). The test is unchanged by this branch. Three alternating isolated runs of that test on the base commit's and the branch tip's scripts took 1724/1721, 1822/1571 and 3998/4304 ms, so the branch does not slow it."
+      requestedChange: "None in this work item; WI-0106 owns it."
+      criterionRefs:
+      - "#criterion/CRIT-004"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-002
+    - id: WI-0096-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. WI-0096_REQ_003_AC_001, the scope and the usage comment say the tier is that of the work item's last `planning` event; planningTiers takes the last planning event that carries a tier, so a later tierless planning event (logged after `clear --key planning`) does not null a known tier. The implementation result states this as a limitation, and strategy-review advisory SR-1 raised the same wording gap. TC-SUMS-AND-TIER writes one planning event and does not distinguish the readings. The request asks for the work item's recorded planning tier, which the chosen rule keeps. The real event log has 115 planning events for 66 work items and none whose last planning event lacks a tier after one that had it, so the readings give the same output today."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - .claude/scripts/sdlc-run-usage.mjs
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      evidenceRefs:
+      - EVID-006
+    - id: WI-0096-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The comment in TC-RUN-RECORD says the `<synthetic>` entry comes before the first turn, but the fixture writes it in `extra` at start + 25 s, after both turns. The pass criterion's clause that the `<synthetic>` entry must not set the model is therefore pinned only against a last-wins rule; the code is guarded twice (the synthetic filter, and MODEL_SHAPE rejects `<synthetic>`), and M12 shows the turn count is pinned. A comment nit in the test."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-001
+      - EVID-003
+    - id: WI-0096-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. A transcript that cannot be read (for example one larger than Node's maximum string length) or a meta file that cannot be parsed is skipped silently, so that run gets no record and the report does not say so. This is the price of never quoting transcript text in an error, the strategy excludes these inputs as a non-goal, and the largest real transcripts read without issue (507 runs in 3 s)."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-004"
+      affectedRefs:
+      - .claude/scripts/sdlc-run-usage.mjs
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0096-30000000_FIND-005
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates this work item; not pursued because WI-0106 owns it. Found in the re-review: the integrator's full suite run after the rebase (.claude/.scratch/WI-0096/integrator-suite-run-1.txt) failed 1 of 618 when the existing, unchanged test tests/cli.test.ts 'discovery commands > allows planned task lifecycle records with omitted results' hit the 5000 ms default timeout. This branch does not change tests/cli.test.ts or anything that test runs. The reviewer's own full suite run on a73470c passed that test (EVID-008). WI-0106 (BUG: cli and claude-entry-dispatch tests time out under concurrent agent load, now active) names this file and this failure pattern, so a new work item would duplicate it."
+      requestedChange: "None in this work item; WI-0106 owns it."
+      criterionRefs:
+      - "#criterion/CRIT-004"
+      affectedRefs:
+      - tests/cli.test.ts
+      evidenceRefs:
+      - EVID-008
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0096-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 6283081: .claude/scripts/sdlc-run-usage.mjs (new, 249 lines), the `usage` command and comment in .claude/scripts/sdlc-orchestrator-state.mjs (+16), tests/claude-entry-dispatch.test.ts (+421/-2, the two removed lines being imports), and the strategy and implementation records. It also read the work item, every task record, the strategy-review round 1 record, and stateDirectory, logEvent and the command dispatch of the state script and library."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0096/reviewer-test-results-3.json
+      claim: "Every `STATE gates` command at 6283081. yarn typecheck exit 0 (.claude/.scratch/WI-0096/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt). yarn test with the JSON reporter: run 1 exit 1 (590 tests, 588 passed, 1 failed, 1 skipped; FIND-001; reviewer-test-results.json); run 2 exit 1, the same single timeout (reviewer-test-results-2.json); the file alone failed the same test (reviewer-dispatch-file-results.json) and passed 32 of 32 with --testTimeout=60000 (reviewer-dispatch-file-60s-results.json); run 3, started when the one-minute load average fell below 20, exit 0: 34 files, 590 tests, 589 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (reviewer-test-results-3.json, reviewer-test-run-3.txt). The eight WI-0096 tests passed in every run. Timing comparison of the failing test on base and head: reviewer-timing-compare.txt. `node ./bin/cli.js work-item validate --work-item WI-0096 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0096/reviewer-mutation-results.json
+      claim: "Mutation spot-check by .claude/.scratch/WI-0096/reviewer-mutate.mjs on a copy of .claude/scripts and the test file in the scratch directory, the worktree unchanged, running the eight WI-0096 tests per mutant. Killed: M1 tier ignored (SUMS-AND-TIER), M2 no repository check (NOT-DISPATCHED), M3 finished always true (CUT-OFF), M4 meta description in the record (RUN-RECORD, NO-CONTENT), M5 default directory from the linked worktree (DEFAULT-LOCATION), M6 logEvent in usage (READ-ONLY), M7 endedAt from assistant entries only (RUN-RECORD, CUT-OFF, SUMS-AND-TIER), M8 steward in byWorkItem (SUMS-AND-TIER), M9 no agent filter (NOT-DISPATCHED), M10 missing directory exits 0 (MISSING-DIR), M11 prompt text on stderr (NO-CONTENT), M12 no `<synthetic>` filter (RUN-RECORD). No mutant survived."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0096/reviewer-real-usage.json
+      claim: "`node .claude/scripts/sdlc-orchestrator-state.mjs usage` run read-only in this worktree against the real default directory: exit 0 in 2.96 s, repository /home/michael/src/github/sdlc, 507 runs, all seven agents and eleven stages, no null stage, no null work item outside steward runs, no null model, 28 unfinished, 65 of 73 work items with a tier. The WI-0062 implementer run shows 173 turns, 183,699 output, 800,084 cache-creation and 37,137,796 cache-read input tokens, the request's figures."
+      tier: operational
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0096/reviewer-usage-consistency.json
+      claim: ".claude/.scratch/WI-0096/reviewer-usage-consistency.mjs over the real subagent transcripts, printing counts only: 576 transcripts, 19,195 non-synthetic message ids, 14,208 written as several entries, 0 whose entries carry different usage numbers; output tokens are the same whether the first, last or largest entry is taken."
+      tier: operational
+      source: host
+    - id: EVID-006
+      kind: repository-state
+      ref: .claude/.scratch/WI-0096/reviewer-tier-check.txt
+      claim: "The real event log `<git-common-dir>/sdlc-orchestrator/events.jsonl`, read read-only: 115 planning events for 66 work items; no work item whose last planning event has no tier after one that had a tier."
+      tier: static
+      source: host
+    - id: EVID-007
+      kind: repository-state
+      ref: WI-0096-20000000#result/implementation
+      claim: "Re-review provenance. The branch reflog shows `rebase (finish)` of 4804ac2 (on 91a730f) onto 32b5814, giving 884389c and a73470c. `git log 91a730f..32b5814` on the two shared files lists c23362d (WI-0073), 1f4e8ca and 7c038d1 (WI-0091), and 01ef414 (WI-0095); their requirements were read with `work-item data --path /requirements/items` (WI-0073_REQ_003, WI-0091_REQ_001 to REQ_003, WI-0095_REQ_001 and REQ_002). `git range-diff 91a730f..4804ac2 32b5814..a73470c`: review commit `=`; implementation commit differs only in the state-script import line (fallbackPrimaryBranch kept), the test-file import lines and diff context. Comparing the +/- lines of `git diff 91a730f 4804ac2` and `git diff master...HEAD` on the three changed source files shows only the `node:fs/promises` import difference. The integrator's resolution script is .claude/.scratch/WI-0096/integrator-resolve.mjs. Master has since moved to 5472159; `git log 32b5814..master` on .claude/scripts, tests/claude-entry-dispatch.test.ts and .docs/work-items/WI-0096 is empty."
+      tier: static
+      source: repository
+    - id: EVID-008
+      kind: command
+      ref: .claude/.scratch/WI-0096/reviewer-rr-test-results-1.json
+      claim: "Every `STATE gates` command at a73470c. yarn typecheck exit 0 (.claude/.scratch/WI-0096/reviewer-rr-typecheck.txt); yarn build exit 0 (reviewer-rr-build.txt); `yarn test --reporter=default --reporter=json` exit 0 on the first run: 34 files, 618 tests, 617 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (reviewer-rr-test-results-1.json, reviewer-rr-test-run-1.txt). The eight WI-0096 tests, the three WI-0073 dispatch start-order tests, the seven WI-0091 tests and the six WI-0095 tests in tests/claude-entry-dispatch.test.ts all passed. `work-item trace --work-item WI-0096` exit 0, 24 rows, 0 gaps, 0 unresolved references (reviewer-rr-trace.txt). `work-item validate --work-item WI-0096 --json` exit 0, valid, 0 findings, 0 pending (reviewer-rr-validate.json)."
+      tier: cli-audit
+      source: host
+    - id: EVID-009
+      kind: test
+      ref: .claude/.scratch/WI-0096/reviewer-rr-mutation-results.json
+      claim: "Mutation spot-check on a73470c by .claude/.scratch/WI-0096/reviewer-rr-mutate.mjs (the round-1 script with its own copy directory) on a copy of .claude/scripts and the test file in the scratch directory, the worktree unchanged, running the eight WI-0096 tests per mutant. All twelve mutants M1 to M12 were killed by the same tests as in round 1 (EVID-003)."
+      tier: unit
+      source: host
+    - id: EVID-010
+      kind: command
+      ref: .claude/.scratch/WI-0096/reviewer-rr-real-usage.json
+      claim: "`node .claude/scripts/sdlc-orchestrator-state.mjs usage` run read-only in this worktree at a73470c against the real default directory: exit 0, repository /home/michael/src/github/sdlc, 629 runs, 7 agents, 91 work items, 24 unfinished; the sha256 of the real `<git-common-dir>/sdlc-orchestrator/events.jsonl` was the same before and after."
+      tier: operational
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The tests and the reviewer's real-data checks read the transcript layout Claude Code wrote on 2026-11-28 and 2026-11-29; they do not prove the layout stays stable."
+    - "The branch is behind master (merge base 91a730f, 64 commits). Master changed nothing under .claude/scripts/ and not tests/claude-entry-dispatch.test.ts, so no re-review is expected unless that changes before integration."
+    - "The reproducibility digests are placeholders; no host computed them."
+    - "Re-review: this covers a73470c on master 32b5814. Master has since moved to 5472159 with planning and request commits only; none changes .claude/scripts, tests/claude-entry-dispatch.test.ts or .docs/work-items/WI-0096."
+    - "Re-review: `sdlc work-item merge-check` is still not registered, so no merge-check result exists."
+    - "Re-review: the round-1 limitation that the branch is behind master is resolved by the rebase this re-review covers."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0096-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T16:00:00Z
+      finishedAt: 2026-11-29T16:24:17Z
