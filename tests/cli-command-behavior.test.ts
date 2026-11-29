@@ -135,6 +135,7 @@ describe('WI-0060 command characterization', () => {
     const version = await packageVersion();
     expect([...moduleNames].sort()).toEqual(Object.keys(PARSER_SNAPSHOT).sort());
     for (const module of modules) expect(parserConfiguration(module, version), module.command).toEqual(PARSER_SNAPSHOT[module.command]);
-    expect(PARSER_SNAPSHOT['work-item new']?.demanded).toContain('title');
+    expect(PARSER_SNAPSHOT['work-item new']?.demanded).not.toContain('title');
+    expect(PARSER_SNAPSHOT['work-item new']?.keys).toContain('file');
   });
 });

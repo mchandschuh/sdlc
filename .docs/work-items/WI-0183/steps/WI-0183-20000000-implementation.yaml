@@ -4,7 +4,7 @@ taskUid: WI-0183-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add --file to work-item new
 objective: Add `--file <file-path>` to `sdlc work-item new`, which commits a conforming front-matter request document unchanged as the next work item's request, refuses any other file and any invalid use of the option before writing anything, and leaves invocations without `--file` unchanged, with the marked tests of the test strategy.
 references:
@@ -82,7 +82,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -161,4 +161,122 @@ task:
       - Document `--file` in the `work-item new` invocation and option text of SKILL.md section 3.1.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0183-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: '`sdlc work-item new` accepts `--file <file-path>`. The handler refuses a repeated `--file` (`Duplicate --file option.`) and `--file` together with `--title`, `--request`, or `--priority` (`--file cannot be combined with <options>.`); requestFile in src/core/work-item-new.ts refuses an empty value, a path that lstat does not report as a regular file (missing: `Request file not found: <path>`; directory, symlink, or other: `Request file is not a regular file: <path>`), and a file that parseRequestDocument does not read as a front-matter document, a legacy `# Title` document included (`Request file is not a front-matter work-item request document: <path>; ...`), all before an identifier is allocated or anything is written. A conforming file is read once as bytes and those bytes are committed unchanged through the existing allocation, write, commit, and cleanup steps of createWorkItemNew, now the private commitNewRequest, with the front-matter title in the `<id>: request: <title>` subject and the same `Created` line or cli-work-item-new/v1 response. `--title` is no longer a yargs demandOption: it carries `requiredWhen: ''--file is not given''`, and the handler keeps the `Missing required argument: title` line for an invocation with neither option and the usage block for an empty title. `--file` is registered `global: false`, so `work-item new edit` still rejects it as unknown. Five marked tests in a new WI-0183 describe block of tests/work-item-new.test.ts prove it; the pinned usage lines, golden help file, parser snapshot and characterization rows, and SKILL.md section 3.1 follow.'
+      changes:
+      - id: WI-0183-20000000_CHANGE-001
+        type: production-code
+        summary: 'src/cli/commands/work-item/new.command.ts: HELP gains a second description paragraph on --file, the option `file` (placeholder `file-path`, `global: false`, description `A front-matter work-item-request.md document to commit unchanged as the request.`) after `priority`, a third example `sdlc work-item new --file work-item-request.md --json`, and an exit-1 description naming the --file refusals. `title` drops `required` and `demandOption` for `requiredWhen: ''--file is not given''`, so the generated usage renders `[--title <title>]`. The handler checks duplicates (now also `--file`), then, when `--file` is given (`argv.file !== undefined`, so an empty value still takes this path), refuses any of --title, --request, --priority that is present and calls createWorkItemNewFromFile; otherwise an absent --title throws `Missing required argument: title` and a blank one the usage block, as before. The plain and JSON output moved into a shared print() helper with unchanged text.'
+        objectiveRefs:
+        - WI-0183-20000000_OBJ-001
+        - WI-0183-20000000_OBJ-002
+        - WI-0183-20000000_OBJ-003
+        paths:
+        - src/cli/commands/work-item/new.command.ts
+      - id: WI-0183-20000000_CHANGE-002
+        type: production-code
+        summary: 'src/core/work-item-new.ts: imports parseRequestDocument (src/core/work-item-request.ts unchanged). New exported requestFile(path) and createWorkItemNewFromFile(repositoryRoot, path) as described in the summary; createWorkItemNew keeps its signature and validation and ends by calling the new private commitNewRequest(repositoryRoot, title, document: string | Buffer), whose body is the previous allocation, directory check, write, commit, and cleanup tail, textually unchanged (writeFile ignores the utf8 encoding argument for a Buffer, so the file''s bytes are written as read).'
+        objectiveRefs:
+        - WI-0183-20000000_OBJ-001
+        - WI-0183-20000000_OBJ-002
+        paths:
+        - src/core/work-item-new.ts
+      - id: WI-0183-20000000_CHANGE-003
+        type: test-code
+        summary: 'tests/work-item-new.test.ts: a new `work-item new --file` describe block appended after the existing blocks, with createFileFixture (FIX-NEW-FILE-REPO: createWorkItemFixture([''WI-0001'',''WI-0003''], [''WI-0099'']), checkout on branch `work`, request files in a separate mkdtemp directory pushed to temporaryDirectories), writeRequestFile, and fileFixtureState (master tip, `git ls-tree` of .docs/work-items on master, readdir of the checkout''s .docs/work-items, `git status --porcelain`). Five tests, each preceded by exactly one SDLC-TEST-CASE marker naming its WI-0183-10000000_TC-* id, which its title contains. Every main() call carries --repository-root <fixture> or runs inside inRepository(fixture). The existing usage pin of the unmarked `exposes the updated command-specific usage` test changes from `--title <title>` to `[--title <title>]` (1 line); no other existing line changed.'
+        objectiveRefs:
+        - WI-0183-20000000_OBJ-001
+        - WI-0183-20000000_OBJ-002
+        - WI-0183-20000000_OBJ-003
+        paths:
+        - tests/work-item-new.test.ts
+      - id: WI-0183-20000000_CHANGE-004
+        type: test-code
+        summary: 'Pins of `work-item new`, markers and titles unchanged and no WI-0183 marker added: tests/cli-parse-failure.test.ts, the usage constant of WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE (now `[--title <title>] ... [--priority <priority>]` and `[--file <file-path>] [--repository-root <path>] [--json]` on the wrapped second line) and the `toContain(''Usage: sdlc work-item new [--title <title>]'')` of WI-0058-10000000_TC-HELP-AND-VERSION, which the plan did not list but which pins the same usage line; tests/work-item-new-edit.test.ts, only the NEW_USAGE constant; tests/cli-command-behavior.test.ts, WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED now asserts that `demanded` of `work-item new` does not contain `title` and that `keys` contains `file`; tests/fixtures/cli-help/work-item-new.txt regenerated from the built CLI.'
+        objectiveRefs:
+        - WI-0183-20000000_OBJ-001
+        - WI-0183-20000000_OBJ-003
+        paths:
+        - tests/cli-parse-failure.test.ts
+        - tests/work-item-new-edit.test.ts
+        - tests/cli-command-behavior.test.ts
+        - tests/fixtures/cli-help/work-item-new.txt
+      - id: WI-0183-20000000_CHANGE-005
+        type: test-code
+        summary: 'tests/support/cli-command-fixture.ts: PARSER_SNAPSHOT `work-item new` gains key and type `file` and an empty `demanded`; the `control : work-item new --bogus` literal keeps only `Unknown option: --bogus`, as the plan predicted. Beyond the plan, WI-0060-10000000_TC-REQUIRED-MARKERS (tests/cli-help.test.ts, unchanged) requires every option with requiredWhen to have a `missing` row marked `conditional: true` and a success row without that option: the existing `missing : work-item new --request Fixture request body.` row gains `conditional: true` (its id and literal `Missing required argument: title` are unchanged), a row `success #file : work-item new --file request.md` (fresh, mutating) is added with its literal captured from the built CLI (WI-0905 committed, subject `WI-0905: request: File fixture request`, content sha256 30b6636c... equal to the sha256 of the fixture file), and FIX-CLI-REPO (createCliRepository) tracks one more file, request.md, a front-matter request document, because the fixture had no conforming request file (WI-0904''s request is a legacy `# Title` document, which --file refuses). The full characterization and help suites pass with the extra tracked file.'
+        objectiveRefs:
+        - WI-0183-20000000_OBJ-001
+        - WI-0183-20000000_OBJ-003
+        paths:
+        - tests/support/cli-command-fixture.ts
+      - id: WI-0183-20000000_CHANGE-006
+        type: documentation
+        summary: 'SKILL.md section 3.1: a second invocation `node ./bin/cli.js work-item new --file <path to work-item-request.md> --json` in the code block and one paragraph on --file: it replaces --title, --request, and --priority and cannot be combined with them, the file must be a regular file and a front-matter document meeting the rule in full, a legacy `# Title` document or any other file is refused before anything is written, a conforming file is committed byte for byte with its front-matter title in the subject, a repeated or empty --file is refused, --title is required only without --file, and `work-item new edit` has no --file. Only the worktree''s SKILL.md was edited.'
+        objectiveRefs:
+        - WI-0183-20000000_OBJ-001
+        paths:
+        - SKILL.md
+      - id: WI-0183-20000000_CHANGE-007
+        type: documentation
+        summary: 'Records: test strategy WI-0183-10000000 task.status defined to awaiting-review; this task planned to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged.'
+        objectiveRefs:
+        - WI-0183-20000000_OBJ-003
+        paths:
+        - .docs/work-items/WI-0183/steps/WI-0183-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0183/steps/WI-0183-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-CREATE
+        path: tests/work-item-new.test.ts
+        selector: WI-0183-10000000_TC-FILE-CREATE commits a conforming request file unchanged as the next work item request
+        traceMarker: 'SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-CREATE'
+      - testCaseRef: WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-HELP
+        path: tests/work-item-new.test.ts
+        selector: WI-0183-10000000_TC-FILE-HELP names --file in the help and marks --title as required only without --file
+        traceMarker: 'SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-HELP'
+      - testCaseRef: WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-NONCONFORMING
+        path: tests/work-item-new.test.ts
+        selector: WI-0183-10000000_TC-FILE-NONCONFORMING refuses a file that is not a conforming front-matter request without writing anything
+        traceMarker: 'SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-NONCONFORMING'
+      - testCaseRef: WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-OPTION-ERRORS
+        path: tests/work-item-new.test.ts
+        selector: WI-0183-10000000_TC-FILE-OPTION-ERRORS refuses invalid uses of --file without writing anything
+        traceMarker: 'SDLC-TEST-CASE: WI-0183-10000000_TC-FILE-OPTION-ERRORS'
+      - testCaseRef: WI-0183-10000000#test-case/WI-0183-10000000_TC-NO-FILE-UNCHANGED
+        path: tests/work-item-new.test.ts
+        selector: WI-0183-10000000_TC-NO-FILE-UNCHANGED keeps the missing-title refusal and keeps --file out of work-item new edit
+        traceMarker: 'SDLC-TEST-CASE: WI-0183-10000000_TC-NO-FILE-UNCHANGED'
+    verification:
+      status: passed
+      objectiveRefs:
+      - WI-0183-20000000_OBJ-001
+      - WI-0183-20000000_OBJ-002
+      - WI-0183-20000000_OBJ-003
+      tests:
+      - id: WI-0183-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-CREATE
+        - WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-HELP
+        - WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-NONCONFORMING
+        - WI-0183-10000000#test-case/WI-0183-10000000_TC-FILE-OPTION-ERRORS
+        - WI-0183-10000000#test-case/WI-0183-10000000_TC-NO-FILE-UNCHANGED
+        target: tests/work-item-new.test.ts in the WI-0183 worktree
+        command: npx vitest run tests/work-item-new.test.ts
+        status: passed
+        result: 'With the change, after the final source edit: `npx vitest run tests/work-item-new.test.ts` exit 0, 1 file, 24 tests passed (19 existing, 5 WI-0183). Fail-without-change proof: with the WI-0183 tests appended and src/ unchanged, `npx vitest run tests/work-item-new.test.ts -t "work-item new --file"` exited 1 with 3 failed, 2 passed, 19 skipped (.claude/.scratch/WI-0183/implementer-fail-first-run.txt). TC-FILE-CREATE failed on the exit code (1, because master rejects the invocation with `Missing required argument: title` and `Unknown option: --file`); TC-FILE-HELP failed because the help names no `--file`; TC-FILE-NONCONFORMING failed because stderr held two lines (the same two errors), neither naming the file. TC-FILE-OPTION-ERRORS passed either way, as its strategy limitation states: master refuses every such invocation as an unknown option, so it guards against regressions and TC-FILE-CREATE proves --file is accepted. TC-NO-FILE-UNCHANGED also passed either way: master already prints exactly `Missing required argument: title` for the two runs without --title and `Unknown option: --file` for `work-item new edit`; it proves that making --title conditional and adding --file kept those results, and would fail if the handler check were dropped or --file were registered globally.'
+      - id: WI-0183-20000000_EXEC-002
+        type: operational
+        testCaseRefs:
+        - WI-0183-10000000#test-case/WI-0183-10000000_TC-SCOPE-AND-GATES
+        target: the WI-0183 context branch worktree after the final edit
+        command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0183 --json; node ./bin/cli.js hook precommit testCase; git diff master...HEAD -- tests/work-item-new.test.ts tests/cli-parse-failure.test.ts tests/work-item-new-edit.test.ts tests/cli-command-behavior.test.ts tests/support/cli-command-fixture.ts tests/fixtures/cli-help/work-item-new.txt; git diff --name-only master...HEAD
+        status: passed
+        result: 'After the final source edit, in one run (.claude/.scratch/WI-0183/implementer-gates-run-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (38 files, 719 passed, 1 skipped: the pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts). An earlier run (implementer-gates-run-1.txt, 39 files, 720 passed) also collected a scratch capture test under .claude/.scratch/WI-0183/, which vitest''s default include picks up; that file was deleted and the gates rerun, so the counts above are for the committed tree only. Focused runs before that found the two pins the plan missed (WI-0060-10000000_TC-REQUIRED-MARKERS, and the missing characterization literal of the new `success #file` row), fixed before the gate runs. Record checks on the committed tree: node ./bin/cli.js work-item validate --work-item WI-0183 --json exit 0 (valid, 4 objects, 4 valid, 0 invalid); node ./bin/cli.js task validate --task WI-0183-20000000 --json exit 0; node ./bin/cli.js hook precommit testCase on the staged index exit 0 with no findings (it lists the 5 added WI-0183 markers and the unchanged markers of the edited WI-0058 and WI-0060 tests as modified by line); node ./bin/cli.js work-item trace --work-item WI-0183 exit 0 with no gaps: each of the five executable cases has 1 implementation, 1 marker (tests/work-item-new.test.ts), and a passed EXEC-001 execution, and TC-SCOPE-AND-GATES has this operational execution. Test-file diff, git diff --numstat master...HEAD -- tests/: tests/work-item-new.test.ts 170 added, 1 removed (the removed line is the usage pin of the unmarked `exposes the updated command-specific usage` test, replaced by its bracketed form); tests/cli-parse-failure.test.ts 2/2 (two usage pins); tests/work-item-new-edit.test.ts 1/1 (NEW_USAGE); tests/cli-command-behavior.test.ts 2/1 (the demanded-title assertion of WI-0060-10000000_TC-PARSER-CONFIG-UNCHANGED, replaced by demanded-not-title and keys-contain-file); tests/support/cli-command-fixture.ts 8/4 (parser snapshot row, control row literal, conditional flag on the missing-title row, the `success #file` row and its literal, the request.md fixture file and its doc comment); tests/fixtures/cli-help/work-item-new.txt 12/5 (regenerated help). No other assertion changed or was removed. git diff --name-only master...HEAD lists exactly .docs/work-items/WI-0183/steps/WI-0183-10000000-test-strategy.yaml, .docs/work-items/WI-0183/steps/WI-0183-20000000-implementation.yaml, SKILL.md, src/cli/commands/work-item/new.command.ts, src/core/work-item-new.ts, tests/cli-command-behavior.test.ts, tests/cli-parse-failure.test.ts, tests/fixtures/cli-help/work-item-new.txt, tests/support/cli-command-fixture.ts, tests/work-item-new-edit.test.ts, and tests/work-item-new.test.ts: the implementation task''s owned paths and two WI-0183 records.'
+    limitations:
+    - 'The plan''s pin list missed two consequences, both inside owned files: the second usage pin of tests/cli-parse-failure.test.ts (WI-0058-10000000_TC-HELP-AND-VERSION) and the conditional-option rows WI-0060-10000000_TC-REQUIRED-MARKERS requires, which needed a tracked front-matter request.md in FIX-CLI-REPO, a `success #file` row, and `conditional: true` on the existing missing-title row. These test changes describe --file and the conditional --title, as REQ_004_AC_002 allows, but the fixture-builder line is a change to shared test support that the reviewer should weigh.'
+    - 'The plan''s marker rule for existing tests was followed: the pins in existing tests kept their markers (WI-0058, WI-0060, WI-0051) and titles, and no WI-0183 marker was added to them, although the implementer definition''s general rule asks every modified test to carry a marker of this work item''s strategy; re-marking would have removed other work items'' only markers.'
+    - 'TC-NO-FILE-UNCHANGED passes with and without the production change (master already prints `Missing required argument: title` and rejects `--file` on `work-item new edit`); unlike TC-FILE-OPTION-ERRORS, its strategy entry does not say so. It is a regression guard for the conditional --title and the non-global --file. No test case was added to the strategy.'
+    - '`--file` uses lstat like `--request`: a symbolic link to a conforming file is refused as not a regular file. The front-matter title is used unchanged in the subject (a title with surrounding spaces, which the rule allows, keeps them). Neither is tested; the strategy''s non-goals exclude encodings and variants.'
+    - Local checks do not establish remote publication, deployment, or production readiness.
