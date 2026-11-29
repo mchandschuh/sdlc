@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0147",
+  "round": 1,
+  "commit": "71ecd34f651967fa8fed23c531fc2ca10519af91",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0147_REQ_003_AC_002 / WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION",
+      "problem": "The criterion requires the Record section to run `STATE steward-reviewed` for the repository in the steward's prompt. The pass criteria check only that the section contains `steward-reviewed`, names `reviewedAt` and state.json, describes the commits, and lacks `<absolute repository root>`. A Record section that says just `STATE steward-reviewed --work-item <ID>` passes. Without `--repository`, the state script uses the current directory (`options.repository ?? process.cwd()` in sdlc-orchestrator-state.mjs). The steward has to work in the sdlc checkout to commit its review there, so a consumer's coverage would go into sdlc's state.json. The consumer's steward.json would never change, and that consumer would stay due forever. The request asks that a consumer's steward state live with that repository, and this pin would not catch the definition breaking that.",
+      "fix": "In TC-STEWARD-RECORD-DEFINITION's passCriteria (and expectedOutcome), also assert that the Record section ties the steward-reviewed run to the repository in the prompt, for example that the section contains `steward-reviewed` together with `--repository` or the phrase \"repository in your prompt\". Add no new test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED",
+      "problem": "REQ_003_AC_001 says that with a value that is not a work-item identifier, the command changes no steward state. The case passes only a single malformed value. Suppose an implementation validates and adds identifiers one at a time. It would write `--work-item WI-0001 --work-item bogus` partly, then exit 1, and this case would still pass.",
+      "fix": "Make the malformed-value run in the existing case `--work-item <a valid uncovered ID> --work-item <malformed>`, and keep the byte-identical assertion on steward.json. No new case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0147-20000000 step for sdlc-orchestrator-state.mjs",
+      "problem": "`parse()` in sdlc-orchestrator-state.mjs makes only `path` and `file` repeatable (`REPEATABLE = new Set(['path', 'file'])`). A repeated `--work-item` silently keeps the last value. Adding `work-item` to that global set would hand an array to `workItem()` for every other command. The step for `steward-reviewed --work-item <ID> [--work-item <ID> ...]` does not mention this.",
+      "fix": "In the implementation step, note that `--work-item` has to become repeatable for steward-reviewed only, without changing how the other commands parse a single `--work-item`."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0147-10000000_TC-CONSUMER-DISPATCH",
+      "problem": "The passCriteria say the steward lock \"lives in the real sdlc repository\". `lockOwner(root, 'steward')` reads the common directory of the loaded module's SDLC_ROOT. The case loads the classifier from the disposable sdlc checkout, so the lock it reads is that checkout's, not the real one. Leaving the start list unasserted is still fine; only the stated reason is wrong.",
+      "fix": "Reword the sentence to say that the start list is out of scope for this criterion, or that the steward lock is read from the disposable checkout's common directory."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0147-10000000_TC-CONSUMER-BASELINE (and the other sdlc-unchanged assertions)",
+      "problem": "`git status --porcelain --untracked-files=all` does not list ignored files. A write into an ignored path of the sdlc checkout would therefore not show up, even though the request says no file in the working tree may change. Which paths are ignored also depends on the user's global `core.excludesFile`.",
+      "fix": "Take the sdlc-checkout status snapshot with `git status --porcelain --untracked-files=all --ignored`. Any other complete before/after listing of the disposable checkout's files works too."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-5"],
+    "2": ["SR-2"],
+    "3": "pass",
+    "4": ["SR-3", "SR-4"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "That a copy of the scripts in a disposable checkout under the system temporary directory can import `yaml` once node_modules is reachable; taken from the planner's note, not reproduced.",
+    "The agent guard's Bash rules for the steward: no rule was found that blocks `sdlc-orchestrator-state.mjs steward-reviewed`, but checkBash was not traced end to end.",
+    "The working directory the steward runs in when the entry session dispatches it; SR-1 holds whatever it is."
+  ]
+}
