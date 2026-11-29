@@ -17,6 +17,10 @@
 //   sdlc-orchestrator/events.jsonl      append-only event log (evidence for the steward)
 //   sdlc-orchestrator/steward.json      (consumer repositories only) the steward state: { covered: [IDs] },
 //                                       the completed work items a process review already covered
+//   sdlc-orchestrator/primary-gates/<branch>.json
+//                                       the gate result recorded for the tip of a primary branch
+//                                       (sdlc-orchestrator-state.mjs primary-gates); the branch name is
+//                                       URI-encoded
 //   sdlc-integrator.lock/               one integrator per repository
 //   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
 //   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
@@ -269,6 +273,26 @@ export function updateItemState(root, workItemId, change) {
   if (Object.keys(next).length === 0) rmSync(itemStatePath(root, workItemId), { force: true });
   else writeJsonFile(itemStatePath(root, workItemId), next);
   return next;
+}
+
+export function primaryGatesPath(root, branch) {
+  return join(stateDirectory(root), 'primary-gates', `${encodeURIComponent(branch)}.json`);
+}
+
+/**
+ * The gate result recorded for primary branch `branch`: `{ branch, commit, passed, gates, at }`, or
+ * undefined when none is recorded or the record is unreadable. Never runs a gate and writes nothing.
+ */
+export function readPrimaryGates(root, branch) {
+  let path;
+  try {
+    path = primaryGatesPath(root, branch);
+  } catch {
+    return undefined;
+  }
+  const result = readJsonFile(path);
+  if (!isObject(result) || typeof result.commit !== 'string' || typeof result.passed !== 'boolean' || !Array.isArray(result.gates)) return undefined;
+  return result;
 }
 
 /** Best effort: the event log must never break the operation that writes to it. */

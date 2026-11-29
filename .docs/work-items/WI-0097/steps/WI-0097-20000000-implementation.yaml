@@ -4,7 +4,7 @@ taskUid: WI-0097-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Record the primary branch's gate result and hold integrations while it fails
 objective: Add `primary-gates` and `primary-gates-show` to .claude/scripts/sdlc-orchestrator-state.mjs, change `classifyRepository` in .claude/scripts/sdlc-dispatch-preview.mjs to report a failing primary tip once and hold `integrate` while it fails, and add the WI-0097 tests to tests/claude-entry-dispatch.test.ts.
 references:
@@ -67,7 +67,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -172,4 +172,168 @@ task:
     - Run TC-HOLD against the unchanged classification and record that it fails (fail-without-change evidence); then run it after the change.
     - Run `primary-gates` once against a temporary clone of this repository at the implementation commit with the real gate list, and record its command, exit status and printed result as the verification.tests entry for TC-REAL-GATES.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0097).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`node .claude/scripts/sdlc-orchestrator-state.mjs primary-gates [--primary <branch>]` resolves the tip of the primary branch (default: master when it exists, else main, the rule the classification uses, now exported as defaultPrimaryBranch), adds a temporary detached Git worktree of that commit under the system temporary directory, links the installed node_modules of the repository it was run from (else of the main checkout) when the checkout has a package.json, runs every configured gate in order with stdout and stderr captured together in one file, removes the checkout, and records `{ branch, commit, passed, gates: [{ command, passed, exitCode, summary }], at }` in `<git-common-dir>/sdlc-orchestrator/primary-gates/<branch>.json`; `summary` is the last 60 lines (at most 8000 characters) of a failing gate's output and null for a passing gate. It prints that record and exits 0 when every gate passed and 3 when any failed; while the record names the current tip it runs no gate and prints the record with the same exit status. A missing branch, a checkout that cannot be created, or a checkout whose package.json declares dependencies with no node_modules to link exits 1 with nothing recorded. `primary-gates-show [--primary <branch>]` prints `{ branch, tip, current, result }` and writes nothing. classifyRepository reads the record (holdIntegrationsWhilePrimaryFails, after the re-review hold and before the locks and the start list) and, while the record for the current tip of a primary branch failed, adds one `primary-gates-failed` needs-user attention entry and lists every `integrate` item of that primary branch as `blocked` with the same reason. Eleven executable WI-0097 tests were added to tests/claude-entry-dispatch.test.ts; no existing test changed."
+      changes:
+        - id: WI-0097-20000000_CHANGE-001
+          type: production-code
+          summary: "sdlc-orchestrator-state.mjs: new commands `primary-gates` and `primary-gates-show`, documented in the header comment with their exit statuses (exit 3 now also means a primary-branch gate failed). primary-gates reads the gate list with loadConfig(root).gates, never changes it, and records nothing unless every gate was run. The checkout is `git worktree add --detach --quiet <tmp>/checkout <commit>` under a fresh mkdtemp directory of the system temporary directory, removed with `git worktree remove --force` in a finally block (`git worktree prune` only when that remove failed), after unlinking the node_modules link so its target is never touched. The repository's own Git hooks run as configured (in this repository post-checkout and reference-transaction are no-op handlers); nothing redirects or bypasses them. The gate environment drops GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, GIT_PREFIX and GIT_OBJECT_DIRECTORY, so a caller running inside a Git hook cannot point the gates at another repository or index. A recorded run logs a `primary-gates` event with the failing commands; a reused result logs nothing; primary-gates-show logs nothing and creates no directory."
+          objectiveRefs:
+            - WI-0097-20000000_OBJ-001
+            - WI-0097-20000000_OBJ-002
+            - WI-0097-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0097-20000000_CHANGE-002
+          type: production-code
+          summary: "sdlc-orchestrator-lib.mjs: primaryGatesPath(root, branch) (the branch name URI-encoded) and readPrimaryGates(root, branch), which returns undefined for a missing, unreadable or malformed record and never writes; the state file is listed in the header comment."
+          objectiveRefs:
+            - WI-0097-20000000_OBJ-001
+            - WI-0097-20000000_OBJ-003
+            - WI-0097-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0097-20000000_CHANGE-003
+          type: production-code
+          summary: "sdlc-dispatch-preview.mjs: defaultPrimaryBranch(root) is exported and used by classifyRepository (the same master-else-main rule as before), so the state commands find the primary branch without classifying every work item. New holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention), called right after holdIntegrationsDuringReReview: for the repository's primary branch and the primary branch of every `integrate` item it reads the record and, when that record failed and names the branch's current tip, pushes one attention entry `{ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit, gates, reason }` (gates are the failing commands; the reason names the full commit and those commands) and sets every `integrate` item of that branch to `blocked` with that reason. Only `stage` and `reason` of `integrate` items change; `plan-integrate` and every other stage are untouched; no gate is run."
+          objectiveRefs:
+            - WI-0097-20000000_OBJ-003
+            - WI-0097-20000000_OBJ-004
+            - WI-0097-20000000_OBJ-006
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0097-20000000_CHANGE-004
+          type: test-code
+          summary: "Added the describe block 'sdlc-claude-entry primary-branch gate result' with one test per executable test case, each preceded by its single SDLC-TEST-CASE marker and titled with its id, and added readdir, readFile and stat to the fs/promises import. FIX-GATES-REPO is gatesFixture(): the base fixture() with the WI-0001 draft stashed, committed gate scripts on master (gates/ok.mjs; gates/fail.mjs, which prints 200 noise lines and then FAILING-GATE-LAST-LINE on stderr and exits 7; gates/count.mjs, which counts its runs in a file of a temporary directory outside the repository and exits with a given status; gates/flag.mjs, which passes only while gates/flag.txt reads ok), and WI-0009 complete on WI-0009-branch beside WI-0007. setGates() writes each case's gate list into the fixture's `.git/sdlc-orchestrator/config.json`, where primary-gates reads it, and returns the same configuration (integrator cap 1) for classifyRepository. The commands run through the file's state() helper. Every test has the file's 60 s timeout."
+          objectiveRefs:
+            - WI-0097-20000000_OBJ-001
+            - WI-0097-20000000_OBJ-002
+            - WI-0097-20000000_OBJ-003
+            - WI-0097-20000000_OBJ-004
+            - WI-0097-20000000_OBJ-005
+            - WI-0097-20000000_OBJ-006
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0097-20000000_CHANGE-005
+          type: documentation
+          summary: "Recorded this result and set the implementation task to implemented and the test strategy WI-0097-10000000 to awaiting-review."
+          objectiveRefs:
+            - WI-0097-20000000_OBJ-006
+          paths:
+            - .docs/work-items/WI-0097/steps/WI-0097-20000000-implementation.yaml
+            - .docs/work-items/WI-0097/steps/WI-0097-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-RUN-PASS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-RUN-PASS primary-gates records a passing result for the primary tip"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-RUN-PASS"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-RUN-FAIL
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-RUN-FAIL primary-gates records a failing gate with its exit code and output summary, and still runs the later gates"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-RUN-FAIL"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-CLEAN-CHECKOUT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-CLEAN-CHECKOUT runs the gates on the committed primary tip, not the main checkout, and changes nothing in the main checkout or its refs"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-CLEAN-CHECKOUT"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-NO-PRIMARY
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-NO-PRIMARY primary-gates exits 1 and records nothing when the primary branch does not exist"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-NO-PRIMARY"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-REUSE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-REUSE a second run on the same primary tip reuses the recorded result"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-REUSE"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-NEW-TIP
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-NEW-TIP a new primary tip runs the gates again and records the new commit"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-NEW-TIP"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-HOLD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-HOLD reports a failing primary tip once and holds every integration, which stays visible"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-HOLD"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-RELEASE-PASS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-RELEASE-PASS ends the hold when a new primary tip passes"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-RELEASE-PASS"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-STALE-FAILURE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-STALE-FAILURE a failing result for an earlier commit holds nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-STALE-FAILURE"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-SHOW primary-gates-show prints the recorded result against the current tip and writes nothing"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-SHOW"
+        - testCaseRef: WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW-NONE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0097-10000000_TC-SHOW-NONE primary-gates-show with no recorded result prints a null result, and classification without a result is unchanged and runs no gate"
+          traceMarker: "SDLC-TEST-CASE: WI-0097-10000000_TC-SHOW-NONE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0097-20000000_OBJ-001
+        - WI-0097-20000000_OBJ-002
+        - WI-0097-20000000_OBJ-003
+        - WI-0097-20000000_OBJ-004
+        - WI-0097-20000000_OBJ-005
+        - WI-0097-20000000_OBJ-006
+      tests:
+        - id: WI-0097-20000000_EXEC-001
+          type: integration
+          testCaseRefs: &wi0097executable
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-RUN-PASS
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-RUN-FAIL
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-CLEAN-CHECKOUT
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-NO-PRIMARY
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-REUSE
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-NEW-TIP
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-HOLD
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-RELEASE-PASS
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-STALE-FAILURE
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW-NONE
+          command: npx vitest run tests/claude-entry-dispatch.test.ts (also run inside the full yarn test of EXEC-004)
+          status: passed
+          result: "After the final code edit: 1 file, 35 passed (the 24 existing tests and the 11 WI-0097 tests), exit 0."
+        - id: WI-0097-20000000_EXEC-002
+          type: integration
+          testCaseRefs: *wi0097executable
+          command: "Fail-without-change, whole production change: npx vitest run tests/claude-entry-dispatch.test.ts with the new tests written and the three scripts (.claude/scripts/sdlc-orchestrator-state.mjs, sdlc-dispatch-preview.mjs, sdlc-orchestrator-lib.mjs) restored to the start commit e3dbaac"
+          status: passed
+          result: "11 failed, 24 passed (the 24 existing tests), exit 1. Every WI-0097 test failed: TC-RUN-PASS, TC-RUN-FAIL, TC-CLEAN-CHECKOUT, TC-NO-PRIMARY, TC-REUSE and TC-SHOW at their first exit-status assertion (the unknown command exits 1, so 'expected 1 to be 0' or 'expected 1 to be 3'; TC-NO-PRIMARY's missing-branch half passes without the change, and the test fails at its follow-up run on the existing branch, which proves the gate does run and is recorded when the branch exists); TC-NEW-TIP at 'the gate ran again: expected 0 to be 2'; TC-HOLD, TC-RELEASE-PASS, TC-STALE-FAILURE and TC-SHOW-NONE at the exit status of primary-gates or primary-gates-show."
+        - id: WI-0097-20000000_EXEC-003
+          type: integration
+          testCaseRefs:
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-HOLD
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-RELEASE-PASS
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-STALE-FAILURE
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-SHOW-NONE
+          command: "Fail-without-change, classification only: npx vitest run tests/claude-entry-dispatch.test.ts with the state commands in place and only the call of holdIntegrationsWhilePrimaryFails removed from classifyRepository"
+          status: passed
+          result: "2 failed, 33 passed, exit 1. TC-HOLD failed at 'reported once: expected [] to have a length of 1' after its precondition (both work items `integrate`) and the failing primary-gates run passed; TC-RELEASE-PASS failed at 'held while the tip fails: expected [integrate, integrate] to deeply equal [blocked, blocked]'. TC-STALE-FAILURE and TC-SHOW-NONE pass either way by design: they assert that no hold applies (a failing result for an earlier commit, and no result), which the unchanged classification also satisfies; their state-command and gate-count assertions are what the whole-change run of EXEC-002 shows failing."
+        - id: WI-0097-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-QUALITY-GATES
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0097 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "After the final code edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 files, 592 passed, 1 skipped (in tests/live-work-items-guard.test.ts), including all 35 tests of tests/claude-entry-dispatch.test.ts (24 existing, 11 WI-0097). The diff of tests/claude-entry-dispatch.test.ts against the start commit adds 386 lines and changes one: the node:fs/promises import gains readdir, readFile and stat; no assertion of an existing test changed. node ./bin/cli.js work-item validate --work-item WI-0097 --json exit 0;  node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings. Later direct runs of yarn test on the same code under a load average of 40 to 63 (other agents' suites) failed with 5 s timeouts in existing tests; the last direct yarn test, of EXEC-005 run 5 after the final code edit, passed (592 passed, 1 skipped)."
+        - id: WI-0097-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0097-10000000#test-case/WI-0097-10000000_TC-REAL-GATES
+          command: "Script .claude/.scratch/WI-0097/implementer-real-gates-pair.sh <run> <commit>: git clone --no-checkout <main checkout> <scratch>/real-gates-clone; git -C <clone> checkout -B master <commit>; ln -s <worktree>/node_modules <clone>/node_modules (the clone's main checkout has its dependencies installed, as the real main checkout does); cd <clone>; node .claude/scripts/sdlc-orchestrator-state.mjs primary-gates --repository <clone> --primary master; remove the clone; then the direct yarn test in the WI-0097 worktree right after. Run 5 used commit 438b307, this implementation commit before its record was amended to add this entry; the amend changed only this task record."
+          status: passed
+          result: "Run 5 (the recorded pass): primary-gates exit 0 and the result {branch: master, commit: 438b3074c878353ef8de397d14a87350ba324d8b (the clone's master tip), passed: true, gates: yarn typecheck, yarn build, yarn test in that order, each passed true with exitCode 0 and summary null}; git worktree list of the clone afterwards shows only its main checkout. The direct yarn test right after exit 0 (34 files, 592 passed, 1 skipped), and EXEC-004's direct yarn typecheck and yarn build pass, so every gate matches the direct run. Load average 34 to 37 on 18 cores. Earlier runs 1 to 4, on 2ee31a7 (the same code), each exited 3 at a load average of 39 to 63 while other agents ran their suites: yarn typecheck and yarn build passed in the checkout and yarn test failed in existing tests only. Run 1: four failures (git-hooks 'executes every actual installed hook wrapper' and cli 'validates every root example' timing out at 5 s, cli 'confirms work-item.json is the authoritative requirement declaration source' with ENOENT on a removed fixture, and claude-entry-dispatch 'refuses the whole request when any path fails a deterministic check'). Runs 2 and 3: only that claude-entry-dispatch test, timing out at 5 s; it took 5.3 s and 3.9 s in the two passing full runs before this record (baseline and EXEC-004). Run 4: four failures in the checkout (that test timing out, and cli 'allows planned task lifecycle records with omitted results', planning-branch-commits 'still keeps task-record revisions off other branches' and git-config-isolation TC-HOSTILE-GUARD, whose causes fall outside the summary's last 60 lines). The direct yarn test right after run 3 and right after run 4 each failed only that same claude-entry-dispatch test (1 failed, 591 passed), so in run 3 the checkout matched the direct run, and in run 4 the shared failure was not an artifact of the checkout; run 4's three other checkout failures were not reproduced or explained. An earlier direct yarn test under the same load failed 5 tests, with 6 'Test timed out in 5000ms' lines in its output. The clone's recorded result was deleted by hand between runs 1 and 2, because the command reuses it for the same tip. Evidence: .claude/.scratch/WI-0097/implementer-real-gates-run{1,2,3,4,5}.json, implementer-real-gates-run{3,4,5}.log, implementer-direct-test-pair{3,4,5}.txt, implementer-direct-test-under-load.txt."
+    limitations:
+      - "The checkout links the node_modules installed in the repository the command was run from (else in the main checkout); it does not install the dependencies the primary tip's lockfile names. A primary commit that changes dependencies is checked against the installed ones."
+      - "Vitest writes its results cache (node_modules/.vite/vitest/results.json) through that link into the linked node_modules; observed after the spike run. Writes elsewhere outside the temporary checkout were not checked."
+      - "Under this orchestrator's normal load, the real yarn test gate often fails with 5 s timeouts in existing tests, in the checkout and directly alike (EXEC-005 runs 1 to 4). primary-gates then records a failure for the tip, which, as the request specifies, holds every integration and asks the user until the tip changes; the only way to retry the same tip is to delete the record by hand."
+      - "Not exercised by any test or run: the exit 1 when the checkout cannot be created or prepared (package.json with dependencies and no node_modules to link), and a run in a repository with the managed Git hooks installed (the fixtures have none; the clone runs had none)."
+      - "A failing result is reused until the primary tip changes, so a flaky gate that failed once is not re-run on the same tip, and a changed gate list does not invalidate a recorded result. The request asks for reuse until the tip changes; neither case is addressed."
+      - "The `primary-gates-failed` attention entry signs in sdlc-dispatch-watch.mjs as `primary-gates-failed:` without the commit, so a later failing tip after an earlier failing tip does not wake the watcher again. That script is outside this work item's ownedPaths."
+      - "sdlc-status.mjs lists a needs-user attention entry as `workItemId ?? '<lock> lock'`, so the new entry, which has neither, is shown there as 'undefined lock' with its reason. That script is outside this work item's ownedPaths and is not changed."
+      - "When several primary branches have failing results, one attention entry is reported per failing branch; the strategy does not test work items whose primary branch differs from the repository's."
+      - "The tests classify temporary repositories in process and run the state script on them; they do not run the dispatcher, agents, or a live orchestrator session."
+      - Local tests do not establish remote publication or production readiness.
