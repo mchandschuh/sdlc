@@ -570,6 +570,24 @@ task:
       - FIX-START-REPO
       limitations:
       - Failures are injected through seams.
+    - id: WI-0061-10000000_TC-INDEX-LOCK-ROLLBACK
+      title: Roll back a start commit whose staging in the main checkout fails, and name what a rollback cannot restore
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: negative coverage of WI-0061_REQ_003_AC_003 for a failure inside the primary commit after its ref update (review finding WI-0061-30000000_FIND-001). commitToBranch moves the merge target and then stages the record in the main checkout; when that staging fails, for example because another Git process holds the index lock, the start commit is already on the merge target, so start must roll it back instead of reporting that nothing was committed, and a rollback step that cannot be applied must be named instead of reported as restored.'
+      procedure:
+        executionMode: executable
+        target: startWorkItem against FIX-START-REPO with the main checkout's `.git/index.lock` held through test seams
+        steps:
+        - Record the repository snapshot (output of `git for-each-ref`, `git worktree list --porcelain`, `git status --porcelain` and the current branch of the main checkout, the merge-target tip, the bytes of the item's work-item.json, and the sorted directory listing of the fixture parent directory); run start with a `beforePrimaryCommit` seam that creates an empty `.git/index.lock`; remove the lock; read the start commit from the master reflog; record the snapshot.
+        - In a fresh fixture, record the snapshot; run start with an `afterPrimaryCommit` seam that creates the lock and throws; remove the lock; record the snapshot; reset the item's index entry; record the snapshot again.
+      expectedOutcome: The first run fails, rolls the start commit back, and restores the snapshot; the second fails naming the index entry it could not restore and does not claim that everything is as it was.
+      passCriteria: Run 1 rejects with a message that contains the start commit id and `as they were` and does not contain `nothing was committed`, and its after-snapshot equals the before-snapshot. Run 2 rejects with a message containing the seam's error and `git reset -- .docs/work-items/WI-0001/work-item.json` and not containing `as they were`; its after-snapshot equals the before-snapshot except `git status --porcelain`, which names the item's work-item.json; after that reset the snapshot equals the before-snapshot.
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-START-REPO
+      limitations:
+      - The lock is created through seams; no concurrent Git process is raced.
     - id: WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED
       title: Refuse to commit a record that fails validation
       type: integration
@@ -726,6 +744,7 @@ task:
       - WI-0061-10000000_TC-NOT-PLANNED
       - WI-0061-10000000_TC-PRECONDITION-FAILURES
       - WI-0061-10000000_TC-POST-COMMIT-ROLLBACK
+      - WI-0061-10000000_TC-INDEX-LOCK-ROLLBACK
       - WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED
       rationale: Negative cases for every precondition and failure point, each with a before/after snapshot.
     - id: COV-004
@@ -776,6 +795,7 @@ task:
     - WI-0061-10000000_TC-NOT-PLANNED
     - WI-0061-10000000_TC-PRECONDITION-FAILURES
     - WI-0061-10000000_TC-POST-COMMIT-ROLLBACK
+    - WI-0061-10000000_TC-INDEX-LOCK-ROLLBACK
     - WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED
     - WI-0061-10000000_TC-RESTART-NOOP
     - WI-0061-10000000_TC-RESTART-PARTIAL-STATE

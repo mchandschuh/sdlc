@@ -33,6 +33,23 @@ export interface CommitToBranchOptions {
   readonly expectedParent?: string;
 }
 
+/**
+ * Thrown by `commitToBranch` when the branch was already updated to `commit` but staging the
+ * files in the checkout that has the branch checked out failed afterwards. The commit is on
+ * the branch; the caller decides whether to keep it or roll it back.
+ */
+export class CommittedButNotStagedError extends Error {
+  readonly commit: string;
+  readonly branch: string;
+
+  constructor(branch: string, commit: string, cause: unknown) {
+    super(`Committed ${commit} to ${branch}, but staging the files in the checkout of ${branch} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'CommittedButNotStagedError';
+    this.branch = branch;
+    this.commit = commit;
+  }
+}
+
 export interface CommitScopedAdditionsOptions {
   readonly targetRef: string;
   readonly parent: string;
@@ -167,7 +184,11 @@ export class Git {
       const commit = (await isolatedGit.raw(['commit-tree', tree, '-p', parent, '-m', message])).trim();
       await this.#client.raw(['update-ref', '-m', message, ref, commit, parent]);
       if (checkedOutWorktree !== undefined) {
-        await this.#client.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
+        try {
+          await this.#client.raw(['--literal-pathspecs', 'add', '-A', '--', ...files]);
+        } catch (error) {
+          throw new CommittedButNotStagedError(branch, commit, error);
+        }
       }
       return commit;
     } finally {

@@ -321,10 +321,15 @@ independent facts; start changes no task record, and a start commit is not
 evidence of implementation.
 
 A failure at any step leaves the merge target, the checkout, branches, and
-worktrees as they were: if branch or worktree creation fails after the start
-commit, start removes what it created and moves the merge target back. If the
-merge target moved again before that rollback, start removes the branch and
-worktree, leaves the merge target alone, and names the start commit to revert.
+worktrees as they were: if anything fails after the start commit reached the
+merge target (staging the record in the checkout, creating the branch, or
+adding the worktree), start removes what it created, moves the merge target
+back, and restores the checkout's record and index entry. If the merge target
+moved again before that rollback, start removes the branch and worktree,
+leaves the merge target alone, and names the start commit to revert. Any
+rollback step that cannot be applied, for example because another Git process
+holds the index lock, is named in the error; start reports the rollback as
+complete only when every step succeeded.
 
 Re-running start, from the main checkout or from inside the worktree, on an
 `active` work item whose branch and worktree exist is a no-op that reports

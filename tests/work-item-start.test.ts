@@ -371,6 +371,44 @@ describe('work-item start in a dedicated worktree', { timeout: 120_000 }, () => 
     expect(await git(movedFixture.repo, ['status', '--porcelain'])).toBe('');
   });
 
+  // SDLC-TEST-CASE: WI-0061-10000000_TC-INDEX-LOCK-ROLLBACK
+  it('WI-0061-10000000_TC-INDEX-LOCK-ROLLBACK rolls back a start commit whose staging fails and names what the rollback leaves', async () => {
+    const stagingFixture = await startRepository();
+    const stagingLock = join(stagingFixture.repo, '.git', 'index.lock');
+    const stagingBefore = await snapshot(stagingFixture, 'WI-0001');
+    let stagingStartCommit = '';
+    const stagingMessage = await rejection(startWorkItem(stagingFixture.repo, 'WI-0001', {
+      beforePrimaryCommit: () => writeFile(stagingLock, ''),
+    }).finally(async () => {
+      stagingStartCommit = (await git(stagingFixture.repo, ['reflog', '--format=%H %gs', 'refs/heads/master']))
+        .split('\n').find((line) => line.endsWith(START_SUBJECT('WI-0001')))?.split(' ')[0] ?? '';
+      await rm(stagingLock, { force: true });
+    }));
+    expect(stagingStartCommit).not.toBe('');
+    expect(stagingMessage).not.toContain('nothing was committed');
+    expect(stagingMessage).toContain(stagingStartCommit);
+    expect(stagingMessage).toContain('as they were');
+    expect(await snapshot(stagingFixture, 'WI-0001')).toEqual(stagingBefore);
+
+    const leftFixture = await startRepository();
+    const leftLock = join(leftFixture.repo, '.git', 'index.lock');
+    const leftBefore = await snapshot(leftFixture, 'WI-0001');
+    const leftMessage = await rejection(startWorkItem(leftFixture.repo, 'WI-0001', {
+      afterPrimaryCommit: async () => {
+        await writeFile(leftLock, '');
+        throw new Error('simulated failure with the index locked');
+      },
+    }).finally(() => rm(leftLock, { force: true })));
+    expect(leftMessage).toContain('simulated failure with the index locked');
+    expect(leftMessage).not.toContain('as they were');
+    expect(leftMessage).toContain('git reset -- .docs/work-items/WI-0001/work-item.json');
+    const leftAfter = await snapshot(leftFixture, 'WI-0001');
+    expect({ ...leftAfter, status: leftBefore.status }).toEqual(leftBefore);
+    expect(leftAfter.status).toContain('.docs/work-items/WI-0001/work-item.json');
+    await git(leftFixture.repo, ['reset', '--quiet', '--', '.docs/work-items/WI-0001/work-item.json']);
+    expect(await snapshot(leftFixture, 'WI-0001')).toEqual(leftBefore);
+  });
+
   // SDLC-TEST-CASE: WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED
   it('WI-0061-10000000_TC-INVALID-RECORD-NOT-COMMITTED refuses to commit a record that fails validation', async () => {
     const fixture = await startRepository();
