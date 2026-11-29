@@ -1,0 +1,239 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0160",
+  "status": "planned",
+  "title": "Support merging work-item as-is w/ passing gates w/ new work item added",
+  "type": "feature",
+  "objective": "Give the user a way to split a started work item W that turned out much larger than expected: stop implementing it, merge the work that is complete with every gate passing, and continue the rest under a new work item N. A new command of the orchestrator state script .claude/scripts/sdlc-orchestrator-state.mjs, `split --work-item <ID> --by <agent> --reason <text>`, records the user's decision in W's orchestrator item state; the dispatcher (.claude/agents/sdlc-claude-entry.md) runs it only to carry out an answer the user gave. The dispatch classification (.claude/scripts/sdlc-dispatch-preview.mjs) then lists W in a new stage `split`, whatever stage its branch would give, and starts an implementer (.claude/agents/sdlc-implementer.md) with the reason. That implementer commits what is sound, keeps the requirements the branch fully meets, removes the others from W's records and branch, files N with `sdlc work-item new` (W's priority, and a request that names W and carries every moved requirement with its acceptance criteria), records N with the new command `split-done --work-item <ID> --new-work-item <N> --by <agent>`, and leaves the implementation `implemented`. W then goes through the existing review and integration with every gate: each later prompt for W has a `Split:` line naming N, the reviewer (.claude/agents/sdlc-reviewer.md) checks that nothing moved was dropped and nothing unfinished stays, and the integrator (.claude/agents/sdlc-integrator.md) adds a `Split:` paragraph naming N to the merge commit and clears the split state. SKILL.md describes the process. N is planned like any other request. No sdlc command, schema, Git hook, agent guard or configuration changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0160-split-work-item",
+      "created": false,
+      "rationale": "Isolates the two state-script commands, the split stage of the classification, the four agent-definition changes, SKILL.md and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nSometimes a work item is much larger than we expected.\nWe require a process to stop implementing a work item, merge the valid/correct work\nthat has been completed and create a new work item to continue the work under a new\nwork item. For example, WI-0060 is updating the sdlc CLI help system which can\ncontinuously have work added to it as new commands are added/updated. We require a\nmechanism to effectively split a work item, complete/wrap up what is already implemented\nand continue the rest of the work under a new work item ID",
+    "sha256": "48a3debb69f3de2a542c33dda423c0e9a6ba8614e0691e7a6b4ff61c610f5c38"
+  },
+  "dependsOn": [],
+  "priority": "medium",
+  "scope": [
+    {
+      "name": "split-commands",
+      "description": "Add `split --work-item <ID> --by <agent> --reason <text>` and `split-done --work-item <ID> --new-work-item <ID> --by <agent>` to .claude/scripts/sdlc-orchestrator-state.mjs, with their usage text, and the key `split` to `clear`. `split` records the user's decision in the work item's orchestrator item state for a work item that is `planned` or `active` on the primary branch and has commits on its context branch; `split-done` records, for a requested split, the new work item whose request is on the primary branch. Both read committed Git objects only and write only orchestrator state and the event log.",
+      "reason": "Request: \"We require a process to stop implementing a work item, merge the valid/correct work that has been completed and create a new work item to continue the work under a new work item.\" and \"We require a mechanism to effectively split a work item\". Request: \"create a new work item to continue the work under a new work item\" and \"continue the rest of the work under a new work item ID\"."
+    },
+    {
+      "name": "split-stage",
+      "description": "In .claude/scripts/sdlc-dispatch-preview.mjs, a work item with a requested split, no open scope request and no needs-user flag is listed in the new stage `split`, which an `sdlc-implementer` handles, before the stage its context branch would give; its prompt has a `Split:` line with the reason. While the split is `done`, the work item is classified from its branch as today, and every prompt for it has a `Split:` line that names the new work item.",
+      "reason": "Request: \"We require a process to stop implementing a work item, merge the valid/correct work that has been completed and create a new work item to continue the work under a new work item.\" and \"We require a mechanism to effectively split a work item\". Request title: \"Support merging work-item as-is w/ passing gates w/ new work item added\"; request: \"merge the valid/correct work that has been completed\"."
+    },
+    {
+      "name": "implementer-definition",
+      "description": "In .claude/agents/sdlc-implementer.md, a section for stage `split` (commit what is sound; keep the fully met requirements; remove the others with their test cases, tests, markers, task-record references and changes; file the new work item with `sdlc work-item new` against the main checkout under the main-checkout lock; leave the implementation `implemented`; run `split-done` after that commit; flag the user when there is nothing to keep or nothing to move), the stage in the frontmatter description, and stage `split` as the one exception to the rule that an existing test case is never deleted.",
+      "reason": "Request: \"merge the valid/correct work that has been completed\" and \"complete/wrap up what is already implemented\". Request: \"create a new work item to continue the work under a new work item\" and \"continue the rest of the work under a new work item ID\"."
+    },
+    {
+      "name": "reviewer-definition",
+      "description": "In .claude/agents/sdlc-reviewer.md, what the reviewer checks when the prompt has a `Split:` line: removed requirements and test cases are not findings by themselves, each removed requirement is in the new work item's request, each kept requirement is met, and a change serving only a removed requirement is a `high` finding.",
+      "reason": "Request: \"merge the valid/correct work that has been completed\" and \"complete/wrap up what is already implemented\"."
+    },
+    {
+      "name": "integrator-definition",
+      "description": "In .claude/agents/sdlc-integrator.md, stage `integrate` with a `Split:` line: every precondition and gate as for any work item, a `Split:` paragraph in the merge message naming the new work item and the moved requirements, and `STATE clear --work-item <ID> --key split` after the clean-up.",
+      "reason": "Request title: \"Support merging work-item as-is w/ passing gates w/ new work item added\"; request: \"merge the valid/correct work that has been completed\"."
+    },
+    {
+      "name": "dispatcher-definition",
+      "description": "In .claude/agents/sdlc-claude-entry.md, the list of state-script commands that carry out the user's answers names `split`, with `clear --key needs-user` for a flagged work item.",
+      "reason": "Request: \"We require a process to stop implementing a work item, merge the valid/correct work that has been completed and create a new work item to continue the work under a new work item.\" and \"We require a mechanism to effectively split a work item\". The dispatcher carries out the user's answers only with the commands that list names."
+    },
+    {
+      "name": "guide",
+      "description": "In SKILL.md, a short description of splitting a work item, next to the scope-request description of section 6.",
+      "reason": ".cline/README.md, \"Keep the SDLC agent skill current\": a change to required agent sequencing updates the skill in the same work item."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts (the state commands and the classification, in temporary repositories built with its fixture(), state() and stateResult() helpers, with orchestrator state in their own Git common directory) and tests/agent-definitions.test.ts (definition and SKILL.md text, with its agentBody and definitionSection helpers).",
+      "reason": "The existing test files of the state script, the classification and the definitions; tests never read the repository's .docs data or live orchestrator state."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "cli-schemas-hooks-guard-unchanged",
+      "description": "Do not add or change an sdlc CLI command (including `sdlc work-item dispatch`), a schema, a work-item field, a Git hook, the installer or launcher, or the agent guard. The link between the split work item and the new one lives in the new request, the implementation result and the merge commit.",
+      "reason": "The request asks for a process; the orchestrator scripts and the agent definitions carry the processes of the agents, and the dispatcher uses only the interim classification (.claude/agents/sdlc-claude-entry.md).",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "configuration-unchanged",
+      "description": "Do not change any value of .claude/sdlc-orchestrator.json or how the configuration is loaded; .claude/scripts/sdlc-orchestrator-lib.mjs changes at most in its header comment, which lists the per-item facts of the item state.",
+      "reason": "The request does not ask for a configuration change.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "planning-of-the-new-work-item-unchanged",
+      "description": "The new work item is an ordinary request: the planner, strategy reviewer, scope-request reviewer, steward and advisor definitions are unchanged.",
+      "reason": "The request asks for a new work item to continue the work; it does not ask to change how work items are planned.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-advisor.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-interruption-detection-or-gate-skip",
+      "description": "A running agent is not interrupted: the split stage starts when no agent holds the work item. Oversized work items are not detected automatically, and only the user's decision is recorded as a split (an agent may still flag a work item for the user). No gate, review, cap, lock or round limit is relaxed or changed for a split work item; a work item split at the review-round limit gets the one further review that its wrap-up commit earns under the existing round count.",
+      "reason": "The request asks to merge the completed work \"w/ passing gates\"; it does not ask for automatic detection of oversized work items.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "status-display-unchanged",
+      "description": "Do not change sdlc-status.mjs or the dispatch watcher.",
+      "reason": "The request does not ask for a status display; the watcher already signs every start entry.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0160_REQ_001",
+        "name": "stop-implementing",
+        "description": "On the user's decision, the orchestrator must stop the normal implementation of a started work item and route it to a split: one state-script command records the decision, and the dispatch classification then starts an implementer that wraps the work item up instead of continuing it.",
+        "reason": "Request: \"We require a process to stop implementing a work item, merge the valid/correct work that has been completed and create a new work item to continue the work under a new work item.\" and \"We require a mechanism to effectively split a work item\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0160_REQ_001_AC_001",
+            "description": "For a work item W whose work-item.json on the primary branch is `planned` or `active` and whose context branch has at least one commit that is not on the primary branch, `split --work-item W --by <agent> --reason <text>` of .claude/scripts/sdlc-orchestrator-state.mjs exits 0, prints the recorded split, stores it in W's orchestrator item state under `split` with status `requested`, the reason, `by` and the time, and appends one event naming W to the event log."
+          },
+          {
+            "id": "WI-0160_REQ_001_AC_002",
+            "description": "`split` exits 1 with a message naming the problem, and leaves W's orchestrator item state unchanged, when W has no work-item.json on the primary branch (request-only or missing), when W is `complete` there, when W's context branch does not exist or has no commit beyond the primary branch, or when `--reason` is missing or empty."
+          },
+          {
+            "id": "WI-0160_REQ_001_AC_003",
+            "description": "With a split requested for W, no claim on W, no needs-user flag and no open scope request, the classification of .claude/scripts/sdlc-dispatch-preview.mjs lists W with stage `split` whatever stage its context branch would otherwise give it (`resume`, `review`, `rework`, or `needs-user` at the review-round limit), and with an implementer free `start` holds an `sdlc-implementer` entry for W whose prompt has `Stage: split` and a line beginning `Split:` that gives the reason. The same work items without a split record keep the stages they have today, and no prompt has a `Split:` line."
+          },
+          {
+            "id": "WI-0160_REQ_001_AC_004",
+            "description": "The list under \"Carry out the user's answer with the state script, and only with it\" in .claude/agents/sdlc-claude-entry.md names `split --work-item <ID> --by sdlc-claude-entry --reason <text>` for an answer in which the user decides to split a work item, run only to carry out such an answer, together with `clear --work-item <ID> --key needs-user` when the work item was flagged; the sentence that anything else the answer requires is the user's to do remains."
+          }
+        ]
+      },
+      {
+        "id": "WI-0160_REQ_002",
+        "name": "wrap-up-completed-work",
+        "description": "In a split, the completed work must be kept and made ready to merge: the work item keeps the requirements its branch fully meets, and every requirement it does not fully meet leaves its records and its branch.",
+        "reason": "Request: \"merge the valid/correct work that has been completed\" and \"complete/wrap up what is already implemented\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0160_REQ_002_AC_001",
+            "description": "The implementer definition has a section for stage `split` that says: commit what is sound first; keep each requirement whose every acceptance criterion the branch meets with passing test cases; remove every other requirement from work-item.json, together with the test cases that cover only removed acceptance criteria (with their coverage and minimum-required entries), their tests and `SDLC-TEST-CASE` markers, and the branch's changes that serve only removed requirements; remove every other task-record reference to a removed requirement or acceptance criterion, so that `sdlc work-item validate` passes; record the kept and the moved requirements and the new work item in the implementation result; and leave the implementation task `implemented` once the commands of \"Gates and commits\" pass. When no requirement is fully met, or every requirement is, it files nothing and flags the work item for the user. The rule that an existing test case is never deleted names stage `split` as its one exception, and the frontmatter description names stage `split`."
+          },
+          {
+            "id": "WI-0160_REQ_002_AC_002",
+            "description": "The reviewer definition says that, when the prompt has a `Split:` line, requirements and test cases removed from the work item's records relative to the primary branch are not findings by themselves; the reviewer checks that each removed requirement appears with its acceptance criteria in the request, on the primary branch, of the work item the line names, and that each kept requirement is fully met; a change that serves only a removed requirement is a `high` finding; the trace gate and the review criteria apply unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0160_REQ_003",
+        "name": "continue-in-new-work-item",
+        "description": "A split must create a new work item that continues the moved work under a new work-item ID, and record that work item for the work item that was split.",
+        "reason": "Request: \"create a new work item to continue the work under a new work item\" and \"continue the rest of the work under a new work item ID\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0160_REQ_003_AC_001",
+            "description": "The `split` section of the implementer definition has the implementer file the new work item N with `sdlc work-item new` against the main checkout (`--repository-root` naming the main working tree, because the command refuses to commit to a primary branch that is checked out in another worktree), with W's priority and a request body that names W and the split reason, lists every moved requirement with its acceptance criteria as W's work-item.json states them, and says that N continues W's work once W is merged. Because that command commits to the primary branch in the main checkout, the implementer runs it holding the main-checkout lock (`STATE lock --name main-checkout --owner sdlc-implementer --work-item <ID>`), as its Start does around `sdlc work-item start`, and releases it with `STATE unlock --name main-checkout` on every path. Before filing, it looks for a request already filed for this split and uses it instead of filing a second; it names N in the implementation result of the wrap-up commit, and only after that commit runs `split-done`, so that a run cut off earlier leaves the work item in stage `split`."
+          },
+          {
+            "id": "WI-0160_REQ_003_AC_002",
+            "description": "With a split requested for W and N a work item whose work-item-request.md is on the primary branch (request-only, or already planned beside it), `split-done --work-item W --new-work-item N --by <agent>` exits 0, prints the record, stores status `done` and N in W's `split` state with the reason kept, and appends one event; the classification then gives W the stage its context branch gives it (for example `review` when its implementation task is `implemented` and not yet reviewed), not `split`."
+          },
+          {
+            "id": "WI-0160_REQ_003_AC_003",
+            "description": "`split-done` exits 1 with a message naming the problem, and leaves W's orchestrator item state unchanged, when no split is requested for W, when N has no work-item-request.md on the primary branch, or when N is W."
+          }
+        ]
+      },
+      {
+        "id": "WI-0160_REQ_004",
+        "name": "merge-with-passing-gates",
+        "description": "After the split, the work item must be merged through the existing review and integration with every gate passing, and the merge must name the new work item.",
+        "reason": "Request title: \"Support merging work-item as-is w/ passing gates w/ new work item added\"; request: \"merge the valid/correct work that has been completed\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0160_REQ_004_AC_001",
+            "description": "While W's split is `done`, every `start` entry for W has a line beginning `Split:` that names N, for example in stage `review` and, once W is `complete` on its context branch, in stage `integrate`; the stages are the ones the branch gives without a split record; after `clear --work-item W --key split` no prompt for W has the line."
+          },
+          {
+            "id": "WI-0160_REQ_004_AC_002",
+            "description": "The integrator definition says that in stage `integrate` with a `Split:` line in the prompt it runs every precondition and gate it runs for any work item, adds a `Split:` paragraph to the merge message that names N and the requirements moved to it, and after the clean-up runs `STATE clear --work-item <ID> --key split`."
+          },
+          {
+            "id": "WI-0160_REQ_004_AC_003",
+            "description": "SKILL.md describes splitting a work item: the user's decision recorded with `split`, stage `split` and what its implementer keeps, removes and files, `split-done`, the review and integration that follow with every gate, and the `Split:` paragraph of the merge commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0160_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior must otherwise be unchanged: no sdlc command, schema, Git hook, agent guard, configuration or planning agent changes, the existing tests pass with their assertions unchanged, and the repository quality gates pass.",
+        "reason": "Planning proportion: the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0160_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists none of src/, schemas/, scripts/, .claude/hooks/, .claude/sdlc-orchestrator.json, .claude/agents/sdlc-planner.md or .claude/agents/sdlc-strategy-reviewer.md; `yarn typecheck`, `yarn build`, `yarn test` (every existing test of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts with its assertions unchanged), and `node ./bin/cli.js work-item validate --work-item WI-0160 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0160/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator's interim scripts, four agent definitions, SKILL.md and their tests change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
