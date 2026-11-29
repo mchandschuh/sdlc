@@ -39,6 +39,7 @@ const expectedCommandFiles = [
   'cli/commands/work-item/start.command.ts',
   'cli/commands/work-item/summary.command.ts',
   'cli/commands/work-item/trace.command.ts',
+  'cli/commands/work-item/update-dependents.command.ts',
   'cli/commands/work-item/update-priority.command.ts',
   'cli/commands/work-item/validate.command.ts',
   'cli/commands/work-item/withdraw.command.ts',
