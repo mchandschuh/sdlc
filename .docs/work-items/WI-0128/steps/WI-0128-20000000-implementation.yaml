@@ -1,0 +1,137 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0128
+taskUid: WI-0128-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Accept other work items' records that landed during an integration
+objective: Change stage `integrate` of the integrator definition so that, before the merge, commits on the primary branch that change only another work item's `.docs/work-items/<ID>/` files are merged with the gated tip without a new rebase or gate run and named in the merge commit, the merge tree is confirmed against the gated tip except for their paths, and any other change still sends the integrator back to a new rebase and every gate; add the tests of the WI-0128 strategy.
+references:
+  required:
+  - .docs/work-items/WI-0128/work-item.json
+  - .docs/work-items/WI-0128/steps/WI-0128-10000000-test-strategy.yaml
+  - .claude/agents/sdlc-integrator.md
+  - tests/agent-definitions.test.ts
+  informational:
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - .docs/work-items/WI-0076/work-item.json
+dependsOn:
+- WI-0128-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0128/steps/WI-0128-20000000-implementation.yaml
+  - .claude/agents/sdlc-integrator.md
+  - tests/agent-definitions.test.ts
+  commitSubject: 'WI-0128: feat(agents): accept landed work-item records at merge'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0128
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add the check of the commits that landed since the gate to the Merge subsection of stage `integrate`, the merge-message paragraph naming them, and the narrowed tree confirmation; add four text-pin tests to tests/agent-definitions.test.ts.
+    changeTypes:
+    - documentation
+    - test-code
+    changeIntent: feature
+    inputs:
+    - id: WI-0128-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0128#work-item.json#requirement/WI-0128_REQ_001
+      purpose: Only other work items' records landed, so the gated tip is merged without a new rebase or gate run.
+      required: true
+    - id: WI-0128-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0128#work-item.json#requirement/WI-0128_REQ_002
+      purpose: The tree confirmation accepts the landed commits' paths explicitly, and the merge commit names them.
+      required: true
+    - id: WI-0128-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0128#work-item.json#requirement/WI-0128_REQ_003
+      purpose: Any other change still leads to a new rebase and a full gate run.
+      required: true
+    - id: WI-0128-20000000_INPUT-REQ-004
+      kind: requirement
+      ref: WI-0128#work-item.json#requirement/WI-0128_REQ_004
+      purpose: The rest of the process is unchanged; the gates pass.
+      required: true
+    objectives:
+    - id: WI-0128-20000000_OBJ-001
+      statement: Before the merge, the integrator lists the commits on the primary branch that the gated tip does not contain, with the files each changes, and merges the gated tip without a new rebase or gate run when every one changes only files under another work item's `.docs/work-items/<ID>/` directory.
+      inputRefs:
+      - WI-0128-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0128-10000000#test-case/WI-0128-10000000_TC-LANDED-RECORDS-MERGED
+    - id: WI-0128-20000000_OBJ-002
+      statement: The merge message names each such commit and its paths, and the tree confirmation allows only those paths, or none when there is no such commit.
+      inputRefs:
+      - WI-0128-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0128-10000000#test-case/WI-0128-10000000_TC-TREE-EQUALS-EXCEPT-LANDED
+      - WI-0128-10000000#test-case/WI-0128-10000000_TC-MERGE-NAMES-LANDED-COMMITS
+    - id: WI-0128-20000000_OBJ-003
+      statement: A commit that changes any other file, including a file of the work item being integrated, sends the integrator back to step 1 of the Gate and every gate before it merges.
+      inputRefs:
+      - WI-0128-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0128-10000000#test-case/WI-0128-10000000_TC-OTHER-CHANGE-REBASES
+    - id: WI-0128-20000000_OBJ-004
+      statement: Only the owned paths change, the existing tests keep their assertions, and the gates pass.
+      inputRefs:
+      - WI-0128-20000000_INPUT-REQ-004
+      testCaseRefs:
+      - WI-0128-10000000#test-case/WI-0128-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+    nonGoals:
+    - Do not change `sdlc work-item new`, `sdlc work-item start`, the orchestrator locks or scripts, the Git hooks, or the agent guard; the lock alternative of the request is not taken.
+    - Do not change stage `plan-integrate`, Gate step 3 (when a re-review is required), or any other agent definition.
+    - Do not read the repository's .docs data, its live orchestrator state or event log, the real HOME configuration, or the network in tests.
+    steps:
+    - Rebase the context branch onto master first if master has moved (never merge master into it). WI-0099, WI-0108 and WI-0122 also own .claude/agents/sdlc-integrator.md; WI-0092, WI-0098, WI-0099, WI-0102, WI-0108, WI-0109, WI-0110, WI-0114, WI-0121, WI-0122 and WI-0124 own tests/agent-definitions.test.ts. WI-0122 also adds a paragraph to the same merge message (the files both the primary branch and the work item changed); if it has landed, keep both paragraphs between the subject and the trailer.
+    - In the Merge subsection of stage `integrate` of .claude/agents/sdlc-integrator.md, before `git merge --no-ff <branch>`, add the check of WI-0128_REQ_001_AC_001 and WI-0128_REQ_003_AC_001. The gated tip is the context-branch commit the gates of the Gate ran on. Take a commit's files against its first parent (for example `git diff --name-only <commit>^1 <commit>`); checked during planning with git 2.53.0, `git log --name-only` and `git diff-tree -r --name-only` print no files for a merge commit, so a merge commit must not be read as changing nothing.
+    - Give the merge message the paragraph of WI-0128_REQ_002_AC_002 after the subject and before the trailer, and replace "Confirm the merge commit's tree equals the gated branch tip." with the confirmation of WI-0128_REQ_002_AC_001. Keep every other sentence of the Merge subsection, the subject `Merge branch '<branch>'`, and `git merge --no-ff <branch>`, which WI-0076-10000000_TC-NON-FORCING-CLEANUP pins.
+    - 'Add one test per executable case in the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, after the WI-0076 tests and built on `integratorBody`, `markdownSection` and `flat`, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line before it and the id in its title: WI-0128-10000000_TC-LANDED-RECORDS-MERGED, WI-0128-10000000_TC-TREE-EQUALS-EXCEPT-LANDED, WI-0128-10000000_TC-MERGE-NAMES-LANDED-COMMITS and WI-0128-10000000_TC-OTHER-CHANGE-REBASES. Leave every existing test and its assertions unchanged.'
+    - Record fail-before evidence that the four executable cases fail against the unchanged definition and pass after the change.
+    - Run the gates after the final edit and record a verification.tests entry for WI-0128-10000000_TC-SCOPE-AND-GATES (diff scope; the test-file diff against master removes no test and changes no existing assertion; yarn typecheck, yarn build, yarn test, and work-item validate for WI-0128 exit 0).
+  result: null
