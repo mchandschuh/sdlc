@@ -4,7 +4,7 @@ taskUid: WI-0073-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Order work-item next and the dispatch start list by priority
 objective: Make `sdlc work-item next` select the highest-priority ready work item, with discovery order breaking ties and the dependency rule unchanged; make the start list of .claude/scripts/sdlc-dispatch-preview.mjs order its candidates by priority before the stage order and work-item id; update SKILL.md, the cli-work-item-next/v2 descriptions, and the start-order comment; add the WI-0073 tests.
 references:
@@ -75,7 +75,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -167,4 +167,95 @@ task:
     - 'Add one test per executable test case of WI-0073-10000000: the three TC-NEXT-* cases to tests/work-item-next.test.ts, extending its item specification with a priority and a front-matter request, and the three TC-DISPATCH-* cases to tests/claude-entry-dispatch.test.ts on its `fixture()` with the configuration passed to `classifyRepository`. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0073-10000000_TC-* id, and put that id in the test title.'
     - Run TC-NEXT-PRIORITY-ORDER and TC-DISPATCH-PRIORITY-START against the unchanged modules and record that they fail (fail-without-change evidence); then run them after the change.
     - Record the TC-GUIDANCE inspection, and run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, schema-validate of the v2 next schema, and work-item validate for WI-0073).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item next` walks the non-complete work items by priority (urgent, high, medium, low, nit; `medium` when none is stated), keeping discovery order within a priority, and applies the unchanged dependency rule, so it selects the ready work item with the highest priority and reports skipped items in the walk order. The start list of .claude/scripts/sdlc-dispatch-preview.mjs sorts its candidates by priority, then START_ORDER, then work-item id, with priority read from the primary branch. SKILL.md, the v2 next schema descriptions, and the start-order comment state the order. Response shapes, stages, caps, claims, and locks are unchanged."
+      changes:
+        - id: WI-0073-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-next.ts: new exported priorityRank (index in REQUEST_PRIORITIES, `medium` for anything outside the five values); selectNextWorkItem takes an optional third argument priorityOf, filters out complete items, stably sorts the rest by priority rank (discovery order within a rank), and walks them with the unchanged dependency rule and `skipped` entries; without priorityOf the walk is the given order. nextWorkItem reads, for each non-complete item, its declared dependencies and priority in one read (readSelectionFacts replaces readDeclaredDependencies): a work-item.json gives declaredDependencies and its `priority`, a request-only item gives no dependencies and the front-matter priority from parseRequestDocument (WI-0072); a read or parse failure gives no dependencies and no priority, as before. The response, its schema id, and the command's human output are unchanged."
+          objectiveRefs: [WI-0073-20000000_OBJ-001, WI-0073-20000000_OBJ-002]
+          paths: [src/core/work-item-next.ts]
+        - id: WI-0073-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: PRIORITIES and DEFAULT_PRIORITY mirror REQUEST_PRIORITIES and DEFAULT_REQUEST_PRIORITY; priorityRank and requestPriority (front matter: a first line `---`, a closing `---` line, YAML `priority`) added. classifyRepository records a rank per work item from the primary-branch record's `priority`, or for a request-only item from its committed work-item-request.md (one extra `git show` per request-only item), and the start candidates sort by priority rank, then START_ORDER, then the existing numeric id comparison. The start-order comment names priority first. Stage classification, blocking, caps, claims, locks, the steward entry, and the items/start shapes are unchanged."
+          objectiveRefs: [WI-0073-20000000_OBJ-003, WI-0073-20000000_OBJ-004]
+          paths: [.claude/scripts/sdlc-dispatch-preview.mjs]
+        - id: WI-0073-20000000_CHANGE-003
+          type: documentation
+          summary: "SKILL.md: the `work-item next` table row and the section 5 `work-item next` paragraph state that the ready work item with the highest priority is selected, discovery order breaking ties, that a work item that states none (including a `# Title` request) is `medium`, that a blocked item is skipped whatever its priority and a dependency is selected at its own priority, and that `skipped` follows the walk order; the paragraph notes that the dispatch start list orders by priority, then stage, then id. schemas/sdlc-cli-work-item-next/v2: only the root and `skipped` description values changed."
+          objectiveRefs: [WI-0073-20000000_OBJ-004]
+          paths: [SKILL.md, schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json]
+        - id: WI-0073-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-next.test.ts: the ItemSpec record and request variants accept an optional `priority` (a record writes it to work-item.json; a request with a priority is written as a front-matter document titled `Request <id>`, without one as before), and a new describe block holds the three TC-NEXT-* tests. tests/claude-entry-dispatch.test.ts: helpers dispatchWithCaps (explicit configuration from DEFAULT_CONFIG with the given caps) and commitOnPrimary (commits exactly the written paths, so the fixture's uncommitted WI-0001 draft stays uncommitted), and a new describe block holds the three TC-DISPATCH-* tests. No existing test or assertion changed."
+          objectiveRefs: [WI-0073-20000000_OBJ-001, WI-0073-20000000_OBJ-002, WI-0073-20000000_OBJ-003, WI-0073-20000000_OBJ-005]
+          paths: [tests/work-item-next.test.ts, tests/claude-entry-dispatch.test.ts]
+        - id: WI-0073-20000000_CHANGE-005
+          type: documentation
+          summary: "Test strategy WI-0073-10000000 moved from defined to awaiting-review; no test case was added or changed."
+          objectiveRefs: [WI-0073-20000000_OBJ-005]
+          paths: [.docs/work-items/WI-0073/steps/WI-0073-10000000-test-strategy.yaml]
+      testImplementations:
+        - testCaseRef: WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-PRIORITY-ORDER
+          path: tests/work-item-next.test.ts
+          selector: "WI-0073-10000000_TC-NEXT-PRIORITY-ORDER selects ready work items from urgent to nit, with medium for none and discovery order for ties"
+          traceMarker: "SDLC-TEST-CASE: WI-0073-10000000_TC-NEXT-PRIORITY-ORDER"
+        - testCaseRef: WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-REQUEST-PRIORITY
+          path: tests/work-item-next.test.ts
+          selector: "WI-0073-10000000_TC-NEXT-REQUEST-PRIORITY takes a request-only work item priority from its front matter"
+          traceMarker: "SDLC-TEST-CASE: WI-0073-10000000_TC-NEXT-REQUEST-PRIORITY"
+        - testCaseRef: WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-BLOCKED-PRIORITY
+          path: tests/work-item-next.test.ts
+          selector: "WI-0073-10000000_TC-NEXT-BLOCKED-PRIORITY never selects a blocked high-priority work item and reports skipped items in priority order"
+          traceMarker: "SDLC-TEST-CASE: WI-0073-10000000_TC-NEXT-BLOCKED-PRIORITY"
+        - testCaseRef: WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-PRIORITY-START
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0073-10000000_TC-DISPATCH-PRIORITY-START starts the higher-priority implement and plan work items first under a cap"
+          traceMarker: "SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-PRIORITY-START"
+        - testCaseRef: WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE puts priority before the stage order, which still decides between equal priorities"
+          traceMarker: "SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE"
+        - testCaseRef: WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: "WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED keeps an urgent work item with an incomplete dependency blocked and starts its dependency"
+          traceMarker: "SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0073-20000000_OBJ-001, WI-0073-20000000_OBJ-002, WI-0073-20000000_OBJ-003, WI-0073-20000000_OBJ-004, WI-0073-20000000_OBJ-005]
+      tests:
+        - id: WI-0073-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-PRIORITY-ORDER
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-REQUEST-PRIORITY
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-BLOCKED-PRIORITY
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-PRIORITY-START
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED
+          target: The six new tests against the unchanged src/core/work-item-next.ts and .claude/scripts/sdlc-dispatch-preview.mjs (branch start commit 22c7ae3, tests only), then against the changed modules
+          command: npx vitest run tests/work-item-next.test.ts tests/claude-entry-dispatch.test.ts -t WI-0073
+          status: passed
+          result: "Without the production change the run exited 1 with 5 of 6 failing on their assertions: TC-NEXT-PRIORITY-ORDER selected WI-0001..WI-0006 in discovery order instead of WI-0005, WI-0004, WI-0003, WI-0006, WI-0002, WI-0001; TC-NEXT-REQUEST-PRIORITY selected the `# Title` request WI-0001 instead of the `high` request WI-0003; TC-NEXT-BLOCKED-PRIORITY reported `skipped` in discovery order (WI-0001, WI-0002) instead of WI-0002, WI-0001; TC-DISPATCH-PRIORITY-START and TC-DISPATCH-PRIORITY-BEFORE-STAGE started WI-0006 (rework) instead of the high/urgent implement item. TC-DISPATCH-BLOCKED-NOT-STARTED passed either way, as expected: it is the negative case proving that priority never starts a blocked item, which the existing dependency gate already guarantees (.claude/.scratch/WI-0073/implementer-fail-without-change.txt). With the change both files pass, 47 of 47 tests, the 41 existing ones unchanged."
+        - id: WI-0073-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-GUIDANCE
+          target: SKILL.md, schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json, and .claude/scripts/sdlc-dispatch-preview.mjs on the context branch
+          command: "Read the SKILL.md `work-item next` row (line 119) and section 5 paragraph, the v2 root and `skipped` descriptions, and the start-order comment; grep -n 'discovery order\\|first discovered' SKILL.md; git diff master -- schemas/ filtered to changed lines that are not description values"
+          status: passed
+          result: "The row and paragraph state highest-priority-ready selection, discovery order breaking ties, `medium` for a work item that states none, and `skipped` in the walk order; grep finds `discovery order` only as the tie-break (lines 119, 549, 556) and no `first discovered`. The v2 root description now reads priority- and dependency-aware selection with discovery order among equal priorities, and `skipped` reads `in the selection order (priority, highest first, then discovery order)`; the schema diff has 0 changed lines other than description values, so `$id`, `required`, and properties are unchanged. The start-order comment names work-item priority first, then the stage order, then the id."
+        - id: WI-0073-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0073-10000000#test-case/WI-0073-10000000_TC-SCOPE-AND-GATES
+          target: Diff scope, existing tests, and the repository gates in the WI-0073 worktree after the final edit
+          command: git diff --name-only master...HEAD (with the working tree); yarn typecheck; yarn build; yarn test; HOME=<absent dir under .claude/.scratch/WI-0073> env -u SDLC_CONFIG schema-validate --root schemas schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json; node ./bin/cli.js work-item validate --work-item WI-0073 --json; sdlc hook precommit testCase
+          status: passed
+          result: "Diff scope: the branch changes only .claude/scripts/sdlc-dispatch-preview.mjs, SKILL.md, schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json, src/core/work-item-next.ts, tests/claude-entry-dispatch.test.ts, tests/work-item-next.test.ts (all ownedPaths), and the WI-0073 strategy and implementation records; tests/cli.test.ts is unchanged; the only removed lines in the two test files are the old ItemSpec variants and the one-line request branch of itemFiles (helpers), and no existing test or assertion changed. After the final code edit, in one run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 33 files, 560 passed, 1 skipped, 0 failed (.claude/.scratch/WI-0073/implementer-gates-final-2.txt); schema-validate printed PASS for the v2 next schema and exited 0. A previous run on the same tree under a load average of about 35 failed 2 existing tests on the 5 s default timeout (agent-definitions guard and the scope-request refusal test), neither touching the changed code; the rerun passed them (.claude/.scratch/WI-0073/implementer-gates-final.txt). After this record edit, node ./bin/cli.js work-item validate --work-item WI-0073 --json exited 0 with valid true and no findings, and sdlc hook precommit testCase reported no findings."
+    limitations:
+      - The dispatch script reads request front matter with its own small reader (first line `---`, closing `---`, YAML `priority`), not parseRequestDocument, because the .mjs scripts do not import the TypeScript sources; a document that parseRequestDocument rejects for other reasons (for example extra keys) can still yield a priority there, while discovery would report it as invalid.
+      - The help text of `sdlc work-item next` (src/cli/commands/work-item/next.command.ts, outside ownedPaths) still says "Select the first non-complete work item whose dependsOn work items are all complete"; it is not among the texts WI-0073_REQ_004 names, so it was left unchanged and is reported as a finding.
+      - The dispatch tests classify temporary repositories in process; they do not run the dispatcher, agents, or a live orchestrator session.
