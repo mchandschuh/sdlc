@@ -265,6 +265,11 @@ task:
           summary: "Strategy addition: added WI-0051-10000000_TC-COMMAND-DISCOVERY (required, executable, COV-001, minimumRequiredTestCaseRefs) because the existing enumeration test in tests/command-discovery.test.ts had to change for the new command module and no existing case covered it. Strategy correction: WI-0051-10000000_TC-QUALITY-GATES procedure.executionMode changed from executable to operational (id, steps, expected outcome, and pass criteria unchanged), because the case is proven by running the gates, which SKILL.md section 6 requires to be operational, inspection, or manual; as executable it demanded a source marker that only a stand-in test could carry."
           objectiveRefs: [WI-0051-20000000_OBJ-001]
           paths: [.docs/work-items/WI-0051/steps/WI-0051-10000000-test-strategy.yaml]
+        - id: WI-0051-20000000_CHANGE-010
+          type: test-code
+          summary: "Rework round 2 (review finding WI-0051-30000000_FIND-006). The rebase onto master had stacked WI-0051's marker between WI-0045's marker and the shared test in tests/command-discovery.test.ts and put WI-0051's id into the middle of the title, so WI-0045's recorded selector selected no test. The marker block is now WI-0051's marker, then WI-0045's marker directly above the test, and the title is WI-0045's recorded selector byte for byte followed by ` WI-0051-10000000_TC-COMMAND-DISCOVERY including the new-edit module`. WI-0051's TC-COMMAND-DISCOVERY selector is now the full test title. The test body and the new-edit entry in the pinned enumeration are unchanged; WI-0045's records are not edited."
+          objectiveRefs: [WI-0051-20000000_OBJ-001]
+          paths: [tests/command-discovery.test.ts]
       testImplementations:
         - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-HELP-USAGE
           path: tests/work-item-new-edit.test.ts
@@ -348,7 +353,7 @@ task:
           traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-MISSING-IDENTITY"
         - testCaseRef: WI-0051-10000000#test-case/WI-0051-10000000_TC-COMMAND-DISCOVERY
           path: tests/command-discovery.test.ts
-          selector: "WI-0051-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically"
+          selector: "WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help WI-0051-10000000_TC-COMMAND-DISCOVERY including the new-edit module"
           traceMarker: "SDLC-TEST-CASE: WI-0051-10000000_TC-COMMAND-DISCOVERY"
     verification:
       status: partial
@@ -407,6 +412,14 @@ task:
           command: Read the `work-item new edit` row of the command table and the `work-item new edit` paragraphs of section 3.1.
           status: passed
           result: "The table row and section 3.1 cover the command and its options (--work-item, --title, --request, --json), the request-only rule (refused without a request or with work-item.json on master), reading and committing on master only, the no-op (changed false, null commit and message), and the `WI-####: request(edit): <resulting title>` subject; the text matches the implementation."
+        - id: WI-0051-20000000_EXEC-006
+          type: unit
+          testCaseRefs:
+            - WI-0051-10000000#test-case/WI-0051-10000000_TC-COMMAND-DISCOVERY
+          target: Selection of the shared tests/command-discovery.test.ts test by WI-0045's and WI-0051's recorded selectors, and its failure without the new-edit command module (rework round 2, FIND-006)
+          command: "npx vitest run tests/command-discovery.test.ts -t '<selector>' --reporter=json, once with WI-0045-20000000's recorded selector and once with WI-0051's; then npx vitest run tests/command-discovery.test.ts with src/cli/commands/work-item/new-edit.command.ts moved out of the tree and restored afterwards"
+          status: passed
+          result: "Each selector run exited 0 with 1 passed and 1 skipped test, and the passed test's title reported by the JSON reporter is `WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help WI-0051-10000000_TC-COMMAND-DISCOVERY including the new-edit module`, which equals WI-0051's recorded selector and contains WI-0045's recorded selector as a contiguous prefix. Without the new-edit module the run exited 1 with that test failing (1 failed, 1 passed). Outputs: .claude/.scratch/WI-0051/implementer-rework2-select-wi0045.json, implementer-rework2-select-wi0051.json, implementer-rework2-without-module.txt (scratch, deleted with the worktree)."
         - id: WI-0051-20000000_EXEC-005
           type: operational
           testCaseRefs:
@@ -414,7 +427,7 @@ task:
           target: Repository gates in the WI-0051 worktree after the final source edit
           command: "yarn typecheck; yarn build; yarn test; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0051 --json"
           status: failed
-          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 20 files, 384 passed and 1 skipped (baseline 19 files, 364 passed, 1 skipped; +20 new tests); work-item validate exit 0 with valid true. schema-validate over every schema exits 1: 47 PASS and the same 21 FAIL as the unchanged baseline run in this worktree before any edit (missing descriptions and examples in older schemas, duplicate identifiers across the two checkouts, unresolvable example references). That gate already fails on master, is the subject of WI-0075, and was removed from .claude/sdlc-orchestrator.json in d1e8f40; the failures lie outside this task's ownedPaths. The new schema passes on its own: schema-validate --root schemas schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json exits 0 with PASS."
+          result: "Rework round 2, after the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 24 files, 428 passed and 1 skipped (429 tests); work-item validate exit 0 with valid true. The original implementation run had 20 files, 384 passed and 1 skipped (baseline 19 files, 364 passed, 1 skipped; +20 new tests); the larger counts come from master work the branch was rebased onto. schema-validate over every schema exits 1: 47 PASS and the same 21 FAIL as the unchanged baseline run in this worktree before any edit (missing descriptions and examples in older schemas, duplicate identifiers across the two checkouts, unresolvable example references). That gate already fails on master, is the subject of WI-0075, and was removed from .claude/sdlc-orchestrator.json in d1e8f40; the failures lie outside this task's ownedPaths. The new schema passes on its own: schema-validate --root schemas schemas/sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json exits 0 with PASS."
     limitations:
       - "REQ_009_AC_002 is not fully met: schema validation of every schemas/**/*.schema.json fails on master and in this branch with the same 21 pre-existing failures (WI-0075); only the new schema is proven valid."
       - "TC-QUALITY-GATES was defined with executionMode executable although it is a gate run; its executionMode was corrected to operational (see CHANGE-009) for the reviewer to confirm, and it is proven by EXEC-005 rather than by a marked test."
@@ -422,3 +435,4 @@ task:
       - "The planned parse-failure guard already exists (WI-0058 invokeHandler); no new guard was added."
       - "A master commit made by another process between reading master's request and committing is not detected; commitToBranch re-reads the parent, so such a concurrent edit to the same request can be overwritten."
       - "A process killed between writing the edited request into the working tree and restoring it leaves the edited copy in place."
+      - "tests/command-discovery.test.ts is shared with WI-0045 and carries two stacked markers. WI-0051's marker is not directly above the test, and WI-0045's recorded selector is now a contiguous prefix of the test title rather than equal to it; vitest -t still selects exactly that test. The rule for two work items tracing one pinned-list test is WI-0084 (FIND-007)."
