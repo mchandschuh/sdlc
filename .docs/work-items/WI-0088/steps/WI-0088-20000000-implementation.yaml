@@ -4,7 +4,7 @@ taskUid: WI-0088-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Install no-op hook wrappers that start no Node process
 objective: Make the installer write a managed block that starts no Node process and reads its stdin for the 25 no-op hooks, keep the dispatching block for pre-commit, pre-push, and post-merge, adjust the three named wrapper tests to the two-form contract, add the marked hook tests, and measure the suite against the request's baselines.
 references:
@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -175,4 +175,127 @@ task:
       - "Change the three named tests only as far as the two-form contract requires (TC-MEMBER-TESTS-KEPT lists what must stay); keep their titles and markers. Add `// SDLC-TEST-CASE: WI-0088-10000000_TC-WRAPPER-CONTRACT` above 'installs executable uniform wrappers idempotently and preserves existing content' without changing its title."
       - "Add TC-NOOP-HOOKS-NO-DISPATCH, TC-NOOP-WRAPPER-DRAINS-STDIN, and TC-REINSTALL-PREVIOUS-WRAPPERS as new tests in the `unified Git hook dispatcher` describe block of tests/git-hooks.test.ts, using its createRepository helper and the recording-stub approach of 'forwards the hook name, original arguments, and stdin through the wrapper'. Mark each with exactly one `// SDLC-TEST-CASE: <canonical id>` line and put the id in its title. The stdin test observes write errors itself."
       - "Run the gates, then measure as TC-MEASUREMENT describes and write .docs/work-items/WI-0088/measurement-report.md; record verification.tests entries for TC-MEMBER-TESTS-KEPT (inspection), TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational). In the commit's Decisions section, record the wrapper contract change and that the three named tests were changed for it."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "scripts/install.mjs now writes two managed-block forms between the unchanged `# >>> sdlc managed hook >>>` and `# <<< sdlc managed hook <<<` markers. pre-commit, pre-push, and post-merge keep the dispatching block byte for byte (`node \"<installer directory>/git_hooks.mjs\" dispatch \"<hook>\" \"$@\"` and its status check). The 25 other hooks of ALL_GIT_HOOKS get a block without a hook name that starts no Node process: `IFS= read -r _ && cat >/dev/null` then `:`. It reads stdin to the end (the builtin read returns at once on empty stdin; only with input does cat drain the rest) and always ends with status 0, so unmanaged content after it still runs. The set of dispatching hooks is exported from scripts/git_hooks.mjs as DISPATCHING_GIT_HOOKS; ALL_GIT_HOOKS, HANDLERS, dispatch, and every handler are unchanged. Removal of old blocks, placement before a final `exit 0`, and idempotency are unchanged, so re-installing over the previous installer's hooks replaces their dispatching blocks. The three named wrapper tests were changed only as far as the two-form contract requires, three marked tests were added, and the suite was measured against the request's baselines (.docs/work-items/WI-0088/measurement-report.md): the no-op hook dispatcher processes started by installed wrappers fell from 1351 (1376 in total; WI-0062 counted 1251) to 0."
+      changes:
+        - id: WI-0088-20000000_CHANGE-001
+          type: production-code
+          summary: "scripts/git_hooks.mjs: one added export, `DISPATCHING_GIT_HOOKS = ['pre-commit', 'post-merge', 'pre-push']`, with a comment. Nothing else changed: ALL_GIT_HOOKS keeps its 28 names, and HANDLERS, dispatch, and every handler are as before."
+          objectiveRefs:
+            - WI-0088-20000000_OBJ-001
+            - WI-0088-20000000_OBJ-006
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0088-20000000_CHANGE-002
+          type: production-code
+          summary: "scripts/install.mjs: imports DISPATCHING_GIT_HOOKS; managedBlock(name) returns START, `IFS= read -r _ && cat >/dev/null`, `:`, END for every hook not in that set, and the unchanged dispatching block otherwise. withManagedBlock, removeManaged, LEGACY_BLOCKS, installHooks, and every other function are unchanged."
+          objectiveRefs:
+            - WI-0088-20000000_OBJ-001
+            - WI-0088-20000000_OBJ-002
+            - WI-0088-20000000_OBJ-003
+          paths:
+            - scripts/install.mjs
+        - id: WI-0088-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/git-hooks.test.ts: (1) added top-level constants DISPATCHING_HOOKS (the three names, written in the test, not imported), NO_OP_HOOKS, and MANAGED_BLOCK; the existing import line is unchanged (SR-1). (2) 'installs executable uniform wrappers idempotently and preserves existing content' keeps its title and gains the marker WI-0088-10000000_TC-WRAPPER-CONTRACT; its dispatcher-call assertion now applies to the three dispatching hooks, each of the 25 no-op hooks is asserted to have exactly one managed block containing neither `node` nor `git_hooks.mjs`, and the one-uniform-block assertion became one form for the dispatching hooks, one for the no-op hooks, and two in total. Its other assertions (byte-identical second run, executable bit, kept unmanaged content, no repositoryRoot in the config) are unchanged. (3) Three new tests in the `unified Git hook dispatcher` block, each with one marker and its id in the title: TC-NOOP-HOOKS-NO-DISPATCH, TC-NOOP-WRAPPER-DRAINS-STDIN, TC-REINSTALL-PREVIOUS-WRAPPERS. Each removes its temporary repository in a finally block."
+          objectiveRefs:
+            - WI-0088-20000000_OBJ-001
+            - WI-0088-20000000_OBJ-002
+            - WI-0088-20000000_OBJ-003
+            - WI-0088-20000000_OBJ-004
+          paths:
+            - tests/git-hooks.test.ts
+        - id: WI-0088-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/foreign-repository-hooks.test.ts: added a top-level DISPATCHING_HOOKS constant (the existing import line is unchanged). In WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH and WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE, the assertion that a block's command line is `expectedCommand(layout.sdlc, name)` now applies to the three dispatching hooks, and each of the 25 other hooks is asserted to have a block containing neither `node` nor `git_hooks.mjs` (TC-FOREIGN-WRAPPER-PATH already asserts exactly one block per hook; in TC-CWD-CONFIG-INDEPENDENCE the no-op branch also asserts that the snapshot holds exactly one managed block, which the removed command-line assertion implied). Every other assertion of both tests (result.hooks, executable bit, exactly one managed block, no consumer scripts path, no unrelated path, identical snapshots across the five variants, the config untouched, the commit through the CLI beside the dispatcher) is unchanged; titles and markers are unchanged."
+          objectiveRefs:
+            - WI-0088-20000000_OBJ-003
+            - WI-0088-20000000_OBJ-004
+          paths:
+            - tests/foreign-repository-hooks.test.ts
+        - id: WI-0088-20000000_CHANGE-005
+          type: documentation
+          summary: ".docs/work-items/WI-0088/measurement-report.md: the suite measurement (8 attempts, runs 5, 6, and 8 used) with every member's median beside its baseline and normalized by the tests/data-path.test.ts ratio, and the X-TRACE-style process trace before and after the fix."
+          objectiveRefs:
+            - WI-0088-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0088/measurement-report.md
+        - id: WI-0088-20000000_CHANGE-006
+          type: documentation
+          summary: "Records: test strategy WI-0088-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0088-20000000_OBJ-006
+          paths:
+            - .docs/work-items/WI-0088/steps/WI-0088-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0088/steps/WI-0088-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0088-10000000#test-case/WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH
+          path: tests/git-hooks.test.ts
+          selector: unified Git hook dispatcher WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH starts the dispatcher only for pre-commit, pre-push, and post-merge
+          traceMarker: "SDLC-TEST-CASE: WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH"
+        - testCaseRef: WI-0088-10000000#test-case/WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN
+          path: tests/git-hooks.test.ts
+          selector: unified Git hook dispatcher WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN reads 1 MiB of stdin to the end in a no-op wrapper
+          traceMarker: "SDLC-TEST-CASE: WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN"
+        - testCaseRef: WI-0088-10000000#test-case/WI-0088-10000000_TC-WRAPPER-CONTRACT
+          path: tests/git-hooks.test.ts
+          selector: unified Git hook dispatcher installs executable uniform wrappers idempotently and preserves existing content
+          traceMarker: "SDLC-TEST-CASE: WI-0088-10000000_TC-WRAPPER-CONTRACT"
+        - testCaseRef: WI-0088-10000000#test-case/WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS
+          path: tests/git-hooks.test.ts
+          selector: unified Git hook dispatcher WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS replaces the previous dispatching blocks of no-op hooks on re-installation
+          traceMarker: "SDLC-TEST-CASE: WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0088-20000000_OBJ-001
+        - WI-0088-20000000_OBJ-002
+        - WI-0088-20000000_OBJ-003
+        - WI-0088-20000000_OBJ-004
+        - WI-0088-20000000_OBJ-005
+        - WI-0088-20000000_OBJ-006
+      tests:
+        - id: WI-0088-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0088-10000000#test-case/WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH
+            - WI-0088-10000000#test-case/WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN
+            - WI-0088-10000000#test-case/WI-0088-10000000_TC-WRAPPER-CONTRACT
+            - WI-0088-10000000#test-case/WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS
+          target: tests/git-hooks.test.ts and tests/foreign-repository-hooks.test.ts in the WI-0088 worktree
+          command: node node_modules/vitest/vitest.mjs run tests/git-hooks.test.ts tests/foreign-repository-hooks.test.ts
+          status: passed
+          result: "With the change: 2 files, 33 tests passed (25 in tests/git-hooks.test.ts, 8 in tests/foreign-repository-hooks.test.ts). Fail-without-change proof: with the test changes in place and scripts/install.mjs and scripts/git_hooks.mjs restored to the start commit, the same command exited 1 with 5 failed and 28 passed. Failed: TC-NOOP-HOOKS-NO-DISPATCH (the record held all 28 hooks), TC-WRAPPER-CONTRACT (no-op blocks contained the node call), TC-REINSTALL-PREVIOUS-WRAPPERS (re-installation kept dispatching blocks), and the changed WI-0053 TC-FOREIGN-WRAPPER-PATH and TC-CWD-CONFIG-INDEPENDENCE. TC-NOOP-WRAPPER-DRAINS-STDIN passes either way, because today's dispatcher also reads its stdin to the end; it guards against a no-op block that does not. To show it has teeth, the installer's no-op block was temporarily set to `:` alone: the test failed in 5 of 5 runs with `write EPIPE`; with the final block it passed 10 of 10 runs. After the final edit (one added block-count assertion in WI-0053 TC-CWD-CONFIG-INDEPENDENCE) the command again passed 33 of 33. Outputs: .claude/.scratch/WI-0088/implementer-owned-tests-with-change.txt, implementer-owned-tests-with-change-2.txt, implementer-owned-tests-without-change.txt, implementer-drain-colon-block-run-1.txt to -5.txt."
+        - id: WI-0088-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0088-10000000#test-case/WI-0088-10000000_TC-MEMBER-TESTS-KEPT
+          target: the diff of tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, and tests/precommit-trace-enforcement.test.ts against the merge base 7c1d7049cb6955085f28b82aadf958fea8ef1fc6
+          command: "git diff -U0 $(git merge-base master HEAD) -- tests/ (removed lines), and the it( titles of the four files at the merge base and at HEAD compared line by line"
+          status: passed
+          result: "Four lines are removed, each replaced: in 'installs executable uniform wrappers idempotently and preserves existing content', the every-hook dispatcher-call assertion (now for the three dispatching hooks, plus the 25 no-op hooks asserted to have one block without `node` or `git_hooks.mjs`) and `new Set(normalized).size` toBe 1 (now 1 per kind and 2 in total); in WI-0053-10000000_TC-FOREIGN-WRAPPER-PATH and WI-0053-10000000_TC-CWD-CONFIG-INDEPENDENCE, the per-hook `expectedCommand(layout.sdlc, name)` assertion (now for the three dispatching hooks, plus, for the 25 others, a block without `node` or `git_hooks.mjs`; in TC-CWD-CONFIG-INDEPENDENCE also exactly one managed block in the snapshot, which the removed line implied). All other changed lines are additions: two constant blocks at file level, the TC-WRAPPER-CONTRACT marker, and the three new tests. No title was removed or renamed (git-hooks gains the three WI-0088 titles; the other three files are unchanged); no `.skip`, `.todo`, or `.only` exists in the two edited files; tests/planning-branch-commits.test.ts and tests/precommit-trace-enforcement.test.ts are not changed. Every other assertion of the three named tests is unchanged. The implementation commit's Decisions section states the contract change."
+        - id: WI-0088-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0088-10000000#test-case/WI-0088-10000000_TC-MEASUREMENT
+          target: the complete npm run test suite and an X-TRACE-style process trace in the WI-0088 worktree
+          command: "node .claude/.scratch/WI-0088/implementer-measure.mjs <n> (npm run test -- --reporter=default --reporter=json --outputFile.json=... --reporter=<per-file timing reporter>, with ps sampling), and .claude/.scratch/WI-0088/implementer-trace-run.sh before|after (every test file alone with NODE_OPTIONS=--require implementer-trace-preload.cjs) analyzed by implementer-trace-analyze.mjs"
+          status: passed
+          result: "8 attempts, made one at a time after waiting until no other node (vitest) process ran; runs 1, 2, 3, 4, and 7 overlapped other agents' vitest processes and were excluded (run 2 also failed: three timeouts outside the member files under that load); runs 5, 6, and 8 were used (508 passed, 1 skipped each; wall 20570.0, 20222.6, 19885.9 ms). All 37 member tests and 4 member files were found; 32 of 37 tests and all 4 files have a lower median than their baseline (sum over the tests 30559.1 against 46165.4 ms); the 5 others are below baseline after normalization by the tests/data-path.test.ts ratio 1.417. Process trace: positive control 247 no-op dispatcher processes for tests/planning-branch-commits.test.ts on the unchanged tree, as in WI-0062. No-op hook dispatcher processes: 1251 before in WI-0062 X-TRACE; 1376 before at the start commit (1351 from installed wrappers, 25 direct); 25 after, none from an installed wrapper, all started directly by the unchanged test 'unified Git hook dispatcher routes supported hooks and rejects unknown hook names'. Details in .docs/work-items/WI-0088/measurement-report.md."
+        - id: WI-0088-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0088-10000000#test-case/WI-0088-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0088 context branch worktree after the final source edit
+          command: "git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0088 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final edit of every file the suite reads: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (30 files, 508 passed, 1 skipped: the pre-existing conditional skip in tests/live-work-items-guard.test.ts). The suite includes the unchanged routing test, the existing pre-commit, pre-push, and post-merge tests, and every test of tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, and tests/precommit-trace-enforcement.test.ts. ALL_GIT_HOOKS still lists the 28 hooks (unchanged test 'defines one canonical handler name for every documented Git hook'). git diff --name-only master...HEAD lists only scripts/git_hooks.mjs, scripts/install.mjs, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, and paths under .docs/work-items/WI-0088/. node ./bin/cli.js work-item validate --work-item WI-0088 --json exit 0 and node ./bin/cli.js hook precommit testCase exit 0 with no findings, both with the records final. Master moved after the start but changed none of these files, so the branch was not rebased. Output: .claude/.scratch/WI-0088/implementer-gates-run-3.txt."
+    limitations:
+      - "The no-op block starts no Node process, but when its stdin is not empty it starts one `cat` process to drain it (about 1.6 to 2.3 ms on this machine, against 15.3 ms for a no-op dispatch); with empty stdin it starts none."
+      - "Repositories whose hooks the previous installer wrote keep starting the dispatcher for no-op hooks until `scripts/install.mjs --hooks` is run again; re-installation replaces the blocks (TC-REINSTALL-PREVIOUS-WRAPPERS)."
+      - "TC-WRAPPER-CONTRACT is implemented by the existing test 'installs executable uniform wrappers idempotently and preserves existing content', whose title does not contain the test-case id: the strategy and WI-0088_REQ_004 require the member test to keep its full name, so only the marker was added."
+      - "The .cline/README.md sentence that installed hooks are uniform thin wrappers passing every hook to the dispatcher is now inaccurate; .cline/README.md is a non-goal of this work item and is left for a follow-up."
+      - "The baseline medians come from an older tree; the member files and the suite changed since, so the per-member comparison mixes the fix with those changes. The process trace isolates the fix."
+      - Local checks do not establish remote publication, deployment, or production readiness.

@@ -52,6 +52,11 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
+// WI-0088: only these hooks' installed wrappers call the dispatcher; the other 25 get a no-op block.
+const DISPATCHING_HOOKS: readonly string[] = ['pre-commit', 'post-merge', 'pre-push'];
+const NO_OP_HOOKS = HOOKS.filter((hook) => !DISPATCHING_HOOKS.includes(hook));
+const MANAGED_BLOCK = /# >>> sdlc managed hook >>>[\s\S]*?# <<< sdlc managed hook <<</gu;
+
 interface TestRepositoryOptions {
   readonly existingHook?: string;
 }
@@ -160,6 +165,7 @@ describe('unified Git hook dispatcher', () => {
     expect(unknown.output).toContain('Unknown Git hook');
   });
 
+  // SDLC-TEST-CASE: WI-0088-10000000_TC-WRAPPER-CONTRACT
   it('installs executable uniform wrappers idempotently and preserves existing content', async () => {
     const repository = await createRepository({
       existingHook: '#!/bin/sh\necho existing-hook >> "$SDLC_HOOK_EXISTING_LOG"\nexit 0\n',
@@ -173,9 +179,17 @@ describe('unified Git hook dispatcher', () => {
     expect(second).toEqual(first);
     expect(firstMode).not.toBe(0);
     expect(first[HOOKS.indexOf('pre-commit')]).toContain('existing-hook');
-    expect(first.every((content, index) => content.includes(`git_hooks.mjs" dispatch "${HOOKS[index]}" "$@"`))).toBe(true);
+    expect(first.every((content, index) => !DISPATCHING_HOOKS.includes(HOOKS[index]!) || content.includes(`git_hooks.mjs" dispatch "${HOOKS[index]}" "$@"`))).toBe(true);
+    for (const hook of NO_OP_HOOKS) {
+      const blocks = first[HOOKS.indexOf(hook)]!.match(MANAGED_BLOCK) ?? [];
+      expect(blocks, hook).toHaveLength(1);
+      expect(blocks[0], hook).not.toContain('node');
+      expect(blocks[0], hook).not.toContain('git_hooks.mjs');
+    }
     const normalized = first.map((content, index) => content.match(/# >>> sdlc managed hook >>>[\s\S]*?# <<< sdlc managed hook <<</u)?.[0]?.replace(`dispatch \"${HOOKS[index]}\"`, 'dispatch \"<hook>\"'));
-    expect(new Set(normalized).size).toBe(1);
+    expect(new Set(normalized.filter((_, index) => DISPATCHING_HOOKS.includes(HOOKS[index]!))).size).toBe(1);
+    expect(new Set(normalized.filter((_, index) => !DISPATCHING_HOOKS.includes(HOOKS[index]!))).size).toBe(1);
+    expect(new Set(normalized).size).toBe(2);
     const installedConfig = JSON.parse(await readFile(join(repository.root, 'home/.sdlc/config.json'), 'utf8')) as Record<string, unknown>;
     expect(installedConfig.repositoryRoot).toBeUndefined();
   });
@@ -278,6 +292,109 @@ describe('unified Git hook dispatcher', () => {
     const result = await runProcess(join(repository.root, '.git/hooks/post-merge'), [], { cwd: repository.root });
     expect(result.code).toBe(0);
     expect(result.output).toContain('Post-merge reminder');
+  });
+
+  // SDLC-TEST-CASE: WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH
+  it('WI-0088-10000000_TC-NOOP-HOOKS-NO-DISPATCH starts the dispatcher only for pre-commit, pre-push, and post-merge', async () => {
+    const repository = await createRepository();
+    try {
+      // A recording stub in place of the installed dispatcher: it records the hook name, reads its stdin, and exits 0.
+      const record = join(repository.root, '.git/dispatched-hooks.log');
+      await writeFile(join(repository.root, 'scripts/git_hooks.mjs'), [
+        "import { appendFileSync } from 'node:fs';",
+        `appendFileSync(${JSON.stringify(record)}, process.argv[3] + '\\n');`,
+        'process.stdin.resume();',
+        '',
+      ].join('\n'));
+      for (const hook of HOOKS) {
+        const result = await runProcess(join(repository.root, '.git/hooks', hook), ['wrapper-argument'], { cwd: repository.root, input: `stdin for ${hook}\n` });
+        expect(result.code, `${hook}: ${result.output}`).toBe(0);
+      }
+      expect(await cliLog(record)).toEqual(HOOKS.filter((hook) => DISPATCHING_HOOKS.includes(hook)));
+
+      await rm(record, { force: true });
+      const commits = Number(await git(repository.root, ['rev-list', '--count', 'HEAD']));
+      await stage(repository.root, 'README.md', 'changed through the installed hooks\n');
+      await commit(repository.root);
+      await git(repository.root, ['switch', '--quiet', '-c', 'wi-0088-switched']);
+      expect(await cliLog(record)).toEqual(['pre-commit']);
+      expect(Number(await git(repository.root, ['rev-list', '--count', 'HEAD']))).toBe(commits + 1);
+      expect(await git(repository.root, ['branch', '--show-current'])).toBe('wi-0088-switched');
+    } finally {
+      await rm(repository.root, { recursive: true, force: true });
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN
+  it('WI-0088-10000000_TC-NOOP-WRAPPER-DRAINS-STDIN reads 1 MiB of stdin to the end in a no-op wrapper', async () => {
+    const repository = await createRepository();
+    try {
+      const line = `${'0'.repeat(40)} ${'1'.repeat(40)} refs/heads/wi-0088-drain\n`;
+      const input = line.repeat(Math.ceil((1024 * 1024) / line.length));
+      expect(input.length).toBeGreaterThanOrEqual(1024 * 1024);
+      // Wait for both the wrapper's exit and the end of the writing side, so a write error is always observed.
+      const result = await new Promise<{ code: number | null; writeError: Error | undefined }>((resolve, reject) => {
+        const child = spawn(join(repository.root, '.git/hooks/reference-transaction'), ['prepared'], { cwd: repository.root, stdio: ['pipe', 'ignore', 'ignore'] });
+        let code: number | null = null;
+        let writeError: Error | undefined;
+        let pending = 2;
+        const settle = (): void => {
+          pending -= 1;
+          if (pending === 0) resolve({ code, writeError });
+        };
+        child.on('error', reject);
+        child.stdin.on('error', (error) => { writeError = error; });
+        child.stdin.on('close', settle);
+        child.on('close', (exitCode) => { code = exitCode; settle(); });
+        child.stdin.end(input);
+      });
+      expect(result.writeError).toBeUndefined();
+      expect(result.code).toBe(0);
+    } finally {
+      await rm(repository.root, { recursive: true, force: true });
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS
+  it('WI-0088-10000000_TC-REINSTALL-PREVIOUS-WRAPPERS replaces the previous dispatching blocks of no-op hooks on re-installation', async () => {
+    const repository = await createRepository();
+    try {
+      const hooksDirectory = join(repository.root, '.git/hooks');
+      const fresh = await Promise.all(HOOKS.map((hook) => readFile(join(hooksDirectory, hook), 'utf8')));
+      // What the previous installer wrote: the dispatching block in every hook; post-commit also has unmanaged content.
+      const dispatcher = join(repository.root, 'scripts/git_hooks.mjs');
+      const previousBlock = (hook: string): string[] => [
+        '# >>> sdlc managed hook >>>',
+        `node "${dispatcher}" dispatch "${hook}" "$@"`,
+        'status=$?',
+        'if [ "$status" -ne 0 ]; then exit "$status"; fi',
+        '# <<< sdlc managed hook <<<',
+      ];
+      for (const hook of HOOKS) {
+        const previous = hook === 'post-commit'
+          ? ['#!/bin/sh', 'echo unmanaged-post-commit', ...previousBlock(hook), '', 'exit 0', '']
+          : ['#!/bin/sh', '', ...previousBlock(hook), ''];
+        await writeFile(join(hooksDirectory, hook), previous.join('\n'));
+      }
+
+      await execFileAsync(process.execPath, [join(repository.root, 'scripts/install.mjs'), '--hooks'], { cwd: repository.root, env: { ...process.env, HOME: join(repository.root, 'home') } });
+
+      const reinstalled = await Promise.all(HOOKS.map((hook) => readFile(join(hooksDirectory, hook), 'utf8')));
+      for (const [index, hook] of HOOKS.entries()) {
+        const blocks = reinstalled[index]!.match(MANAGED_BLOCK) ?? [];
+        expect(blocks, hook).toHaveLength(1);
+        if (DISPATCHING_HOOKS.includes(hook)) {
+          expect(blocks[0], hook).toContain(`git_hooks.mjs" dispatch "${hook}" "$@"`);
+          continue;
+        }
+        expect(blocks[0], hook).toBe(fresh[index]!.match(MANAGED_BLOCK)?.[0]);
+        expect(reinstalled[index], hook).not.toContain('node');
+        expect(reinstalled[index], hook).not.toContain('git_hooks.mjs');
+      }
+      expect(reinstalled[HOOKS.indexOf('post-commit')]).toContain('echo unmanaged-post-commit');
+    } finally {
+      await rm(repository.root, { recursive: true, force: true });
+    }
   });
 
   // SDLC-TEST-CASE: WI-0061-10000000_TC-HOOK-INTEGRATION
