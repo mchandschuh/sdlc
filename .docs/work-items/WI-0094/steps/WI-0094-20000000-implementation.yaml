@@ -4,7 +4,7 @@ taskUid: WI-0094-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Prove the live work-item guard without nested vitest runs per case
 objective: Change WI-0056-10000000_TC-GUARD-FAILS-SUITE in tests/live-work-items-guard.test.ts so it starts fewer child vitest processes than its four scratch test files while it still asserts each file's guard verdict and output; record the runs that prove the count, the verdict flips, the scope, and the gates; measure the suite against the request's baseline and write the performance report.
 references:
@@ -64,7 +64,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -126,4 +126,80 @@ task:
       - Record TC-CHILD-VITEST-COUNT with the X-TRACE process trace rebuilt from the Diagnostic experiments section of .docs/work-items/WI-0062/test-performance-report.md, and TC-VERDICT-FLIPS with four temporary, uncommitted changes to one scratch test source each, reverted after each run. Record TC-ASSERTIONS-KEPT as an inspection that maps each old assertion to its new counterpart. Keep the preload, reporters, and raw output in .claude/.scratch/WI-0094/.
       - Measure after the final edit with the request's procedure and write .docs/work-items/WI-0094/performance-report.md with the member's median beside its baseline and the child vitest count before (4) and after.
       - Run the gates and record verification.tests entries for TC-CHILD-VITEST-COUNT, TC-VERDICT-FLIPS, TC-SCOPE-AND-GATES, and TC-MEASUREMENT (operational), and TC-ASSERTIONS-KEPT (inspection).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "WI-0056-10000000_TC-GUARD-FAILS-SUITE now starts two child vitest runs instead of four: one run holds the three scratch files that read the live work items (awaited, swallowed, module-load) and writes a vitest JSON report, from which each file's own outcome and the output attributed to it are read; the own-fixture file keeps a run of its own, and its exit status 0 is asserted as before. Every old assertion has a one-for-one counterpart, and each of four verdict flips makes the test fail on an assertion about the flipped file. In the X-TRACE process trace the test starts 4 child vitest processes unchanged and 2 after the change; its suite median is 770.3 ms against the baseline 1086.5 ms (0.48 of the baseline as a ratio to tests/data-path.test.ts), reported in .docs/work-items/WI-0094/performance-report.md."
+      changes:
+        - id: WI-0094-20000000_CHANGE-001
+          type: test-code
+          summary: "tests/live-work-items-guard.test.ts, body of WI-0056-10000000_TC-GUARD-FAILS-SUITE only: run() takes a list of scratch files and extra options; the awaited, swallowed, and module-load files run together in one child vitest run with `--reporter=default --reporter=json --outputFile.json=<scratch>/live-reads.json`, and own-fixture.test.ts runs alone, both concurrently. outcome(name) selects that file's entry in the JSON report by exact path and builds the output attributed to it from the file path, the file-level error message, and the full name and failure messages of each failed test. Assertions: status `failed` per live-reading file (with the file name and its attributed output as the message); its attributed output contains the live path and `reads live data`, `swallows the refusal`, or `module-load.test.ts`; the shared run exits non-zero; the own-fixture run exits 0. A missing or unreadable report, or a missing file entry, fails the test with the child output. Title, marker, scratch sources, and the 60 s timeout are unchanged; no other code in the file changed."
+          objectiveRefs:
+            - WI-0094-20000000_OBJ-001
+            - WI-0094-20000000_OBJ-002
+          paths:
+            - tests/live-work-items-guard.test.ts
+        - id: WI-0094-20000000_CHANGE-002
+          type: documentation
+          summary: ".docs/work-items/WI-0094/performance-report.md (new): the X-TRACE child vitest counts (4 before, from the request and from a calibration rerun of the unchanged test; 2 after), the suite runs with their process checks (runs 1, 3, 4 used; run 2 discarded as overlapped; an earlier series of 15 failed attempts discarded in full), and the member's median beside its baseline, also as ratios to tests/data-path.test.ts. Records: test strategy WI-0094-10000000 task.status defined to awaiting-review; this task to implemented with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0094-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0094/performance-report.md
+            - .docs/work-items/WI-0094/steps/WI-0094-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0094/steps/WI-0094-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0094-20000000_OBJ-001
+        - WI-0094-20000000_OBJ-002
+        - WI-0094-20000000_OBJ-003
+      tests:
+        - id: WI-0094-20000000_EXEC-001
+          type: operational
+          testCaseRefs:
+            - WI-0094-10000000#test-case/WI-0094-10000000_TC-CHILD-VITEST-COUNT
+          target: WI-0056-10000000_TC-GUARD-FAILS-SUITE run alone, unchanged (calibration, at the start commit e7d751d before the test edit) and after the change (2ab0f10)
+          command: "SDLC_TRACE_LOG=<scratch>/implementer-trace-<before|after>.log NODE_OPTIONS=\"--require <scratch>/implementer-trace-preload.cjs\" node node_modules/vitest/vitest.mjs run tests/live-work-items-guard.test.ts -t 'WI-0056-10000000_TC-GUARD-FAILS-SUITE' --reporter=json --outputFile=<scratch>/implementer-trace-<before|after>-report.json; node <scratch>/implementer-trace-count.mjs <log>  (scratch = .claude/.scratch/WI-0094)"
+          status: passed
+          result: "The preload, rebuilt from the X-TRACE description in the WI-0062 report, logs every Node process's pid, parent pid, argv, and start and end time; a child vitest process is a logged process whose argv runs vitest/vitest.mjs with `run`, other than the outer run. Calibration on the unchanged test: exit 0, member passed, 4 child vitest processes (wall 987, 1031, 1037, 1042 ms), matching the request's count, so the trace sees children started by execFile from inside a vitest worker. After the change: exit 0, member passed (492.8 ms traced), 2 child vitest processes (wall 446 and 464 ms): one with awaited, swallowed, and module-load test files and the JSON reporter, one with own-fixture.test.ts. Output: implementer-trace-before-count.json, implementer-trace-after-count.json, and the -report.json files."
+        - id: WI-0094-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0094-10000000#test-case/WI-0094-10000000_TC-VERDICT-FLIPS
+          target: WI-0056-10000000_TC-GUARD-FAILS-SUITE run alone at 2ab0f10, unchanged and with one uncommitted scratch-source change at a time
+          command: "python3 .claude/.scratch/WI-0094/implementer-flips.py (each run: node node_modules/vitest/vitest.mjs run tests/live-work-items-guard.test.ts -t 'WI-0056-10000000_TC-GUARD-FAILS-SUITE' --reporter=json; revert: git checkout -- tests/live-work-items-guard.test.ts)"
+          status: passed
+          result: "Unchanged: exit 0, member passed. awaited (reads ${own} instead of the live path, so the file passes): exit 1, member failed with `awaited.test.ts: ... expected 'passed' to be 'failed'`. swallowed (reads ${own} instead of the live path): exit 1, `swallowed.test.ts: ... expected 'passed' to be 'failed'`. module-load (the try/catch read replaced by `loaded = true;`, per strategy review SR-1, so the file passes without reading): exit 1, `module-load.test.ts: ... expected 'passed' to be 'failed'`. own-fixture (reads the live path instead of ${own}): exit 1, member failed on `expect(ownFixture.code, ownFixture.output).toBe(0)` with the child output showing `reads its own fixture` failed with the guard refusal. In each flipped run of a live-reading file the changed file's own outcome in the child run was `passed`, as the failure message shows. git status --porcelain was empty after the last revert. Output: implementer-flips.json and implementer-flip-<run>.json."
+        - id: WI-0094-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0094-10000000#test-case/WI-0094-10000000_TC-ASSERTIONS-KEPT
+          target: git diff master...HEAD -- tests/live-work-items-guard.test.ts
+          command: "git diff master...HEAD -- tests/live-work-items-guard.test.ts, old and new body of WI-0056-10000000_TC-GUARD-FAILS-SUITE compared assertion by assertion"
+          status: passed
+          result: "The title line and the `// SDLC-TEST-CASE: WI-0056-10000000_TC-GUARD-FAILS-SUITE` marker are outside every hunk (the only hunk starts at line 282, after the scratch sources), the test is a plain `it` with no skip, condition, or early return, and the timeout stays 60_000. Old to new: (1) `expect(awaited.code, awaited.output).not.toBe(0)` -> `expect(awaited.status, ...).toBe('failed')` for the file's own outcome, plus `expect(liveReads.code, liveReads.output).not.toBe(0)` for the run that holds it; (2) `awaited.output` contains live -> awaited's attributed output contains live; (3) contains `reads live data` -> same on the attributed output; (4)-(6) the same three for swallowed with `swallows the refusal`; (7)-(9) the same three for module-load with `module-load.test.ts`; (10) `expect(ownFixture.code, ownFixture.output).toBe(0)` -> unchanged, on the own-fixture file's own child run. Attribution: every output assertion is made on outcome(name).output, built only from that file's report entry, selected by exact path (file path, file-level error message, failed tests' full names and failure messages); a passed test contributes no name. Since a file's entry always carries its path, `module-load.test.ts` in module-load's attributed output proves only that the report has that file's entry, as the old output's file header did; its failure is proven by its status assertion."
+        - id: WI-0094-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0094-10000000#test-case/WI-0094-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0094 context-branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/live-work-items-guard.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0094 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "git diff --name-only master...HEAD lists only .docs/work-items/WI-0094/performance-report.md, .docs/work-items/WI-0094/steps/WI-0094-10000000-test-strategy.yaml, .docs/work-items/WI-0094/steps/WI-0094-20000000-implementation.yaml, and tests/live-work-items-guard.test.ts; the test-file diff is one hunk (lines 282 to 337) inside the body of WI-0056-10000000_TC-GUARD-FAILS-SUITE. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (33 files passed, 554 tests passed, 1 skipped: the existing opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); node ./bin/cli.js work-item validate --work-item WI-0094 --json exit 0 (valid, 0 invalid objects); node ./bin/cli.js hook precommit testCase exit 0 with no findings, with the final records staged. No path outside ownedPaths was needed. Output: .claude/.scratch/WI-0094/implementer-gates-3.txt (all five commands in one run after the final record edit), implementer-gate3-*.txt, implementer-final-validate.json, implementer-final-hook.txt."
+        - id: WI-0094-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0094-10000000#test-case/WI-0094-10000000_TC-MEASUREMENT
+          target: the complete `npm run test` at 2ab0f10 (the final test change), one run at a time
+          command: "sh .claude/.scratch/WI-0094/implementer-measure-loop.sh (each attempt: node implementer-measure.mjs <n> runs `npm run test -- --reporter=default --reporter=json --outputFile.json=<scratch>/implementer-measure-run-<n>.json --reporter=<scratch>/implementer-file-timing-reporter.mjs`, sampling `ps -eo pid=,ppid=,args=` before, every 2 s during, and after for `node (vitest[ N])` processes outside its own process tree; waits for other vitest processes to end before each attempt); node implementer-medians.mjs 1 3 4"
+          status: passed
+          result: "Runs 1, 3, 4 used (exit 0, 554 passed, 1 skipped, no other vitest process in 15, 14, and 14 samples); run 2 discarded as overlapped (48 distinct other vitest processes: 46 in the last sample during the run, 18 after it). An earlier series of 15 attempts was discarded in full: each exited 1 because four experiment `.test.ts` files (copies of the member's scratch files) left in the worktree's ignored .claude/.scratch/WI-0094/implementer-exp1/ were collected by the suite (37 files instead of 33) and the three live-reading ones failed; the member test passed in all 15; five of them were also overlapped. The files were removed; the raw data is in implementer-measure-attempt-1/. The used runs ran with one uncommitted record edit in the worktree (the test strategy's task.status defined to awaiting-review), which no test reads; every test and source file was as committed at 2ab0f10. Member WI-0056-10000000_TC-GUARD-FAILS-SUITE: passed in every used run, durations 754.0, 783.5, 770.3, median 770.3 against the baseline 1086.5 (0.71). tests/data-path.test.ts per-file median 45.7 against 31.0 in WI-0062 (machine ratio 1.474); as ratios to it the member is 35.0 before and 16.8 after (0.48). Child vitest processes: 4 before (request), 2 after (EXEC-001). Written to .docs/work-items/WI-0094/performance-report.md; raw data: implementer-measure-run-<n>.json, .files.json, .summary.json, implementer-medians.txt."
+    limitations:
+      - "The JSON report of vitest 2.1.9 carries no unhandled errors and only the first file-level error message, so the own-fixture file keeps its own child run; the count is 2, not 1."
+      - "The attributed output of a file always holds its path, so the `module-load.test.ts` assertion proves only that the shared run reported that file, as the file header in the old default-reporter output did; the module-load file's failure is proven by its status assertion and the live path in its failure messages."
+      - "The used suite runs did not run on a clean working tree: the test strategy's task.status edit (defined to awaiting-review) was uncommitted then. It is a record no test reads; tests and sources were as committed at 2ab0f10."
+      - "Timings come from a shared, loaded machine (load average 9.8 to 17.3) and are compared with the baseline also by the tests/data-path.test.ts ratio; the request gives no threshold."
+      - "Master moved after the start commit (WI-0093 start and the WI-0103 planning merge); the branch was not rebased, because none of those commits touches tests/live-work-items-guard.test.ts or anything this work item needs, and the integrator brings the branch up to date at merge time."
+      - Local checks do not establish remote publication, deployment, or production readiness.
