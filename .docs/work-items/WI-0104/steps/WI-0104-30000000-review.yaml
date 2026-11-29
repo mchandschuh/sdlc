@@ -4,7 +4,7 @@ taskUid: WI-0104-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0104-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the git-hooks test time limits
 objective: Independently review the WI-0104 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -102,4 +102,97 @@ task:
         ref: .docs/work-items/WI-0104/steps/WI-0104-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip d878293 (WI-0104-git-hooks-test-limits, one commit on merge base c57945a, the start commit). master has since moved to 6a2c0cc, but `git diff --stat c57945a master` changes neither tests/git-hooks.test.ts, vitest.config.ts, nor scripts/; its only src/ change is src/git/git.ts (WI-0093), which this branch does not touch. The test-file diff adds two constants, HOOK_TEST_TIME_LIMIT_MS = 120_000 and HOOK_INTEGRATION_TEST_TIME_LIMIT_MS = 300_000, with a comment; gives the 'unified Git hook dispatcher' describe block { timeout: HOOK_TEST_TIME_LIMIT_MS } (its tests had the 5000 ms vitest default); replaces the start-and-branch-enforcement test's 30_000 with the 300000 ms constant; and replaces the request-only describe block's 60_000 with the 120000 ms constant. All 29 tests of the file are inside those two describe blocks, and no test sets its own smaller limit, so every test gets the new limit. No test body, title, assertion, helper, or hook changes. The reviewer recomputed the implementer's batches from the raw vitest reports: base3 (merge base) had 39 of 39 runs pass, with 27 qualified at a window minimum of 41.91; base2 (merge base, start and end samples 75.8 to 125.31 in 72 of 90 runs) had 15 runs fail on 'Test timed out in 5000ms'; after had 63 of 63 runs pass, with 12 qualified at 48.26 or more. The per-test maxima match the recorded tables. The reviewer then ran its own after-change batch: 12 workers, 33 runs at load 58.38 to 134.48, 33 of 33 passed and 21 qualified. Its slowest durations were 17211 ms for the start test (17.4x under 300000) and 6585 ms for the routing test (18.2x under 120000). 6585 ms is also over that test's 5000 ms merge-base limit, which independently confirms the fail-without-change proof. The full suite: run 1 exited 1 on the unrelated tests/git.test.ts shared-tmpdir collision covered by WI-0105 (FIND-002); `yarn test` run 2 exited 0 (602 tests, 601 passed, 1 opt-in skip). yarn typecheck and yarn build exit 0, `work-item trace` exits 0 (6 rows, 0 gaps), and `work-item validate` is valid. `work-item merge-check` is not registered. No high finding; two lesser findings are recorded and not pursued. Decision accepted."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "WI-0104_REQ_001_AC_001. The reviewer's analysis script (.claude/.scratch/WI-0104/reviewer-analyze.mjs) reads each run's vitest JSON report and the batch manifest, and it reproduces the recorded tables. Merge base, base3: 29 tests, 27 runs whose every 2-second load sample was at least 40 (minimum 41.91), and slowest durations equal to the recorded ones (for example the start test at 14024 ms against 30000 ms, the routing test at 2833 ms against 5000 ms, TC-EXTRA-FILES-NOT-EXEMPT at 5923 ms against 60000 ms). base2 adds 72 runs with start and end samples of 75.8 or more, plus 15 timeouts at 5000 ms. The 16 tests named as under 10x at the merge base are exactly those whose limit is under 10 times the larger slowest duration. The implementer takes each maximum over all runs of a batch, not only the qualified ones, so the maxima are a superset of what the criterion requires; that only adds names to the merge-base list and only raises the after-change maxima, which is the safe direction. After the change, every limit is at least 10 times the slowest recorded duration: the smallest ratio is 21.8x in the implementer's batch (start test, 13749 ms against 300000 ms), and in the reviewer's own batch at load 58 to 134 it is 17.4x (start test, 17211 ms) and 18.2x (routing test, 6585 ms) (EVID-002). The 300000 ms limit also covers the start test's 28691 ms at the merge base at load 75 to 125 (10.5x). Both strategy-review advisories were handled: SR-1, the cleanup hooks, measured at 243 ms against the 10000 ms hookTimeout, which therefore stays unchanged; SR-2, load sampled every 2 s, with every sample in a qualified run's window at least 40. The constants are applied (limit-applies proof, .claude/.scratch/WI-0104/implementer-limit-applies-proof.json, recounted by the reviewer): with the limits set to 7 and 9 ms, 28 of 29 tests failed with 'Test timed out', 0 were skipped, and only the synchronous test passed."
+      evidenceRefs:
+      - WI-0104-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "WI-0104_REQ_002_AC_001. The reviewer recomputed the implementer's after batch from the raw reports: 63 of 63 runs report numTotalTests 29, numPassedTests 29, and 0 failed, pending, or todo, and 12 of them qualified at a window minimum of 48.26. The reviewer's own after-change batch (.claude/.scratch/WI-0104/reviewer-after-manifest.json, reviewer-after/run-*.json, reviewer-after-analysis.txt) had 33 of 33 runs pass all 29 tests, 21 of them qualified with every load sample in their window at 58.38 or more, under heavier load than the implementer's batch. At the merge base, the same kind of load failed 15 of 90 runs on the 5000 ms default limit, so the change is what makes the file pass."
+      evidenceRefs:
+      - WI-0104-20000000#result/implementation
+      - EVID-002
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "WI-0104_REQ_003_AC_001 (.claude/.scratch/WI-0104/reviewer-diff-checks.txt). `git diff --name-only master...HEAD` lists tests/git-hooks.test.ts and the WI-0104 strategy and implementation records, each in the ownedPaths of a WI-0104 task; the strategy status change follows the implementer process, as in WI-0095. scripts/, src/, vitest.config.ts, tests/cli.test.ts, and tests/claude-entry-dispatch.test.ts have no diff, so no forbiddenFileWrites path is written and the global testTimeout is untouched. The diff adds 9 lines and removes 3: the describe header of the dispatcher block, the start test's `}, 30_000);`, and the request-only describe header. The grep for retry, skip, todo, runIf, only, fails, concurrent, catch, try, and bail over the added lines finds only 'concurrent' in the new comment and 'only' in the existing title 'request-only', both false positives. No test body is wrapped. The multiset of it/describe title lines matches the merge base, and so do the 151 lines containing `expect`. The test-name regex also matches a few helper lines, but the two multisets are still identical. Trace: `work-item trace --work-item WI-0104 --json` exits 0 with 6 rows, 0 gaps, and 0 unresolved references (.claude/.scratch/WI-0104/reviewer-trace.json). All four test cases are operational, each has a verification.tests entry (EXEC-001 to EXEC-004), and the reviewer reproduced each one (EVID-001 to EVID-003). No marker is added or removed, and no test case was added during implementation. The start test is modified (only its time-limit argument) and is unmarked; see FIND-001. Gates (EVID-003): yarn typecheck 0, yarn build 0, yarn test 0 in run 2, work-item validate valid."
+      evidenceRefs:
+      - WI-0104-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs:
+      - "#finding/WI-0104-30000000_FIND-001"
+      - "#finding/WI-0104-30000000_FIND-002"
+    findings:
+    - id: WI-0104-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The trace gate expects every test the diff modifies to be marked, and the diff changes the time-limit argument of the unmarked test 'exercises work-item start and task-processing branch enforcement through installed hooks' (`}, 30_000);` becomes `}, HOOK_INTEGRATION_TEST_TIME_LIMIT_MS);`). The two describe-option edits change no `it` call. The reviewer decides this is not high. A marker requires the test-case id in the test title, and WI-0104_REQ_003_AC_001 requires every title to match the merge base, so marking the test would break an acceptance criterion. The accepted strategy deliberately makes all four cases operational, with no marker, and proves them through recorded runs (EXEC-001 to EXEC-004), which the reviewer reproduced. The test's body and assertions are unchanged, and the limit-applies proof shows its new limit takes effect."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/git-hooks.test.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0104-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates this work item; not pursued. The reviewer's first full-suite run (`npx vitest run --reporter=json`, .claude/.scratch/WI-0104/reviewer-suite-run-1.json) exited 1 with 600 passed, 1 failed, and 1 skipped. The failure was tests/git.test.ts 'cleans the temporary index when isolated client setup fails': `expected [ 'git-index-MXgrzT' ] to deeply equal []`. That test compares git-index-* entries in the shared system temp directory, so another process created one during the run. This branch does not change tests/git.test.ts or src/git/. WI-0105 (active, 'the git.test temporary-index cleanup test sees other processes' git-index directories') already covers it, so no work item is filed. The next run, `yarn test`, exited 0."
+      requestedChange: "None in this work item."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/git.test.ts
+      evidenceRefs:
+      - EVID-003
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0104-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at d878293 (merge base c57945a), the whole describe and test structure of tests/git-hooks.test.ts, vitest.config.ts (no retry, testTimeout, or hookTimeout setting), the work item, all three task records, and strategy review round 1. It compared the merge-base and HEAD copies of the test file for titles and `expect` lines, grepped the added lines, and listed the changed paths (.claude/.scratch/WI-0104/reviewer-diff-checks.txt, reviewer-base-git-hooks.ts, reviewer-head-git-hooks.ts). It also confirmed that the implementer's measured file (implementer-final-copy.ts) is byte-identical to the committed tests/git-hooks.test.ts."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: test
+      ref: .claude/.scratch/WI-0104/reviewer-after-manifest.json
+      claim: "The reviewer's harness, reviewer-measure.mjs (the implementer's measure2 harness with reviewer-prefixed output), ran `npx vitest run tests/git-hooks.test.ts --reporter=json` in 12 looping workers on d878293 after `yarn build`. The load average was sampled at every run's start and end and every 2 s. All 33 runs passed 29 of 29 tests with 0 failed, skipped, or todo, and 21 runs qualified with every window sample at least 40 (minimum 58.38; samples 58.38 to 134.48). Slowest durations: start test 17211 ms (limit 300000), routing test 6585 ms (limit 120000), TC-EXTRA-FILES-NOT-EXEMPT 2124 ms, TC-HOOK-FRONT-MATTER-ACCEPTED 2074 ms (reviewer-after-analysis.txt). reviewer-analyze.mjs also recomputed the implementer's base2, base3, and after batches from their raw reports, and the results match the recorded figures."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: command
+      ref: .claude/.scratch/WI-0104/reviewer-suite-run-2.json
+      claim: "Every `STATE gates` command on d878293: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), and `yarn test --reporter=json` run 2 exit 0 with 602 tests, 601 passed, 0 failed, and 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). All 29 git-hooks tests passed. Run 1 (reviewer-suite-run-1.json) exited 1 on FIND-002 only. `node ./bin/cli.js work-item validate --work-item WI-0104 --json` exits 0, valid, with 0 findings and 0 pending (reviewer-validate.json). `node ./bin/cli.js work-item trace --work-item WI-0104 --json` exits 0 with 6 rows and 0 gaps (reviewer-trace.json)."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "`work-item merge-check` is not registered in this build (`work-item --help` lists data, dispatch, list, new, next, start, summary, trace, and validate), so no merge-check result exists."
+    - "The load runs prove the margins at the loads observed (implementer up to 125, reviewer 58 to 134), not at every possible load. The load was host-wide and came partly from other agents."
+    - "The review covers tip d878293 at merge base c57945a. master has since moved to 6a2c0cc without touching tests/git-hooks.test.ts, vitest.config.ts, or scripts/; the overlap check for a rebase finds no file this work item changes."
+    - "The fail-without-change proof rests on the recorded base2 timeouts, recounted from their raw reports, and on the reviewer's 6585 ms routing-test duration, which exceeds the old 5000 ms default. The reviewer ran no merge-base batch of its own."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0104-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T17:10:00Z
+      finishedAt: 2026-11-29T17:20:00Z
