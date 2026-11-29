@@ -1,0 +1,119 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0104
+taskUid: WI-0104-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Fit the git-hooks test time limits to their measured duration under load
+objective: Time every test of tests/git-hooks.test.ts under load, and give each test whose limit is under 10 times its slowest measured duration a larger limit or fewer processes, without retries, skips, or assertion changes.
+references:
+  required:
+    - .docs/work-items/WI-0104/work-item.json
+    - .docs/work-items/WI-0104/steps/WI-0104-10000000-test-strategy.yaml
+    - tests/git-hooks.test.ts
+  informational:
+    - vitest.config.ts
+    - .docs/work-items/WI-0072/steps/WI-0072-20000000-implementation.yaml
+dependsOn:
+  - WI-0104-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml
+    - tests/git-hooks.test.ts
+  commitSubject: "WI-0104: test(hooks): fit git-hooks test time limits to measured load"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0104
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Per-test or per-describe time limits (or fewer processes) in tests/git-hooks.test.ts, sized from durations measured under load, plus the recorded measurement and gate runs.
+    changeTypes:
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0104-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0104#work-item.json#requirement/WI-0104_REQ_001
+        purpose: Measure under load and fit the limits or process counts.
+        required: true
+      - id: WI-0104-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0104#work-item.json#requirement/WI-0104_REQ_002
+        purpose: Pass under load.
+        required: true
+      - id: WI-0104-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0104#work-item.json#requirement/WI-0104_REQ_003
+        purpose: No retries, skips, or assertion changes; allowed paths only; gates pass.
+        required: true
+    objectives:
+      - id: WI-0104-20000000_OBJ-001
+        statement: Every test of tests/git-hooks.test.ts has a time limit at least 10 times its slowest duration measured under load, and the file passes in repeated runs under that load.
+        inputRefs:
+          - WI-0104-20000000_INPUT-REQ-001
+          - WI-0104-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0104-10000000#test-case/WI-0104-10000000_TC-LIMITS-FIT-LOAD
+          - WI-0104-10000000#test-case/WI-0104-10000000_TC-PASSES-UNDER-LOAD
+      - id: WI-0104-20000000_OBJ-002
+        statement: Nothing retries, skips, or catches a timed-out test, no assertion changes, only the allowed paths change, and the gates pass.
+        inputRefs:
+          - WI-0104-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0104-10000000#test-case/WI-0104-10000000_TC-NO-HIDDEN-TIMEOUT
+          - WI-0104-10000000#test-case/WI-0104-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - tests/git-hooks.test.ts
+    nonGoals:
+      - Do not change scripts/, src/, or any other test file.
+      - Do not add retries anywhere, and do not skip, mark todo, or conditionally run any test.
+      - Do not change, remove, or weaken any assertion or test title.
+      - Do not raise the global vitest testTimeout; if vitest.config.ts turns out to be needed, request it through a scope request.
+      - Do not read or copy the repository's own .docs/work-items data in tests.
+    steps:
+      - "Rebase the context branch onto current master first (never merge master into it). Active WI-0080 (temporary-repository cleanup) and WI-0088 (no-op hook wrappers) also own tests/git-hooks.test.ts; if either lands first, rebase over it and take the merge-base measurement after the rebase, since WI-0088 changes how many processes the wrapper tests start."
+      - "Measure first: build, then run tests/git-hooks.test.ts at least eight times at a one-minute load average of at least 40, keep each run's per-test durations and the sampled load averages in .claude/.scratch/WI-0104/, and list each test's limit (an explicit limit, the describe-level limit, or the vitest default of 5000 ms) beside its slowest duration. While planning, eight concurrent runs reached load average 42; the routing test took about 1000 ms against its 5000 ms default, the start-and-branch-enforcement test about 9000 ms against 30000 ms, and the wrapper-execution and staged-work-item tests about 1000 to 1300 ms against 5000 ms (.claude/.scratch/WI-0104/planner-git-hooks-load-*.json in the planning worktree)."
+      - "For each test under 10 times, set a limit that fits the processes it starts (a per-test or per-describe time limit, as the file already does with 30_000 and { timeout: 60_000 }), or make it start fewer processes, so the limit is at least 10 times its slowest duration. Change no assertion line and no test title."
+      - Repeat the measurement after the final edit and record both tables in a verification.tests entry for TC-LIMITS-FIT-LOAD; the same runs may serve TC-PASSES-UNDER-LOAD.
+      - "Run the diff checks of TC-NO-HIDDEN-TIMEOUT and TC-SCOPE-AND-GATES and the gates after the final edit, and record a verification.tests entry for each. All four test cases are operational: no SDLC-TEST-CASE marker is added."
+  result: null

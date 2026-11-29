@@ -1,0 +1,129 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0104",
+  "status": "planned",
+  "title": "BUG: git-hooks tests time out under concurrent agent load",
+  "type": "bug",
+  "priority": "medium",
+  "objective": "Make the tests in tests/git-hooks.test.ts pass under the concurrent load that the sdlc agent orchestrator produces: time every test of the file under load, and give each test that runs close to its time limit a limit that fits the processes it starts, or make it start fewer processes, without changing any assertion, without retries, and without skipping a test, so that a test that runs out of time still fails visibly. Only tests/git-hooks.test.ts changes (vitest.config.ts only if needed); scripts/ and src/ stay unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0104-git-hooks-test-limits",
+      "created": false,
+      "rationale": "Isolates the git-hooks test time limits from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nThe full test suite fails intermittently on fixed test timeouts in tests/git-hooks.test.ts when the host is\nunder the load that concurrent sdlc agents produce, so a reviewer's or implementer's suite run fails in a file\nthe work item under review did not change.\n\nFound in the WI-0069 review (round 1, finding WI-0069-30000000_FIND-004), on branch\nWI-0069-non-executable-marker-removal at 6eaa876, which does not change tests/git-hooks.test.ts or scripts/:\n\n- Full suite run 1 (`npx vitest run --reporter=json`; one-minute load average 48 measured right after): 427 tests, 425 passed,\n  1 failed, 1 skipped. The failure was\n  `unified Git hook dispatcher exercises work-item start and task-processing branch enforcement through\n  installed hooks`: `Test timed out in 15000ms`.\n- `npx vitest run tests/git-hooks.test.ts` immediately after (still under that load): 22 tests, 21 passed,\n  1 failed, a different test this time:\n  `unified Git hook dispatcher routes supported hooks and rejects unknown hook names`:\n  `Test timed out in 5000ms` (the vitest default; the test sets no timeout).\n- Full suite run 2 a few minutes later (one-minute load average 27 to 29): 427 tests, 426 passed, 0 failed, 1 skipped.\n\nThe WI-0063 review (WI-0063-30000000_FIND-001) also recorded one unidentified `npm run test` failure that\ndid not reproduce. Both tests spawn many git and node processes and sit near their time limits when the CPU\nis shared with other agents' suites.\n\n## Required behavior\n\nThe tests in tests/git-hooks.test.ts pass under the concurrent load that the sdlc agent orchestrator\nproduces, and a test that runs out of time still fails visibly rather than being skipped or retried silently.\nEstablish which tests in that file are close to their limit (for example by timing them under load) and give\nthem time limits that fit their process count, or reduce their process count, without weakening any\nassertion.\n\n## Scope limits\n\nOnly tests/git-hooks.test.ts and, if needed, vitest.config.ts. No change to scripts/, to src/, or to the\nassertions of any test. No retries.",
+    "sha256": "439015b6b037617e848d3f927b9bb3ac3c0dc7c735c317d49bd75ace1f7d1954"
+  },
+  "scope": [
+    {
+      "name": "measure-under-load",
+      "description": "Time every test of tests/git-hooks.test.ts under concurrent load, before and after the change, and record the durations, each test's time limit, and the load average in the implementation result.",
+      "reason": "The request: establish which tests in that file are close to their limit (for example by timing them under load)."
+    },
+    {
+      "name": "fit-time-limits",
+      "description": "In tests/git-hooks.test.ts, give each test that runs close to its limit a time limit that fits the processes it starts, or make it start fewer processes, keeping every assertion.",
+      "reason": "The request: give them time limits that fit their process count, or reduce their process count, without weakening any assertion."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-production-change",
+      "description": "Do not change scripts/ or src/; the hook dispatcher, installer, and CLI behave exactly as before.",
+      "reason": "The request scope limits: no change to scripts/ or to src/.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "src/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-retries-or-skips",
+      "description": "Do not add a retry (per test, per describe block, in vitest.config.ts, or on the command line of a gate), and do not skip, mark todo, or conditionally run any test of the file; do not change, remove, or weaken any assertion.",
+      "reason": "The request: a test that runs out of time still fails visibly rather than being skipped or retried silently; no change to the assertions of any test; no retries.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-test-files",
+      "description": "Do not change any other test file; the time limits of tests/cli.test.ts and tests/claude-entry-dispatch.test.ts belong to WI-0106, and limiting concurrent suite runs belongs to WI-0108.",
+      "reason": "The request scope limits: only tests/git-hooks.test.ts and, if needed, vitest.config.ts.",
+      "forbiddenFileWrites": [
+        "tests/cli.test.ts",
+        "tests/claude-entry-dispatch.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0104_REQ_001",
+        "name": "limits-fit-measured-load",
+        "description": "The tests of tests/git-hooks.test.ts that run close to their time limit under load must be identified by timing them under load, and each must get a time limit that fits the processes it starts, or start fewer processes.",
+        "reason": "The request: establish which tests in that file are close to their limit (for example by timing them under load) and give them time limits that fit their process count, or reduce their process count, without weakening any assertion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0104_REQ_001_AC_001",
+            "description": "The implementation result records, for every test of tests/git-hooks.test.ts, its time limit and its slowest duration over at least eight runs of the file made while the host's one-minute load average is at least 40, both at the merge base and after the final edit, and names each test whose limit at the merge base was less than 10 times its slowest duration there; after the final edit, every test's time limit is at least 10 times its slowest recorded duration."
+          }
+        ]
+      },
+      {
+        "id": "WI-0104_REQ_002",
+        "name": "passes-under-load",
+        "description": "The tests in tests/git-hooks.test.ts must pass under the concurrent load that the sdlc agent orchestrator produces.",
+        "reason": "The request: the tests in tests/git-hooks.test.ts pass under the concurrent load that the sdlc agent orchestrator produces.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0104_REQ_002_AC_001",
+            "description": "After the final edit, at least eight runs of tests/git-hooks.test.ts made while the host's one-minute load average is at least 40 each report every test of the file as passed, with no failed, skipped, or todo test."
+          }
+        ]
+      },
+      {
+        "id": "WI-0104_REQ_003",
+        "name": "visible-failure-unchanged-assertions",
+        "description": "A test that runs out of time must still fail visibly rather than being skipped or retried, no assertion may change, and only tests/git-hooks.test.ts and, if needed, vitest.config.ts may change.",
+        "reason": "The request: a test that runs out of time still fails visibly rather than being skipped or retried silently; scope limits: only tests/git-hooks.test.ts and, if needed, vitest.config.ts; no change to scripts/, to src/, or to the assertions of any test; no retries. This is also the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0104_REQ_003_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only tests/git-hooks.test.ts, optionally vitest.config.ts, and paths under .docs/work-items/WI-0104/; the diff adds no retry setting and no skip, todo, or conditional-run modifier and wraps no test body in code that catches its failure; the file defines the same test titles as at the merge base, and the lines containing `expect` are the same, with the same text, as at the merge base; `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0104 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0104/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only test time limits change; no command, option, schema, hook, or response shape changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
