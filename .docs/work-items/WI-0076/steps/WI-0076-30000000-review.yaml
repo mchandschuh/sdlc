@@ -4,7 +4,7 @@ taskUid: WI-0076-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0076-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the integrator branch-cleanup rule
 objective: Independently review the WI-0076 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,129 @@ task:
         ref: .docs/work-items/WI-0076/steps/WI-0076-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 9055bbd (WI-0076-integrator-branch-cleanup, merge base 351a4f3). The integrator definition gains a shared `Clean up after a merge` section that applies to stage plan-integrate and stage integrate once the merge commit is on the primary branch, whether the later steps passed or failed: `git worktree remove` without a force option, `git branch -d`, `git worktree prune`, then a confirmation with `git rev-parse --verify --quiet refs/heads/<branch>` and `git worktree list`; each leftover is reported with its Git error. Both post-merge failure paths (plan-integrate step 4 validation, integrate primary-branch test suite) now clean up first, then flag, release the lock, and report. The kept-branch rule names the four no-merge cases, and the Report section asks for the confirmed cleanup or each leftover with the Git error. Every acceptance criterion is met by the definition text, the four marked tests pass and three of them fail on the master definition as recorded, the operational case was reproduced, and the diff stays inside the declared paths. No high finding. FIND-001 to FIND-004 are lesser and not pursued. Master has since gained WI-0067 (713d820), which also appends tests to tests/agent-definitions.test.ts, so the branch no longer merges cleanly; the integrator's rebase and re-review rule own that."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the definition, not the result summary. .claude/agents/sdlc-integrator.md lines 159-180: the `Clean up after a merge` section names both stages, the merge-commit condition, and passed-or-failed; steps 1-4 remove the worktree (`Never add a force option`), delete with `git branch -d <branch>` (`Never force the deletion`), prune, and confirm the branch ref and the worktree list; `run every step even when an earlier one fails`; each leftover is a cleanup failure reported with the Git error, and the cleanup is never reported as done unless step 4 confirmed both (REQ_002_AC_001). Lines 104-108 (plan-integrate step 4) and 150-153 (integrate Merge) clean up before flagging, releasing the lock, and reporting (REQ_001_AC_001); lines 109-110 and 155-157 route the success paths through the shared section. Lines 101-103 and 179-180 keep the branch and worktree when no merge landed and name the aborted, handed-off, re-review, and flagged-before-merging cases (REQ_001_AC_002); the gate's handoff and re-review paths (lines 126-139) do not land a merge and are unchanged. Lines 191-196 replace `cleanup done` in the Report section. The no-fast-forward landing rule (lines 59, 97, 147) and the lock rule (lines 46-48) are unchanged, and no forced option appears anywhere (REQ_003_AC_001). The Git claims were reproduced in a throwaway repository (EVID-005). The step order is right: Git refuses to delete a branch still checked out in a worktree, so the worktree goes first."
+        evidenceRefs:
+          - WI-0076-20000000#result/implementation
+          - EVID-001
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0076-30000000_FIND-001"
+          - "#finding/WI-0076-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "This build registers neither `work-item trace` nor `work-item merge-check`. The trace was joined by hand from `work-item data` (/requirements/items) and `task data` (WI-0076-10000000 /result/testCases, /result/coverage, /result/minimumRequiredTestCaseRefs; WI-0076-20000000 /result/implementation/testImplementations, /result/verification/tests), all six valid (.claude/.scratch/WI-0076/reviewer-trace-data.jsonl), cross-checked against the collection commands `task test-case list`, `task coverage list`, `task test-implementation list`, and `work-item acceptance-criterion list` for all three requirements (reviewer-trace-collections.json), `git grep` of the committed tree at HEAD, and the reviewer's JSON test results. REQ_001_AC_001 and AC_002 are covered by COV-001 (TC-CLEANUP-AFTER-EVERY-MERGE, TC-UNMERGED-BRANCH-KEPT), REQ_002_AC_001 by COV-002 (TC-CLEANUP-CONFIRMED), REQ_003_AC_001 by COV-003 (TC-NON-FORCING-CLEANUP, TC-SCOPE-AND-GATES); all five are minimum required. Each of the four executable cases has exactly one testImplementations entry and exactly one marker, directly above an `it(` whose title starts with the id and equals the recorded selector (tests/agent-definitions.test.ts lines 228/229, 249/250, 259/260, 275/276); all four passed in every reviewer run. No other WI-0076 marker exists outside .docs; none is orphaned, duplicated, or undefined; the diff adds four tests, all marked, and modifies no existing test (the three added helpers are not tests). TC-SCOPE-AND-GATES (operational) has verification entry EXEC-002, which the reviewer reproduced (EVID-003): `git diff --name-only master...HEAD` lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts, and two .docs/work-items/WI-0076/steps/ records; no forbiddenFileWrites path is touched; every changed path is in an ownedPaths list or is a WI-0076 record (the strategy status change to awaiting-review is the implementer's documented lifecycle step). The fail-without-change proof was reproduced independently (EVID-004): the master definition fails three tests, and TC-NON-FORCING-CLEANUP is a regression guard that passes on master by design, as the strategy states. No test case was added during implementation. The tests read only .claude/agents through loadAgents: no .docs data, HOME, network, or ordering dependency."
+        evidenceRefs:
+          - WI-0076-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0076-30000000_FIND-003"
+          - "#finding/WI-0076-30000000_FIND-004"
+    findings:
+      - id: WI-0076-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. After a post-merge test-suite failure in stage integrate, the work item is already `complete` on the primary branch, and .claude/scripts/sdlc-dispatch-preview.mjs (around line 436) adds complete work items to `completed` and continues before `push`, so the needs-user flag the integrator sets is never shown in the dispatch classification or sdlc-status. This was the same before WI-0076 (the old path also flagged a merged, complete item), the integrator's report still carries the failure, scripts are a non-goal here, and WI-0097 (report a failing gate on the primary branch once, as an attention entry) addresses the underlying case of a primary branch that fails its gates."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0076-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. On a post-merge failure the integrator now removes the work item's worktree before flagging, which also deletes the integrator's own scratch output for the failing run (its scratch directory lives in that worktree, lines 42-43). The definition already tells it to write a filed request in the system temporary directory once the worktree is gone (lines 188-189), and the Report section carries the gate results with test counts, so the evidence still reaches the dispatcher; the requirement explicitly asks for cleanup on these paths."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-integrator.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0076-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. TC-CLEANUP-AFTER-EVERY-MERGE and TC-CLEANUP-CONFIRMED check that each stage section contains `Clean up after a merge`, but each stage's failure path already contains that phrase, so reverting plan-integrate step 5 or the integrate `### Clean up` subsection to the master wording still passes (.claude/.scratch/WI-0076/reviewer-mutation-check-2.txt). The rule itself stays pinned: the shared section, which both tests require to name both stages, the confirmation, and the report, governs both success paths, and removing it or narrowing it to one stage fails the tests (reviewer-mutation-check.txt). The strategy's pass criteria are met; tightening the assertion would add little."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0076-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued here because WI-0106 and WI-0108 own it. Under a one-minute load average of 23 to 54, three full `npx vitest run --reporter=json` runs each failed only on the 5000 ms default timeout in files this branch does not change: run 1 tests/claude-entry-dispatch.test.ts `refuses the whole request when any path fails a deterministic check, and records nothing` and tests/data-command.test.ts WI-0045-10000000_TC-JSON-LOSSLESS; runs 2 and 3 the same claude-entry-dispatch test. Both files alone passed (27 of 27), the claude-entry-dispatch file alone with JSON passed 14 of 14 (that test in 1559 ms), and the `yarn test` gate exited 0 (473 passed, 1 skipped). WI-0106 names this exact claude-entry-dispatch test; WI-0108 covers concurrent suite load generally."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+          - tests/data-command.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0076-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 9055bbd (one commit, 4 files), the whole integrator definition, the four tests and three helpers, every WI-0076 task record, and the dispatch classification loop of .claude/scripts/sdlc-dispatch-preview.mjs. `git merge-tree --write-tree master HEAD` reports a content conflict in tests/agent-definitions.test.ts: WI-0067 (landed at 713d820, 2026-11-28 20:27 -0500, after this branch's commit at 20:25) appends three tests at the same place. No master commit since 351a4f3 changes .claude/agents/sdlc-integrator.md."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Full suite with JSON results at 9055bbd: run 1 474 tests, 471 passed, 2 failed (load timeouts, FIND-004), 1 skipped (.claude/.scratch/WI-0076/reviewer-suite.json); runs 2 and 3 472 passed, 1 failed (the same timeout), 1 skipped (reviewer-suite-2.json, reviewer-suite-3.json). The four WI-0076 tests passed in every run. The timed-out files alone passed (reviewer-timeout-rerun.txt, reviewer-claude-entry-dispatch.json). The skipped test is the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0076/steps/WI-0076-20000000-implementation.yaml
+        claim: "Every `STATE gates` command passed at 9055bbd: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (27 files, 473 passed, 1 skipped). `node ./bin/cli.js work-item validate --work-item WI-0076 --json` exit 0 (valid, 0 findings, 0 pending), `task validate` exit 0 for all three tasks, `node ./bin/cli.js hook precommit testCase` exit 0. `git diff --name-only master...HEAD` lists .claude/agents/sdlc-integrator.md, the two WI-0076 step records, and tests/agent-definitions.test.ts. Outputs: .claude/.scratch/WI-0076/reviewer-typecheck.txt, reviewer-build.txt, reviewer-yarn-test.txt, reviewer-validate.json."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Independent spot-check, .claude/.scratch/WI-0076/reviewer-mutation-check.mjs (output reviewer-mutation-check.txt) re-applying the four tests' assertions to in-memory mutants of the definition. Branch tip: all pass. Master definition: fails CLEANUP-AFTER-EVERY-MERGE, UNMERGED-BRANCH-KEPT, CLEANUP-CONFIRMED; NON-FORCING passes by design. Removing the plan-integrate step-4 failure path, or flagging before cleanup in integrate: fails CLEANUP-AFTER-EVERY-MERGE. Shared section naming only stage integrate: fails CLEANUP-AFTER-EVERY-MERGE and CLEANUP-CONFIRMED. Dropping the handed-off case or the kept-branch paragraph: fails UNMERGED-BRANCH-KEPT. Dropping the worktree-list check or restoring `cleanup done`: fails CLEANUP-CONFIRMED. An uppercase forced branch deletion: fails CLEANUP-AFTER-EVERY-MERGE and NON-FORCING. A forced worktree removal or removing the lock-release rule: fails NON-FORCING. Reverting either success-path cleanup step to the master wording passes (FIND-003; reviewer-mutation-check-2.txt)."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .claude/agents/sdlc-integrator.md
+        claim: "In a throwaway repository under .claude/.scratch/WI-0076/reviewer-gitcheck with global and system Git configuration disabled: `git branch -d` refuses a branch checked out in a worktree (exit 1); `git worktree remove` succeeds when the worktree holds only ignored files and refuses with exit 128 when it holds an untracked file; after removal `git branch -d` deletes the branch, `git rev-parse --verify --quiet refs/heads/<branch>` prints nothing and exits 1, and `git worktree list` lists only the main checkout. No landing commit was made there, because the reviewer's guard blocks that command; the deleted branch pointed at the checked-out commit."
+        tier: integration
+        source: host
+    limitations:
+      - "`work-item trace` and `work-item merge-check` are not registered in this build. The trace was joined by hand, and no merge-check result exists."
+      - "The tests and this review prove what the definition says, not that an integrator run follows it; no integrator run was made."
+      - "The branch was reviewed at 9055bbd on its merge base 351a4f3. Master has since changed tests/agent-definitions.test.ts (WI-0067) and the branch conflicts there; the integrator's rebase resolves it, and because both work items change that file the integrator's re-review rule then applies."
+      - "No machine-readable full-suite run passed outright under the host load (FIND-004); the `yarn test` gate passed, and the failing test passed alone."
+      - "The advisor was consulted once, as a completion check after the first record commit; it changed no finding's priority, and every priority is the reviewer's own decision."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0076-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T01:35:00Z
+      finishedAt: 2026-11-29T01:52:00Z
