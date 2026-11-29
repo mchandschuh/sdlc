@@ -92,5 +92,13 @@ Change no file. Run `STATE scope-resolve --work-item <ID> --decision rejected --
 sdlc-scope-request-reviewer --reason "<which path failed which check, and what the user must decide>"`.
 The item then goes to the user (stage `needs-user`). Phrase the reason as a question the user can answer.
 
+## sdlc defects and missing features
+You do not file requests, and your guard blocks filing them. For a bug, defect, or
+missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent
+definitions, schemas, SKILL.md), put the complete request text (title, priority, and body) in your
+report, for the caller or the user to file in the sdlc repository, where the sdlc agents implement it.
+The body has "Observed need", "Required behavior" and "Scope limits" sections and cites the repository
+and work item where the problem was observed, with the evidence.
+
 ## Report
 The decision; for each path, the check results; the commit (on approve); the state left for the next agent.

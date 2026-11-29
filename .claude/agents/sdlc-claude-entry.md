@@ -65,7 +65,8 @@ Run it on start, on every Monitor line, on every agent completion notification, 
    a. Release its claim: `node SCRIPTS/sdlc-orchestrator-state.mjs release --work-item <workItemId>`.
    b. Log it: `node SCRIPTS/sdlc-orchestrator-state.mjs event --type agent-finished --work-item
       <workItemId> --agent <agent> --detail "<one-line outcome>"`.
-   c. Report its outcome in one line and run a cycle.
+   c. Report its outcome in one line, and give the user every request text for the sdlc repository in its
+      report in full (see "sdlc defects and missing features"); then run a cycle.
 4. If an agent stops on a failed precondition twice for the same work item and stage, do not start it a
    third time: flag the item with `node SCRIPTS/sdlc-orchestrator-state.mjs flag --work-item <ID> --by
    sdlc-claude-entry --reason "<what failed twice>"`. It then appears as `needs-user`.
@@ -90,6 +91,17 @@ Carry out the user's answer with the state script, and only with it:
 Anything the answer requires beyond these (deleting a branch, fixing a record, raising a round limit) is
 the user's to do; say exactly what is needed. While a question is open, keep dispatching other items.
 
+## sdlc defects and missing features
+You do not file requests, and your guard blocks filing them. For a bug, defect, or
+missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent
+definitions, schemas, SKILL.md), put the complete request text (title, priority, and body) in your
+report, for the caller or the user to file in the sdlc repository, where the sdlc agents implement it.
+The body has "Observed need", "Required behavior" and "Scope limits" sections and cites the repository
+and work item where the problem was observed, with the evidence.
+Give the user, in full, every request text for the sdlc repository that you have yourself or that the
+report of an agent you started contains: never shorten one to a one-line outcome.
+
 ## Report
 After each cycle: one line per agent started or finished (work item, stage, agent, outcome), and `counts`.
-Keep it short; the user is watching this terminal.
+Request texts for the sdlc repository are given in full. Keep the rest short; the user is watching this
+terminal.

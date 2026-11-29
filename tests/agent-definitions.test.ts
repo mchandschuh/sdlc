@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -387,7 +387,169 @@ describe('sdlc agent definitions', () => {
     expect(record, 'commits nothing in a consumer repository').toContain('Commit nothing in a consumer repository (the repository in your prompt, when it is not sdlc)');
     expect(record, 'no list keyed by an absolute root').not.toContain('<absolute repository root>');
   });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-FILING-ROLES-COMMANDS
+  it('WI-0141-10000000_TC-FILING-ROLES-COMMANDS has every filing-role definition file sdlc tooling problems in the sdlc repository with the cd form', async () => {
+    const agents = await loadAgents();
+    const problems: string[] = [];
+    const filing = agents.filter((agent) => FILING_ROLES.has(guardRole(agent)));
+    expect(filing.length, 'filing-role definitions').toBeGreaterThan(0);
+    for (const agent of filing) {
+      const rule = sdlcFilingSection(agent);
+      if (rule === '') {
+        problems.push(`${agent.file}: no section with the SDLC_REPO assignment`);
+        continue;
+      }
+      const statements: Array<[string, RegExp | string]> = [
+        ['the sdlc tooling', /\ba bug, defect, or missing feature in the sdlc tooling\b/iu],
+        ...SDLC_TOOLING.map((part): [string, string] => [`names ${part}`, part]),
+        ['filed in the sdlc repository', 'is filed in the sdlc repository, where the sdlc agents implement it'],
+        ['the resolution', SDLC_REPO_ASSIGNMENT],
+        ['the duplicate check', '(cd "$SDLC_REPO" && sdlc work-item list'],
+        ['the filing', '(cd "$SDLC_REPO" && sdlc work-item new'],
+        ['absolute request path', /\bpassing the request file by absolute path\b/u],
+        ['one Bash call', /\bin one Bash call\b/u],
+        ['the sdlc repository itself', /\bin the sdlc repository itself, the same commands file there\b/u],
+      ];
+      for (const [name, statement] of statements) {
+        const found = typeof statement === 'string' ? rule.includes(statement) : statement.test(rule);
+        if (!found) problems.push(`${agent.file}: ${name}`);
+      }
+    }
+    // Every duplicate check, in any definition, runs in the sdlc repository.
+    for (const agent of agents) {
+      const body = flat(agent.body);
+      for (const match of body.matchAll(/sdlc work-item list/gu)) {
+        if (!body.slice(0, match.index).endsWith('(cd "$SDLC_REPO" && ')) problems.push(`${agent.file}: bare \`sdlc work-item list\` at ${body.slice(Math.max(0, match.index - 60), match.index + 20)}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-REQUEST-SECTIONS
+  it('WI-0141-10000000_TC-REQUEST-SECTIONS has every definition write an sdlc request with the three sections, citing where the problem was observed', async () => {
+    const problems: string[] = [];
+    for (const agent of await loadAgents()) {
+      const rule = FILING_ROLES.has(guardRole(agent)) ? sdlcFilingSection(agent) : readOnlyFilingSection(agent);
+      if (rule === '') {
+        problems.push(`${agent.file}: no sdlc filing rule`);
+        continue;
+      }
+      for (const section of ['"Observed need"', '"Required behavior"', '"Scope limits"']) {
+        if (!rule.includes(section)) problems.push(`${agent.file}: ${section}`);
+      }
+      if (!rule.includes('cites the repository and work item where the problem was observed, with the evidence')) problems.push(`${agent.file}: citation`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-TARGET-REPOSITORY-FILING
+  it('WI-0141-10000000_TC-TARGET-REPOSITORY-FILING keeps the reviewer filing a lesser finding in the repository it reviews', async () => {
+    const findings = markdownSection(await agentBody('sdlc-reviewer.md'), '## Findings and priority');
+    expect(findings, 'files a worthwhile lesser finding here, bare, after a duplicate check, with an Observed need').toContain(flat(
+      'If it is worthwhile, file it in this repository with `sdlc work-item new --title <title> --request <file>` after checking for duplicates, with an "Observed need" section that cites this work item and the evidence.',
+    ));
+    expect(findings, 'no cd form in the lesser-finding filing').not.toContain('(cd "$SDLC_REPO" && sdlc work-item new');
+  });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-READ-ONLY-ROLES-REPORT
+  it('WI-0141-10000000_TC-READ-ONLY-ROLES-REPORT has every read-only-role definition report the complete request text instead of filing', async () => {
+    const problems: string[] = [];
+    const readOnly = (await loadAgents()).filter((agent) => READ_ONLY_ROLES.has(guardRole(agent)));
+    expect(readOnly.length, 'read-only-role definitions').toBeGreaterThan(0);
+    for (const agent of readOnly) {
+      const rule = readOnlyFilingSection(agent);
+      if (rule === '') {
+        problems.push(`${agent.file}: no section with the complete request text`);
+        continue;
+      }
+      const statements: Array<[string, RegExp | string]> = [
+        ['does not file', /\bYou do not file requests\b/u],
+        ['the sdlc tooling', /\bfor a bug, defect, or missing feature in the sdlc tooling\b/iu],
+        ...SDLC_TOOLING.map((part): [string, string] => [`names ${part}`, part]),
+        ['complete request text in the report', /\bput the complete request text \(title, priority, and body\) in your report\b/u],
+        ['for the caller or the user', 'for the caller or the user to file in the sdlc repository'],
+      ];
+      for (const [name, statement] of statements) {
+        const found = typeof statement === 'string' ? rule.includes(statement) : statement.test(rule);
+        if (!found) problems.push(`${agent.file}: ${name}`);
+      }
+      if (rule.includes('sdlc work-item new')) problems.push(`${agent.file}: names sdlc work-item new`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-DISPATCHER-RELAYS-REQUESTS
+  it('WI-0141-10000000_TC-DISPATCHER-RELAYS-REQUESTS has the dispatcher give the user every sdlc request text in full', async () => {
+    const dispatcher = (await loadAgents()).find((agent) => agent.file === 'sdlc-claude-entry.md');
+    expect(dispatcher && guardRole(dispatcher), 'dispatcher guard role').toBe('dispatcher');
+    const body = flat(dispatcher?.body ?? '');
+    expect(body, 'relay rule').toMatch(
+      /\bGive the user, in full, every request text for the sdlc repository that you have yourself or that the report of an agent you started contains\b/u,
+    );
+    // The one-line outcome and the short report would otherwise contradict the relay.
+    expect(markdownSection(dispatcher?.body ?? '', '## Dispatch cycle'), 'one-line outcome keeps request texts').toMatch(/in one line, and give the user every request text for the sdlc repository in its report in full\b/u);
+    expect(markdownSection(dispatcher?.body ?? '', '## Report'), 'short report keeps request texts').toMatch(/\bRequest texts for the sdlc repository are given in full\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-NO-BARE-SDLC-FILING
+  it('WI-0141-10000000_TC-NO-BARE-SDLC-FILING has no definition instruct filing an sdlc defect with a bare sdlc work-item new', async () => {
+    // The only bare occurrences allowed: the reviewer files a lesser finding in the repository it reviews,
+    // and the integrator describes `sdlc work-item new` as a change to the primary branch it does not make.
+    const allowed: Record<string, string> = {
+      'sdlc-reviewer.md': 'file it in this repository with `sdlc work-item new --title <title> --request <file>` after checking for duplicates',
+      'sdlc-integrator.md': 'agent that changes the primary branch, apart from `sdlc work-item new`',
+    };
+    const offenders: string[] = [];
+    for (const agent of await loadAgents()) {
+      const exception = allowed[agent.file];
+      const body = exception === undefined ? flat(agent.body) : flat(agent.body).replace(exception, '');
+      for (const match of body.matchAll(/sdlc work-item new/gu)) {
+        if (!body.slice(0, match.index).endsWith('(cd "$SDLC_REPO" && ')) offenders.push(`${agent.file}: ${body.slice(Math.max(0, match.index - 60), match.index + 20)}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
+
+/** The guard roles whose definitions may run `sdlc work-item new`, and those the guard keeps read-only. */
+const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward']);
+const READ_ONLY_ROLES = new Set(['read-only', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer']);
+/** What the definitions name as the sdlc tooling. */
+const SDLC_TOOLING = ['the sdlc CLI', 'hooks', 'gate handling', 'orchestrator scripts', 'agent definitions', 'schemas', 'SKILL.md'];
+/** The sdlc root, resolved through the ~/.claude/agents symlink before `..` is applied. */
+const SDLC_REPO_ASSIGNMENT = 'SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"';
+
+/** The guard role named in a definition's hook command; every definition has one of the two role sets. */
+function guardRole(agent: AgentDefinition): string {
+  const hooks = agent.frontmatter.hooks as { PreToolUse?: Array<{ hooks: Array<{ command: string }> }> } | undefined;
+  const command = hooks?.PreToolUse?.[0]?.hooks[0]?.command ?? '';
+  const role = /sdlc-agent-guard\.mjs" ([a-z-]+) --agent /u.exec(command)?.[1] ?? '';
+  if (!FILING_ROLES.has(role) && !READ_ONLY_ROLES.has(role)) throw new Error(`${agent.file}: guard role "${role}" is neither a filing nor a read-only role`);
+  return role;
+}
+
+/** The `## ` sections of a definition body, each with its whitespace collapsed by flat(). */
+function bodySections(body: string): string[] {
+  return body.split(/\n(?=## )/u).map(flat);
+}
+
+/** The one `## ` section holding `statement`; '' when none does, and an error when more than one does. */
+function sectionWith(agent: AgentDefinition, statement: string): string {
+  const sections = bodySections(agent.body).filter((section) => section.includes(statement));
+  if (sections.length > 1) throw new Error(`${agent.file}: ${sections.length} sections contain ${statement}`);
+  return sections[0] ?? '';
+}
+
+/** A filing role's sdlc filing rule: the section with its SDLC_REPO assignment. */
+function sdlcFilingSection(agent: AgentDefinition): string {
+  return sectionWith(agent, 'SDLC_REPO="');
+}
+
+/** A read-only role's sdlc filing rule: the section that puts the complete request text in the report. */
+function readOnlyFilingSection(agent: AgentDefinition): string {
+  return sectionWith(agent, 'complete request text (title, priority, and body)');
+}
 
 /** The body of one agent definition. */
 async function agentBody(file: string): Promise<string> {
@@ -436,6 +598,54 @@ describe('sdlc agent guard', () => {
       expect(await run({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: main }), `${agent.file} blocks`).toBe(2);
       expect(await run({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: main }), `${agent.file} allows`).toBe(0);
     }
+  });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-SDLC-ROOT-RESOLUTION
+  it('WI-0141-10000000_TC-SDLC-ROOT-RESOLUTION resolves SDLC_REPO to the sdlc checkout from another repository and from its own worktree', async () => {
+    const assignments = new Set<string>();
+    for (const agent of (await loadAgents()).filter((definition) => FILING_ROLES.has(guardRole(definition)))) {
+      const assignment = /^[ \t]*(SDLC_REPO=[^`\n]*?)[ \t]*$/mu.exec(agent.body)?.[1];
+      expect(assignment, `${agent.file} SDLC_REPO assignment`).toBeDefined();
+      assignments.add(assignment ?? '');
+    }
+    expect([...assignments], 'one assignment in every filing-role definition').toEqual([SDLC_REPO_ASSIGNMENT]);
+    const [assignment] = assignments;
+    // A checkout with its own .claude/agents, a linked worktree of it, another repository, and a HOME whose
+    // .claude/agents links to the checkout's agents directory, as the installer links it.
+    const { main: checkout, worktree } = await fixtureRepository();
+    await mkdir(join(checkout, '.claude', 'agents'), { recursive: true });
+    await writeFile(join(checkout, '.claude', 'agents', 'sdlc-fixture.md'), 'fixture\n');
+    await mkdir(join(worktree, '.claude', 'agents'), { recursive: true });
+    await writeFile(join(worktree, '.claude', 'agents', 'sdlc-fixture.md'), 'worktree copy\n');
+    const { main: other } = await fixtureRepository();
+    const home = await mkdtemp(join(tmpdir(), 'sdlc-agent-root-home-'));
+    temporaryDirectories.push(home);
+    await mkdir(join(home, '.claude'));
+    await symlink(join(checkout, '.claude', 'agents'), join(home, '.claude', 'agents'), 'dir');
+    const resolveIn = async (script: string, cwd: string) => (await execFileAsync('sh', ['-c', `${script}; printf '%s' "$SDLC_REPO"`], { cwd, env: { ...process.env, HOME: home } })).stdout;
+    const expected = await realpath(checkout);
+    expect(await resolveIn(assignment, other), 'from another repository').toBe(expected);
+    expect(await resolveIn(assignment, worktree), 'from a linked worktree of the checkout').toBe(expected);
+    // The fixture tells the two apart: a logical `..` before the symlink is resolved lands in HOME.
+    expect(await resolveIn('SDLC_REPO="$(cd "$HOME/.claude/agents/../.." && pwd -P)"', other), 'logical resolution').toBe(await realpath(home));
+  });
+
+  // SDLC-TEST-CASE: WI-0141-10000000_TC-GUARD-NOT-WIDENED
+  it('WI-0141-10000000_TC-GUARD-NOT-WIDENED still blocks filing for the read-only roles and allows the filing commands for the others', async () => {
+    const { main } = await fixtureRepository();
+    const decisions: string[] = [];
+    for (const directory of ['"$SDLC_REPO"', main, repositoryRoot]) {
+      for (const role of [...READ_ONLY_ROLES, ...FILING_ROLES]) {
+        const file = await runGuard(role, { tool_name: 'Bash', tool_input: { command: `(cd ${directory} && sdlc work-item new --title t --request ${join(main, 'request.md')})` }, cwd: main });
+        const list = await runGuard(role, { tool_name: 'Bash', tool_input: { command: `(cd ${directory} && sdlc work-item list --json)` }, cwd: main });
+        decisions.push(`${role} in ${directory}: new ${file.status}, list ${list.status}`);
+      }
+    }
+    const expected: string[] = [];
+    for (const directory of ['"$SDLC_REPO"', main, repositoryRoot]) {
+      for (const role of [...READ_ONLY_ROLES, ...FILING_ROLES]) expected.push(`${role} in ${directory}: new ${READ_ONLY_ROLES.has(role) ? 2 : 0}, list 0`);
+    }
+    expect(decisions).toEqual(expected);
   });
 
   it('applies role rules only to the declaring agent, and universal rules to every agent', async () => {

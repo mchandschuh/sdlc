@@ -135,5 +135,13 @@ commit from your prompt: the dispatcher treats the round as current only while i
 latest commit. Stage exactly that file and commit `<ID>: docs(planning): strategy review round <n>
 (<verdict>)`. Make exactly one commit.
 
+## sdlc defects and missing features
+You do not file requests, and your guard blocks filing them. For a bug, defect, or
+missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent
+definitions, schemas, SKILL.md), put the complete request text (title, priority, and body) in your
+report, for the caller or the user to file in the sdlc repository, where the sdlc agents implement it.
+The body has "Observed need", "Required behavior" and "Scope limits" sections and cites the repository
+and work item where the problem was observed, with the evidence.
+
 ## Report
 The verdict, the findings, the checklist, your commit id, and anything you could not verify.
