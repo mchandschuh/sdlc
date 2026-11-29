@@ -1,0 +1,130 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0135
+taskUid: WI-0135-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0135-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review abandoning a started work item
+objective: Independently review the WI-0135 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0135/work-item.json
+  - .docs/work-items/WI-0135/steps/WI-0135-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0135/steps/WI-0135-20000000-implementation.yaml
+  - schemas/work-item/v3/work-item.schema.json
+  - schemas/work-item/v4/work-item.schema.json
+  - src/core/work-item-next.ts
+  - src/core/work-item-list-filter.ts
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - SKILL.md
+  informational:
+  - src/core/work-item-start.ts
+  - src/core/work-item-dispatch.ts
+  - tests/work-item-dependencies.test.ts
+  - tests/work-item-next.test.ts
+  - tests/work-item-list-filter.test.ts
+  - tests/work-item-dispatch.test.ts
+  - tests/agent-definitions.test.ts
+  - tests/command-discovery.test.ts
+  - tests/collection-list-removal.test.ts
+dependsOn:
+- WI-0135-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0135/steps/WI-0135-30000000-review.yaml
+  commitSubject: 'WI-0135: review(work-item): inspect abandoning a started work item'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0135
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the status value in both schemas, the abandon command, its refusals and response schema, the `work-item next` and list changes, the guard entry, SKILL.md, the unchanged paths, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0135-20000000
+      result:
+        ref: WI-0135-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: The v3 and v4 `status` definitions are identical and add only `abandoned`, in `enum`, `oneOf` and `examples`.
+      purpose: Verify WI-0135_REQ_001.
+      required: true
+      evidenceRefs:
+      - WI-0135-20000000#result/implementation
+    - id: CRIT-002
+      statement: '`work-item abandon` commits only the status change of work-item.json to the merge target with a compare-and-swap, names the context branch and its tip in the commit body and the report, removes the worktree and deletes the branch, tolerates ignored files and an already missing branch and worktree, and reports a response valid against cli-work-item-abandon/v1.'
+      purpose: Verify WI-0135_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0135-20000000#result/implementation
+    - id: CRIT-003
+      statement: A missing record, any status other than `active`, a checkout off the merge target, a modified record in the checkout, uncommitted work in the worktree, and a moved merge target are refused with exit 1, the cause named, and nothing changed.
+      purpose: Verify WI-0135_REQ_003.
+      required: true
+      evidenceRefs:
+      - WI-0135-20000000#result/implementation
+    - id: CRIT-004
+      statement: '`work-item next` passes over abandoned items without listing them as skipped, abandoned dependencies still block, `--status abandoned` is accepted, dispatch classifies abandoned items as `other`, and the guard blocks `work-item abandon` for its read-only roles.'
+      purpose: Verify WI-0135_REQ_004 and WI-0135_REQ_005.
+      required: true
+      evidenceRefs:
+      - WI-0135-20000000#result/implementation
+    - id: CRIT-005
+      statement: SKILL.md documents the command and the status as WI-0135_REQ_006_AC_001 lists; no forbidden path or other status value changes; the only changed existing assertions are the command module added to the two pinned command-module lists; each executable WI-0135 test case has exactly one marker; the gates pass.
+      purpose: Verify WI-0135_REQ_006, WI-0135_REQ_007, the non-goals, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0135-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0135-20000000#result/implementation
+      purpose: Inspect the schema, source, guard, documentation and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0135/steps/WI-0135-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
