@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
+import { parseRequestDocument } from './work-item-request.js';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 const TASK_UID = /^[A-Z]{1,10}-[0-9]+-[0-9]{8}$/u;
@@ -18,11 +19,11 @@ export interface WorkItemSummary {
   readonly path: string;
 }
 
+/** The title of a front-matter or `# Title` request document (src/core/work-item-request.ts). */
 function requestDocumentTitle(source: string, path: string): string {
-  const firstLine = source.split(/\r?\n/u, 1)[0] ?? '';
-  const match = /^#\s+(.+?)\s*$/u.exec(firstLine);
-  if (!match?.[1]) throw new DiscoveryError(`Invalid work-item request document: ${path}`);
-  return match[1].trim();
+  const document = parseRequestDocument(source);
+  if (!document) throw new DiscoveryError(`Invalid work-item request document: ${path}`);
+  return document.title;
 }
 
 export interface TaskSummary {

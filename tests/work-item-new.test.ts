@@ -1,13 +1,17 @@
 import { execFile } from 'node:child_process';
-import { access, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
+import { validateAgainstSchema } from '../src/core/work-item-validation.js';
 import { Git } from '../src/git/index.js';
 
 const execFileAsync = promisify(execFile);
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryDirectories: string[] = [];
 
 async function git(repositoryRoot: string, args: readonly string[]): Promise<string> {
@@ -124,7 +128,7 @@ describe('work-item new', () => {
     expect(report.workItemId).toBe('WI-0004');
     expect(report.requestPath).toBe('.docs/work-items/WI-0004/work-item-request.md');
     expect(report.message).toBe('WI-0004: request: Inline request title');
-    expect(await git(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`# ${title}\n\n${request}`);
+    expect(await git(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\n---\n\n${request}`);
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
     expect(await git(repositoryRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', report.commit])).toBe(report.requestPath);
     expect(await git(repositoryRoot, ['ls-tree', '-r', '--name-only', 'master', '--', '.docs/work-items/WI-0004'])).toBe(report.requestPath);
@@ -134,7 +138,8 @@ describe('work-item new', () => {
     await expect(access(join(repositoryRoot, '.docs', 'work-items', 'WI-0004'))).rejects.toThrow();
   });
 
-  it('formats file input below the title without changing request content', async () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-FILE-REQUEST
+  it('WI-0072-10000000_TC-NEW-FILE-REQUEST formats file input below the title without changing request content', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
     const source = join(repositoryRoot, 'request.md');
     const content = '12345678901234567890123456789012345678901234567890extra content\n';
@@ -149,13 +154,14 @@ describe('work-item new', () => {
 
     const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
     expect(report.workItemId).toBe('WI-0002');
-    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`# ${title}\n\n${content}`);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\n---\n\n${content}`);
     expect(report.message).toBe(`WI-0002: request: ${title}`);
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
     expect(await readFile(source, 'utf8')).toBe(content);
   });
 
-  it('accepts long multiline inline request content instead of treating it as a path', async () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+  it('WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST accepts long multiline inline request content instead of treating it as a path', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
     const title = 'Long inline request';
     const request = `## Details\n\n${'Detail content. '.repeat(400)}`;
@@ -168,7 +174,7 @@ describe('work-item new', () => {
 
     const report = JSON.parse(output.join('\n')) as { requestPath: string; message: string };
     expect(report.message).toBe('WI-0002: request: Long inline request');
-    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`# ${title}\n\n${request}`);
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe(`---\ntitle: ${title}\npriority: medium\n---\n\n${request}`);
   });
 
   // SDLC-TEST-CASE: WI-0054-10000000_TC-NO-RESIDUE
@@ -189,7 +195,7 @@ describe('work-item new', () => {
     expect(report.workItemId).toBe('WI-0002');
     expect(report.message).toBe('WI-0002: request: Master request');
     expect(await git(repositoryRoot, ['symbolic-ref', '--short', 'HEAD'])).toBe('master');
-    expect(await git(repositoryRoot, ['show', `HEAD:${report.requestPath}`])).toBe('# Master request\n\nCreated from master');
+    expect(await git(repositoryRoot, ['show', `HEAD:${report.requestPath}`])).toBe('---\ntitle: Master request\npriority: medium\n---\n\nCreated from master');
     expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(report.message);
     expect(await git(repositoryRoot, ['status', '--short'])).toBe('M README.md\n?? active-change.txt');
     await expect(lstat(join(repositoryRoot, report.requestPath))).resolves.toBeDefined();
@@ -210,7 +216,7 @@ describe('work-item new', () => {
       'work-item', 'new', '--title', 'No docs branch', '--repository-root', repositoryRoot, '--json',
     ])).resolves.toBe(0);
 
-    expect(await gitOutput(repositoryRoot, ['show', 'master:.docs/work-items/WI-0002/work-item-request.md'])).toBe('# No docs branch\n\n');
+    expect(await gitOutput(repositoryRoot, ['show', 'master:.docs/work-items/WI-0002/work-item-request.md'])).toBe('---\ntitle: No docs branch\npriority: medium\n---\n\n');
     await expect(access(join(repositoryRoot, '.docs'))).rejects.toThrow();
     expect(await gitOutput(repositoryRoot, ['status', '--porcelain', '--ignored'])).toBe(statusBefore);
   });
@@ -275,7 +281,8 @@ describe('work-item new', () => {
     expect(await readFile(join(repositoryRoot, '.docs', 'work-items', 'WI-0002', 'work-item.json'), 'utf8')).toContain('WI-0002');
   });
 
-  it('creates a request with an optional request body', async () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
+  it('WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST creates a request with an optional request body', async () => {
     const repositoryRoot = await createWorkItemFixture(['WI-0001'], ['WI-0099']);
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
@@ -286,7 +293,7 @@ describe('work-item new', () => {
 
     const report = JSON.parse(output.join('\n')) as { requestPath: string; message: string };
     expect(report.message).toBe('WI-0002: request: Title only');
-    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe('# Title only\n\n');
+    expect(await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`])).toBe('---\ntitle: Title only\npriority: medium\n---\n\n');
   });
 
   it('exposes the updated command-specific usage', async () => {
@@ -311,5 +318,118 @@ describe('work-item new', () => {
     await expect(main(args)).resolves.toBe(1);
 
     expect(errors.at(-1)).toMatch(/title|request|Usage/u);
+  });
+});
+
+const REQUEST_SCHEMA_PATH = 'work-item-request/v1/work-item-request.schema.json';
+const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'] as const;
+
+/** Split a committed front-matter request into its parsed YAML block and the text after the closing `---` line. */
+function splitFrontMatter(document: string): { lines: string[]; frontMatter: unknown; rest: string } {
+  expect(document.startsWith('---\n')).toBe(true);
+  const close = document.indexOf('\n---\n', 3);
+  expect(close).toBeGreaterThan(0);
+  const block = document.slice(4, close + 1);
+  return { lines: block.split('\n').filter(Boolean), frontMatter: YAML.parse(block), rest: document.slice(close + 5) };
+}
+
+describe('work-item new request priority', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-FRONT-MATTER
+  it('WI-0072-10000000_TC-NEW-FRONT-MATTER writes front matter with the exact title and the default or chosen priority', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const output: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const title = 'BUG: a # b: c';
+    const request = '## Details\n\nFirst line: with # characters.\n---\nNot front matter.\n';
+
+    await expect(main([
+      'work-item', 'new', '--title', title, '--request', request, '--repository-root', repositoryRoot, '--json',
+    ])).resolves.toBe(0);
+
+    const report = JSON.parse(output.join('\n')) as { workItemId: string; requestPath: string; commit: string; message: string };
+    expect(report.workItemId).toBe('WI-0002');
+    const committed = await gitOutput(repositoryRoot, ['show', `master:${report.requestPath}`]);
+    const { frontMatter, rest } = splitFrontMatter(committed);
+    expect(frontMatter).toEqual({ title, priority: 'medium' });
+    expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, frontMatter)).toEqual([]);
+    expect(rest).toBe(`\n${request}`);
+    expect(await git(repositoryRoot, ['show', '--format=%s', '--no-patch', report.commit])).toBe(`WI-0002: request: ${title}`);
+
+    output.length = 0;
+    await expect(inRepository(repositoryRoot, () => main(['work-item', 'list', '--work-item', 'WI-0002', '--json']))).resolves.toBe(0);
+    const listed = JSON.parse(output.join('\n')) as { items: Array<{ workItemId: string; title: string; status: string }>; findings: string[] };
+    expect(listed.findings).toEqual([]);
+    expect(listed.items).toEqual([expect.objectContaining({ workItemId: 'WI-0002', status: 'written', title })]);
+
+    // A title longer than the default 80-column YAML line width stays on its one `title:` line.
+    const longTitle = `BUG: ${'long words '.repeat(9)}# with: a colon and a hash`;
+    expect(longTitle.length).toBeGreaterThan(80);
+    for (const priority of PRIORITIES) {
+      output.length = 0;
+      await expect(main([
+        'work-item', 'new', '--title', longTitle, '--priority', priority, '--repository-root', repositoryRoot, '--json',
+      ])).resolves.toBe(0);
+      const created = JSON.parse(output.join('\n')) as { requestPath: string };
+      const document = splitFrontMatter(await gitOutput(repositoryRoot, ['show', `master:${created.requestPath}`]));
+      expect(document.frontMatter, priority).toEqual({ title: longTitle, priority });
+      expect(document.lines, priority).toHaveLength(2);
+      expect(document.rest, priority).toBe('\n');
+      expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, document.frontMatter), priority).toEqual([]);
+    }
+
+    output.length = 0;
+    await expect(main(['work-item', 'new', '--help'])).resolves.toBe(0);
+    expect(output.join('\n')).toContain('[--priority <priority>]');
+  });
+
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-INVALID-PRIORITY
+  it('WI-0072-10000000_TC-NEW-INVALID-PRIORITY rejects an unknown or repeated priority without mutation', async () => {
+    const repositoryRoot = await createWorkItemFixture(['WI-0001']);
+    const master = await git(repositoryRoot, ['rev-parse', 'master']);
+    const statusBefore = await gitOutput(repositoryRoot, ['status', '--porcelain']);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
+    const cases: ReadonlyArray<readonly [readonly string[], (line: string) => void]> = [
+      ...['critical', 'Medium', ''].map((value) => [['--priority', value], (line: string) => {
+        for (const priority of PRIORITIES) expect(line, JSON.stringify(value)).toContain(priority);
+        expect(line, JSON.stringify(value)).not.toContain('\n');
+      }] as const),
+      [['--priority', 'high', '--priority', 'low'], (line: string) => expect(line).toBe('Duplicate --priority option.')],
+    ];
+
+    for (const [options, check] of cases) {
+      errors.length = 0;
+      await expect(main([
+        'work-item', 'new', '--title', 'T', ...options, '--repository-root', repositoryRoot,
+      ]), options.join(' ')).resolves.toBe(1);
+      expect(errors, options.join(' ')).toHaveLength(1);
+      check(errors[0] ?? '');
+      expect(await git(repositoryRoot, ['rev-parse', 'master'])).toBe(master);
+      expect(await gitOutput(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+      expect((await readdir(join(repositoryRoot, '.docs', 'work-items'))).sort()).toEqual(['WI-0001']);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-REQUEST-SCHEMA-CONTRACT
+  it('WI-0072-10000000_TC-REQUEST-SCHEMA-CONTRACT documents the request front matter and agrees with work-item v3', async () => {
+    const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', REQUEST_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    expect(schema.$id).toBe('https://schemas.handschuh.dev/sdlc/work-item-request/v1');
+    expect(schema.type).toBe('object');
+    expect(schema.additionalProperties).toBe(false);
+    expect([...schema.required].sort()).toEqual(['priority', 'title']);
+    expect([...schema.properties.priority.enum].sort()).toEqual(['high', 'low', 'medium', 'nit', 'urgent']);
+    expect(schema.properties.priority.enum).toEqual([...PRIORITIES]);
+    expect(Array.isArray(schema.examples) && schema.examples.length > 0).toBe(true);
+    for (const example of schema.examples) expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, example), JSON.stringify(example)).toEqual([]);
+
+    const example = schema.examples[0] as Record<string, unknown>;
+    const withoutTitle = { ...example };
+    delete withoutTitle.title;
+    for (const malformed of [{ ...example, status: 'planned' }, withoutTitle, { ...example, priority: 'critical' }]) {
+      expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, malformed)).length, JSON.stringify(malformed)).toBeGreaterThan(0);
+    }
+
+    const workItem = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Record<string, any>;
+    expect(new Set(workItem.properties.priority?.enum)).toEqual(new Set(schema.properties.priority.enum));
   });
 });
