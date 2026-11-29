@@ -301,7 +301,15 @@ on `master` succeeds without a commit and reports `changed: false` with a null
 `master` checkout moves to the new commit, and the edit is refused when the
 request has uncommitted changes there. Like `work-item new`, it fails without
 changing `master` when `master` is checked out in another worktree or no Git
-identity is configured.
+identity is configured. The commit is a compare-and-swap on the `master` tip
+the request was read from, so a `master` that moves in between fails the edit.
+On a `master` checkout, if staging the request fails after `master` moved to
+the edit commit (for example because another Git process holds the index
+lock), the edit moves `master` back to its parent with a compare-and-swap,
+restores the request, and reports one line naming the cause; `master`, the
+working tree, and the index are left as they were. If `master` moved again
+before that rollback, `master` is left alone and the line names the edit commit
+to revert and the `git reset -- <request path>` the checkout needs.
 
 ### 3.2 Qualify `work-item.json`
 

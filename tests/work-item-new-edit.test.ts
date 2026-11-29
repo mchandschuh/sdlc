@@ -227,7 +227,7 @@ describe('work-item new edit', () => {
 
     const created = await run(['work-item', 'new', '--title', 'Created', '--repository-root', repositoryRoot, '--json'], repositoryRoot);
     expect(created.code).toBe(0);
-    expect(await masterRequest(repositoryRoot, 'WI-0005')).toMatch(/^# Created\n/u);
+    expect(await masterRequest(repositoryRoot, 'WI-0005')).toMatch(/^---\ntitle: Created\n/u);
   });
 
   // SDLC-TEST-CASE: WI-0051-10000000_TC-PARSE-FAILURE-NO-MUTATION
@@ -237,6 +237,8 @@ describe('work-item new edit', () => {
       for (const options of [
         ['--work-item', 'WI-0001', '--title', 'Bogus', '--bogus'],
         ['--title', 'Missing id'],
+        // `--priority` belongs to `work-item new` only; the nested edit must not inherit it.
+        ['--work-item', 'WI-0001', '--title', 'Inherited', '--priority', 'high'],
       ]) {
         const result = await edit(repositoryRoot, options);
         expect(result.code).not.toBe(0);
@@ -554,5 +556,69 @@ describe('work-item new edit', () => {
       expect(await pathBytes(join(repositoryRoot, REQUEST_WI_0001))).toBe(requestBefore);
       expect(await git(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
     }
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
+  it('WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK rolls master back when staging in a master checkout fails', async () => {
+    const repositoryRoot = await createEditFixture();
+    const requestPath = join(repositoryRoot, REQUEST_WI_0001);
+    const master = await masterSha(repositoryRoot);
+    const requestBefore = await pathBytes(requestPath);
+    const indexBefore = await git(repositoryRoot, ['ls-files', '-s']);
+    const statusBefore = await git(repositoryRoot, ['status', '--porcelain']);
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+
+    await writeFile(lock, '');
+    let result: RunResult;
+    try {
+      result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    const line = expectOneLine(result);
+    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: /u);
+    expect(line).toContain('index.lock');
+    expect(line).toContain('nothing was committed');
+    expect(await masterSha(repositoryRoot)).toBe(master);
+    expect(await pathBytes(requestPath)).toBe(requestBefore);
+    expect(await git(repositoryRoot, ['ls-files', '-s'])).toBe(indexBefore);
+    expect(await git(repositoryRoot, ['status', '--porcelain'])).toBe(statusBefore);
+  });
+
+  // SDLC-TEST-CASE: WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
+  it('WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED names the edit commit when master moved before the rollback', async () => {
+    const repositoryRoot = await createEditFixture();
+    const lock = join(repositoryRoot, '.git', 'index.lock');
+    const commitToBranch = Git.prototype.commitToBranch;
+    let newer = '';
+    vi.spyOn(Git.prototype, 'commitToBranch').mockImplementation(async function (this: Git, options) {
+      try {
+        return await commitToBranch.call(this, options);
+      } catch (error) {
+        const edited = await masterSha(repositoryRoot);
+        newer = (await git(repositoryRoot, ['commit-tree', `${edited}^{tree}`, '-p', edited, '-m', 'concurrent'])).trim();
+        await git(repositoryRoot, ['update-ref', 'refs/heads/master', newer, edited]);
+        throw error;
+      }
+    });
+
+    await writeFile(lock, '');
+    let result: RunResult;
+    try {
+      result = await edit(repositoryRoot, ['--work-item', 'WI-0001', '--title', 'New title']);
+    } finally {
+      await rm(lock, { force: true });
+    }
+
+    const line = expectOneLine(result);
+    expect(newer).not.toBe('');
+    expect(await masterSha(repositoryRoot)).toBe(newer);
+    const editCommit = (await git(repositoryRoot, ['rev-parse', `${newer}^`])).trim();
+    expect(await git(repositoryRoot, ['show', `${editCommit}:${REQUEST_WI_0001}`])).toMatch(/^# New title\n/u);
+    expect(line).toMatch(/^Unable to commit the WI-0001 request edit to master: /u);
+    expect(line).toContain(editCommit);
+    expect(line).toContain('revert');
+    expect(line).toContain(`git reset -- ${REQUEST_WI_0001}`);
   });
 });

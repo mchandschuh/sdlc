@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
 import { commitFailure, removeGeneratedRequest, requestContent, titleValue } from './work-item-new.js';
@@ -9,6 +12,7 @@ const MASTER_REF = `refs/heads/${TARGET_BRANCH}`;
 const WORK_ITEM_ID = /^WI-[0-9]{4}$/u;
 const TITLE_LINE = /^#\s+(.+?)\s*$/u;
 const LINE_FEED = 0x0a;
+const execFileAsync = promisify(execFile);
 
 export const WORK_ITEM_NEW_EDIT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1';
 
@@ -78,6 +82,69 @@ async function restorePath(path: string, snapshot: PathSnapshot, createdDirector
   else await removeGeneratedRequest(path, dirname(path), createdDirectory);
 }
 
+/** Run Git in `repositoryRoot`; the trimmed standard output, or null when Git fails. */
+async function gitOptional(repositoryRoot: string, args: readonly string[]): Promise<string | null> {
+  try {
+    return (await execFileAsync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' })).stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Make this checkout's index entry for `path` match `revision`. The entry is compared first and
+ * reset only when it differs, so an index that is already right needs no index lock.
+ */
+async function stageAt(repositoryRoot: string, revision: string, path: string): Promise<boolean> {
+  const expected = await gitOptional(repositoryRoot, ['rev-parse', '--verify', '--quiet', `${revision}:${path}`]);
+  const staged = await gitOptional(repositoryRoot, ['ls-files', '--stage', '--', path]);
+  if (expected !== null && staged !== null && staged.split(/\s+/u)[1] === expected) return true;
+  return await gitOptional(repositoryRoot, ['reset', '--quiet', revision, '--', path]) !== null;
+}
+
+/** The first meaningful line of the staging failure, without Git's `fatal:` or `error:` prefix. */
+function stagingCause(error: CommittedButNotStagedError): string {
+  const cause = error.cause instanceof Error ? error.cause.message : String(error.cause);
+  const line = cause.split(/\r?\n/u).map((part) => part.trim()).find(Boolean) ?? 'unknown Git error';
+  const detail = line.replace(/^(?:fatal|error):\s*/u, '').replace(/[.\s]+$/u, '');
+  return /index\.lock/u.test(detail) ? `${detail}; another Git process holds the index lock of this checkout` : detail;
+}
+
+/**
+ * Undo an edit whose commit reached master but could not be staged in this master checkout:
+ * move master back to `parent` with a compare-and-swap, restore the request bytes, and make the
+ * index entry match `parent`. When master moved past the edit commit in the meantime, master is
+ * left alone, the checkout keeps the edited request, and the error names the commit to revert.
+ * Every outcome is one line.
+ */
+async function rollBackEdit(
+  repositoryRoot: string,
+  workItemId: string,
+  requestPath: string,
+  parent: string,
+  error: CommittedButNotStagedError,
+  restore: () => Promise<void>,
+): Promise<DiscoveryError> {
+  const prefix = `Unable to commit the ${workItemId} request edit to ${TARGET_BRANCH}: staging the request in this checkout failed (${stagingCause(error)})`;
+  const resetHint = `run \`git reset -- ${requestPath}\` in this checkout`;
+  const rolledBack = await gitOptional(repositoryRoot, ['update-ref', '-m', `${workItemId}: roll back request edit`, MASTER_REF, parent, error.commit]) !== null;
+  if (!rolledBack) {
+    const indexHint = await stageAt(repositoryRoot, 'HEAD', requestPath) ? '' : `, and ${resetHint}`;
+    return new DiscoveryError(`${prefix}, and ${TARGET_BRANCH} moved after edit commit ${error.commit}, so the edit could not be rolled back; revert ${error.commit} on ${TARGET_BRANCH} if the edit is unwanted${indexHint}.`);
+  }
+  const left: string[] = [];
+  try {
+    await restore();
+  } catch {
+    left.push(`restore ${requestPath} with \`git checkout ${parent} -- ${requestPath}\``);
+  }
+  if (!(await stageAt(repositoryRoot, parent, requestPath))) left.push(resetHint);
+  if (left.length > 0) {
+    return new DiscoveryError(`${prefix}; edit commit ${error.commit} was rolled back and nothing was committed, but the checkout still differs: ${left.join('; ')}.`);
+  }
+  return new DiscoveryError(`${prefix}; nothing was committed: ${TARGET_BRANCH}, the working tree, and the index are unchanged. Run the edit again once the cause is resolved.`);
+}
+
 /**
  * Rewrite the title line, the body, or both of a request-only work item's request on master.
  *
@@ -101,11 +168,15 @@ export async function editWorkItemRequest(repositoryRoot: string, options: WorkI
   const workItemDirectory = `.docs/work-items/${workItemId}`;
   const requestPath = `${workItemDirectory}/work-item-request.md`;
   const git = Git.fromRepository(repositoryRoot);
-  const current = await git.readFileAtRef(MASTER_REF, requestPath);
+  // The request is read from this master commit, and the edit is committed on it with a
+  // compare-and-swap, so a master that moves in between fails the edit instead of losing a change.
+  const parent = await gitOptional(repositoryRoot, ['rev-parse', '--verify', '--quiet', `${MASTER_REF}^{commit}`]);
+  if (parent === null) throw new DiscoveryError(`Branch ${TARGET_BRANCH} does not exist in ${repositoryRoot}.`);
+  const current = await git.readFileAtRef(parent, requestPath);
   if (current === undefined) {
     throw new DiscoveryError(`${workItemId} has no request on ${TARGET_BRANCH}: ${requestPath}`);
   }
-  if (await git.readFileAtRef(MASTER_REF, `${workItemDirectory}/work-item.json`) !== undefined) {
+  if (await git.readFileAtRef(parent, `${workItemDirectory}/work-item.json`) !== undefined) {
     throw new DiscoveryError(`${workItemId} is qualified (it has work-item.json on ${TARGET_BRANCH}); only request-only work items can be edited.`);
   }
 
@@ -125,8 +196,12 @@ export async function editWorkItemRequest(repositoryRoot: string, options: WorkI
   let commit: string;
   try {
     await writeFile(fullRequestPath, edited.bytes);
-    commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [requestPath], message });
+    commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [requestPath], message, expectedParent: parent });
   } catch (error) {
+    // Master already holds the edit commit; only staging it in this master checkout failed.
+    if (error instanceof CommittedButNotStagedError) {
+      throw await rollBackEdit(repositoryRoot, workItemId, requestPath, parent, error, () => restorePath(fullRequestPath, snapshot, createdDirectory));
+    }
     await restorePath(fullRequestPath, snapshot, createdDirectory);
     throw commitFailure(workItemId, error, 'request edit');
   }

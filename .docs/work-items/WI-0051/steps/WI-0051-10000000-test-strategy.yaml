@@ -607,7 +607,8 @@ task:
             - On FIX-BRANCH-CHECKOUT branch `work`, record the master SHA, `git ls-tree -d --name-only master .docs/work-items/`, `git status --porcelain --ignored`, and the index (`git ls-files -s`).
             - Run `work-item new edit --work-item WI-0001 --title "Bogus" --bogus --repository-root <root>`.
             - Run `work-item new edit --title "Missing id" --repository-root <root>`.
-            - Repeat both runs on a master checkout of a fresh FIX-EDIT-REPO.
+            - "Added during implementation: run `work-item new edit --work-item WI-0001 --title \"Inherited\" --priority high --repository-root <root>`; `--priority` is an option of `work-item new` (added on master by the request priority work) that the nested edit must reject as unknown rather than inherit."
+            - Repeat the three runs on a master checkout of a fresh FIX-EDIT-REPO.
         expectedOutcome: Every run exits non-zero, prints the parse error, and changes nothing.
         passCriteria: Each exit code is non-zero; the master SHA, the master work-item directory list (no new directory), the status, and the index all equal their recorded values; the master request of WI-0001 still has its original title.
         evidenceTier: cli-audit
@@ -977,6 +978,42 @@ task:
           - FIX-QUALITY-GATES
         limitations:
           - Proves discovery of the module file; routing and help are proven by WI-0051-10000000_TC-HELP-USAGE.
+      - id: WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
+        title: Roll master back when staging the edit in a master checkout fails
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: rework of review finding WI-0051-30000000_FIND-009. On a master checkout, Git.commitToBranch moves master with update-ref and then stages the request in the checkout; when that staging fails (another Git process holds the index lock), the edit must leave master, the working tree, and the index unchanged and fail with one actionable line, instead of keeping the edit commit on master with a staged reversion in the checkout."
+        procedure:
+          executionMode: executable
+          target: main() on a FIX-EDIT-REPO master checkout with `.git/index.lock` held
+          steps:
+            - Record the master SHA, the request bytes, `git ls-files -s`, and `git status --porcelain`.
+            - Create `.git/index.lock`, run `work-item new edit --work-item WI-0001 --title "New title"`, and remove the lock.
+        expectedOutcome: Exit 1 with one stderr line that starts `Unable to commit the WI-0001 request edit to master`, names the index lock, and says nothing was committed; master, the request bytes, the index, and the status are as recorded.
+        passCriteria: Exit code 1, exactly one stderr line without a newline containing `index.lock` and `nothing was committed`, the master SHA equal to the recorded SHA, and the request bytes, `git ls-files -s`, and `git status --porcelain` equal to the recorded values.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-EDIT-REPO
+        limitations:
+          - A held index lock is the staging failure exercised; other `git add` failures take the same path.
+      - id: WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
+        title: Name the edit commit when master moved before the staging-failure rollback
+        type: cli
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: rework of review finding WI-0051-30000000_FIND-009. When staging fails after update-ref and master has moved past the edit commit before the rollback, the compare-and-swap rollback must not move master, and the one stderr line must name the edit commit to revert and the index reset the checkout needs."
+        procedure:
+          executionMode: executable
+          target: main() on a FIX-EDIT-REPO master checkout with `.git/index.lock` held, and Git.commitToBranch wrapped to add another commit on master after it fails
+          steps:
+            - Create `.git/index.lock`; wrap Git.commitToBranch so that after the real call throws, a commit on top of the edit commit is placed on master with commit-tree and update-ref before the error is rethrown.
+            - Run `work-item new edit --work-item WI-0001 --title "New title"` and remove the lock.
+        expectedOutcome: Exit 1 with one stderr line that names the edit commit, says it could not be rolled back and should be reverted, and names `git reset -- <request path>`; master stays at the newer commit, whose parent is the edit commit.
+        passCriteria: Exit code 1, exactly one stderr line without a newline containing the edit commit SHA, `revert`, and `git reset -- .docs/work-items/WI-0001/work-item-request.md`, master equal to the newer commit, and the newer commit's parent equal to the edit commit, whose request starts `# New title`.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-EDIT-REPO
+        limitations:
+          - The concurrent master move is simulated in process by wrapping Git.commitToBranch; the race itself is not reproduced across processes.
     fixtures:
       - id: FIX-EDIT-REPO
         name: edit-fixture-repository
@@ -1115,7 +1152,9 @@ task:
           - WI-0051-10000000_TC-MISSING-IDENTITY
           - WI-0051-10000000_TC-SKILL-GUIDANCE
           - WI-0051-10000000_TC-QUALITY-GATES
-        rationale: These cases prove checkout preservation and refusal, actionable commit failures without residue, the guidance, and the gates.
+          - WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
+          - WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
+        rationale: These cases prove checkout preservation and refusal, actionable commit failures without residue, including a staging failure after master moved, the guidance, and the gates.
     minimumRequiredTestCaseRefs:
       - WI-0051-10000000_TC-HELP-USAGE
       - WI-0051-10000000_TC-PARENT-TITLE-OPTIONAL
@@ -1140,6 +1179,8 @@ task:
       - WI-0051-10000000_TC-SKILL-GUIDANCE
       - WI-0051-10000000_TC-QUALITY-GATES
       - WI-0051-10000000_TC-COMMAND-DISCOVERY
+      - WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK
+      - WI-0051-10000000_TC-STAGING-FAILURE-MASTER-MOVED
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
