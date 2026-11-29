@@ -1,0 +1,191 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0180",
+  "status": "planned",
+  "title": "Remove startedAt/finishedAt tracking",
+  "type": "maintenance",
+  "priority": "urgent",
+  "objective": "Stop tracking review start and finish times in task records. The planning review of every work-item and task schema found `startedAt` and `finishedAt` only in the execution receipt of the review result (/$defs/ExecutionReceipt of schemas/sdlc-task-review/v1/sdlc-task-review.schema.json), which requires both. In place in that schema, the receipt no longer requires them, its examples no longer show them, and their descriptions say new review results omit them; .claude/agents/sdlc-reviewer.md tells the reviewer not to write them. The two property definitions stay, so every existing review record, which carries both, stays valid and is not rewritten.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0180-drop-review-timestamps",
+      "created": false,
+      "rationale": "Isolates the review-schema relaxation, the reviewer-definition instruction and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nTracking this data requires updating a file for -only- this purpose, which costs time and tokens.\nReview our work-item and task schemas in their entirety, and remove startedAt/finishedAt timestamp\ntracking from our workitem/task records",
+    "sha256": "fbbd4a68195599e2d94aa5daa3c814cd7494486ad606f090b325805b0683ccc9"
+  },
+  "dependsOn": [
+    "WI-0109"
+  ],
+  "scope": [
+    {
+      "name": "schema-review",
+      "description": "The work-item and task schemas were reviewed in their entirety at planning (schemas/work-item/, schemas/work-item-request/, schemas/work-item-requirements/, schemas/work-item-assessment/, schemas/common/ and every schemas/sdlc-task-*/ directory other than schemas/sdlc-task-next/ (a CLI response, not a record)). The only definition with `startedAt` or `finishedAt` is /$defs/ExecutionReceipt of schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, which requires both, and its five examples (/examples/0/result/executionReceipt, /properties/result/examples/0/executionReceipt, /$defs/ReviewResult/properties/executionReceipt/examples/0, /$defs/ReviewResult/examples/0/executionReceipt and /$defs/ExecutionReceipt/examples/0). No work-item schema, no other task schema and no shared definition has either field, and no lifecycle path of the review schema names them (its statuses name only `/result/executionReceipt`). Outside these schemas, `startedAt` in .claude/scripts/sdlc-run-usage.mjs is computed from session transcripts when `usage` runs and is not stored in a record, and .docs/work-items/WI-0062/test-timings.json is a measurement file of a completed work item with no schema.",
+      "reason": "Request: \"Review our work-item and task schemas in their entirety, and remove startedAt/finishedAt timestamp tracking from our workitem/task records\"."
+    },
+    {
+      "name": "review-schema-in-place",
+      "description": "In schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, remove `startedAt` and `finishedAt` from /$defs/ExecutionReceipt/required, so it is exactly `executionId` and `status`. Keep both property definitions under /$defs/ExecutionReceipt/properties. Remove both keys from the five receipt examples (/examples/0/result/executionReceipt, /properties/result/examples/0/executionReceipt, /$defs/ReviewResult/properties/executionReceipt/examples/0, /$defs/ReviewResult/examples/0/executionReceipt and /$defs/ExecutionReceipt/examples/0), and update the descriptions of the two properties to say that the property is optional, that it is kept only so review records written before this change stay valid, and that new review results omit it. No new schema version.",
+      "reason": "Request: \"remove startedAt/finishedAt timestamp tracking from our workitem/task records\" and \"Tracking this data requires updating a file for -only- this purpose, which costs time and tokens.\" /$defs/ExecutionReceipt is closed (`additionalProperties: false`), so deleting the two property definitions would make every existing review record invalid; removing them from `required` keeps every document v1 accepts today valid, so no new version is needed, and a v2 would not reach the review tasks already planned under v1."
+    },
+    {
+      "name": "reviewer-definition",
+      "description": "In the \"Decide and record\" section of .claude/agents/sdlc-reviewer.md, tell the reviewer not to write `startedAt` or `finishedAt` in the review result's `executionReceipt`.",
+      "reason": "Request: \"remove startedAt/finishedAt timestamp tracking\". The reviewer is the only agent that writes these fields, and reviewers model their records on earlier ones, which carry them."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/task-review-schema.test.ts, which WI-0109 adds, with the schema and validation cases; the validation cases copy its stored fixture tests/fixtures/work-items/WI-0082/ (a completed work item whose complete review record has an `executionReceipt` with `startedAt` and `finishedAt`) into a temporary Git repository and vary that receipt. Add one definition-content case to the `sdlc agent definitions` block of tests/agent-definitions.test.ts.",
+      "reason": "The requirements need executable proof; WI-0109 is the most recent work item that changed this schema, and its test file and fixture are the established pattern."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "existing-records",
+      "description": "Do not edit, migrate or rewrite any existing record or file under .docs/work-items/ outside .docs/work-items/WI-0180/, including the review records whose receipts carry `startedAt` and `finishedAt` and .docs/work-items/WI-0062/test-timings.json; tests never read the repository's own .docs data.",
+      "reason": "The request asks to stop the tracking, whose cost is writing the fields; rewriting finished records saves no future cost. The records stay valid because the property definitions stay, and the pre-commit hook refuses changes to another work item's task records outside that work item's context branch.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-receipt-and-result-fields",
+      "description": "Do not change any other part of the review schema: `executionReceipt` stays required in the review result and in the lifecycle metadata; `executionId`, `status`, `requestRef`, `responseRef` and `failureCode` of the receipt stay as they are; the review intent, the other result fields, including `reproducibility`, and what a review checks are unchanged.",
+      "reason": "The request names only the two timestamps. WI-0109 owns the `reproducibility` change in the same schema.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-schemas",
+      "description": "Do not change any other schema and add no new schema version. schemas/work-item-assessment/v1/ keeps `assessedAt` and `updatedAt`: they are not the fields the request names, and no record in the repository uses that schema.",
+      "reason": "The planning review found the two fields in no other work-item or task schema.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/work-item-request/",
+        "schemas/work-item-assessment/",
+        "schemas/work-item-requirements/",
+        "schemas/common/",
+        "schemas/sdlc-policy-review/",
+        "schemas/sdlc-stat/",
+        "schemas/sdlc-task-envelope/",
+        "schemas/sdlc-task-implementation/",
+        "schemas/sdlc-task-test-strategy/",
+        "schemas/sdlc-task-validation/",
+        "schemas/sdlc-task-rework/",
+        "schemas/sdlc-task-decision/",
+        "schemas/sdlc-task-decomposition/",
+        "schemas/sdlc-task-delivery/",
+        "schemas/sdlc-task-design/",
+        "schemas/sdlc-task-design-validation/",
+        "schemas/sdlc-task-research/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-code-or-enforcement",
+      "description": "Add no hook, guard or validation rule that rejects a receipt carrying the timestamps, and do not change the `usage` command: src/, scripts/, .claude/hooks/ and .claude/scripts/ (including sdlc-run-usage.mjs, whose times are derived from transcripts, not stored in a record) are unchanged, as are the other agent definitions and SKILL.md.",
+      "reason": "Rejecting the fields would make the existing records invalid. The usage times are not work-item or task record fields.",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0180_REQ_001",
+        "name": "receipt-valid-without-timestamps",
+        "description": "A review result's `executionReceipt` must be valid without `startedAt` and `finishedAt`, so recording a review needs no timestamp.",
+        "reason": "Request: \"remove startedAt/finishedAt timestamp tracking from our workitem/task records\" and \"Tracking this data requires updating a file for -only- this purpose, which costs time and tokens.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0180_REQ_001_AC_001",
+            "description": "In a temporary repository, a work item whose complete review task (task-review/v1) has an `executionReceipt` holding only `executionId` and `status` passes `sdlc work-item validate --json` with `valid: true` and no finding."
+          },
+          {
+            "id": "WI-0180_REQ_001_AC_002",
+            "description": "/$defs/ExecutionReceipt/required of schemas/sdlc-task-review/v1/sdlc-task-review.schema.json is exactly `executionId` and `status`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0180_REQ_002",
+        "name": "timestamps-not-written",
+        "description": "No work-item or task schema may require or show `startedAt` or `finishedAt`, and the reviewer, the agent that writes them, must be told not to write them.",
+        "reason": "Request: \"Review our work-item and task schemas in their entirety, and remove startedAt/finishedAt timestamp tracking from our workitem/task records.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0180_REQ_002_AC_001",
+            "description": "In every schema file under schemas/work-item/, schemas/work-item-request/, schemas/work-item-requirements/, schemas/work-item-assessment/, schemas/common/ and every schemas/sdlc-task-*/ directory other than schemas/sdlc-task-next/ (a CLI response, not a record), no `required` array lists `startedAt` or `finishedAt`, and no object has a key named `startedAt` or `finishedAt` other than /$defs/ExecutionReceipt/properties of schemas/sdlc-task-review/v1/sdlc-task-review.schema.json; each of the five receipt examples of that schema (/examples/0/result/executionReceipt, /properties/result/examples/0/executionReceipt, /$defs/ReviewResult/properties/executionReceipt/examples/0, /$defs/ReviewResult/examples/0/executionReceipt and /$defs/ExecutionReceipt/examples/0) still has `executionId` and `status`."
+          },
+          {
+            "id": "WI-0180_REQ_002_AC_002",
+            "description": "The descriptions at /$defs/ExecutionReceipt/properties/startedAt and /$defs/ExecutionReceipt/properties/finishedAt each say that the property is optional and that new review results omit it."
+          },
+          {
+            "id": "WI-0180_REQ_002_AC_003",
+            "description": "The \"Decide and record\" section of .claude/agents/sdlc-reviewer.md tells the reviewer not to write `startedAt` or `finishedAt` in the review result."
+          }
+        ]
+      },
+      {
+        "id": "WI-0180_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Existing review records must stay valid and must not be rewritten, the rest of the execution receipt stays required as before, and the quality gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged. Every existing review record carries both timestamps in a closed receipt, so they must stay accepted (non-goal existing-records).",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0180_REQ_003_AC_001",
+            "description": "In a temporary repository, a complete review task whose `executionReceipt` carries `startedAt` and `finishedAt`, the form existing records have, still passes `sdlc work-item validate --json` with `valid: true` and no finding, and the same task whose receipt holds only `status` (no `executionId`, `startedAt` or `finishedAt`) fails with a finding naming `executionId`."
+          },
+          {
+            "id": "WI-0180_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, .claude/agents/sdlc-reviewer.md, tests/task-review-schema.test.ts, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0180/; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8, and `node ./bin/cli.js work-item validate --work-item WI-0180 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0180/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Relaxes the published task-review/v1 contract: `startedAt` and `finishedAt` become optional in the execution receipt. Every document the schema accepted stays valid, and no command, option or response shape changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
