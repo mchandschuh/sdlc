@@ -1,0 +1,62 @@
+{
+  "workItemId": "WI-0091",
+  "round": 1,
+  "commit": "48e0872c5628d94b919a42f727977980c87d657a",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0091_REQ_002_AC_001 (WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES)",
+      "problem": "No case classifies a context branch with more than one review round, so the review-history lookups the change is most likely to batch (commitOrder's `rev-list --reverse`, commitsTouching's `git log -- <path>` per record, and the per-review-record position in classifyBranch, .claude/scripts/sdlc-dispatch-preview.mjs lines 97-186) are pinned only on single-round branches (WI-0005 review round 1, WI-0006 rework round 2, WI-0007 integrate). A batched implementation that counts interleaved implementation and review commits wrongly, or picks the wrong review record, changes `round` and `stage` (review round n, rework round n+1, needs-user after reviewRounds) without failing any case. The member test the request names for exactly this path, \"returns to review after rework, and asks the user after three review rounds\", was removed by 42944f4, so no existing test covers it either. AC_001 (\"this holds for work items on context branches\") could pass while violated.",
+      "fix": "Extend TC-REPORT-CONTEXT-BRANCHES (no new case): add one work item whose context branch carries implementation (implemented), review (changes_requested), implementation (implemented) and review (changes_requested) commits, and classify it with the explicit config after the second implementation commit (expected: review, round 2) and after the second review commit (expected: needs-user, round 2, with reviewRounds 2 in the explicit config; or rework round 3 with the default). Add to passCriteria that its `items` entry (stage, round, record, reason) and start prompt deep-equal the values from the unchanged script."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0091_REQ_002_AC_002",
+      "problem": "The criterion says \"every state command\", but the cases run only scope-request, scope-check, overlap, claim, lock, status, release and unlock (steward-baseline by inspection). planning, handoff, flag, rereview, clear, scope-resolve, event, config and gates are not run by any WI-0091 case. Their only Git reads are repositoryRoot and stateDirectory, which claim, release and status exercise, so the gap is small, but the coverage rationale does not say so.",
+      "fix": "Either state in COV-002's rationale that the remaining commands share only the repositoryRoot and stateDirectory reads covered by TC-STATE-RECORDS, or add `flag` and `clear` (which write item state through updateItemState) to TC-STATE-RECORDS's steps and pass criteria."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0091-10000000_TC-STATE-RECORDS",
+      "problem": "The pass criteria require \"the same error line\" for `status` outside Git, but that line goes to stderr and the file's `state()` helper (tests/claude-entry-dispatch.test.ts line 176) discards stderr and parses only stdout. FIX-DISPATCH-REPO says the helpers are \"extended as each case needs\", while the implementation step and TC-MEMBER-TESTS-KEPT forbid changing any existing line, so `state()` itself cannot be extended.",
+      "fix": "In FIX-DISPATCH-REPO, replace \"extended as each case needs\" with \"with new helpers added below the existing ones (for example one that also returns stderr); existing helpers are not changed\"."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0091-10000000_TC-FRESH-RESULTS",
+      "problem": "\"classify the final state in a new process given the same configuration\" does not say how: the preview script's command line accepts only --repository and --primary and loads the configuration itself (falling back to the sdlc repository's .claude/sdlc-orchestrator.json), so running it would not use the test's explicit config.",
+      "fix": "Say that the new process is a child `node` process that imports sdlc-dispatch-preview.mjs and prints `classifyRepository(root, { config })` with the same config object passed as JSON, or that the test writes that config as the effective config.json into the fixture's state directory before running the preview script."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0091_REQ_002_AC_001",
+      "problem": "No report case asserts the complete `scope-request-review` item (its `scopeRequest` field and start prompt with branch, task and requested paths); only its needs-user counterpart (context branch missing) is in TC-REPORT-UNREADABLE, and the existing test asserts only parts of the prompt.",
+      "fix": "In TC-STATE-COMMITTED-READS, after the accepted scope-request, classify with the explicit config and deep-equal that work item's `items` entry and start prompt against the unchanged script's values."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-5"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-3", "SR-4"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The X-TRACE method was read from the WI-0062 report section \"Diagnostic experiments\" but not run; whether it separates the test file's fixture git processes from classification git processes per test window as the per-test counts require was not checked.",
+    "The characterization cases were not written or run against the unchanged scripts; the expected outcomes in TC-REPORT-UNREADABLE and TC-STATE-COMMITTED-READS (stages needs-user, blocked, implement, needs-user; exit statuses 0, 0, 3, 3, 3, 0, 1) were checked by reading the code only."
+  ]
+}
