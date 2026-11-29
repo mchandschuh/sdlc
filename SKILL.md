@@ -99,6 +99,27 @@ option, especially `work-item new`, `work-item start`, `work-item validate`, and
 `task validate`. Schema resolution is package-owned unless the repository's
 configuration explicitly selects another schema registry.
 
+To run a command on another registered repository from anywhere, put
+`--repository <name>` immediately after `sdlc`, before the command:
+
+```bash
+sdlc --repository sdlc work-item new --title "<title>" --request ./bug.md --priority high --json
+```
+
+- `<name>` is a key of the `repositories` map in `~/.sdlc/config.json`, which
+  `scripts/install.mjs` maintains (section 7); it is the directory name of the
+  registered repository's root. The option takes a name, never a path.
+- The command runs as if sdlc had been started in the registered root: every
+  repository lookup that would start from the working directory starts there.
+  The working directory itself does not change, so path-valued arguments such
+  as `--request <file>` and `--repository-root <path>` still resolve against the
+  caller's directory; an explicit `--repository-root` still wins.
+- Only the first argument is a selection. `--repository` anywhere else, for
+  example `sdlc work-item new --repository sdlc ...`, stays an unknown option.
+- A missing name, a name that is not registered, or a registered path that is
+  not a directory exits 1 with one stderr line before any command runs.
+  Registered paths that are not selected are never checked.
+
 Always ask the compiled CLI for current command help before using an option:
 
 ```bash
@@ -854,6 +875,16 @@ strategy reviewer, implementer, reviewer, integrator, advisor, steward), so they
 are available in every repository. Pass `--no-agents` to skip it. An existing
 symlink elsewhere is replaced; an existing real `~/.claude/agents` directory is
 never replaced and is reported as `skipped`.
+
+Every installer run also registers the Git repository it runs in, for
+`sdlc --repository <name>` (section 2): it sets
+`repositories["<basename of the repository root>"]` to the absolute repository
+root in `~/.sdlc/config.json`. A missing file is created with `schema` and
+`repositories`; an existing file keeps every other property and entry, and is
+rewritten only when the entry changes, so a rerun leaves it byte-identical. A file
+that is not valid JSON, or not a JSON object, makes the installer exit 1 with one
+line naming it, and the file is left unchanged. Two repositories with the same
+directory name share one entry: the last one installed wins.
 
 Hook behavior is centralized in `scripts/git_hooks.mjs`. The installer derives
 its complete hook list from `ALL_GIT_HOOKS`, preserves unmanaged hook content, and

@@ -1,6 +1,7 @@
 import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { registerDocumentedOptions } from '../../help.js';
 import { formatStagedTestCaseMarkers, stagedTestCaseMarkers } from '../../../core/staged-test-case-markers.js';
+import { repositoryStartingDirectory } from '../../../core/repository-selection.js';
 import { correlatedTestCaseMarkerReport, formatCorrelationFindings } from '../../../core/test-case-correlation.js';
 
 export const HELP: CommandHelp = {
@@ -37,7 +38,7 @@ export default function createHookPrecommitTestCaseCommand(_context: SdlcCommand
     help: HELP,
     builder: (argv) => registerDocumentedOptions(argv, HELP.options),
     handler: async (argv) => {
-      const report = await correlatedTestCaseMarkerReport(await stagedTestCaseMarkers(process.cwd()));
+      const report = await correlatedTestCaseMarkerReport(await stagedTestCaseMarkers(repositoryStartingDirectory()));
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));
       else {
         const entries = formatStagedTestCaseMarkers(report);
