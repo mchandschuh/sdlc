@@ -40,7 +40,9 @@ The procedure follows WI-0062 X-TRACE. Each member file was run alone from the w
   process: pid, parent pid, start and end time (`$EPOCHREALTIME`), exit code, and argv.
 
 The shim also records whether `GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS` is set. simple-git sets that variable
-on every command it spawns, so the flag identifies the git commands of the Git class.
+on every command it spawns, so the flag identifies the git commands of the Git class. The flag is
+over-inclusive: a git process started by a hook of a simple-git command inherits the variable. That can only
+add gaps to the count, never hide one, so a count of 0 still holds.
 
 A gap is the time from a git process's end to the next start of any logged process. The count is the
 number of gaps of 45 to 70 ms. The trace was made twice:
@@ -72,14 +74,25 @@ The `add` commands are `--literal-pathspecs add`. The before counts are higher t
 the files now have more tests that commit through the Git class.
 
 After the change, no 45 to 70 ms gap follows a git command of the Git class in any of the three files.
-Two gaps of that size remain, both in tests/cli-parse-failure.test.ts:
+The gaps did not move to the edges of the window; they shrank to a few milliseconds. These are the gaps
+after every simple-git `read-tree`, `add`, and `update-ref`, before and after the change:
+
+| File | Before: median / max | After: median / max |
+| --- | --- | --- |
+| tests/git.test.ts | 53.0 / 54.6 ms (37 commands) | 1.8 / 2.8 ms (46 commands) |
+| tests/work-item-new.test.ts | 55.0 / 60.6 ms (47 commands) | 2.0 / 3.4 ms (47 commands) |
+| tests/cli-parse-failure.test.ts | 54.5 / 55.4 ms (8 commands) | 2.1 / 2.4 ms (8 commands) |
+
+None of these gaps exceeds 20 ms after the change.
+
+Two gaps of the 45 to 70 ms size remain, both in tests/cli-parse-failure.test.ts:
 
 - 57.8 ms after `git -C <repository> rev-parse --absolute-git-dir`;
 - 52.1 ms after `git -C <repository> status --porcelain --ignored`.
 
-Both git processes were started directly by the vitest worker with `-C` and without simple-git's marker. In
-both cases the worker is the one doing work during the gap. The Git class never passes `-C`, so these gaps
-do not follow Git class commands. The same two gaps were present before the change (47.0 ms and 50.9 ms).
+Both git processes have no simple-git marker and use `-C`. The Git class never passes `-C`, so these gaps do
+not follow Git class commands. Their parent process was not in the log, so the trace does not show what ran
+during the gaps. The same two gaps were present before the change (47.0 ms and 50.9 ms).
 In tests/work-item-new.test.ts, one gap of that size before the change also followed a `git -C ... show`
 started by the test; it did not recur after the change.
 
@@ -163,7 +176,7 @@ against 761.7 ms. The evidence suggests the cause lies elsewhere:
 
 - Its G-07 share at the baseline was 217 ms (4 waits).
 - The trace above shows that no such wait remains in its file.
-- Its file was changed since the baseline commit (WI-0050, WI-0072).
+- Its file was changed since the baseline commit (WI-0050, WI-0061, WI-0072).
 - tests/data-path.test.ts, which is unchanged, is twice as slow as at the baseline in this suite.
 
 Relative to tests/data-path.test.ts, the test fell from 24.6 to 14.8. These measurements do not isolate the
