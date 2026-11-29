@@ -1,0 +1,276 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0070",
+  "status": "planned",
+  "title": "Add sdlc work-item dispatch stage classification",
+  "type": "feature",
+  "objective": "Add the read-only command `sdlc work-item dispatch [--json]`, which classifies every work item of the repository that is not complete on the primary branch into the stage that needs an agent next: `plan`, `implement`, `review`, `rework`, `integrate`, `needs-user`, `blocked`, `in-progress`, or `other`. It reads work-item facts only from committed Git objects of the primary branch and of each work item's context branch, never from a working tree or the index, reports the planner and integrator locks, and emits a closed, versioned cli-work-item-dispatch/v1 response. Its stage rules are the rules the interim script .claude/scripts/sdlc-dispatch-preview.mjs applies to committed Git state, for the stages the request lists. The script's orchestrator-state layer is not part of the command: claims, caps, the start list with prompts, handoffs, scope requests, re-review requests, needs-user flags, planning-branch stages, and the steward. The interim script, the watcher, and sdlc-claude-entry keep working as they do today. Retiring the script and switching sdlc-claude-entry to the command are follow-ups.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0070-work-item-dispatch",
+      "created": false,
+      "rationale": "Isolates the dispatch command, its core module, response schema, tests, and the dispatcher definition note from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nAgents for the sdlc process are started by a main-session dispatcher, `sdlc-claude-entry`\n(.claude/agents/sdlc-claude-entry.md). Every dispatch decision must come from a deterministic\nclassification, not from model judgment. Today that classification is an interim script,\n.claude/scripts/sdlc-dispatch-preview.mjs (tests: tests/claude-entry-dispatch.test.ts), which lives\noutside the CLI, has no response schema, and is not covered by the CLI's quality gates. Before it existed,\ndispatching was done by hand: a coordinating session ran ad-hoc readiness checks and briefed each agent,\nand an early check misclassified an uncommitted planning draft as planned because it read the working tree.\n\n## Required behavior\n\nAdd read-only `sdlc work-item dispatch [--json]` that classifies every work item of the repository into\nthe stage needing an agent next: plan (request only), implement (planned, every dependsOn complete, no\ncontext-branch commits), review (implementation task implemented on its branch and not reviewed since),\nrework (latest review requested changes; round number = review rounds + 1), integrate (work item complete\non its branch), needs-user (three review rounds still requesting changes, or an unreadable record),\nblocked (incomplete dependencies, including for rework), in-progress, or other (statuses outside the\nlifecycle). It reads only committed Git objects of the primary branch and each context branch, reports the\nplanner and integrator locks, and has a versioned response schema. Behavior matches the interim script, so\nthe script can be retired and sdlc-claude-entry switched to the command.\n\n## Scope limits\n\nClassification only: no agent launching, no Git hooks, no writes. No change to work-item or task schemas.\nTests use temporary repositories, never the repository's own .docs/work-items data.",
+    "sha256": "557f0907a673a273d61592334fe9eafe01eb5747f17808a8f065976ed40207fa"
+  },
+  "scope": [
+    {
+      "name": "dispatch-command",
+      "description": "Add src/cli/commands/work-item/dispatch.command.ts (new), registered as `work-item dispatch` with `--json` as its only option. With `--json` it prints the cli-work-item-dispatch/v1 response. Without it, it prints one line per classified work item with its id, its stage, its round when it has one, and its reason. It exits 0 whenever classification ran, including when an item is `needs-user`, and exits 1 with an error on stderr and no report on stdout when the repository cannot be resolved.",
+      "reason": "The request asks for read-only `sdlc work-item dispatch [--json]`."
+    },
+    {
+      "name": "committed-state-classification",
+      "description": "Add src/core/work-item-dispatch.ts (new). It lists the work-item directories of the primary branch and reads every work-item.json and task record with Git object reads at `refs/heads/<branch>`: the primary branch, and the declared context branch of each planned or active work item. It never reads the working tree or the index, so it does not use `discoverWorkItems` of src/core/discovery.ts, which reads the working tree. The primary branch and the stage rules are those of `classifyRepository` and `classifyBranch` in .claude/scripts/sdlc-dispatch-preview.mjs with empty orchestrator state. The primary branch is `master` when refs/heads/master exists, else `main`, and an item that declares `context.mergeTarget.branch` is compared against that branch. Review rounds and the latest review are counted as the script's `reviewHistory` counts them. Implementation status is taken over the implementation and rework task records. The review decision is normalized as the script normalizes it. Complete items are not listed. Four parts of the script are excluded because the request does not list them or they need data other than committed objects of the primary and context branches. (1) `classifyPlanning`, which splits request-only items by their planning branch: every request-only item is `plan`. (2) The `mergedOverlap` re-review of a complete branch into which the primary branch was merged: such an item is `integrate`. (3) The configured `reviewRounds` limit: the limit is fixed at three review rounds, as the request states, and is not read from .claude/sdlc-orchestrator.json, which sets 2 today. (4) `resume`: an in-progress item with no claim is `in-progress`, because claims are orchestrator state.",
+      "reason": "The request requires classification from committed Git objects of the primary branch and each context branch, with behavior that matches the interim script."
+    },
+    {
+      "name": "locks",
+      "description": "Report `locks.planner` and `locks.integrator`, read from the `sdlc-planner.lock` and `sdlc-integrator.lock` directories in the repository's Git common directory. Each is null when its lock directory does not exist. When the directory exists, it is the JSON object in its owner.json, or `{}` when that file is missing or not a JSON object.",
+      "reason": "The request requires the command to report the planner and integrator locks. These are the lock directories the interim script read when the request was written (ac832f8). The current orchestrator creates no planner lock (LOCK_NAMES in .claude/scripts/sdlc-orchestrator-lib.mjs), so `planner` is null unless such a directory exists."
+    },
+    {
+      "name": "response-schema",
+      "description": "Add schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json (new), id `https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1`. It is closed, has descriptions and at least one example, and covers `schema`, `repository`, `primaryBranch`, `locks`, and `items`. Each item has `workItemId`, `stage` (an enum of the nine stages), and `reason`, plus `title`, `branch`, `round`, `dependsOn` (the incomplete dependencies of a `blocked` item), and `record` (the review record of a `rework` item) where they apply.",
+      "reason": "The request requires a versioned response schema."
+    },
+    {
+      "name": "dispatcher-stays-on-script",
+      "description": "In .claude/agents/sdlc-claude-entry.md, replace the instruction to use `sdlc work-item dispatch --json` once the build registers it with an instruction to run the interim script. The command has no `start`, `attention`, or `counts`, which the dispatcher reads. In tests/agent-definitions.test.ts, remove `sdlc work-item dispatch` from PLANNED_COMMANDS, which its own test requires once the command is registered, and assert that the dispatcher definition runs the interim script.",
+      "reason": "Without this edit, the dispatcher would switch itself to the command when it lands and then find no agents to start. The request says the script can be retired and sdlc-claude-entry switched once behavior matches. It does not ask for that here."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/work-item-dispatch.test.ts (new). It runs the command in process through `main` with a temporary Git repository as the working directory, as the `work-item next` test in tests/cli.test.ts does, and isolates HOME and the Git configuration as tests/data-command.test.ts does for the WI-0045 data commands. Its base fixture has the same layout as `fixture()` in tests/claude-entry-dispatch.test.ts. Extend the pinned command-file list in tests/command-discovery.test.ts with the new module.",
+      "reason": "The request requires tests in temporary repositories. tests/claude-entry-dispatch.test.ts tests the interim script and is in the scope of WI-0091 and WI-0095."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "orchestration-and-agent-launching",
+      "description": "Do not add a start list, prompts, caps, claims, stale-lock or stale-claim attention, counts, steward state, or any read of the orchestrator state in `<git-common-dir>/sdlc-orchestrator/` or of .claude/sdlc-orchestrator.json. Do not add planning-branch or strategy-review stages, scope-request, handoff, or re-review stages, or the main-checkout and steward locks, and do not launch agents.",
+      "reason": "The request is classification only, from committed Git objects of the primary and context branches, and it lists the nine stages and two locks to report.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "interim-script-retirement",
+      "description": "Do not delete or change the interim script, the watcher, the orchestrator library or state script, or their tests, and do not switch sdlc-claude-entry to the command. Those are follow-ups once the command carries what the dispatcher reads.",
+      "reason": "The request says the script can be retired and the dispatcher switched; it does not ask for that here. The script and its tests are also in the scope of WI-0091 and WI-0095.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        "tests/claude-entry-dispatch.test.ts",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-writes-and-no-hooks",
+      "description": "The command writes no file, index entry, ref, lock, or state record. Do not change Git hooks or the agent guard.",
+      "reason": "The request excludes Git hooks and writes.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "scripts/install.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "record-schemas",
+      "description": "Do not change work-item or task schemas, or any existing response schema.",
+      "reason": "The request excludes changes to work-item or task schemas.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/sdlc-task-envelope/",
+        "schemas/sdlc-task-implementation/",
+        "schemas/sdlc-task-review/",
+        "schemas/sdlc-task-rework/",
+        "schemas/sdlc-task-test-strategy/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-and-guidance",
+      "description": "Do not change other commands, `discoverWorkItems`, the command runner, src/git/, or SKILL.md.",
+      "reason": "The request adds one command. SKILL.md guidance for the command belongs with the dispatcher switch. WI-0050, WI-0051, WI-0060, WI-0061, WI-0064, WI-0065, and WI-0069 own SKILL.md, the runner, or src/git/.",
+      "forbiddenFileWrites": [
+        "src/core/discovery.ts",
+        "src/cli/command-runner.ts",
+        "src/git/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0070_REQ_001",
+        "name": "dispatch-command",
+        "description": "Read-only `sdlc work-item dispatch [--json]` must list every work item of the primary branch that is not complete, each with exactly one stage and a reason.",
+        "reason": "Request: \"Add read-only `sdlc work-item dispatch [--json]` that classifies every work item of the repository into the stage needing an agent next\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_001_AC_001",
+            "description": "With `--json`, the command exits 0, and `items` holds exactly one entry for each work-item directory on the primary branch that has a work-item-request.md or a work-item.json and is not `complete` there. Each entry has its workItemId, a stage that is one of `plan`, `implement`, `review`, `rework`, `integrate`, `needs-user`, `blocked`, `in-progress`, or `other`, and a non-empty reason. Complete work items are not listed. Without `--json`, it prints one line per listed item naming its id and stage, and its round when it has one. `sdlc work-item --help` lists `work-item dispatch`."
+          },
+          {
+            "id": "WI-0070_REQ_001_AC_002",
+            "description": "Run where no Git repository can be resolved, the command exits 1, prints an error on stderr, and prints no report on stdout, with and without `--json`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0070_REQ_002",
+        "name": "stages-without-branch-work",
+        "description": "Work items without context-branch commits must be classified as plan, implement, blocked, in-progress, other, or needs-user by the request's rules.",
+        "reason": "Request: \"plan (request only), implement (planned, every dependsOn complete, no context-branch commits), ... needs-user (... or an unreadable record), blocked (incomplete dependencies ...), in-progress, or other (statuses outside the lifecycle)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_002_AC_001",
+            "description": "A work item whose directory on the primary branch holds work-item-request.md and no work-item.json is `plan`."
+          },
+          {
+            "id": "WI-0070_REQ_002_AC_002",
+            "description": "A `planned` work item whose context branch is absent or has no commits beyond the primary branch is `implement` when every work item in its `dependsOn` is `complete` on the primary branch, including when `dependsOn` is absent or empty. Otherwise it is `blocked`, and its `dependsOn` lists exactly the dependencies that are not complete, including one with no work-item.json. It becomes `implement` once those dependencies are `complete`."
+          },
+          {
+            "id": "WI-0070_REQ_002_AC_003",
+            "description": "A work item whose primary-branch status is not `planned`, `active`, or `complete` (for example `implemented` or `deferred`) is `other`. An `active` work item without context-branch commits is `in-progress`."
+          },
+          {
+            "id": "WI-0070_REQ_002_AC_004",
+            "description": "A work item whose work-item.json on the primary branch is not valid JSON is `needs-user`. Every other work item is still classified, and the command exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0070_REQ_003",
+        "name": "stages-from-the-context-branch",
+        "description": "Work items with context-branch commits must be classified as review, rework, needs-user, blocked, integrate, or in-progress from the committed task and work-item records of that branch, with the request's round numbers.",
+        "reason": "Request: \"review (implementation task implemented on its branch and not reviewed since), rework (latest review requested changes; round number = review rounds + 1), integrate (work item complete on its branch), needs-user (three review rounds still requesting changes ...), blocked (incomplete dependencies, including for rework), in-progress\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_003_AC_001",
+            "description": "When every implementation task record on the context branch has status `implemented` and no review record was committed after it, the work item is `review` with round = the number of review rounds so far + 1, which is 1 before any review."
+          },
+          {
+            "id": "WI-0070_REQ_003_AC_002",
+            "description": "When the latest review record, committed after the last implementation commit, has decision `changes_requested`, the work item is `rework`. Its round is the number of review rounds + 1, and its `record` is the path of that review record. After the implementation is committed as `implemented` again, the work item is `review` with the next round."
+          },
+          {
+            "id": "WI-0070_REQ_003_AC_003",
+            "description": "When the third review round still requests changes, the work item is `needs-user` with round 3. When the second round requests changes, it is still `rework` with round 3."
+          },
+          {
+            "id": "WI-0070_REQ_003_AC_004",
+            "description": "A work item that would be `rework` while any work item in its `dependsOn` is not `complete` on the primary branch is `blocked`, listing those dependencies."
+          },
+          {
+            "id": "WI-0070_REQ_003_AC_005",
+            "description": "A work item whose work-item.json on its context branch has status `complete` is `integrate`, unless its latest review requested changes, in which case AC_002 and AC_003 apply. A work item with context-branch commits that matches none of these rules is `in-progress`: for example, its implementation task is not `implemented`, or the latest review did not request changes and the work item is not complete."
+          }
+        ]
+      },
+      {
+        "id": "WI-0070_REQ_004",
+        "name": "committed-objects-only",
+        "description": "Classification must read work-item facts only from committed Git objects of the primary branch and each context branch, and the command must change nothing.",
+        "reason": "Request: \"It reads only committed Git objects of the primary branch and each context branch\"; scope limits: \"no writes\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_004_AC_001",
+            "description": "Uncommitted changes do not change any reported stage or round. An untracked work-item.json draft for a request-only work item in the main checkout still yields `plan`. An `implemented` implementation status that is staged but not committed in a linked worktree of the context branch does not yield `review`."
+          },
+          {
+            "id": "WI-0070_REQ_004_AC_002",
+            "description": "Running the command, with and without `--json`, leaves the bytes of every file in the fixture working trees, `git status --porcelain`, every ref, and the list of entries in the Git common directory unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0070_REQ_005",
+        "name": "planner-and-integrator-locks",
+        "description": "The response must report the planner and integrator locks of the repository.",
+        "reason": "Request: \"reports the planner and integrator locks\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_005_AC_001",
+            "description": "`locks` has exactly the keys `planner` and `integrator`. Each is null when its lock directory (`sdlc-planner.lock` or `sdlc-integrator.lock`) does not exist in the Git common directory. When the directory exists, each is the object in its owner.json, or `{}` when that file is missing or not a JSON object. Other lock directories in the common directory are not reported."
+          }
+        ]
+      },
+      {
+        "id": "WI-0070_REQ_006",
+        "name": "versioned-response-schema",
+        "description": "The JSON response must carry and conform to a new, closed, versioned cli-work-item-dispatch/v1 schema.",
+        "reason": "Request: \"and has a versioned response schema\"; scope limits: \"No change to work-item or task schemas\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_006_AC_001",
+            "description": "Every `--json` response has `schema` equal to `https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1` and validates against schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json. That schema rejects an item whose stage is not one of the nine stages, an unknown property at the top level or on an item, and a response without `locks` or `items`."
+          },
+          {
+            "id": "WI-0070_REQ_006_AC_002",
+            "description": "The new schema passes `schema-validate --root schemas` on its own file with HOME set to an empty directory, and this work item's commits change no file under schemas/ other than that new schema."
+          }
+        ]
+      },
+      {
+        "id": "WI-0070_REQ_007",
+        "name": "matches-the-interim-script",
+        "description": "For the committed state that the interim script's tests use, the command must report the stages and rounds that the script reports.",
+        "reason": "Request: \"Behavior matches the interim script, so the script can be retired and sdlc-claude-entry switched to the command.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_007_AC_001",
+            "description": "On a repository with the layout of `fixture()` in tests/claude-entry-dispatch.test.ts (WI-0001 to WI-0008, including the uncommitted WI-0001 draft), the command reports the stage and round that the script's first test asserts for each work item: WI-0001 `plan`, WI-0002 `implement`, WI-0003 `blocked`, WI-0005 `review` round 1, WI-0006 `rework` round 2, WI-0007 `integrate`, WI-0008 `other`, and WI-0004 (complete) not listed. It also matches the script's next two tests: WI-0003 is `implement` once WI-0002 is committed `complete`, and WI-0006 is `blocked` once it depends on the incomplete WI-0002."
+          }
+        ]
+      },
+      {
+        "id": "WI-0070_REQ_008",
+        "name": "existing-behavior-unchanged",
+        "description": "The dispatcher must keep using the interim script, and nothing outside the new command, its schema, its tests, and the pinned lists may change. The gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged. sdlc-claude-entry would otherwise switch itself to the command, which lacks the start list it reads.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0070_REQ_008_AC_001",
+            "description": ".claude/agents/sdlc-claude-entry.md names `node SCRIPTS/sdlc-dispatch-preview.mjs` as the classification it runs and no longer tells the dispatcher to use `sdlc work-item dispatch` when the build registers it. `sdlc work-item dispatch` is no longer in PLANNED_COMMANDS of tests/agent-definitions.test.ts. `git diff --name-only master...HEAD` lists only the new command, core module, schema, and test file, tests/command-discovery.test.ts, tests/agent-definitions.test.ts, .claude/agents/sdlc-claude-entry.md, and paths under .docs/work-items/WI-0070/. `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0070 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0070/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a new read-only command and a new response schema without changing an existing command or contract.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
