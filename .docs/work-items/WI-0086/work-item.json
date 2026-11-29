@@ -1,0 +1,181 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0086",
+  "status": "planned",
+  "title": "Hold integrations that would outdate a re-review in progress",
+  "type": "feature",
+  "objective": "Change the dispatch classification of .claude/scripts/sdlc-dispatch-preview.mjs (`classifyRepository`) so that, while a work item is waiting for a re-review or is being re-reviewed, it does not list stage `integrate` for another work item whose branch changes a file that the waiting work item's branch also changes (`git diff --name-only <primary>...<branch>` of each). The held work item stays in `items` with a reason naming the work item it waits for, and is listed `integrate` again when the waiting work item is merged, sent to rework, or flagged for the user. Work items that share no file with a waiting work item, and completed work items of which neither has been rebased, are ordered as today. Only the classification order changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0086-hold-integrate-during-rereview",
+      "created": false,
+      "rationale": "Isolates the dispatch classification change and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the process review of 2026-11-28 in the orchestrator event log of the sdlc repository\n(`<git-common-dir>/sdlc-orchestrator/events.jsonl`).\n\nThe dispatch classification (.claude/scripts/sdlc-dispatch-preview.mjs, `classifyRepository`) starts\nstage `integrate` for the next completed work item whenever the integrator slot is free. It does not look\nat work items that are waiting for, or are in, a re-review. So while the reviewer re-reviews one rebased\nbranch, the integrator lands another work item that changes the same files, and the re-review in progress\nis out of date before it is committed. The integrator then rebases the first branch again and asks for\nanother re-review.\n\nWI-0044 went through this four times in 35 minutes and was still not merged:\n\n| Rebase and `rereview` event | Re-review accepted | Landed on master between the two | Shared file |\n| --- | --- | --- | --- |\n| 19:42:27Z, tip 4500bed | 19:48:05Z | WI-0045, merge 349615b, 19:44:19Z | tests/command-discovery.test.ts |\n| 19:49:19Z, tip 885e37a | 20:03:33Z | WI-0046, merge b6f1650, 19:50:56Z | SKILL.md |\n| 20:03:59Z, tip d9f15cf | 20:12:01Z | WI-0049, merge 85664b1, 20:08:01Z | SKILL.md |\n| 20:16:44Z, tip 5d6400b | pending | | |\n\nWI-0049 needed two re-reviews for the same reason (19:45:35Z and 19:58:11Z; WI-0046 landed between them).\nIn total the log has 9 `rereview` events for 5 work items between 19:11Z and 20:17Z, and 4 of the 7\naccepted re-reviews were out of date when they were committed, because the classification had started\nanother landing after the rebase. Each one costs a reviewer run of 4 to 9 minutes and an integrator run.\nWork items that document a command in SKILL.md all share that file, so a work item can be passed again\nand again while it waits for its re-review.\n\n## Required behavior\n\nWhile a work item is waiting for a re-review or is being re-reviewed (its item state holds an open\nre-review request, or its stage is `review` with a re-review), the classification does not list stage\n`integrate` for another work item whose branch changes a file that the waiting work item's branch also\nchanges (`git diff --name-only <primary>...<branch>` of each). The held work item stays visible in `items`\nwith a reason that names the work item it waits for. It is listed again when the waiting work item is\nmerged, is sent to rework, or is flagged for the user.\n\nWork items whose branches share no file with a waiting work item are integrated as today. When two\ncompleted work items share files and neither has been rebased yet, the existing order decides which one\ngoes first.\n\nThe same rule applies to `sdlc work-item dispatch` if that command replaces the interim script\n(WI-0070).\n\n## Scope limits\n\nClassification order only. Do not change when a re-review is required, what a re-review covers, or the\nintegrator's steps; no review is skipped or shortened. The integrator cap stays 1 and the integrator lock\nis unchanged. Do not hold `plan-integrate`: planning branches change only their own work-item directory.\nTests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state.",
+    "sha256": "f0552058d7bb5c62a2df323e2a05cf58511fe9bbf652fc5aa4c6aa06131e461b"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "hold-integrate",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, after every item is classified, treat each item whose stage is `review` with `reReview: true` as waiting for a re-review; this includes an item a reviewer has claimed. Every `integrate` item whose branch changes a file that a waiting item's branch also changes, each taken as `git diff --name-only <primary>...<branch>` with that item's primary branch, is listed with stage `blocked` instead, with a reason that names the waiting work item, so it is neither counted as `integrate` nor put in `start`. An item that is no longer `review` with a re-review (merged, so no longer listed; `rework`; `needs-user`; or re-reviewed) holds nothing, so the held item is `integrate` again on the next classification.",
+      "reason": "Request, \"Required behavior\", first paragraph."
+    },
+    {
+      "name": "unchanged-order",
+      "description": "`integrate` items that share no file with a waiting item, and `integrate` items when no item waits for a re-review, keep today's classification and start order. `plan-integrate` is never held.",
+      "reason": "Request, \"Required behavior\", second paragraph, and \"Scope limits\": \"Do not hold `plan-integrate`\"."
+    },
+    {
+      "name": "dispatch-tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts with a describe block for the hold, built on its `fixture()`, `state()` and `classifyRepository` helpers in temporary repositories, with the integrator cap given to the classification where a case asserts `start`.",
+      "reason": "Request, \"Scope limits\": tests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "re-review-and-integrator-unchanged",
+      "description": "Do not change when a re-review is required, what a re-review covers, the re-review request records, the integrator's steps, the integrator cap, or the integrator lock, and do not skip or shorten any review.",
+      "reason": "Request, \"Scope limits\": \"Classification order only. Do not change when a re-review is required, what a re-review covers, or the integrator's steps; no review is skipped or shortened. The integrator cap stays 1 and the integrator lock is unchanged.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-dispatch-command",
+      "description": "Do not change `sdlc work-item dispatch` or its schema. WI-0070 adds that command without re-review stages or orchestrator state, and it does not replace the interim script, so the request's condition for applying the rule there is not met.",
+      "reason": "Request: \"The same rule applies to `sdlc work-item dispatch` if that command replaces the interim script (WI-0070).\" The WI-0070 plan keeps the script and excludes re-review stages.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0086_REQ_001",
+        "name": "hold-shared-integrate",
+        "description": "While a work item is waiting for a re-review or is being re-reviewed, the classification must not list stage `integrate` for another work item whose branch changes a file that the waiting work item's branch also changes.",
+        "reason": "Request: \"While a work item is waiting for a re-review or is being re-reviewed (its item state holds an open re-review request, or its stage is `review` with a re-review), the classification does not list stage `integrate` for another work item whose branch changes a file that the waiting work item's branch also changes (`git diff --name-only <primary>...<branch>` of each).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0086_REQ_001_AC_001",
+            "description": "With work item W in stage `review` with a re-review (an open re-review request recorded for its rebased tip) and a completed work item X whose branch changes a file that W's branch also changes, X is not listed with stage `integrate`, and `start` holds no `integrate` entry for X although no integrator runs and the integrator lock is free."
+          },
+          {
+            "id": "WI-0086_REQ_001_AC_002",
+            "description": "X is held in the same way while a reviewer holds the claim on W (W is being re-reviewed)."
+          },
+          {
+            "id": "WI-0086_REQ_001_AC_003",
+            "description": "Once a review commit lands on top of W's recorded tip, so that W is no longer `review` with a re-review, X is listed `integrate` again, although W's item state still holds the re-review request record."
+          },
+          {
+            "id": "WI-0086_REQ_001_AC_004",
+            "description": "X is held in the same way when W's re-review comes from a merge of the primary branch into W's branch after W's last review, with no re-review request in W's item state."
+          }
+        ]
+      },
+      {
+        "id": "WI-0086_REQ_002",
+        "name": "held-item-visible",
+        "description": "A held work item must stay in `items` with a reason that names the work item it waits for.",
+        "reason": "Request: \"The held work item stays visible in `items` with a reason that names the work item it waits for.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0086_REQ_002_AC_001",
+            "description": "In the situation of WI-0086_REQ_001_AC_001, X is in `items` with stage `blocked` and a `reason` that contains W's work-item id."
+          }
+        ]
+      },
+      {
+        "id": "WI-0086_REQ_003",
+        "name": "release-held-item",
+        "description": "A held work item must be listed `integrate` again when the waiting work item is merged, is sent to rework, or is flagged for the user.",
+        "reason": "Request: \"It is listed again when the waiting work item is merged, is sent to rework, or is flagged for the user.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0086_REQ_003_AC_001",
+            "description": "After W's branch is merged into the primary branch with W `complete` there, X is listed `integrate`."
+          },
+          {
+            "id": "WI-0086_REQ_003_AC_002",
+            "description": "After W's re-review requests changes, so that W is `rework`, X is listed `integrate`."
+          },
+          {
+            "id": "WI-0086_REQ_003_AC_003",
+            "description": "After W is flagged for the user, so that W is `needs-user`, X is listed `integrate`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0086_REQ_004",
+        "name": "unshared-and-unrebased-order",
+        "description": "Work items whose branches share no file with a waiting work item must be integrated as today, and when two completed work items share files and neither has been rebased, the existing order must decide which one goes first.",
+        "reason": "Request: \"Work items whose branches share no file with a waiting work item are integrated as today. When two completed work items share files and neither has been rebased yet, the existing order decides which one goes first.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0086_REQ_004_AC_001",
+            "description": "With W waiting as in WI-0086_REQ_001_AC_001, a completed work item Y whose branch shares no changed file with W's branch is listed `integrate` and is the `integrate` entry in `start` when the integrator is free."
+          },
+          {
+            "id": "WI-0086_REQ_004_AC_002",
+            "description": "With no work item waiting for a re-review, two completed work items whose branches change the same file are both listed `integrate`, and with an integrator cap of 1 `start` holds exactly one of them, the one with the lower work-item id."
+          }
+        ]
+      },
+      {
+        "id": "WI-0086_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: `plan-integrate` is never held, and the existing dispatch tests and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it carries the request's scope limit \"Do not hold `plan-integrate`: planning branches change only their own work-item directory.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0086_REQ_005_AC_001",
+            "description": "With W waiting as in WI-0086_REQ_001_AC_001, a work item whose planning branch was accepted in strategy review is listed `plan-integrate` and is the integrator entry in `start` when the integrator is free."
+          },
+          {
+            "id": "WI-0086_REQ_005_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test` (including every existing test of tests/claude-entry-dispatch.test.ts with its assertions unchanged), and `node ./bin/cli.js work-item validate --work-item WI-0086 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0086/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator's interim dispatch script and its test change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
