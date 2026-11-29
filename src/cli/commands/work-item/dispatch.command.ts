@@ -1,14 +1,34 @@
-import type { SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
+import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
+import { registerDocumentedOptions } from '../../help.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { classifyWorkItems, formatDispatchReport } from '../../../core/work-item-dispatch.js';
+
+export const HELP: CommandHelp = {
+  kind: 'command',
+  path: 'work-item dispatch',
+  summary: 'Classify every open work item into the stage that needs an agent next.',
+  description: [
+    'Reads only committed work-item and task records, on the primary branch and on each work item\'s context branch, never a working tree or the index, and writes nothing. It prints one line per open work item: its ID, its stage (plan, implement, review, rework, integrate, needs-user, blocked, in-progress, or other), its review round when it has one, and the reason. Without an open work item it prints "No open work items."',
+  ],
+  options: [
+    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-dispatch/v1 JSON response.' },
+  ],
+  examples: [
+    'sdlc work-item dispatch',
+    'sdlc work-item dispatch --json',
+  ],
+  exitStatuses: [
+    { code: 0, description: 'The open work items were classified and printed.' },
+    { code: 1, description: 'The current directory is not inside a Git repository, or an option or argument is not recognized.' },
+  ],
+};
 
 export default function createWorkItemDispatchCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
     command: 'work-item dispatch',
-    describe: 'Classify every open work item into the stage that needs an agent next',
-    builder: (argv) => argv
-      .usage('Usage: sdlc work-item dispatch [--json]')
-      .option('json', { type: 'boolean', default: false, describe: 'Emit JSON output' }),
+    describe: HELP.summary,
+    help: HELP,
+    builder: (argv) => registerDocumentedOptions(argv, HELP.options),
     handler: async (argv) => {
       const report = await classifyWorkItems((await resolveCommandContext()).repositoryRoot);
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));

@@ -314,7 +314,7 @@ describe('mutating commands', () => {
   it('WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE rejects a missing or empty title without mutation', async () => {
     const root = await mutationRepository();
     const before = await snapshot(root);
-    const usage = 'Usage: sdlc work-item new --title <title> [--request <request | file path>] [--priority <priority>] [--repository-root <path>] [--json]';
+    const usage = 'Usage: sdlc work-item new --title <title> [--request <request | file path>] [--priority <priority>]\n       [--repository-root <path>] [--json]';
 
     expect(await run(['work-item', 'new'], root)).toEqual({ code: 1, stdout: [], stderr: ['Missing required argument: title'] });
     expect(await run(['work-item', 'new', '--title'], root)).toEqual({ code: 1, stdout: [], stderr: [usage] });
@@ -438,7 +438,7 @@ describe('exit codes, unknown subcommands, help, and version', () => {
     for (const args of [[], ['--help'], ['-h']]) {
       const result = await run(args, root);
       expect(result.code).toBe(0);
-      expect(result.stdout[0]).toBe('Usage: sdlc [options]');
+      expect(result.stdout[0]).toBe('Usage: sdlc <command> [options]');
     }
     for (const args of [['work-item', 'new', '--help'], ['work-item', 'new', '--title', 'x', '--help']]) {
       const result = await run(args, root);

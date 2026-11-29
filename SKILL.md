@@ -212,6 +212,25 @@ the problem. An invalid path, a missing property, an array or scalar boundary,
 or a missing record exits 1; without `--json` its findings are printed to
 stderr.
 
+### Command help standard
+
+Every command declares its help once, as help metadata (`CommandHelp` in
+`src/cli/command-types.ts`) exported from its command module: a one-sentence
+summary, an optional description, every option it registers with its value
+placeholder, description, and required, conditionally required, and default
+markers, at least one example, and every exit status it produces. A facade group
+such as `hook` declares only a group summary. The builder registers its options
+from that metadata. `src/cli/help.ts` renders all help, root, group, and command,
+and every `Usage: sdlc ...` block that a command prints on an error path, in one
+fixed layout of at most 120 columns. yargs only parses and dispatches.
+
+A new command also needs a golden help file under `tests/fixtures/cli-help/` and
+characterization rows in `tests/support/cli-command-fixture.ts`. Without them the
+coverage guard in `tests/cli-help.test.ts` fails, and
+`tests/cli-command-behavior.test.ts` checks the rows. A work item that changes a
+command's output, options, or help updates the characterization literals and
+golden help files in the same commit.
+
 ## 3. Work-item intake and qualification
 
 ### 3.1 Request-only intake

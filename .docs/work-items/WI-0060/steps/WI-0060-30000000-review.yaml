@@ -4,7 +4,7 @@ taskUid: WI-0060-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0060-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review CLI help standard and behavior preservation
 objective: Independently review the WI-0060 implementation against its requirements, non-goals, and test strategy before merge, with particular attention to unchanged non-help behavior and the accuracy of every golden help file.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,195 @@ task:
       ref: .docs/work-items/WI-0060/steps/WI-0060-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 5 review of branch tip 7c007a065676c46eca81dc22811b911a621a978b on merge base 51cd68f0adbb7898ed2397e8500f9c04eb67352d (`git merge-base HEAD master`; master 4ec37f6 at review time, and 51cd68f..master changes no file this branch changes). The round 3 re-review requested changes for FIND-006 (five modified pre-existing tests of tests/cli.test.ts without a marker); the user chose the requested change. The rework 7c007a0 adds five executable, required test cases added during implementation (TC-ROOT-HELP-FLAGS, TC-ROOT-HELP-NO-ARGUMENTS, TC-REF-VALIDATE-USAGE, TC-REF-HELP-SYNOPSIS, TC-STAT-USAGE-ERROR) with COV-009, puts one marker directly above each of the five tests and the id in its title or title template without changing a body, corrects the FIND-008 record text, and rebases onto 51cd68f, where master's WI-0158 added the repeatable --priority filter to `work-item list`: its HELP documents --priority, the parser snapshot gains priority, a new row characterizes the unknown-priority error, and the golden file is regenerated. Since the reviewed base ff5fd1a, master changed three files this branch also changes (SKILL.md, src/cli/commands/work-item/list.command.ts, tests/cli.test.ts; WI-0158, WI-0146, WI-0090); the branch's diff from 51cd68f in each is only its own help change, so master's content is kept. The reviewer re-ran every gate on 7c007a0: yarn typecheck, yarn build, and the full suite pass (658 tests: 657 passed, 1 skipped outside WI-0060, 0 failed; all 31 test runs of the 29 executable WI-0060 cases pass). work-item trace: 120 rows, 0 gaps, 0 unresolved. work-item validate and the three task validations pass. The reviewer reproduced EXEC-001 (5 of 5), EXEC-002 (13 failed, 6 passed, all AssertionErrors) and EXEC-007 (all 7 new-case runs fail on their help or usage assertion) on a 51cd68f export with the HEAD test files, whose sha256 equal the recorded values. No high finding remains. Decision accepted; the strategy, implementation, review, and work item are set to complete."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Re-checked at 7c007a0. `work-item list`, the one command module the rebase onto 51cd68f changed, declares HELP with every option its handler reads, including master's repeatable --priority; describe is HELP.summary, the builder is registerDocumentedOptions(argv, HELP.options), and the handler body is master's (`git diff 51cd68f HEAD -- src/cli/commands/work-item/list.command.ts` replaces only USAGE, describe, and the builder). `node ./bin/cli.js work-item list --help` equals tests/fixtures/cli-help/work-item-list.txt byte for byte. TC-NO-YARGS-HELP-TEXT and TC-ERROR-USAGE-MATCHES-HELP pass at HEAD and fail at 51cd68f (EVID-003). `grep -rl nodejs-common src tests` finds only src/core/configuration.ts and src/types/nodejs-common.d.ts, both unchanged. `git diff --exit-code 51cd68f HEAD -- package.json yarn.lock schemas/` exits 0."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The reviewer read tests/fixtures/cli-help/work-item-list.txt against src/cli/commands/work-item/list.command.ts and src/core/work-item-list-filter.ts: --priority is repeatable (the parser accepts an array), its values are urgent, high, medium, low, and nit (REQUEST_PRIORITIES), an item that states none is medium (DEFAULT_REQUEST_PRIORITY), and an unknown value exits 1 (`Unknown --priority value: ...`), which the documented exit status 1 (`an option value is invalid`) covers and the new row `invalid #priority` observes. No option is required, and the examples use only documented options. TC-OPTIONS-MATCH-PARSER, TC-REQUIRED-MARKERS, TC-EXAMPLES-VALID, TC-EXIT-STATUS-DOCUMENTED, TC-COMMAND-LISTINGS, and TC-GOLDEN-HELP pass for all 29 golden files. The other golden files are unchanged since the round 3 re-review, which read them against their handlers."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0060-30000000_FIND-005"
+          - "#finding/WI-0060-30000000_FIND-008"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "EXEC-001, EXEC-002, and EXEC-007 name 51cd68f0adbb7898ed2397e8500f9c04eb67352d, which is `git merge-base HEAD master`. The reviewer exported 51cd68f with `git archive`, copied in the HEAD versions of tests/cli-command-behavior.test.ts (sha256 7eeaab1a...), tests/support/cli-command-fixture.ts (c066df0a...), tests/cli-help.test.ts (4cedce11...), tests/support/cli-help-checks.ts (89cf6e47...), tests/cli.test.ts (269b87d1...), and the 29 golden files; every hash equals the recorded value. src/cli/help.ts was absent and yarn build exited 0. With GIT_CEILING_DIRECTORIES set, the characterization passed 5 of 5; cli-help failed 13 and passed 6, every failure an AssertionError, with the counts EXEC-002 records (103 fragments, 4, 22, 22, 6, 22, 45, 57, 123, 138, 29 of 29); the seven runs of the five new cases all failed on their usage assertion. Among pre-existing test files only tests/cli.test.ts, tests/cli-parse-failure.test.ts, and tests/work-item-new-edit.test.ts differ from 51cd68f, and every changed line is an expected help or `Usage: sdlc ` literal, or one of the five marker lines and title ids. tests/command-discovery.test.ts and the synthetic-module tests are unchanged. No path under a forbiddenFileWrites entry changed, and every changed path is inside the ownedPaths union except work-item.json (status)."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0060-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`sdlc work-item trace --work-item WI-0060 --json` exits 0 with 120 rows, 0 gaps, and 0 unresolved references; merge-check is not registered in this build (`sdlc work-item --help` lists no merge-check). The committed tree has 29 WI-0060 markers in tests (19 in tests/cli-help.test.ts, 5 in tests/cli-command-behavior.test.ts, 5 in tests/cli.test.ts), one per executable test case, each directly above the test whose title contains its id, at the path and selector of its single testImplementations entry; none is duplicated, orphaned, or undefined, and every test of the two new test files is marked. The five cases added during implementation are justified by FIND-006, stay within WI-0060_REQ_005_AC_005 and the help criteria, and their pass criteria match the test bodies. The edited strategy text of the existing cases matches the tests (TC-METADATA-COMPLETE, TC-ERROR-USAGE-MATCHES-HELP, and TC-COVERAGE-GUARD-NEGATIVE read against their tests). Every operational and inspection case has a passed verification entry, reproduced by the reviewer (EXEC-001, EXEC-002, EXEC-004, EXEC-005, and the gates of EXEC-003). The new test files use temporary repositories with an isolated HOME and Git configuration; the five newly marked tests keep their existing in-checkout design (lesser FIND-010). SKILL.md describes the help standard. The gates pass (EVID-002)."
+        evidenceRefs:
+          - WI-0060-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0060-30000000_FIND-002"
+          - "#finding/WI-0060-30000000_FIND-003"
+          - "#finding/WI-0060-30000000_FIND-006"
+          - "#finding/WI-0060-30000000_FIND-007"
+          - "#finding/WI-0060-30000000_FIND-009"
+          - "#finding/WI-0060-30000000_FIND-010"
+    findings:
+      - id: WI-0060-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: "High (round 1). The recorded proof of TC-CHARACTERIZATION-AT-BASELINE was stale. Resolved in round 2 and re-recorded after every rebase since; in round 5 the reviewer reproduced EXEC-001 and EXEC-002 on the final base 51cd68f with the recorded file hashes (EVID-003)."
+        requestedChange: "None; resolved. Any further rebase or change of the characterization or help-test files requires EXEC-001 and EXEC-002 to be re-run on the new merge base."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - WI-0060-20000000#result/implementation
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0060-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser, outside WI-0060 (round 1). tests/claude-entry-dispatch.test.ts can exceed its 5000 ms timeout under load. It did not recur in this round's full-suite run. Not pursued: WI-0091 covered the slow test, and WI-0108 covers concurrent suite load."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0060-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: "Lesser, predates WI-0060 (round 1). vitest collects *.test.ts files under .claude/.scratch/. WI-0107 tracks it. In this round the baseline export was built only after the full-suite run and was deleted afterwards; no *.test.ts remains under .claude/.scratch."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - vitest.config.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0060-30000000_FIND-004
+        severity: advisory
+        status: resolved
+        message: "Lesser (round 2). Four help descriptions said findings are 'printed on stderr' without qualification. Resolved by CHANGE-013."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/cli/commands/task/validate.command.ts
+          - src/cli/commands/work-item/validate.command.ts
+          - src/cli/commands/task/data.command.ts
+          - src/cli/commands/work-item/data.command.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0060-30000000_FIND-005
+        severity: advisory
+        status: resolved
+        message: "Lesser (round 2 re-review). The implementation summary attributed the `work-item list` output change to WI-0072. Resolved by CHANGE-031: the summary now names WI-0078 (9d71caf) for the list change and WI-0072 for `work-item new`."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - WI-0060-20000000#result/implementation
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0060-30000000_FIND-006
+        severity: required
+        status: resolved
+        message: "High (missing trace, round 3 re-review). Five modified pre-existing tests of tests/cli.test.ts carried no SDLC-TEST-CASE marker. Resolved by CHANGE-030 in 7c007a0, on the user's decision: five executable, required test cases added during implementation (TC-ROOT-HELP-FLAGS, TC-ROOT-HELP-NO-ARGUMENTS, TC-REF-VALIDATE-USAGE, TC-REF-HELP-SYNOPSIS, TC-STAT-USAGE-ERROR), in minimumRequiredTestCaseRefs and COV-009; one marker directly above each test and the id in its title or it.each title template, with no test body changed (`git diff 5abbe74 HEAD -- tests/cli.test.ts`); one testImplementations entry each; EXEC-007 records the run at HEAD and the failure on the base, which the reviewer reproduced (EVID-003)."
+        requestedChange: "None; resolved."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli.test.ts
+          - .docs/work-items/WI-0060/steps/WI-0060-10000000-test-strategy.yaml
+          - WI-0060-20000000#result/implementation
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+      - id: WI-0060-30000000_FIND-007
+        severity: advisory
+        status: waived
+        message: "Lesser, process gap. Four modified tests keep another work item's marker and cannot get a WI-0060 marker without a second marker: WI-0042-10000000_TC-HELP-USAGE (tests/cli.test.ts, now also re-pinned to the --priority usage block after the rebase), WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE and WI-0058-10000000_TC-HELP-AND-VERSION (tests/cli-parse-failure.test.ts), and WI-0051-10000000_TC-HELP-USAGE (tests/work-item-new-edit.test.ts). Each change is an expected usage literal; their markers and titles are unchanged and the tests pass. Not filed: WI-0121 (planned) defines the rule for exactly these re-pins, and the rework handoff left this finding alone."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli.test.ts
+          - tests/cli-parse-failure.test.ts
+          - tests/work-item-new-edit.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0060-30000000_FIND-008
+        severity: advisory
+        status: resolved
+        message: "Lesser, records only (round 3 re-review). Resolved by CHANGE-031 for the task records: the strategy's test cases no longer describe collection paths or generic collection help, TC-EXISTING-TESTS-HELP-ONLY's pass criteria name tests/work-item-new-edit.test.ts, and the implementation summary names the bases correctly. What remains is outside the task records: the work-item.json acceptance criteria (for example WI-0060_REQ_001_AC_001 and WI-0060_REQ_004_AC_001) and the strategy intent's requirement statements, which repeat them, still describe `<group> <collection> list` expansion; with no collection module left after WI-0050 those clauses are vacuous and no test or help depends on them. Not pursued: the acceptance criteria are qualified planning text outside the implementation's ownedPaths, and rewriting them would add no checked behavior."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0060/steps/WI-0060-10000000-test-strategy.yaml
+          - WI-0060-20000000#result/implementation
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0060-30000000_FIND-009
+        severity: informational
+        status: waived
+        message: "Lesser, new in round 5. TC-ROOT-HELP-NO-ARGUMENTS states in its purpose that it covers WI-0060_REQ_004_AC_001 for the no-argument trigger, but COV-009 lists REQ-005, REQ-005-AC-005, REQ-001-AC-002, REQ-002-AC-001, and REQ-003-AC-001, not REQ-004-AC-001. The trace has no gap: REQ-004-AC-001 is covered by TC-HELP-TRIGGER-MATRIX and TC-HELP-TRIGGER-GOLDEN, whose matrix includes root with no arguments. Not pursued: a record nit with no effect on traceability or tests."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0060/steps/WI-0060-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0060-30000000_FIND-010
+        severity: advisory
+        status: waived
+        message: "Lesser, predates WI-0060. The five tests marked in round 5 run main() in the test process working directory, the package checkout, as they did before WI-0060: TC-STAT-USAGE-ERROR queries the checkout's Git index for README.md and node_modules/not-tracked.txt, and TC-REF-VALIDATE-USAGE reads the package schemas. Their bodies are unchanged by WI-0060 (only the expected usage literals, marker lines, and titles), they are read-only, and the live work-item data guard (tests/support/live-work-items-guard.ts) is active for them and passed. The reviewer's decision is that this is not a high finding: WI-0060 added no new dependence on the checkout, and moving these tests into temporary repositories would change pre-existing tests beyond the help literals, which WI-0060_REQ_005_AC_005 forbids. Not pursued: tests/cli.test.ts's use of the package checkout is a general property of that file and not a defect this work item introduced."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/cli.test.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0060-20000000#result/implementation
+        claim: "The reviewer read (1) `git show 7c007a0` in full for tests/, the golden file, the fixture, and work-item.json, and the strategy and implementation record changes (CHANGE-029 to CHANGE-031, EXEC-001 to EXEC-007), including the three existing test cases whose text CHANGE-031 edited, against their tests; (2) `git diff 51cd68f HEAD` of tests/cli.test.ts, tests/cli-parse-failure.test.ts, tests/work-item-new-edit.test.ts, SKILL.md (one added subsection, no removed line), and src/cli/commands/work-item/list.command.ts; (3) `git diff --name-only ff5fd1a 51cd68f` intersected with the branch's changed paths (SKILL.md, list.command.ts, tests/cli.test.ts; master commits 7768bd4 WI-0158, 977cfc4 WI-0146, f03ed1c and 6f0aa40 WI-0090); (4) tests/fixtures/cli-help/work-item-list.txt against src/core/work-item-list-filter.ts. `git diff --name-only 51cd68f HEAD` lists 68 paths; a script over the three task records' ownedPaths and the work item's forbiddenFileWrites (.claude/.scratch/WI-0060/reviewer-r5-paths.mjs) found every path inside the ownedPaths union except .docs/work-items/WI-0060/work-item.json (status) and none under a forbidden path; 51cd68f..master (4ec37f6) changes none of the 68 paths. The marker check (.claude/.scratch/WI-0060/reviewer-r5-markercheck.mjs over `git grep -n 'SDLC-TEST-CASE: WI-0060' HEAD`) found exactly one marker per executable case, directly above a test whose title contains the id, at the recorded path."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0060-20000000#result/implementation
+        claim: "At 7c007a0: yarn typecheck exit 0, yarn build exit 0. Full suite `npx vitest run --reporter=json` (yarn test is vitest run) exit 0: 658 tests, 657 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, outside WI-0060), 0 failed; the 31 test runs of the 29 executable WI-0060 cases all passed, as did every modified pre-existing test. `work-item validate --work-item WI-0060 --json`: valid, 0 findings, 0 pending. `task validate` exit 0 for WI-0060-10000000, -20000000, and -30000000. `work-item trace --work-item WI-0060 --json`: exit 0, 120 rows, 0 gaps, 0 unresolved. schema-validate over every schemas/**/*.schema.json with HOME pointing at a missing directory and SDLC_CONFIG unset: exit 0, no failing schema; `git diff --exit-code 51cd68f HEAD -- package.json yarn.lock schemas/` exit 0, so the base's schemas are the same. STATE gates prints yarn typecheck, yarn build, and yarn test; all pass. merge-check is not registered. Outputs: .claude/.scratch/WI-0060/reviewer-r5-typecheck.txt, -build.txt, -suite.json, -suite.txt, -validate.json, -tv-*.json, -trace.json, -schema-validate.txt (deleted with the worktree)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0060-20000000#result/implementation
+        claim: "The reviewer rebuilt FIX-BASELINE-SOURCE: `git archive 51cd68f0adbb7898ed2397e8500f9c04eb67352d` extracted into .claude/.scratch/WI-0060/reviewer-r5-baseline, node_modules symlinked, and the HEAD versions of tests/cli-command-behavior.test.ts, tests/cli-help.test.ts, tests/cli.test.ts, tests/support/cli-command-fixture.ts, tests/support/cli-help-checks.ts, and tests/fixtures/cli-help/ (29 files) written in from `git show HEAD:` and `git archive HEAD`, with sha256 equal to the recorded values (.claude/.scratch/WI-0060/reviewer-r5-sha256.txt). src/cli/help.ts was absent and yarn build exited 0. With GIT_CEILING_DIRECTORIES set: cli-command-behavior exit 0, 5 of 5 passed (reviewer-r5-exec-001.txt); cli-help exit 1, 13 failed and 6 passed, every failure an AssertionError (reviewer-r5-exec-002.json): METADATA-COMPLETE, NO-YARGS-HELP-TEXT (103), ERROR-USAGE-MATCHES-HELP (4), OPTIONS-MATCH-PARSER (22), REQUIRED-MARKERS (22), COMMAND-LISTINGS (6), EXAMPLES-VALID (22), EXIT-STATUS-DOCUMENTED (45), LAYOUT-SECTIONS (57), WIDTH-INDEPENDENT (123), HELP-TRIGGER-GOLDEN (138), BARE-GROUPS, and GOLDEN-HELP (29); `tests/cli.test.ts -t 'WI-0060-10000000_TC-'` exit 1, all 7 runs of the five new cases failed on their usage assertion (`Usage: sdlc [options]`, the usage lines without `[--json]`, and the yargs synopses) and 93 were skipped by the filter (reviewer-r5-exec-007-base.json, summary reviewer-r5-exec-summary.txt). This matches EXEC-001, EXEC-002, and EXEC-007. The export was then deleted."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - "Golden-file accuracy beyond the automated checks was read in this round only for work-item list, the one golden file the rework changed; the other 28 are unchanged since the round 3 re-review, which read them against their handlers, and are covered by the automated checks."
+      - "Mutation spot-check by the 51cd68f export run (EVID-003), which removes all help metadata and the renderer: every metadata-based help test and every new-case test fails there and the characterization passes. No finer-grained mutation was made."
+      - "Evidence is cli-audit at most. It does not show the behavior of an installed package or of real terminals beyond the widths tested."
+      - "The reviewer filed no work item: every lesser finding is covered by an existing work item (WI-0107, WI-0108, WI-0121) or is a record nit not worth a separate work item."
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0060-30000000_EXEC-REVIEW-5
+      status: succeeded
+      startedAt: "2026-11-29T17:57:13Z"
+      finishedAt: "2026-11-29T18:10:00Z"

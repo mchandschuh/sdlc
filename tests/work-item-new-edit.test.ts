@@ -12,7 +12,7 @@ import { Git } from '../src/git/index.js';
 const execFileAsync = promisify(execFile);
 const temporaryDirectories: string[] = [];
 const EDIT_SCHEMA = 'sdlc-cli-work-item-new-edit/v1/sdlc-cli-work-item-new-edit.schema.json';
-const EDIT_USAGE = 'Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>] [--repository-root <path>] [--json]';
+const EDIT_USAGE = 'Usage: sdlc work-item new edit --work-item <id> [--title <title>] [--request <request | file path>]\n       [--repository-root <path>] [--json]';
 const NEW_USAGE = 'Usage: sdlc work-item new --title <title> [--request <request | file path>]';
 const REQUEST_WI_0001 = '.docs/work-items/WI-0001/work-item-request.md';
 const FRONT_MATTER_WI_0010 = '---\ntitle: Old title\npriority: high\n---\n\nBody line\n';
