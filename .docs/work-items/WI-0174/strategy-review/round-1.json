@@ -1,0 +1,47 @@
+{
+  "workItemId": "WI-0174",
+  "round": 1,
+  "commit": "fe649f281a6519425a49963ed230b9bdcb4ad95b",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0174_REQ_001_AC_001 / WI-0174-10000000_TC-NEW-OVERRIDES",
+      "problem": "The criterion and the case expect `work-item new ... --override '/type=\"1\"'` to exit 0 and commit `type: \"1\"`. In schemas/work-item/v4/work-item.schema.json, `type` is `{\"type\": \"string\", \"pattern\": \"^[a-z][a-z0-9-]*$\"}`, and \"1\" does not match that pattern (checked: `/^[a-z][a-z0-9-]*$/u.test(\"1\")` is false). REQ_006 (WI-0174_REQ_006_AC_002 and implementation step 3) requires intake to validate every array or scalar against the v4 subschema at its place and refuse the override when the schema rejects it. A correct implementation therefore refuses `/type=\"1\"` with exit 1, and TC-NEW-OVERRIDES cannot pass. The plan contradicts itself, and the cause is a wrong assumption about the schema.",
+      "fix": "Change the typed-string override in WI-0174_REQ_001_AC_001 and in TC-NEW-OVERRIDES (steps, expectedOutcome, passCriteria) to a v4 member that is a string with no pattern and is not refused or overlapping, for example `--override '/objective=\"1\"'`: the parsed mapping becomes `{ context: { mergeTarget: { branch: \"master\" } }, versionSuggestion: { impact: \"minor\" }, dependsOn: [\"WI-0001\"], objective: \"1\" }`, the pass criterion checks `typeof workItemOverrides.objective === 'string'`, and the failure description says `objective: 1` instead of `type: 1`. Do not use `/versionSuggestion/rationale`: it lies below the `/versionSuggestion` override and the nested-pointer refusal would reject it. `/type=\"x\"` in TC-DEPENDS-ON-CONFLICT and `/type=\"a\"`/`\"b\"` in TC-NEW-OVERRIDE-SYNTAX match the pattern and can stay."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "work-item.json dependsOn",
+      "problem": "The request ends with \"Depends on: none.\" and makes the refusal conditional (\"If both items land\"). The plan declares dependsOn [\"WI-0156\"], so `work-item next` and dispatch hold WI-0174 until WI-0156 is complete. The Decisions section explains why and offers the alternative. The reasoning holds: WI-0156, not WI-0163, adds `--depends-on`, as WI-0163's accepted plan on master confirms. But this overrides a line of the request that states a fact, so the user should see it.",
+      "fix": "No plan change required. The integrator should carry the Decisions note on dependsOn (and the offered alternative: drop REQ_007 and TC-DEPENDS-ON-CONFLICT and make the refusal WI-0156's follow-up) into the merge commit so the user can confirm it."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0174-10000000_TC-NEW-OVERRIDE-SCHEMA",
+      "problem": "WI-0174_REQ_006_AC_002 says \"nothing is written or committed\". The case records only master and the work-item directories before and after. The sibling negative cases (TC-NEW-OVERRIDE-SYNTAX, TC-NEW-OVERRIDE-REFUSED) also compare `git status --porcelain`, so a stray file written before the refusal would go unnoticed only in this case.",
+      "fix": "In TC-NEW-OVERRIDE-SCHEMA, also record `git status --porcelain` before and after each run and assert it is unchanged, as the sibling cases do."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1"],
+    "2": ["SR-3"],
+    "3": ["SR-2"],
+    "4": ["SR-1"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The planner's scratch probe of the yaml library (that `work-item new edit`'s Document round trip rewrites a flow mapping with a comment and a four-space-indented block) was not reproduced; TC-EDIT-KEEPS-OVERRIDES fails on the current edit regardless, because the exact-keys rule rejects the member.",
+    "WI-0156 is still planned. Its front-matter `dependsOn` key and `--depends-on` option are checked only against its planned acceptance criteria, not against an implementation.",
+    "The tests were not run: planning review changes only the findings record."
+  ]
+}

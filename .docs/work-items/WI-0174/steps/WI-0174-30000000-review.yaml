@@ -1,0 +1,118 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0174
+taskUid: WI-0174-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0174-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review work-item overrides
+objective: Independently review the WI-0174 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0174/work-item.json
+  - .docs/work-items/WI-0174/steps/WI-0174-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0174/steps/WI-0174-20000000-implementation.yaml
+  - src/core/work-item-request.ts
+  - src/core/work-item-new.ts
+  - src/cli/commands/work-item/new.command.ts
+  - src/core/work-item-new-edit.ts
+  - src/core/work-item-validation.ts
+  informational:
+  - .claude/agents/sdlc-planner.md
+  - SKILL.md
+  - schemas/work-item-request/v1/work-item-request.schema.json
+  - .docs/work-items/WI-0156/work-item.json
+dependsOn:
+- WI-0174-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0174/steps/WI-0174-30000000-review.yaml
+  commitSubject: 'WI-0174: review(work-item): inspect work-item overrides'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0174
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the override option and its refusals, the request document member and v2 schema, the edit, the validation finding, the planner rule, the re-pinned literals, the tests, SKILL.md, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0174-20000000
+      result:
+        ref: WI-0174-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`work-item new --override` keeps JSON types, writes one nested `workItemOverrides` mapping, is documented in help as JSON with quoted strings, and refuses malformed, overlapping, identity, lifecycle and schema-invalid overrides, and `--depends-on` with `/dependsOn`, with one line before anything is written.'
+      purpose: Verify intake and its guard rails.
+      required: true
+      evidenceRefs:
+      - WI-0174-20000000#result/implementation
+    - id: CRIT-002
+      statement: The request rule accepts only a mapping under `workItemOverrides`, v2 carries every v1 property plus the member while v1 is unchanged, and `work-item new edit` keeps the member byte for byte.
+      purpose: Verify storage.
+      required: true
+      evidenceRefs:
+      - WI-0174-20000000#result/implementation
+    - id: CRIT-003
+      statement: '`work-item validate` reports one `Override policy:` finding per overridden array or scalar work-item.json lacks, allows other members beside overridden ones, and reports work items without overrides as before; the planner definition states the application rule and that an override wins.'
+      purpose: Verify application and enforcement.
+      required: true
+      evidenceRefs:
+      - WI-0174-20000000#result/implementation
+    - id: CRIT-004
+      statement: Every executable test case has exactly one marker, the recorded pre-change run shows the new tests failing where their pass criteria say, the only changed existing assertions are the re-pinned `work-item new` usage, help and parser literals, SKILL.md describes the member, option and finding, TC-SCOPE-AND-GATES has a verification entry, only the owned files changed, and the gates pass.
+      purpose: Verify traceability, documentation, scope, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0174-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0174-20000000#result/implementation
+      purpose: Inspect the source, schema, test and documentation changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0174/steps/WI-0174-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
