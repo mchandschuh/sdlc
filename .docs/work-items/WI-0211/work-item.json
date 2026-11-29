@@ -1,0 +1,151 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0211",
+  "status": "planned",
+  "title": "Give the hostile Git configuration guard's child runs a private temporary directory",
+  "type": "maintenance",
+  "priority": "medium",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "Make the hostile Git configuration guard (WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts) independent of the host's shared temporary directory. First establish which child test fails the guard when other full-suite runs overlap it, from WI-0115's failure summary or a child report kept under overlapping full-suite runs, and record it. Then set `TMPDIR` in the child environment built by `hostileChildEnvironment` to a directory inside the test's own `scratch` directory, so no child test lists or competes for entries that other processes on the host create; if the established cause is another shared resource or a time limit, also remove that dependence in the guard's child run. The guard keeps every assertion, TC-HOSTILE-CONTROL still fails its child run under the hostile configuration, nothing is skipped, removed, retried or limited, and the fix is shown by full-suite runs that other full-suite runs overlap. Only tests/git-config-isolation.test.ts changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0211-guard-private-tmpdir",
+      "created": false,
+      "rationale": "Isolates the guard's child-environment change and its evidence from master until the gates and review pass."
+    }
+  },
+  "dependsOn": [],
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nFound by WI-0137 (branch WI-0137-test-concurrency-offenders, report\n`.docs/work-items/WI-0137/test-concurrency-report.md`, group G4). In one of 18 full-suite runs (`yarn test`) of\ncommit c08ba3aa that other full-suite runs overlapped (run a1, 2026-11-29T20:28:37Z to 20:30:39Z, five other\nfull-suite runs, one-minute load average up to 106), this test failed after 78829 ms:\n\n- tests/git-config-isolation.test.ts:141, `test Git configuration isolation WI-0068-10000000_TC-HOSTILE-GUARD\n  passes Git-using tests in a child run under a hostile global configuration`:\n  `AssertionError: JSON report written to /tmp/sdlc-git-config-isolation-TGjLP2/guard-report.json`, followed\n  by `: expected 1 to be +0` at tests/git-config-isolation.test.ts:149, the child run's exit code\n\nIt passed in both full-suite runs of the same commit that no other full-suite run overlapped (17419 ms in\nsolo-1). WI-0115\nrecords the same failure from an earlier review.\n\nThe guard starts a nested vitest run of five files (`GUARDED_FILES`, tests/git-config-isolation.test.ts:20:\nwork-item-request-text, work-item-dependencies, git, work-item-new and foreign-repository-hooks) and passes\nonly when every child test passes. The child report was deleted by the test's `afterAll`, so the failing\nchild test is not known. The guard therefore inherits every dependence of those files on running alone. One\nsuch dependence can be read from the code: the child runs tests/git.test.ts:246 `cleans the temporary index\nwhen isolated client setup fails`, which lists `git-index-*` entries in `os.tmpdir()`, the host's shared\ntemporary directory. In the same overlapping runs, that test failed in the parent suite 4 times out of 18,\nwith `AssertionError: expected [ 'git-index-xIciuG' ] to deeply equal []` (WI-0105). That this was the child\ntest that failed in run a1 is inferred, not observed. Running the child command with the suite's normal\nenvironment beside overlapping full-suite runs (three times) did not reproduce a failure.\n\n## Required behavior\n\n- First establish the failing child test. Use the failure summary of WI-0115, or keep the child report under\n  overlapping full-suite runs, and record it in the result.\n- Give the guard's child runs a private temporary directory: set `TMPDIR` in the child environment\n  (`hostileChildEnvironment`, tests/git-config-isolation.test.ts:82) to a directory inside the test's own\n  `scratch` directory. Then no child test lists, or competes for, entries that other processes on the host\n  create. If the established cause is a different shared resource or a time limit, remove that dependence\n  instead, in the guard's child run.\n- The guard keeps every assertion it has. It still fails when a child test fails because of the hostile\n  global Git configuration (TC-HOSTILE-CONTROL keeps proving that). No test is skipped, removed, or retried,\n  and nothing limits how many suites run at the same time.\n- Show the fix by recording full-suite runs that other full-suite runs overlap, in which the guard passes.\n\n## Scope limits\n\nOnly tests/git-config-isolation.test.ts. No change to `src/`, `scripts/`, `vitest.config.ts`, the setup\nmodule tests/support/git-config-isolation.ts, or the guarded test files themselves. WI-0115 also changes\ntests/git-config-isolation.test.ts (the failure summary), and WI-0105 changes the temporary-index test in\ntests/git.test.ts.\n",
+    "sha256": "093daa00979387d164b903bb876b9189ea8966ffad18f99ffd0b42dc1291478b"
+  },
+  "scope": [
+    {
+      "name": "establish-failing-child-test",
+      "description": "Establish the child test that fails the guard when other full-suite runs overlap it, from WI-0115's failure summary or a child report kept from a guard run under overlapping full-suite runs, and record it in the implementation result.",
+      "reason": "The request: \"First establish the failing child test. Use the failure summary of WI-0115, or keep the child report under overlapping full-suite runs, and record it in the result.\""
+    },
+    {
+      "name": "private-child-tmpdir",
+      "description": "In tests/git-config-isolation.test.ts, set `TMPDIR` in the environment `hostileChildEnvironment` builds for the guard's child runs to a directory inside the test's `scratch` directory, and add the marked test that proves it; if the established cause is a different shared resource or a time limit, also remove that dependence in the guard's child run, in the same file.",
+      "reason": "The request: \"Give the guard's child runs a private temporary directory: set `TMPDIR` in the child environment (`hostileChildEnvironment`, tests/git-config-isolation.test.ts:82) to a directory inside the test's own `scratch` directory.\" and \"If the established cause is a different shared resource or a time limit, remove that dependence instead, in the guard's child run.\""
+    },
+    {
+      "name": "overlapping-run-evidence",
+      "description": "Record full-suite runs (`yarn test`) of the final change that other full-suite runs overlap, in which the guard passes.",
+      "reason": "The request: \"Show the fix by recording full-suite runs that other full-suite runs overlap, in which the guard passes.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-files-unchanged",
+      "description": "Do not change src/, scripts/, vitest.config.ts, the setup module tests/support/git-config-isolation.ts, or the guarded test files (the five files of GUARDED_FILES). The temporary-index test of tests/git.test.ts belongs to WI-0105, and the guard's failure summary to WI-0115.",
+      "reason": "The request's scope limits: \"Only tests/git-config-isolation.test.ts. No change to `src/`, `scripts/`, `vitest.config.ts`, the setup module tests/support/git-config-isolation.ts, or the guarded test files themselves.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "scripts/",
+        "vitest.config.ts",
+        "tests/support/git-config-isolation.ts",
+        "tests/work-item-request-text.test.ts",
+        "tests/work-item-dependencies.test.ts",
+        "tests/git.test.ts",
+        "tests/work-item-new.test.ts",
+        "tests/foreign-repository-hooks.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-weakening-or-limiting",
+      "description": "Do not remove or weaken any assertion of the guard, skip, remove or retry any test, or limit how many suites run at the same time.",
+      "reason": "The request: \"The guard keeps every assertion it has.\" and \"No test is skipped, removed, or retried, and nothing limits how many suites run at the same time.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0211_REQ_001",
+        "name": "failing-child-test-established",
+        "description": "Before the fix, the child test whose failure fails the guard when other full-suite runs overlap it must be established from WI-0115's failure summary or from a child report kept from a guard run under overlapping full-suite runs, and recorded in the implementation result.",
+        "reason": "Request, Required behavior, item 1: \"First establish the failing child test. Use the failure summary of WI-0115, or keep the child report under overlapping full-suite runs, and record it in the result.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0211_REQ_001_AC_001",
+            "description": "The implementation result names the child test file, the test title, and the first line of its failure message that failed the guard in a guard run without the WI-0211 change under overlapping full-suite runs, cites the WI-0115 failure summary or the kept child report it was read from, and states the shared resource or time limit the failure depends on."
+          }
+        ]
+      },
+      {
+        "id": "WI-0211_REQ_002",
+        "name": "private-child-tmpdir",
+        "description": "The guard's child runs must get a private temporary directory: `TMPDIR` in the child environment built by `hostileChildEnvironment` names a directory inside the test's own `scratch` directory, so no child test lists or competes for entries that other processes on the host create. If the established cause is a different shared resource or a time limit, that dependence must also be removed in the guard's child run. Full-suite runs that other full-suite runs overlap show the guard passing.",
+        "reason": "Request, Required behavior, items 2 and 4: \"Give the guard's child runs a private temporary directory: set `TMPDIR` in the child environment ... to a directory inside the test's own `scratch` directory. Then no child test lists, or competes for, entries that other processes on the host create. If the established cause is a different shared resource or a time limit, remove that dependence instead, in the guard's child run.\" and \"Show the fix by recording full-suite runs that other full-suite runs overlap, in which the guard passes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0211_REQ_002_AC_001",
+            "description": "The environment the guard's child runs receive has `TMPDIR` set to an existing directory inside the test's `scratch` directory, and a process started with that environment resolves its temporary directory there and does not see an entry created in the parent suite's temporary directory."
+          },
+          {
+            "id": "WI-0211_REQ_002_AC_002",
+            "description": "The implementation result records at least two full-suite runs (`yarn test`) of the final change, each overlapped by at least one other full-suite run on the same host, with their start and end times and the overlapping runs, in which WI-0068-10000000_TC-HOSTILE-GUARD passes; and when the cause established under WI-0211_REQ_001 is a resource other than the shared temporary directory or a time limit, the change removes that dependence in the guard's child run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0211_REQ_003",
+        "name": "guard-kept",
+        "description": "The guard must keep every assertion it has and still fail when a child test fails because of the hostile global Git configuration (TC-HOSTILE-CONTROL keeps proving that); no test is skipped, removed, or retried, nothing limits how many suites run at the same time, and only tests/git-config-isolation.test.ts changes.",
+        "reason": "Request, Required behavior, item 3: \"The guard keeps every assertion it has. It still fails when a child test fails because of the hostile global Git configuration (TC-HOSTILE-CONTROL keeps proving that). No test is skipped, removed, or retried, and nothing limits how many suites run at the same time.\" and Scope limits: \"Only tests/git-config-isolation.test.ts.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0211_REQ_003_AC_001",
+            "description": "Every assertion of WI-0068-10000000_TC-HOSTILE-GUARD, WI-0068-10000000_TC-HOSTILE-CONTROL, and WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED is still made with the same expected values; no test of the file is skipped, removed, or retried; no concurrency limit is added; and TC-HOSTILE-CONTROL passes, so its child run without the isolation still fails with a hostile Git error."
+          },
+          {
+            "id": "WI-0211_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only tests/git-config-isolation.test.ts and paths under .docs/work-items/WI-0211/, and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0211 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0211/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Changes the environment of one test's child runs; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
