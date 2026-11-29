@@ -1,0 +1,112 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0092
+taskUid: WI-0092-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0092-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review checking agent-guard cases without one guard process per case
+objective: Independently review the WI-0092 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0092/work-item.json
+    - .docs/work-items/WI-0092/steps/WI-0092-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0092/steps/WI-0092-20000000-implementation.yaml
+    - tests/agent-definitions.test.ts
+    - .claude/hooks/sdlc-agent-guard.mjs
+  informational:
+    - .docs/work-items/WI-0062/test-performance-report.md
+dependsOn:
+  - WI-0092-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0092/steps/WI-0092-30000000-review.yaml
+  commitSubject: "WI-0092: review(tests): inspect guard cases without a process per case"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0092
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the in-process guard checks, the kept cases and assertions, the process-level guard tests, the performance report, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0092-20000000
+      result:
+        ref: WI-0092-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The three converted member tests start no guard process, the symlinked hook-command member still starts its guard through each definition's hook command, and the file starts fewer than 138 guard processes, counted by a trace that sees guards started by any route.
+        purpose: Verify the root cause is removed or reduced.
+        required: true
+        evidenceRefs:
+          - WI-0092-20000000#result/implementation
+      - id: CRIT-002
+        statement: Every guard test keeps its name, cases, expected statuses, and messages; each case's status comes from the guard module's exported decide (2 for a reason, 0 for none) with no copy, mock, or stub of guard logic; the symlinked hook-command test, the --agent rule test, and the malformed-input check still run the guard as a process.
+        purpose: Verify the member tests keep their assertions and coverage against the guard's real decision logic.
+        required: true
+        evidenceRefs:
+          - WI-0092-20000000#result/implementation
+      - id: CRIT-003
+        statement: The performance report follows the request's procedure, reports every member beside its baseline, and gives the guard-process and git-child counts before (138 and 551) and after, with fewer guard processes after.
+        purpose: Verify the measurement.
+        required: true
+        evidenceRefs:
+          - WI-0092-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff is limited to tests/agent-definitions.test.ts and WI-0092 records, with .claude/hooks/sdlc-agent-guard.mjs unchanged; the operational and inspection cases have recorded evidence, and the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0092-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0092-20000000#result/implementation
+        purpose: Inspect the test change and the performance report.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0092/steps/WI-0092-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

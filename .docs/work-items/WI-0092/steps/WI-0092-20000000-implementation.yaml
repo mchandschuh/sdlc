@@ -1,0 +1,127 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0092
+taskUid: WI-0092-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Check agent-guard cases without one guard process per case
+objective: Change how tests/agent-definitions.test.ts runs its (role, hook input) guard cases so that each case is decided by the guard's exported decide function in the test process instead of one guard Node process per case, keeping every case and assertion and the process-level guard tests; measure the suite against the request's baseline and write the performance report.
+references:
+  required:
+    - .docs/work-items/WI-0092/work-item.json
+    - .docs/work-items/WI-0092/steps/WI-0092-10000000-test-strategy.yaml
+    - tests/agent-definitions.test.ts
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .docs/work-items/WI-0062/test-performance-report.md
+  informational:
+    - .docs/work-items/WI-0062/test-timings.json
+    - .docs/work-items/WI-0087/steps/WI-0087-20000000-implementation.yaml
+dependsOn:
+  - WI-0092-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0092/steps/WI-0092-20000000-implementation.yaml
+    - .docs/work-items/WI-0092/performance-report.md
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0092: perf(tests): check guard cases without a process per case"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0092
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A change to the runGuard helper of tests/agent-definitions.test.ts so it decides each case in the test process with the guard's exported decide function, and .docs/work-items/WI-0092/performance-report.md from the request's measurement procedure. The guard is not changed.
+    changeTypes:
+      - test-code
+      - documentation
+    changeIntent: refactor
+    inputs:
+      - id: WI-0092-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0092#work-item.json#requirement/WI-0092_REQ_001
+        purpose: No guard Node process per checked case.
+        required: true
+      - id: WI-0092-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0092#work-item.json#requirement/WI-0092_REQ_002
+        purpose: Every case and assertion kept against the guard's real decision logic; otherwise unchanged.
+        required: true
+      - id: WI-0092-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0092#work-item.json#requirement/WI-0092_REQ_003
+        purpose: Measured against the request's baseline.
+        required: true
+    objectives:
+      - id: WI-0092-20000000_OBJ-001
+        statement: The three converted member tests start no guard process, the symlinked hook-command member still starts its guard through each definition's hook command, and the file starts fewer than 138 guard processes.
+        inputRefs:
+          - WI-0092-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0092-10000000#test-case/WI-0092-10000000_TC-NO-GUARD-PROCESS-PER-CASE
+      - id: WI-0092-20000000_OBJ-002
+        statement: Every guard test keeps its name, cases, and assertions, each case decided by the guard's own decide function; the process-level guard tests still run the guard as a process; only the test file and WI-0092 records change, and the gates pass.
+        inputRefs:
+          - WI-0092-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0092-10000000#test-case/WI-0092-10000000_TC-CASES-AND-ASSERTIONS-KEPT
+          - WI-0092-10000000#test-case/WI-0092-10000000_TC-SCOPE-AND-GATES
+      - id: WI-0092-20000000_OBJ-003
+        statement: The suite is measured against the request's baseline medians and the guard-process and git-child counts.
+        inputRefs:
+          - WI-0092-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0092-10000000#test-case/WI-0092-10000000_TC-MEASUREMENT
+    ownedPaths:
+      - .docs/work-items/WI-0092/performance-report.md
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change .claude/hooks/sdlc-agent-guard.mjs, the agent definitions, src/, scripts/, schemas/, or bin/; do not address the other WI-0062 groupings.
+      - Do not edit node_modules, package.json, yarn.lock, vitest.config.ts, or tsconfig.json.
+      - Do not delete, skip, rename, or weaken any test of tests/agent-definitions.test.ts, and do not remove or change any assertion, expected value, message, role, command, or hook input.
+      - Do not edit other work items' records, and do not read the repository's own .docs/work-items data, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto current master first (never merge master into it). WI-0070, WI-0076, and WI-0084 (active) also own tests/agent-definitions.test.ts and add tests to its `sdlc agent definitions` block; WI-0050 (planned) removes entries from its PLANNED_COMMANDS list; WI-0102, WI-0114, and WI-0126 (written) change the guard and may add guard tests, and WI-0122 (written) names the file. If any has landed on master, rebase and keep both changes; a guard test added through `runGuard` is then decided in process too."
+      - "Change `runGuard` so each case is decided in the test process by the `decide` function that .claude/hooks/sdlc-agent-guard.mjs exports, with status 2 when it returns a reason and 0 when it returns undefined, the exit statuses the guard's command-line entry uses. Checked while planning: `decide(role, input, agent)` is exported, the guard runs its command-line entry only when it is the started script (the file already imports the module for `ROLES` without starting it), block logging happens only in that entry, and `runGuard` passes no `--agent` today, so `agent` stays undefined. Hand `decide` the hook input as the guard would parse it from its JSON. Do not copy, mock, or stub guard logic."
+      - Keep every guard test's name, cases, expected statuses, and messages. Leave the symlinked hook-command test (it runs each definition's exact hook command through `sh -c`), the `--agent` rule test, and the malformed-input check running the guard as a process.
+      - "Measure after the final edit with the request's procedure and write .docs/work-items/WI-0092/performance-report.md. Count guard processes and git processes per test with the WI-0062 X-TRACE method, rebuilt from the Diagnostic experiments section of .docs/work-items/WI-0062/test-performance-report.md; keep the preload, the shim, the reporters, and raw output in .claude/.scratch/WI-0092/. Note in the report that since commit 135c759 (after the request's measurement) the guard logs blocks only for real hook input, so on master a case blocked by a universal rule already starts no git process; the git children that remain come from the guard's repository lookups, now made in the test process."
+      - No new test is needed, so no SDLC-TEST-CASE marker is added; record verification.tests entries for TC-NO-GUARD-PROCESS-PER-CASE, TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational) and the inspection evidence for TC-CASES-AND-ASSERTIONS-KEPT.
+  result: null
