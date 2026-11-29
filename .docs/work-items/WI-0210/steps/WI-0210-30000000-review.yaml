@@ -1,0 +1,105 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0210
+taskUid: WI-0210-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0210-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the working-directory independence of the cli tests
+objective: Independently review the WI-0210 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0210/work-item.json
+    - .docs/work-items/WI-0210/steps/WI-0210-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0210/steps/WI-0210-20000000-implementation.yaml
+    - tests/cli.test.ts
+  informational:
+    - tests/support/live-work-items-guard.ts
+dependsOn:
+  - WI-0210-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0210/steps/WI-0210-30000000-review.yaml
+  commitSubject: "WI-0210: review(cli): inspect working-directory independent cli tests"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0210
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the repository-root resolution, the `inDirectory` change, the two new tests and their fail-before evidence, the operational records, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0210-20000000
+      result:
+        ref: WI-0210-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Every repository file a test of tests/cli.test.ts reads, copies or passes to the code under test is located from a repository root resolved once from the test file's location; no remaining `process.cwd()` locates one; the deleted-working-directory test runs the two named tests' reads through that root and its fail-before run is recorded.
+        purpose: Verify WI-0210_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0210-20000000#result/implementation
+      - id: CRIT-002
+        statement: A test abandoned inside `inDirectory` leaves the next test in its own working directory with working reads, by the mechanism the result names; the timeout test reproduces the reported order without a failing, skipped or retried test, and its fail-before run is recorded.
+        purpose: Verify WI-0210_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0210-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff changes only tests/cli.test.ts and .docs/work-items/WI-0210/; no test is skipped, removed, retried or re-timed, no assertion is removed or weakened, nothing limits concurrent suites; each executable WI-0210 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0210_REQ_003, the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0210-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0210-20000000#result/implementation
+        purpose: Inspect the test-file changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0210/steps/WI-0210-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
