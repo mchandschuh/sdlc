@@ -19,9 +19,10 @@ Run sdlc in the sdlc repository: change into the sdlc checkout, then run the dup
 `sdlc work-item new` there. No new CLI option and no dependency on WI-0138. Agents already locate the sdlc
 checkout through the `~/.claude/agents` symlink (the `STATE` definition uses
 `$(cd "$HOME/.claude/agents" && pwd -P)/../scripts/...`), so the sdlc root is
-`$(cd "$HOME/.claude/agents" && pwd -P)/../..`; use that rather than a hard-coded path, for example:
+`$(cd "$HOME/.claude/agents" && pwd -P)/../..`; use that rather than a hard-coded path. Resolve the symlink
+first: a logical `cd "$HOME/.claude/agents/../.."` resolves `..` lexically and lands in `$HOME`. For example:
 
-    SDLC_REPO="$(cd "$HOME/.claude/agents/../.." && pwd -P)"   # or an equivalent form
+    SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
     (cd "$SDLC_REPO" && sdlc work-item list --json)            # duplicate check
     (cd "$SDLC_REPO" && sdlc work-item new --title ... --request <file> --priority ... --json)
 
