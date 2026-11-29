@@ -1850,7 +1850,8 @@ describe('discovery commands', () => {
     }
   });
 
-  it('selects dependency-aware tasks and initial non-complete work items read-only', async () => {
+  // SDLC-TEST-CASE: WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION
+  it('WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION selects dependency-aware tasks and initial non-complete work items read-only', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-next-dependency-'));
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     await execFileAsync('git', ['-C', root, 'checkout', '-b', 'main']);
@@ -1878,7 +1879,7 @@ describe('discovery commands', () => {
       output.length = 0;
       await expect(main(['work-item', 'next', '--json'])).resolves.toBe(0);
       const workItem = JSON.parse(output.join('\n')) as { schema: string; selection: string; workItem: { workItemId: string } };
-      expect(workItem.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-next/v1');
+      expect(workItem.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2');
       expect(workItem.selection).toBe('selected');
       expect(workItem.workItem.workItemId).toBe('WI-0099');
     } finally {
