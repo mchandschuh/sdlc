@@ -117,7 +117,7 @@ The current command registry exposes these families:
 | `work-item list` | List complete work-item records and request-only intake entries. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
-| `work-item next` | Select the first discovered non-complete work item whose `dependsOn` work items are all `complete`; skip an item while any work item in its `dependsOn` is not `complete` and report the blocking dependencies. |
+| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. |
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
@@ -606,16 +606,25 @@ whether dependencies are complete, and `work-item start`, merges, and hooks do
 not enforce dependency completion. The CLI does not yet compute an order across
 work items: there is no `work-item linearize` command.
 
-`work-item next` skips a non-complete work item while any work item in its
-`dependsOn` is not `complete`, and selects the first non-complete work item, in
-discovery order, whose declared dependencies are all `complete`. Only the item's
-own `dependsOn` entries are checked, using the same entries validation resolves;
-a dependency that is missing, request-only (`written`), unreadable, the item
-itself, or part of a cycle is not `complete`, so it blocks. The command reports
-every skipped item with its blocking dependencies and their statuses: in the
-`skipped` array of its `cli-work-item-next/v2` JSON response, and as one line per
-skipped item in human output. Blockers are not findings and do not change the
-exit code.
+`work-item next` walks the non-complete work items by priority, highest first
+(`urgent`, `high`, `medium`, `low`, `nit`), and in discovery order within one
+priority. The priority is the `priority` of the work item's `work-item.json`, or
+for a request-only work item the front-matter `priority` of its
+`work-item-request.md`; a work item that states none, including a `# Title`
+request, is `medium`. The walk skips a work item while any work item in its
+`dependsOn` is not `complete`, whatever its priority, and selects the first one
+whose declared dependencies are all `complete`: the ready work item with the
+highest priority, discovery order breaking ties. A dependency is selected at its
+own priority; priority is not inherited. Only the item's own `dependsOn` entries
+are checked, using the same entries validation resolves; a dependency that is
+missing, request-only (`written`), unreadable, the item itself, or part of a
+cycle is not `complete`, so it blocks. The command reports every skipped item
+with its blocking dependencies and their statuses, in the order of the walk: in
+the `skipped` array of its `cli-work-item-next/v2` JSON response, and as one line
+per skipped item in human output. Blockers are not findings and do not change the
+exit code. When every work item has the same priority, the order is discovery
+order. The orchestrator's dispatch start list orders its candidates the same way
+first: by priority, then by stage, then by work-item id.
 
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at

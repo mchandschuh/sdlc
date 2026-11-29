@@ -626,3 +626,84 @@ describe('sdlc-claude-entry integrations held during a re-review', () => {
     expect(result.integrators.map((entry) => [entry.workItemId, entry.stage]), 'the planning item is the integrator entry').toEqual([['WI-0001', 'plan-integrate']]);
   }, HOLD_TIMEOUT);
 });
+
+interface PriorityResult {
+  readonly items: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly dependsOn?: readonly string[] }>;
+  readonly start: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly agent: string }>;
+}
+
+/** Classify FIX-DISPATCH-REPO with an explicit configuration whose implementer and planner caps are given. */
+async function dispatchWithCaps(root: string, caps: Record<string, number>): Promise<PriorityResult & {
+  stageOf(id: string): string | undefined; started(agent: string): Array<[string, string]>; startOf(id: string): PriorityResult['start'][number] | undefined;
+}> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...DEFAULT_CONFIG, caps: { ...DEFAULT_CONFIG.caps, ...caps } };
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): PriorityResult };
+  const result = classifyRepository(root, { config });
+  return {
+    ...result,
+    stageOf: (id) => result.items.find((entry) => entry.workItemId === id)?.stage,
+    started: (agent) => result.start.filter((entry) => entry.agent === agent).map((entry) => [entry.workItemId, entry.stage]),
+    startOf: (id) => result.start.find((entry) => entry.workItemId === id),
+  };
+}
+
+/**
+ * Write files and commit exactly those paths on the primary branch, so the fixture's uncommitted WI-0001
+ * work-item.json draft stays uncommitted and WI-0001 stays request-only (`plan`).
+ */
+async function commitOnPrimary(root: string, files: Record<string, string>, message: string): Promise<void> {
+  for (const [path, content] of Object.entries(files)) await write(root, path, content);
+  await git(root, ['add', '--', ...Object.keys(files)]);
+  await git(root, ['commit', '--quiet', '--no-verify', '-m', message]);
+}
+
+const PRIORITY_TIMEOUT = 60_000;
+
+describe('sdlc-claude-entry start order by priority (WI-0073)', () => {
+  // SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-PRIORITY-START
+  it('WI-0073-10000000_TC-DISPATCH-PRIORITY-START starts the higher-priority implement and plan work items first under a cap', async () => {
+    const root = await fixture();
+    await commitOnPrimary(root, {
+      [`${ITEMS}/WI-0011/work-item.json`]: workItem('WI-0011', 'planned', { dependsOn: [], priority: 'high' }),
+      [`${ITEMS}/WI-0012/work-item-request.md`]: '---\ntitle: High request\npriority: high\n---\n\nA request with a priority.\n',
+    }, 'WI-0011 planned high and WI-0012 requested high');
+    const result = await dispatchWithCaps(root, { implementer: 1, planner: 1 });
+    expect(result.stageOf('WI-0011')).toBe('implement');
+    expect(result.stageOf('WI-0002')).toBe('implement');
+    expect(result.stageOf('WI-0012')).toBe('plan');
+    expect(result.stageOf('WI-0001')).toBe('plan');
+    expect(result.started('sdlc-implementer'), 'the high work item takes the implementer slot').toEqual([['WI-0011', 'implement']]);
+    expect(result.started('sdlc-planner'), 'the high request takes the planner slot').toEqual([['WI-0012', 'plan']]);
+    expect(result.startOf('WI-0002')).toBeUndefined();
+    expect(result.startOf('WI-0006')).toBeUndefined();
+    expect(result.startOf('WI-0001')).toBeUndefined();
+  }, PRIORITY_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE
+  it('WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE puts priority before the stage order, which still decides between equal priorities', async () => {
+    const root = await fixture();
+    const before = await dispatchWithCaps(root, { implementer: 1 });
+    expect(before.stageOf('WI-0002')).toBe('implement');
+    expect(before.stageOf('WI-0006')).toBe('rework');
+    expect(before.started('sdlc-implementer'), 'equal priority: rework before implement').toEqual([['WI-0006', 'rework']]);
+
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0002/work-item.json`]: workItem('WI-0002', 'planned', { dependsOn: [], priority: 'urgent' }) }, 'WI-0002 urgent');
+    const after = await dispatchWithCaps(root, { implementer: 1 });
+    expect(after.stageOf('WI-0006')).toBe('rework');
+    expect(after.started('sdlc-implementer'), 'urgent implement before medium rework').toEqual([['WI-0002', 'implement']]);
+    expect(after.startOf('WI-0006')).toBeUndefined();
+  }, PRIORITY_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED
+  it('WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED keeps an urgent work item with an incomplete dependency blocked and starts its dependency', async () => {
+    const root = await fixture();
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0003/work-item.json`]: workItem('WI-0003', 'planned', { dependsOn: ['WI-0002'], priority: 'urgent' }) }, 'WI-0003 urgent');
+    const result = await dispatchWithCaps(root, { implementer: 3 });
+    const blocked = result.items.find((entry) => entry.workItemId === 'WI-0003');
+    expect(blocked?.stage).toBe('blocked');
+    expect(blocked?.dependsOn).toEqual(['WI-0002']);
+    expect(result.startOf('WI-0003')).toBeUndefined();
+    expect(result.startOf('WI-0002')).toMatchObject({ workItemId: 'WI-0002', stage: 'implement', agent: 'sdlc-implementer' });
+  }, PRIORITY_TIMEOUT);
+});
