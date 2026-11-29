@@ -59,7 +59,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -530,12 +530,12 @@ task:
       purpose: Positive coverage of WI-0060_REQ_001_AC_001.
       procedure:
         executionMode: executable
-        target: 'tests/cli-help.test.ts: discoverCommands() plus collectionNamesForCommand() expansion, checked by the metadata check in tests/support/cli-help-checks.ts'
+        target: 'tests/cli-help.test.ts: discoverCommands() over every command module, checked by the metadata check in tests/support/cli-help-checks.ts'
         steps:
-        - Discover every command module, separate the facade groups (modules declaring group metadata), and expand `task <collection> list` and `work-item <collection> list` into one path per registered collection name; keep the generic entry of each collection module.
-        - Run the metadata check over the expanded paths, the generic collection entries, and the facade groups.
+        - Discover every command module and separate the facade groups (modules declaring group metadata); every other module is one command path.
+        - Run the metadata check over the command paths and the facade groups.
       expectedOutcome: The check reports no finding.
-      passCriteria: Every expanded path and every generic collection entry has metadata; every summary is non-empty, unique across paths, generic entries, and groups, and does not match /^\S+ commands$/; every expanded path and generic entry has at least one example and one exit status; every facade group has a unique group summary and its path is a prefix of another discovered path; the finding list is empty. The test also asserts that the expanded path count equals the discovered module count minus the facade groups minus the collection modules plus the number of registered task and work-item collection names, that there is exactly one generic entry per collection module, and that the facade groups equal a literal list written at implementation time from the implementation base (`hook` and `hook precommit` at 9dde8c6), so an expansion bug cannot hide a path.
+      passCriteria: Every command path has metadata; every summary is non-empty, unique across paths and groups, and does not match /^\S+ commands$/; every command path has at least one example and one exit status; every facade group has a unique group summary and its path is a prefix of another discovered path; the finding list is empty. The test also asserts that the command path count equals the discovered module count minus the facade groups, and that the facade groups equal a literal list written at implementation time from the implementation base (`hook` and `hook precommit`), so a discovery bug cannot hide a path.
       evidenceTier: unit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -565,7 +565,7 @@ task:
         executionMode: executable
         target: 'tests/cli-help.test.ts: main() with captured console output'
         steps:
-        - Capture root help (`--help`), every group help (`<group> --help`, facade groups included), every expanded command path help (`<path> --help`), and the generic help of each collection module (`<group> bogus list --help`).
+        - Capture root help (`--help`), every group help (`<group> --help`, facade groups included), and every command path help (`<path> --help`).
         - Search each text for `[boolean]`, `[string]`, `[number]`, `[required]`, `[default:`, `Show version number`, `Resolved commands:`, and `Positionals:`.
       expectedOutcome: No fragment occurs.
       passCriteria: Zero matches across all captured texts; the test fails on the baseline source, where every help text contains `[boolean]`. Error-path usage blocks are checked for the same fragments by TC-ERROR-USAGE-MATCHES-HELP.
@@ -584,9 +584,9 @@ task:
         steps:
         - Select every row of the shared table whose output captured on the baseline source contains the usage placeholder (the table records this per row at capture time). This is driven by the table, not by a hand-written list, so commands merged from master are included.
         - 'Re-run each selected row and take every stderr or stdout entry that starts with `Usage: sdlc ` together with its continuation lines.'
-        - "Compare each with the usage block at the top of the help of the row's help target: its expanded path, or the generic help of its collection module for an unregistered collection name."
+        - "Compare each with the usage block at the top of the help of the row's command path."
       expectedOutcome: The blocks are equal, contain no yargs fragment, and appear on the row's captured stream with its captured exit status.
-      passCriteria: "At least one row is selected, and the selection includes `task bogus list` and `work-item bogus list` without an id; for every selected row exactly one usage block occurs per captured placeholder, on the same stream, it equals the help target's usage block, and it contains none of the fragments of TC-NO-YARGS-HELP-TEXT; for registered collection paths the block names the collection (for example `Usage: sdlc task test-case list ...`), and for an unregistered name it is the generic `<collection>` usage block."
+      passCriteria: "At least one row is selected; for every selected row the exit status equals the captured one, exactly one usage block occurs per captured placeholder, on the same stream, it equals the usage block of the row's command path help, and it contains none of the fragments of TC-NO-YARGS-HELP-TEXT."
       evidenceTier: cli-audit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -617,11 +617,11 @@ task:
         executionMode: executable
         target: "tests/cli-help.test.ts: each discovered builder applied to a fresh yargs instance configured like the runner (`.help()`, `.alias('h', 'help')`, `.version(<v>)`, `.alias('v', 'version')`), read through getOptions(), compared by the drift check in tests/support/cli-help-checks.ts"
         steps:
-        - "For every expanded path, collect the registered option keys (kebab-case only, ignoring yargs camelCase expansions), short aliases from getOptions().alias, types, defaults, and demanded options as the sorted Object.keys of getOptions().demandedOptions (never by value). Positional names are taken from the `<...>` and `[...]` tokens of the module's command string and excluded from the registered-option set by name. Planning observed at 9dde8c6 with yargs 18: getOptions().key holds the long keys including `help` and `version`, getOptions().alias maps `h` and `v` to them, a `.positional('collection')` declaration also appears in key and string, and a `demandOption: true` option appears in demandedOptions with the value undefined (JSON serialization shows `{}`)."
+        - "For every expanded path, collect the registered option keys (kebab-case only, ignoring yargs camelCase expansions), short aliases from getOptions().alias, types, defaults, and demanded options as the sorted Object.keys of getOptions().demandedOptions (never by value). Positional names are taken from the `<...>` and `[...]` tokens of the module's command string and excluded from the registered-option set by name. Planning observed at 9dde8c6 with yargs 18: getOptions().key holds the long keys including `help` and `version`, getOptions().alias maps `h` and `v` to them, a `.positional()` declaration also appears in key and string, and a `demandOption: true` option appears in demandedOptions with the value undefined (JSON serialization shows `{}`)."
         - Compare the types and defaults with the help metadata of the path.
         - Separately compare the option names, value placeholders, and default markers in the rendered help, and the options named in its usage synopsis, with the metadata.
       expectedOutcome: Documented and registered sets are equal; metadata types and defaults agree with the parser; the rendered help shows each metadata option with its placeholder and default marker; the synopsis names every documented option except help and version.
-      passCriteria: Zero drift findings for every path, and `collection` is never reported as an option. The test fails on the baseline source, where the `stat` usage line omits the registered `--json`, the `work-item start` usage line omits `--repository-root` and `--json`, and the task collection usage line omits `--kind` and `--phase`.
+      passCriteria: Zero drift findings for every path, and no positional is ever reported as an option. The test fails on the baseline source, where the `stat` usage line omits the registered `--json` and the `work-item start` usage line omits `--repository-root` and `--json`.
       evidenceTier: unit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -652,9 +652,9 @@ task:
         executionMode: executable
         target: 'tests/cli-help.test.ts: documented required and conditionally required markers of every expanded path, checked against the rows of tests/support/cli-command-fixture.ts, which this file re-runs in its own FIX-CLI-REPO'
         steps:
-        - "For every expanded path and every option documented as required on that path, take the row of that same path that omits only that option, re-run it, and assert a non-zero exit status and an unchanged FIX-CLI-REPO snapshot (refs, status including ignored files, file hashes). Collection paths whose documented required set differs from their representative path's have their own omission rows (at the implementation base: `work-item acceptance-criterion list` without `--requirement`, `task requirement list` without `--kind`)."
-        - 'For every option documented as conditionally required, re-run the omission row under the condition and assert a non-zero exit status and an unchanged snapshot, and re-run the success row of a case outside the condition without the option and assert exit 0 (at the implementation base: `task artifact list` without `--phase` against the WI-0903 delivery record, and without `--phase` against the WI-0903 design record).'
-        - For every success row, representative and dispatch rows included, assert that it includes every option documented as required on its own path.
+        - "For every expanded path and every option documented as required on that path, take the row of that same path that omits only that option, re-run it, and assert a non-zero exit status and an unchanged FIX-CLI-REPO snapshot (refs, status including ignored files, file hashes)."
+        - 'For every option documented as conditionally required, re-run the omission row under the condition and assert a non-zero exit status and an unchanged snapshot, and re-run the success row of a case outside the condition without the option and assert exit 0 (at the implementation base: `--title` and `--request` of `work-item new edit`, each required when the other is not given).'
+        - For every success row, assert that it includes every option documented as required on its own path.
       expectedOutcome: Omitting a required option fails without mutation on every path; a conditionally required option fails only under its condition; no success row omits an option its path documents as required.
       passCriteria: 'Per expanded path: every required option has an omission row on that path with an exit status other than 0 and an identical before/after snapshot, and a path with a documented required option but no omission row fails the test naming the path and option; every conditionally required option has both rows with the stated outcomes; every success row includes every option its own path documents as required.'
       evidenceTier: integration
@@ -676,7 +676,7 @@ task:
         - "For each listed command path, assert that the shared row table holds at least one non-help row for it, and re-run its success row: the exit status and masked output equal the captured literal and the output is not that path's help."
         - Run the listing comparison over a FIX-SYNTHETIC-COMMANDS listing that omits one discovered path and adds one undiscovered path.
       expectedOutcome: Listings equal the discovered paths in both directions, every listed path resolves to its help, and every listed command path reaches its module's handler; the synthetic listing yields two findings.
-      passCriteria: Root lists every top-level group and command (hook, ref, repository, stat, task, work-item at 9dde8c6); each group lists every expanded path and nested group under it, every task and work-item collection name included, and nothing else; every listed path prints its own help with exit 0; every listed command path has a success row whose re-run output equals the captured, non-help literal; the synthetic listing yields exactly one missing-path finding and one extra-path finding.
+      passCriteria: Root lists every top-level group and command (hook, ref, repository, stat, task, work-item); each group lists every command path and nested group under it and nothing else; every listed path prints its own help with exit 0; every listed command path has a success row whose re-run output equals the captured, non-help literal; the synthetic listing yields exactly one missing-path finding and one extra-path finding.
       evidenceTier: cli-audit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -707,11 +707,11 @@ task:
       purpose: Positive and negative coverage of the second clause of WI-0060_REQ_002_AC_004.
       procedure:
         executionMode: executable
-        target: 'tests/cli-help.test.ts: the `Exit status:` section of every command help and generic collection help against the captured exit statuses in the row table of tests/support/cli-command-fixture.ts'
+        target: 'tests/cli-help.test.ts: the `Exit status:` section of every command help against the captured exit statuses in the row table of tests/support/cli-command-fixture.ts'
         steps:
-        - 'For every expanded path and generic collection entry, collect the documented exit statuses and the set of captured exit statuses of the rows of its module (for a collection path or generic entry, every row of its collection module: representative, omission, unregistered-name, and dispatch rows).'
+        - For every command path, collect the documented exit statuses and the set of captured exit statuses of the rows of its module.
       expectedOutcome: The two sets are equal for every path.
-      passCriteria: Set equality for every path and generic entry; an observed status that is undocumented, or a documented status that no row observes, fails the test naming the path and status. The test reads captured literals, not another file's runtime results.
+      passCriteria: Set equality for every path; an observed status that is undocumented, or a documented status that no row observes, fails the test naming the path and status. The test reads captured literals, not another file's runtime results.
       evidenceTier: integration
       fixtureRefs:
       - FIX-CLI-REPO
@@ -725,7 +725,7 @@ task:
         executionMode: executable
         target: 'tests/cli-help.test.ts: rendered root, group, and command help'
         steps:
-        - First, split each rendered root, group, command, and generic collection help into lines, locate the usage block and the section headings, and assert the section order.
+        - First, split each rendered root, group, and command help into lines, locate the usage block and the section headings, and assert the section order.
         - Then run the layout check of tests/support/cli-help-checks.ts over a FIX-SYNTHETIC-COMMANDS help text whose `Examples:` section precedes its `Options:` section.
         - 'Only after those assertions, dynamically import src/cli/help.ts in the same test and render two synthetic metadata entries: a command path that is also a prefix of another path, and a command whose synopsis exceeds 120 characters.'
       expectedOutcome: Sections appear in the required order, the misordered text yields one finding, and the two boundary renderings follow the rules. On the baseline source the test fails on the first section-order assertion, before the dynamic import.
@@ -742,7 +742,7 @@ task:
       purpose: Boundary coverage of WI-0060_REQ_003_AC_002.
       procedure:
         executionMode: executable
-        target: 'tests/cli-help.test.ts: main() with `--help` for root, every group, every expanded path, and each generic collection help'
+        target: 'tests/cli-help.test.ts: main() with `--help` for root, every group, and every command path'
         steps:
         - "Render each help with COLUMNS unset, 40, and 300 and with process.stdout.columns undefined, 40, and 300. Set process.stdout.columns with Object.defineProperty(process.stdout, 'columns', { value, configurable: true, writable: true }) and restore the original property descriptor (or delete the property when there was none) and COLUMNS in a finally block; planning confirmed this works in the vitest pool."
         - Scan each text for ESC (\u001b), tab, trailing spaces, and line length.
@@ -761,7 +761,7 @@ task:
         executionMode: executable
         target: 'tests/cli-help.test.ts: main() with the working directory set to the FIX-NON-GIT-DIR working directory and its environment overrides'
         steps:
-        - Run `--help` for root, every group, every expanded path, and each generic collection help (`<group> bogus list --help`).
+        - Run `--help` for root, every group, and every command path.
         - Compare the recursive listing and file hashes of the FIX-NON-GIT-DIR parent directory, which holds both the working directory and the temporary HOME, before and after.
       expectedOutcome: Every request exits 0 with help, and nothing is created, changed, or deleted.
       passCriteria: Every exit status is 0 with non-empty stdout and empty stderr; the before/after listings of the working directory and the temporary HOME are identical. The repository clause of WI-0060_REQ_003_AC_003 is covered by TC-HELP-TRIGGER-GOLDEN.
@@ -778,12 +778,12 @@ task:
         executionMode: executable
         target: 'tests/cli-command-behavior.test.ts: main() in FIX-CLI-REPO over the help-trigger rows of tests/support/cli-command-fixture.ts'
         steps:
-        - For every expanded path run `<path> --help`, `<path> -h`, `<path> <valid options> --help`, and `<path> --bogus --help`; the `<valid options> --help` rows of work-item new, work-item start, ref migrate-task-local-up, and ref migrate-work-item-up each run in a fresh copy of FIX-CLI-REPO. For the root run no arguments, `-h`, `--help`, and `help`; for each group, facade groups included, run `<group> --help`, `<group> -h`, `<group> help`, and `--help <group>`. For each collection module run `<group> bogus list --help`.
-        - 'Add non-help controls: `--bogus`; `<path> --bogus` for every expanded path; `<group> --bogus` and `<group> bogus` for task, work-item, ref, repository, hook, and hook precommit; `task bogus list --task <WI-0902 test-strategy id>`, `work-item bogus list --work-item WI-0902`, `task bogus list`, and `work-item bogus list`; and `<path> -- --help` for a path that accepts no positionals.'
+        - For every expanded path run `<path> --help`, `<path> -h`, `<path> <valid options> --help`, and `<path> --bogus --help`; the `<valid options> --help` rows of work-item new, work-item start, ref migrate-task-local-up, and ref migrate-work-item-up each run in a fresh copy of FIX-CLI-REPO. For the root run no arguments, `-h`, `--help`, and `help`; for each group, facade groups included, run `<group> --help`, `<group> -h`, `<group> help`, and `--help <group>`.
+        - 'Add non-help controls: `--bogus`; `<path> --bogus` for every expanded path; `<group> --bogus` and `<group> bogus` for task, work-item, ref, repository, hook, and hook precommit; and `<path> -- --help` for a path that accepts no positionals.'
         - Add the bare facade groups `hook` and `hook precommit`.
         - 'Record for each row the exit status and whether stdout and stderr are empty; for non-help rows also record their exact text, with every output entry that starts with `Usage: sdlc ` replaced by one placeholder.'
       expectedOutcome: Each row matches the value captured from the implementation-base source.
-      passCriteria: Every help row has exit 0, non-empty stdout, and empty stderr exactly as captured (planning sampled `<path> --bogus --help` and `<path> <valid options> --help` for every path at 9dde8c6 and all printed help on stdout with exit 0, but the captured literal decides); every non-help row (the bare facade groups, group-level unknown options and tokens, and unregistered-collection run rows included) has the captured exit status and exact masked stdout and stderr; the bare informational groups are excluded here and covered by TC-BARE-GROUPS.
+      passCriteria: Every help row has exit 0, non-empty stdout, and empty stderr exactly as captured (planning sampled `<path> --bogus --help` and `<path> <valid options> --help` for every path at 9dde8c6 and all printed help on stdout with exit 0, but the captured literal decides); every non-help row (the bare facade groups and group-level unknown options and tokens included) has the captured exit status and exact masked stdout and stderr; the bare informational groups are excluded here and covered by TC-BARE-GROUPS.
       evidenceTier: cli-audit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -792,7 +792,7 @@ task:
       title: Keep the help token after a command path printing help
       type: cli
       requirementLevel: required
-      purpose: 'Added during implementation: positive coverage of WI-0060_REQ_004_AC_001 for the `help` token after a command path. At the implementation base `sdlc <path> help` prints the help of that path on stdout with exit 0 (observed for `stat help`, `task list help`, `task test-case list help`, and `hook precommit testCase help`), an invocation the help-trigger matrix does not list; it must keep printing help, now the standardized text.'
+      purpose: 'Added during implementation: positive coverage of WI-0060_REQ_004_AC_001 for the `help` token after a command path. At the implementation base `sdlc <path> help` prints the help of that path on stdout with exit 0 (observed for `stat help`, `task list help`, and `hook precommit testCase help`), an invocation the help-trigger matrix does not list; it must keep printing help, now the standardized text.'
       procedure:
         executionMode: executable
         target: 'tests/cli-command-behavior.test.ts: main() in FIX-CLI-REPO over the help-token rows of tests/support/cli-command-fixture.ts'
@@ -814,9 +814,9 @@ task:
         target: "tests/cli-help.test.ts: the help rows of the shared row table in tests/support/cli-command-fixture.ts, run in this file's own FIX-CLI-REPO"
         steps:
         - Snapshot FIX-CLI-REPO (refs, status including ignored files, file hashes) and the temporary HOME before and after every help row.
-        - Run every help row and compare its stdout with the golden file of the help it targets (root, group, command path, or, for `<group> bogus list --help`, the generic collection help). Run the `<valid options> --help` rows of work-item new, work-item start, ref migrate-task-local-up, and ref migrate-work-item-up each in a fresh copy and snapshot that copy.
+        - Run every help row and compare its stdout with the golden file of the help it targets (root, group, or command path). Run the `<valid options> --help` rows of work-item new, work-item start, ref migrate-task-local-up, and ref migrate-work-item-up each in a fresh copy and snapshot that copy.
       expectedOutcome: Every help row prints exactly its target's golden text and changes nothing in the repository or HOME.
-      passCriteria: Byte equality with the golden file of the targeted help under tests/fixtures/cli-help/ for every help row, including `--help <group>`, `<group> help`, `help`, `<path> --bogus --help`, `<path> <valid options> --help`, and `<group> bogus list --help`; for every help row the repository snapshot and the HOME snapshot are identical before and after, in the shared fixture and in each fresh copy.
+      passCriteria: Byte equality with the golden file of the targeted help under tests/fixtures/cli-help/ for every help row, including `--help <group>`, `<group> help`, `help`, `<path> --bogus --help`, and `<path> <valid options> --help`; for every help row the repository snapshot and the HOME snapshot are identical before and after, in the shared fixture and in each fresh copy.
       evidenceTier: cli-audit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -848,12 +848,10 @@ task:
         executionMode: executable
         target: 'tests/cli-command-behavior.test.ts: main() with captured console output against FIX-CLI-REPO and FIX-STAGED-MARKER, driven by the row table and captured literals of tests/support/cli-command-fixture.ts, expected values captured from the baseline source'
         steps:
-        - For every discovered module other than a facade group and a collection module run its success row, one row per missing required input, an invalid-value row where the handler validates a value (for example `ref resolve --depth 0`, a malformed work-item id, a missing --path target), an unknown-option row, and the --json variant of the success row where the module registers --json. The work-item start success row and its --json row each run in a clean fresh copy of FIX-CLI-REPO on master against WI-0901, so the dirty-worktree refusal cannot apply. The hook precommit testCase success row and its --json row run in FIX-STAGED-MARKER; one more hook precommit testCase row runs in the clean FIX-CLI-REPO with nothing staged.
-        - 'For each collection module run the full set on its representative collection: `task test-case list --task <WI-0902 test-strategy id>` and `work-item requirement list --work-item WI-0902`, each with a success row, a missing --task or --work-item row, a malformed-id row, a not-found row, an unknown-option row, and a --json row. Its invalid-value rows are the unregistered-collection rows `task bogus list --task <WI-0902 test-strategy id>` and `work-item bogus list --work-item WI-0902`, plus `task bogus list` and `work-item bogus list` with the id omitted, which print the generic usage block (exit 1 with the usage line on stderr at 9dde8c6).'
-        - For each collection module add one dispatch row for every pair of registered collection name and document type that defines it, derived from collectionDefinitions() of the implementation base, with the arguments the definition needs (`--requirement` for work-item acceptance-criterion, `--kind requirement` for task requirement, `--phase intent` for the delivery artifact). Work-item pairs target WI-0902; task-test-strategy pairs target the WI-0902 test-strategy record; every other task pair, the task-envelope pairs (dependency, validation-procedure) included, targets the WI-0903 record of that task type (for envelope pairs, the WI-0903 implementation record). Add the omission rows `work-item acceptance-criterion list` without `--requirement`, `task requirement list` without `--kind`, and `task artifact list` without `--phase` against the WI-0903 delivery record.
+        - For every discovered module other than a facade group run its success row, one row per missing required input, an invalid-value row where the handler validates a value (for example `ref resolve --depth 0`, a malformed work-item id, a missing --path target), an unknown-option row, and the --json variant of the success row where the module registers --json. The work-item start success row and its --json row each run in a clean fresh copy of FIX-CLI-REPO on master against WI-0901, so the dirty-worktree refusal cannot apply. The hook precommit testCase success row and its --json row run in FIX-STAGED-MARKER; one more hook precommit testCase row runs in the clean FIX-CLI-REPO with nothing staged.
         - 'Normalize only the temporary root path, commit and object ids, and timestamps, and replace every output entry (one console call) that starts with `Usage: sdlc ` by one placeholder; record per row whether a placeholder occurred; snapshot the repository (refs, status including ignored files, file hashes) before and after every row.'
       expectedOutcome: Every row yields the captured exit status, stdout, and stderr; failing rows mutate nothing; mutating success rows leave the captured repository state.
-      passCriteria: 'Exact equality with the captured masked values for every row (usage-block content is checked by TC-ERROR-USAGE-MATCHES-HELP); failing rows have identical before/after snapshots; the work-item start success row exits 0 and its --json row parses with `started: true`, and the work-item new, work-item start, and ref migrate rows leave the captured refs, files, and commit subjects; JSON rows also parse and equal the captured parsed value; the test fails naming the pair when a pair of collection name and document type has no dispatch row. The row table and literals live in tests/support/cli-command-fixture.ts, so the help tests read them without importing this test file.'
+      passCriteria: 'Exact equality with the captured masked values for every row (usage-block content is checked by TC-ERROR-USAGE-MATCHES-HELP); failing rows have identical before/after snapshots; the work-item start success row exits 0 and its --json row parses with `started: true`, and the work-item new, work-item start, and ref migrate rows leave the captured refs, files, and commit subjects; JSON rows also parse and equal the captured parsed value. The row table and literals live in tests/support/cli-command-fixture.ts, so the help tests read them without importing this test file.'
       evidenceTier: integration
       fixtureRefs:
       - FIX-CLI-REPO
@@ -868,9 +866,9 @@ task:
         executionMode: executable
         target: 'tests/cli-command-behavior.test.ts: main() with captured console output'
         steps:
-        - 'Run `--version` and `-v` alone, after every group (task, work-item, ref, repository, hook, hook precommit), and after every expanded command path. This covers every registration route of src/cli/command-runner.ts: the root command `stat`, the flat groups (for example `task list`), the parameterized collection parser (`task test-case list`, `work-item requirement list`), and the nested tree (`hook`, `hook precommit`, `hook precommit testCase`).'
+        - 'Run `--version` and `-v` alone, after every group (task, work-item, ref, repository, hook, hook precommit), and after every expanded command path. This covers every registration route of src/cli/command-runner.ts: the root command `stat`, the flat groups (for example `task list`), the nested work-item tree (`work-item new`, `work-item new edit`), and the nested hook tree (`hook`, `hook precommit`, `hook precommit testCase`).'
       expectedOutcome: Each prints the package.json version.
-      passCriteria: Each run exits 0 with stdout exactly the `version` field of package.json read at run time (0.12.0 at 9dde8c6, every form verified during planning) and empty stderr; the test fails naming the invocation otherwise.
+      passCriteria: Each run exits 0 with stdout exactly the `version` field of package.json read at run time (every form verified during planning) and empty stderr; the test fails naming the invocation otherwise.
       evidenceTier: cli-audit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -884,7 +882,7 @@ task:
         executionMode: executable
         target: "tests/cli-command-behavior.test.ts: each discovered builder applied to a fresh yargs instance configured like the runner (`.help()`, `.alias('h', 'help')`, `.version(<v>)`, `.alias('v', 'version')`), read through getOptions(), and the module's command string"
         steps:
-        - "For every discovered module, serialize the command string, option keys, aliases, types (string, boolean, number, array), defaults, demanded options as the sorted Object.keys of getOptions().demandedOptions, and the positionals taken from the command string (excluded from the option keys by name). Planning observed at 9dde8c6 with yargs 18: getOptions().key holds the long keys including `help` and `version`, getOptions().alias maps `h` and `v` to them, a `.positional('collection')` declaration also appears in key and string, and a `demandOption: true` option appears in demandedOptions with the value undefined (JSON serialization shows `{}`)."
+        - "For every discovered module, serialize the command string, option keys, aliases, types (string, boolean, number, array), defaults, demanded options as the sorted Object.keys of getOptions().demandedOptions, and the positionals taken from the command string (excluded from the option keys by name). Planning observed at 9dde8c6 with yargs 18: getOptions().key holds the long keys including `help` and `version`, getOptions().alias maps `h` and `v` to them, a `.positional()` declaration also appears in key and string, and a `demandOption: true` option appears in demandedOptions with the value undefined (JSON serialization shows `{}`)."
       expectedOutcome: The serialization equals the snapshot captured from the baseline source.
       passCriteria: Deep equality with the captured snapshot for every module; a module that is added or removed fails the test naming it; the snapshot of `work-item new` lists `title` among its demanded options, so the serialization cannot drop demands silently.
       evidenceTier: unit
@@ -936,7 +934,7 @@ task:
         steps:
         - Read every changed hunk of the existing test files.
       expectedOutcome: Every changed assertion concerns help or usage text.
-      passCriteria: 'Each changed line in tests/cli.test.ts, tests/cli-parse-failure.test.ts, tests/work-item-new.test.ts, and tests/hook-precommit-test-case.test.ts changes an expected help or `Usage: sdlc ` string or the capture of help output; no exit-status, JSON, non-help stdout, or repository-state expectation changes; tests/command-discovery.test.ts and the synthetic-module tests of tests/cli-parse-failure.test.ts are unchanged; every existing SDLC-TEST-CASE marker is kept.'
+      passCriteria: 'Each changed line in tests/cli.test.ts, tests/cli-parse-failure.test.ts, tests/work-item-new.test.ts, tests/hook-precommit-test-case.test.ts, and tests/work-item-new-edit.test.ts changes an expected help or `Usage: sdlc ` string or the capture of help output, or adds the `// SDLC-TEST-CASE:` marker line and the id at the start of the title of a test that carried no marker and whose help or usage string this work item changes (the cases added during implementation TC-ROOT-HELP-FLAGS, TC-ROOT-HELP-NO-ARGUMENTS, TC-REF-VALIDATE-USAGE, TC-REF-HELP-SYNOPSIS, and TC-STAT-USAGE-ERROR); no test body other than those strings, and no exit-status, JSON, non-help stdout, or repository-state expectation changes; tests/command-discovery.test.ts and the synthetic-module tests of tests/cli-parse-failure.test.ts are unchanged; every existing SDLC-TEST-CASE marker is kept.'
       evidenceTier: inspection
       fixtureRefs:
       - FIX-QUALITY-GATES
@@ -948,9 +946,9 @@ task:
       purpose: Positive coverage of WI-0060_REQ_006_AC_001.
       procedure:
         executionMode: executable
-        target: 'tests/cli-help.test.ts: main() with `--help` for the root, every group, every expanded path, and `<group> bogus list --help` for each collection module, compared with tests/fixtures/cli-help/'
+        target: 'tests/cli-help.test.ts: main() with `--help` for the root, every group, and every command path, compared with tests/fixtures/cli-help/'
         steps:
-        - Render each help text and read the golden file named after its path (for example `root.txt`, `task.txt`, `task-test-case-list.txt`, `task-collection-list.txt` for the generic task collection help, `hook-precommit-testCase.txt`).
+        - Render each help text and read the golden file named after its path (for example `root.txt`, `task.txt`, `task-list.txt`, `work-item-new-edit.txt`, `hook-precommit-testCase.txt`).
       expectedOutcome: Every rendered text equals its golden file byte for byte.
       passCriteria: Byte equality for every path; the test never writes or updates golden files.
       evidenceTier: cli-audit
@@ -966,9 +964,9 @@ task:
         executionMode: executable
         target: 'tests/cli-help.test.ts: the coverage guard in tests/support/cli-help-checks.ts over the discovered paths, the golden directory listing, and the row table of tests/support/cli-command-fixture.ts'
         steps:
-        - Compare the root, the groups (facade groups included), the expanded discovered paths, and the generic collection entries with the golden file names; the discovered modules with the modules of the rows; and the pairs of registered collection name and document type with the dispatch rows.
+        - Compare the root, the groups (facade groups included), and the discovered command paths with the golden file names, and the discovered modules with the modules of the rows.
       expectedOutcome: The guard reports no finding.
-      passCriteria: 'Zero findings: every path, group, and generic collection entry has a golden file, every module has at least one characterization row, every pair of collection name and document type has a dispatch row, and every golden file and row names a discovered path, group, module, or pair.'
+      passCriteria: 'Zero findings: every path and group has a golden file, every module has at least one characterization row, and every golden file and row names a discovered path, group, or module.'
       evidenceTier: unit
       fixtureRefs:
       - FIX-CLI-REPO
@@ -982,9 +980,9 @@ task:
         executionMode: executable
         target: The coverage guard in tests/support/cli-help-checks.ts
         steps:
-        - Run the guard with the FIX-SYNTHETIC-COMMANDS extra path without a golden file, a golden file for an undiscovered path, a module without characterization rows, a row for an undiscovered path, and a registered collection name and document type pair without a dispatch row.
+        - Run the guard with the FIX-SYNTHETIC-COMMANDS extra path without a golden file, a golden file for an undiscovered path, a module without characterization rows, and a row for an undiscovered path.
       expectedOutcome: Each case yields one finding naming the path.
-      passCriteria: Five findings, each naming its path or pair and its kind; the real indexes in the same test yield none.
+      passCriteria: Four findings, each naming its path and its kind; a valid synthetic index in the same test yields none.
       evidenceTier: unit
       fixtureRefs:
       - FIX-SYNTHETIC-COMMANDS
@@ -1024,11 +1022,86 @@ task:
       fixtureRefs:
       - FIX-QUALITY-GATES
       limitations: []
+    - id: WI-0060-10000000_TC-ROOT-HELP-FLAGS
+      title: Print the standardized root help for -h and --help
+      type: cli
+      requirementLevel: required
+      purpose: "Added during implementation: the existing test `prints help for %s` in tests/cli.test.ts, an it.each over `-h` and `--help`, pinned the yargs root usage line `Usage: sdlc [options]`, and this work item changes its expected usage line to the standardized `Usage: sdlc <command> [options]` (review finding WI-0060-30000000_FIND-006). Positive case: covers WI-0060_REQ_003_AC_001 (the root help starts with its usage block) and WI-0060_REQ_005_AC_005 (only the expected help text of the existing test changes)."
+      procedure:
+        executionMode: executable
+        target: 'tests/cli.test.ts: main() with captured console output, in the test process working directory'
+        steps:
+        - Run `sdlc -h` and, as the second table row, `sdlc --help`.
+      expectedOutcome: Each prints the root help with exit 0.
+      passCriteria: "For each argument main() resolves to 0 and the joined stdout contains `Usage: sdlc <command> [options]`, `-h, --help`, and `-v, --version`. Fails at the implementation base, whose root help is yargs output starting `Usage: sdlc [options]`."
+      evidenceTier: cli-audit
+      fixtureRefs: []
+      limitations: []
+    - id: WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS
+      title: Print the standardized root help when no argument is given
+      type: cli
+      requirementLevel: required
+      purpose: "Added during implementation: the existing test `prints help when no option is supplied` in tests/cli.test.ts pinned the yargs root usage line `Usage: sdlc [options]`, and this work item changes its expected usage line to `Usage: sdlc <command> [options]` (review finding WI-0060-30000000_FIND-006). Positive case: covers WI-0060_REQ_003_AC_001 and WI-0060_REQ_004_AC_001 for the no-argument help trigger, and WI-0060_REQ_005_AC_005."
+      procedure:
+        executionMode: executable
+        target: 'tests/cli.test.ts: main() with captured console output, in the test process working directory'
+        steps:
+        - Run `sdlc` with no arguments.
+      expectedOutcome: The root help is printed with exit 0.
+      passCriteria: "main([]) resolves to 0 and the joined stdout contains `Usage: sdlc <command> [options]`. Fails at the implementation base, whose root help starts `Usage: sdlc [options]`."
+      evidenceTier: cli-audit
+      fixtureRefs: []
+      limitations: []
+    - id: WI-0060-10000000_TC-REF-VALIDATE-USAGE
+      title: Print the ref validate help usage and the same usage block on its missing-option error
+      type: cli
+      requirementLevel: required
+      purpose: "Added during implementation: the existing test `documents and validates reference command errors` in tests/cli.test.ts pinned the error-path usage line `Usage: sdlc ref validate --ref <reference>`, and this work item changes it to the rendered usage block `Usage: sdlc ref validate --ref <reference> [--json]`, which names the registered --json (review finding WI-0060-30000000_FIND-006). Positive and negative case: covers WI-0060_REQ_001_AC_002 (the error-path usage equals the help usage), WI-0060_REQ_002_AC_001 (the synopsis names every documented option), and WI-0060_REQ_005_AC_005."
+      procedure:
+        executionMode: executable
+        target: 'tests/cli.test.ts: main() with captured console output, in the test process working directory'
+        steps:
+        - Run `sdlc ref validate --help`, then `sdlc ref validate` without --ref, then `sdlc ref validate --ref '#not-a-reference'`.
+      expectedOutcome: The help is printed with exit 0; the missing --ref fails with exit 1 and the usage block; the invalid reference fails with exit 1 and a JSON finding.
+      passCriteria: "`ref validate --help` exits 0 and stdout contains `Usage: sdlc ref validate --ref <reference>`; `ref validate` exits 1 and the last stderr entry is exactly `Usage: sdlc ref validate --ref <reference> [--json]`; `ref validate --ref '#not-a-reference'` exits 1 with a JSON report whose valid is false and whose findings contain `No registered reference schema matched the supplied reference.` Fails at the implementation base, whose error-path usage line is `Usage: sdlc ref validate --ref <reference>`."
+      evidenceTier: cli-audit
+      fixtureRefs: []
+      limitations: []
+    - id: WI-0060-10000000_TC-REF-HELP-SYNOPSIS
+      title: Print the rendered usage synopsis of ref resolve and ref migrate-task-local-up help
+      type: cli
+      requirementLevel: required
+      purpose: "Added during implementation: the existing test `exposes generated help for %s` in tests/cli.test.ts, an it.each over `ref resolve` and `ref migrate-task-local-up`, pinned their yargs usage lines (`[--depth [positive-integer]]` and `[--path <path> | --work-item <work-item-id>]`), and this work item changes them to the rendered synopses `[--depth <positive-integer>]` and `(--path <path> | --work-item <work-item-id>)` (review finding WI-0060-30000000_FIND-006). Positive case: covers WI-0060_REQ_002_AC_001 (the synopsis names every documented option with its value placeholder) and WI-0060_REQ_005_AC_005."
+      procedure:
+        executionMode: executable
+        target: 'tests/cli.test.ts: main() with captured console output, in the test process working directory'
+        steps:
+        - Run `sdlc ref resolve --help` and, as the second table row, `sdlc ref migrate-task-local-up --help`.
+      expectedOutcome: Each prints its help with exit 0 and its rendered usage line.
+      passCriteria: "Each run resolves to 0; the joined stdout of `ref resolve --help` contains `Usage: sdlc ref resolve --ref <reference> [--depth <positive-integer>] [--json]`, and that of `ref migrate-task-local-up --help` contains `Usage: sdlc ref migrate-task-local-up (--path <path> | --work-item <work-item-id>) [--json]`. Fails at the implementation base, whose usage lines are the former yargs strings."
+      evidenceTier: cli-audit
+      fixtureRefs: []
+      limitations: []
+    - id: WI-0060-10000000_TC-STAT-USAGE-ERROR
+      title: Print the rendered stat usage block on a missing --path and keep the other stat errors
+      type: cli
+      requirementLevel: required
+      purpose: "Added during implementation: the existing test `rejects invalid stat options and untracked or escaping paths` in tests/cli.test.ts pinned the error-path usage line `Usage: sdlc stat --path <file-path>`, and this work item changes it to the rendered usage block `Usage: sdlc stat --path <file-path> [--json]`, which names the registered --json (review finding WI-0060-30000000_FIND-006). Negative case: covers WI-0060_REQ_001_AC_002 and WI-0060_REQ_002_AC_001 for the stat error path, and WI-0060_REQ_005_AC_005 (the other stat error messages stay as they are)."
+      procedure:
+        executionMode: executable
+        target: 'tests/cli.test.ts: main() with captured console output, in the test process working directory (the package checkout, as the existing test runs)'
+        steps:
+        - Run `sdlc stat` without --path, then with --path given twice, with a path outside the repository, and with an untracked path.
+      expectedOutcome: Every run fails with exit 1 and its error message; the missing --path prints the rendered usage block.
+      passCriteria: "`stat` exits 1 and the last stderr entry is exactly `Usage: sdlc stat --path <file-path> [--json]`; the duplicate --path exits 1 with `Duplicate --path option.`; `/tmp/outside` exits 1 with a message containing `Path must remain within the repository`; `node_modules/not-tracked.txt` exits 1 with a message containing `Path is not tracked by sdlc`. Fails at the implementation base, whose error-path usage line is `Usage: sdlc stat --path <file-path>`."
+      evidenceTier: cli-audit
+      fixtureRefs: []
+      limitations: []
     fixtures:
     - id: FIX-CLI-REPO
       name: cli-repository
-      purpose: 'A clean temporary main checkout on master, with everything committed, in which every command has a success path: WI-0901, a planned v3 work item startable with context branch `WI-0901-fixture` and created false; WI-0902, a work item with implementation, validation, and delivery task records and a test-strategy record; WI-0903, a work item whose task records populate every registered task collection the WI-0902 records do not; WI-0904, a request-only work item; and a tracked file `notes.txt` for `stat`.'
-      setup: "mkdtemp a realpath-resolved parent; `git init --initial-branch=master` a `repo` in it with no remote, local user.name/user.email, and commit.gpgsign=false. Build the work-item.json of WI-0901 and WI-0903 from the stored tests/fixtures/work-items/WI-0055/work-item.json template, give WI-0904 only a work-item-request.md (`# <title>`, a blank line, and a body), and build WI-0902 from the stored tests/fixtures/work-items/WI-0032/ work-item.json and steps/ records, with ids, branch names, and repository.root rewritten as tests/work-item-dependencies.test.ts does; add the WI-0902 test-strategy record with defineReferencedTestCases(root, 'WI-0902') from tests/support/test-strategy-fixture.ts. Build the WI-0903 records inline in tests/support/cli-command-fixture.ts: one minimal record per task type whose schema defines a task collection (decomposition, research, decision, design, implementation, validation, review, delivery, rework), each with the envelope fields task discovery requires (schema, workItemId, taskUid, orderKey, taskType, processingStatus, task.status, task.taskSchema), a non-empty dependsOn and governance.validationProcedures for the envelope collections, and one item carrying the definition's display fields at every collection path its schema defines (both phase variants for the delivery artifact). `task <collection> list` reads a record without schema validation, so the WI-0903 records need not be schema-valid; no validate, start, or migrate row targets WI-0903. Commit everything. Run every main() call and every git subprocess with HOME and XDG_CONFIG_HOME set to a fresh temporary directory without a .sdlc directory, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL set to an empty file in that HOME, and SDLC_CONFIG unset, restored afterwards. Read-only rows share one fixture per test file; every mutating row (the success and --json rows and the `<valid options> --help` rows of work-item new, work-item start, ref migrate-task-local-up, and ref migrate-work-item-up) gets a fresh copy of the clean fixture. No live .docs/work-items data is read or copied."
+      purpose: 'A clean temporary main checkout on master, with everything committed, in which every command has a success path: WI-0901, a planned v3 work item startable with context branch `WI-0901-fixture` and created false; WI-0902, a work item with implementation, validation, and delivery task records and a test-strategy record; WI-0903, a work item with one minimal task record per task type; WI-0904, a request-only work item; and a tracked file `notes.txt` for `stat`.'
+      setup: "mkdtemp a realpath-resolved parent; `git init --initial-branch=master` a `repo` in it with no remote, local user.name/user.email, and commit.gpgsign=false. Build the work-item.json of WI-0901 and WI-0903 from the stored tests/fixtures/work-items/WI-0055/work-item.json template, give WI-0904 only a work-item-request.md (`# <title>`, a blank line, and a body), and build WI-0902 from the stored tests/fixtures/work-items/WI-0032/ work-item.json and steps/ records, with ids, branch names, and repository.root rewritten as tests/work-item-dependencies.test.ts does; add the WI-0902 test-strategy record with defineReferencedTestCases(root, 'WI-0902') from tests/support/test-strategy-fixture.ts. Write the WI-0903 records inline in tests/support/cli-command-fixture.ts as the literal WI_0903_RECORDS: one minimal record per task type (decomposition, research, decision, design, implementation, validation, review, delivery, rework), each with the envelope fields task discovery requires (schema, workItemId, taskUid, orderKey, taskType, processingStatus, task.status, task.taskSchema). The records need not be schema-valid; no validate, start, or migrate row targets WI-0903. Commit everything. Run every main() call and every git subprocess with HOME and XDG_CONFIG_HOME set to a fresh temporary directory without a .sdlc directory, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL set to an empty file in that HOME, and SDLC_CONFIG unset, restored afterwards. Read-only rows share one fixture per test file; every mutating row (the success and --json rows and the `<valid options> --help` rows of work-item new, work-item start, ref migrate-task-local-up, and ref migrate-work-item-up) gets a fresh copy of the clean fixture. No live .docs/work-items data is read or copied."
       teardown: Remove any worktree the start row created with `git worktree remove --force`, then delete the parent directory.
       sourceRefs:
       - WI-0060#work-item.json#requirement/WI-0060_REQ_005
@@ -1050,7 +1123,7 @@ task:
       - WI-0060#work-item.json#requirement/WI-0060_REQ_003
     - id: FIX-SYNTHETIC-COMMANDS
       name: synthetic-command-descriptors
-      purpose: "In-memory command descriptors, each with a yargs builder and help metadata, built to violate exactly one rule: no metadata, empty summary, a summary equal to another command's, a `<group> commands` summary, no example, no documented exit status, a documented option the builder does not register, a registered option that is not documented, a type mismatch, a default mismatch, and a synopsis that omits a documented option; one valid descriptor whose command string has a `<name>` positional; a help text whose `Examples:` section precedes `Options:`; a group listing that omits one discovered path and adds one undiscovered path; and coverage indexes with an extra discovered path without a golden file, a golden file for a path that is not discovered, a module without characterization rows, a row for an undiscovered path, and a collection name and document type pair without a dispatch row."
+      purpose: "In-memory command descriptors, each with a yargs builder and help metadata, built to violate exactly one rule: no metadata, empty summary, a summary equal to another command's, a `<group> commands` summary, no example, no documented exit status, a documented option the builder does not register, a registered option that is not documented, a type mismatch, a default mismatch, and a synopsis that omits a documented option; one valid descriptor whose command string has a `<name>` positional; a help text whose `Examples:` section precedes `Options:`; a group listing that omits one discovered path and adds one undiscovered path; and coverage indexes with an extra discovered path without a golden file, a golden file for a path that is not discovered, a module without characterization rows, and a row for an undiscovered path."
       setup: Construct the descriptors and the fake golden-file and characterization indexes in the test; nothing is written to disk.
       teardown: None.
       sourceRefs:
@@ -1060,7 +1133,7 @@ task:
     - id: FIX-BASELINE-SOURCE
       name: baseline-source-worktree
       purpose: The unmodified source of the implementation base (`git merge-base HEAD master` of the context branch), with only the new test files, test support files, and tests/fixtures/cli-help/ added, to prove the characterization suite passes and the help tests fail there.
-      setup: '`git archive <implementation base> | tar -x -C <tmp>/baseline` (an export, so no branch or worktree is created, and the export is not a Git repository); symlink node_modules from the WI-0060 worktree; copy tests/cli-command-behavior.test.ts, tests/cli-help.test.ts, the new tests/support/ files, and tests/fixtures/cli-help/ into it; `yarn build`. Planning confirmed at 9dde8c6 that such an export builds and runs vitest with the live-work-items guard (the only failure in the existing suites sampled was a test that reads Git history). Only the two new test files run there; neither runs git against its own source tree, and the characterization suite imports only modules that exist at the baseline (src/cli/main.ts, src/cli/command-discovery.ts, src/core/collection-list.ts while it exists) and its own support files.'
+      setup: '`git archive <implementation base> | tar -x -C <tmp>/baseline` (an export, so no branch or worktree is created, and the export is not a Git repository); symlink node_modules from the WI-0060 worktree; copy tests/cli-command-behavior.test.ts, tests/cli-help.test.ts, the new tests/support/ files, and tests/fixtures/cli-help/ into it; `yarn build`. Planning confirmed at 9dde8c6 that such an export builds and runs vitest with the live-work-items guard (the only failure in the existing suites sampled was a test that reads Git history). Only the two new test files run there; neither runs git against its own source tree, and the characterization suite imports only modules that exist at the baseline (src/cli/main.ts and src/cli/command-discovery.ts) and its own support files.'
       teardown: Delete the temporary directory.
       sourceRefs:
       - WI-0060#work-item.json#requirement/WI-0060_REQ_005
@@ -1198,6 +1271,24 @@ task:
       testCaseRefs:
       - WI-0060-10000000_TC-QUALITY-GATES
       rationale: Final gate.
+    - id: COV-009
+      requirementRefs:
+      - REQ-005
+      - REQ-005-AC-005
+      - REQ-001-AC-002
+      - REQ-002-AC-001
+      - REQ-003-AC-001
+      invariantRefs:
+      - WI-0060-10000000_INV-002
+      objectiveRefs:
+      - WI-0060-10000000_OBJ-005
+      testCaseRefs:
+      - WI-0060-10000000_TC-ROOT-HELP-FLAGS
+      - WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS
+      - WI-0060-10000000_TC-REF-VALIDATE-USAGE
+      - WI-0060-10000000_TC-REF-HELP-SYNOPSIS
+      - WI-0060-10000000_TC-STAT-USAGE-ERROR
+      rationale: "Added during implementation: the five existing tests of tests/cli.test.ts without a marker whose expected help or usage text this work item re-pins to the rendered help (review finding WI-0060-30000000_FIND-006): the root usage for -h, --help, and no arguments, the ref validate and stat error-path usage blocks, and the ref resolve and ref migrate-task-local-up help synopses."
     minimumRequiredTestCaseRefs:
     - WI-0060-10000000_TC-METADATA-COMPLETE
     - WI-0060-10000000_TC-METADATA-CHECK-NEGATIVE
@@ -1228,10 +1319,14 @@ task:
     - WI-0060-10000000_TC-COVERAGE-GUARD-NEGATIVE
     - WI-0060-10000000_TC-SKILL-HELP-STANDARD
     - WI-0060-10000000_TC-QUALITY-GATES
+    - WI-0060-10000000_TC-ROOT-HELP-FLAGS
+    - WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS
+    - WI-0060-10000000_TC-REF-VALIDATE-USAGE
+    - WI-0060-10000000_TC-REF-HELP-SYNOPSIS
+    - WI-0060-10000000_TC-STAT-USAGE-ERROR
     recommendedTestCaseRefs: []
     evidenceLimitations:
     - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
     - Characterization proves equality only for the rows it runs; behavior outside the rows is covered by the existing suites, not by this strategy.
-    - Collection dispatch rows run against minimal fixture records; they prove dispatch and output for those records, not for every possible task document.
     - "The characterization literals, parser snapshots, and golden help files are pinned to the implementation-base output: every later work item that changes a command's output, options, or help must update them in the same commit, as the SKILL.md help standard states."
     - Local fixture checks do not establish remote publication, deployment, or production readiness.

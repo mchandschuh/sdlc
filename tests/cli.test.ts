@@ -159,7 +159,8 @@ afterEach(async () => {
 });
 
 describe('CLI interface', () => {
-  it.each(['-h', '--help'])('prints help for %s', async (argument) => {
+  // SDLC-TEST-CASE: WI-0060-10000000_TC-ROOT-HELP-FLAGS
+  it.each(['-h', '--help'])('WI-0060-10000000_TC-ROOT-HELP-FLAGS prints help for %s', async (argument) => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
@@ -277,7 +278,8 @@ describe('CLI interface', () => {
     expect(output.join('\n')).toContain('Usage: sdlc stat --path <file-path>');
   });
 
-  it('prints help when no option is supplied', async () => {
+  // SDLC-TEST-CASE: WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS
+  it('WI-0060-10000000_TC-ROOT-HELP-NO-ARGUMENTS prints help when no option is supplied', async () => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
@@ -298,7 +300,8 @@ describe('CLI interface', () => {
     ]);
   });
 
-  it('documents and validates reference command errors', async () => {
+  // SDLC-TEST-CASE: WI-0060-10000000_TC-REF-VALIDATE-USAGE
+  it('WI-0060-10000000_TC-REF-VALIDATE-USAGE documents and validates reference command errors', async () => {
     const output: string[] = [];
     const errors: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
@@ -314,10 +317,11 @@ describe('CLI interface', () => {
     expect(invalid.findings).toContain('No registered reference schema matched the supplied reference.');
   });
 
+  // SDLC-TEST-CASE: WI-0060-10000000_TC-REF-HELP-SYNOPSIS
   it.each([
     ['ref resolve', 'Usage: sdlc ref resolve --ref <reference> [--depth <positive-integer>] [--json]'],
     ['ref migrate-task-local-up', 'Usage: sdlc ref migrate-task-local-up (--path <path> | --work-item <work-item-id>) [--json]'],
-  ])('exposes generated help for %s', async (command, usage) => {
+  ])('WI-0060-10000000_TC-REF-HELP-SYNOPSIS exposes generated help for %s', async (command, usage) => {
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
 
@@ -1289,7 +1293,8 @@ describe('discovery commands', () => {
     });
   });
 
-  it('rejects invalid stat options and untracked or escaping paths', async () => {
+  // SDLC-TEST-CASE: WI-0060-10000000_TC-STAT-USAGE-ERROR
+  it('WI-0060-10000000_TC-STAT-USAGE-ERROR rejects invalid stat options and untracked or escaping paths', async () => {
     const errors: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
 
