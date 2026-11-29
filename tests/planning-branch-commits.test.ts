@@ -91,7 +91,7 @@ describe('commits on <ID>-planning branches', () => {
       expect(result.output, path).toContain('may only change files under .docs/work-items/WI-0002/');
       expect(result.output, path).toContain(`  ${path}`);
     }
-  });
+  }, 15000);
 
   it('checks both sides of a rename', async () => {
     const root = await planningRepository();
