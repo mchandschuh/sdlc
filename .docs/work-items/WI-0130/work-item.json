@@ -1,0 +1,161 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0130",
+  "status": "planned",
+  "title": "BUG: a strategy-review record left uncommitted by a blocked run stops the next reviewer",
+  "type": "bugfix",
+  "priority": "medium",
+  "objective": "Make a strategy-review round count as done only when its record is committed on the planning branch, in the sdlc-strategy-reviewer definition. Today .claude/agents/sdlc-strategy-reviewer.md stops a reviewer unless `.docs/work-items/<ID>/strategy-review/round-<n>.json` \"does not exist yet\", so a record that an earlier run wrote and staged but could not commit (WI-0084, WI-0089) stopped the next reviewer and sent the question to the user, while the dispatch classification, which reads only the committed tree of the planning branch, kept listing the review as ready. The definition changes so that the reviewer stops for an existing record only when a committed record of that round exists; otherwise it does its own review, replaces the uncommitted file with its own record, commits it, and never uses the uncommitted file as its record or as evidence; and a reviewer whose commit is blocked reports that its record is in the worktree, not committed, and why. The agent guard, round reviews, the findings record format, and the classification do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0130-uncommitted-strategy-record",
+      "created": false,
+      "rationale": "Isolates the strategy-reviewer definition change and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc. Sources: the orchestrator event log (`.git/sdlc-orchestrator/events.jsonl`), the dispatcher\nsession that started at 2026-11-29T00:31:47Z with its subagent transcripts, and the process reviews of\n2026-11-29 (third review, issue 11; fourth review, issue 3). All times are UTC on 2026-11-29.\n\nA strategy reviewer writes `.docs/work-items/<ID>/strategy-review/round-<n>.json`, stages it and commits it.\nWhen the commit is blocked for a reason outside the review, the file stays in the planning worktree, staged\nand not committed. `.claude/agents/sdlc-strategy-reviewer.md` then stops the next reviewer of that round,\nbecause one of its preconditions is that the file \"does not exist yet\". The classification keeps listing the\nstrategy review as ready to start, since no committed record exists, and a person has to step in.\n\nThree strategy reviews ended with an uncommitted record:\n\n| Work item | Commit blocked by | Next run | User step |\n| --- | --- | --- | --- |\n| WI-0084 | `/tmp` had no inodes left (about 01:37 to 01:41) | stopped on the precondition | asked 01:42:31; the user committed the record by hand at 01:44:29 |\n| WI-0080 | the same | replaced the file and committed | none |\n| WI-0089 | the origin URL of the shared repository was unset (02:17 to 02:36) | 02:37:22 to 02:38:01, stopped: \"precondition failed (1st): round-1.json already staged from the blocked run\" | asked 02:38:08, answered 02:42:16; asked again 02:51:23; the review was still held at 03:13 |\n\nThe same state was handled in two different ways (WI-0084 and WI-0089 stopped, WI-0080 went on), and it cost\nthree questions to the user and one work item held for more than 35 minutes.\n\nThe reviewer whose commit is blocked cannot clear the state either. The WI-0089 reviewer tried to unstage its\nrecord and move it to its scratch directory; the agent guard blocked the command at 02:33:56 (\"the strategy\nreviewer changes nothing except committing its findings record in the planning worktree\").\n\nRound reviews do not have the problem: the review records of WI-0082 and WI-0070 were left staged at 02:34 and\n02:35, and the next reviewers wrote and committed their own records.\n\n## Required behavior\n\n- A strategy-review round counts as done only when its record is committed on the planning branch.\n- A `round-<n>.json` that exists in the planning worktree without being committed does not stop a strategy\n  reviewer. The reviewer does its own review, replaces the file with its own record, and commits it. It does\n  not use the uncommitted file as its record or as evidence.\n- A strategy reviewer stops for an existing record only when a committed record of that round exists.\n- A strategy reviewer whose commit is blocked says in its report that the record is in the worktree and not\n  committed, and why.\n- The user is not asked about an uncommitted strategy-review record.\n\n## Scope limits\n\n- The strategy reviewer's definition and the test of the agent definitions. If a check in the dispatch\n  classification or in the orchestrator state script can carry the rule instead of the definition text, the\n  planner may choose it.\n- No change to what the agent guard allows a strategy reviewer to do.\n- No change to round reviews, to the format of the findings record, or to how a blocked commit is reported by\n  other agents.\n- Not the causes of the blocked commits: WI-0080 and WI-0117 (temporary directories) and WI-0126 (the shared\n  repository's Git configuration) cover those.\n- Tests use temporary repositories, never the repository's own `.docs` data.",
+    "sha256": "3f74b1a87d4704c0ec1ce0513823407a3dd5d0dfc731b70285b5192093204877"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "strategy-reviewer-uncommitted-record",
+      "description": "In .claude/agents/sdlc-strategy-reviewer.md, replace the precondition that the round's findings record does not exist yet with one that stops only when a committed record of that round exists on the planning branch; say that an uncommitted record of the round in the worktree is not a failed precondition: the reviewer does its own review, replaces that file with its own record and commits it, and does not use the uncommitted file as its record or as evidence; and have the report of a reviewer whose commit is blocked say that the record is in the worktree, not committed, and why.",
+      "reason": "The request's Required behavior and its first scope limit: the strategy reviewer's definition. The dispatch classification already counts only committed records (it reads the planning branch's committed tree), so no classification or state-script check is added."
+    },
+    {
+      "name": "definition-and-guard-tests",
+      "description": "Extend tests/agent-definitions.test.ts: marked tests in the `sdlc agent definitions` describe block for the three rules, read through loadAgents, and one marked test in the `sdlc agent guard` describe block that runs the unchanged guard against a temporary repository with a planning worktree holding a staged, uncommitted round record.",
+      "reason": "The request's scope limit names the test of the agent definitions and says tests use temporary repositories; the guard test shows that the unchanged guard lets the reviewer replace and commit the uncommitted record, which the request's Required behavior asks it to do."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "agent-guard",
+      "description": "Do not change what the agent guard allows a strategy reviewer, or any other role, to do.",
+      "reason": "Scope limit: No change to what the agent guard allows a strategy reviewer to do.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "round-reviews-record-format-and-other-agents",
+      "description": "Do not change round reviews (sdlc-reviewer), the format of the strategy-review findings record, or how other agents report a blocked commit; do not change any agent definition other than the strategy reviewer.",
+      "reason": "Scope limit: No change to round reviews, to the format of the findings record, or to how a blocked commit is reported by other agents.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "classification-scripts-and-cli",
+      "description": "Do not change the dispatch classification, the orchestrator scripts, the CLI, schemas, or Git hooks.",
+      "reason": "The classification already reads only committed strategy-review records from the planning branch, so the rule needs no script change; the request names no CLI, schema, or hook change.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        "src/",
+        "schemas/",
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "blocked-commit-causes",
+      "description": "Do not address why the commits were blocked (exhausted temporary-directory inodes, an unset origin URL in the shared repository's Git configuration).",
+      "reason": "Scope limit: Not the causes of the blocked commits: WI-0080 and WI-0117 (temporary directories) and WI-0126 (the shared repository's Git configuration) cover those.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "repository-work-item-data",
+      "description": "Tests do not read, copy, or write the repository's own .docs data, the user's HOME or configuration, or the network.",
+      "reason": "Scope limit: Tests use temporary repositories, never the repository's own `.docs` data.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0130_REQ_001",
+        "name": "uncommitted-record-does-not-stop",
+        "description": "The sdlc-strategy-reviewer definition must count a strategy-review round as done only when its record is committed on the planning branch: the reviewer stops for an existing record only when a committed record of that round exists, and an uncommitted round-<n>.json in the planning worktree does not stop it; it does its own review, replaces that file with its own record and commits it, without using the uncommitted file as its record or as evidence.",
+        "reason": "Request, Required behavior: \"A strategy-review round counts as done only when its record is committed on the planning branch.\"; \"A `round-<n>.json` that exists in the planning worktree without being committed does not stop a strategy reviewer. The reviewer does its own review, replaces the file with its own record, and commits it. It does not use the uncommitted file as its record or as evidence.\"; \"A strategy reviewer stops for an existing record only when a committed record of that round exists.\"; \"The user is not asked about an uncommitted strategy-review record.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0130_REQ_001_AC_001",
+            "description": "The Preconditions section of .claude/agents/sdlc-strategy-reviewer.md no longer requires that round-<n>.json \"does not exist yet\"; its stop condition for an existing record is that a committed record of round <n> exists on the planning branch."
+          },
+          {
+            "id": "WI-0130_REQ_001_AC_002",
+            "description": ".claude/agents/sdlc-strategy-reviewer.md says that a round-<n>.json in the planning worktree that is not committed is not a failed precondition, and that the reviewer then does its own review, replaces that file with its own record, commits it, and does not use the uncommitted file as its record or as evidence."
+          }
+        ]
+      },
+      {
+        "id": "WI-0130_REQ_002",
+        "name": "blocked-commit-report",
+        "description": "The sdlc-strategy-reviewer definition must have a reviewer whose commit is blocked say in its report that the record is in the worktree and not committed, and why.",
+        "reason": "Request, Required behavior: \"A strategy reviewer whose commit is blocked says in its report that the record is in the worktree and not committed, and why.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0130_REQ_002_AC_001",
+            "description": "The Report section of .claude/agents/sdlc-strategy-reviewer.md says that when the commit is blocked, the report states that the record is in the worktree and not committed, and why the commit was blocked."
+          }
+        ]
+      },
+      {
+        "id": "WI-0130_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these rules, the agent guard, round reviews, the findings record format, other agents' definitions, and the dispatch classification must stay as they are; the unchanged guard must still let the strategy reviewer replace and commit an uncommitted round record in its planning worktree; and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, from the scope limits: \"No change to what the agent guard allows a strategy reviewer to do.\" and \"No change to round reviews, to the format of the findings record, or to how a blocked commit is reported by other agents.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0130_REQ_003_AC_001",
+            "description": "With a staged, uncommitted round-1.json in a planning worktree of a temporary repository, the unchanged agent guard exits 0 for the strategy-reviewer role writing that file and for `git add` and `git commit` of it in the planning worktree, and exits 2 for unstaging it with `git restore --staged`."
+          },
+          {
+            "id": "WI-0130_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-strategy-reviewer.md, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0130/; and `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0130 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0130/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the strategy-reviewer agent definition and its tests change; no command, schema, hook, guard, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
