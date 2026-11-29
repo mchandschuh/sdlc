@@ -5,10 +5,32 @@ import { taskEntityKind, taskOwnedParts } from './identifier.js';
 
 const execFileAsync = promisify(execFile);
 
-export async function repositoryIdentifier(repositoryRoot: string): Promise<string> {
-  const origin = await execFileAsync('git', ['-C', repositoryRoot, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8' })
+/**
+ * Origin URLs already read in this process, by repository root ('' when the repository has no
+ * origin). Every reference resolution reads the origin of its repository, so in-process callers
+ * that resolve many references would otherwise start the same Git process again for each one. An
+ * origin changed later in the same process is therefore not seen; a new process reads it again,
+ * because nothing persists beyond the process. Only answers Git gave are kept: a lookup that
+ * failed for another reason than an unset origin is removed and read again by the next call.
+ */
+const repositoryOrigins = new Map<string, Promise<string>>();
+
+function repositoryOrigin(repositoryRoot: string): Promise<string> {
+  const cached = repositoryOrigins.get(repositoryRoot);
+  if (cached !== undefined) return cached;
+  const pending: Promise<string> = execFileAsync('git', ['-C', repositoryRoot, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8' })
     .then((result) => result.stdout.trim())
-    .catch(() => '');
+    .catch((error: { code?: unknown }) => {
+      // `git config --get` exits 1 when the key is not set; any other failure is not an answer.
+      if (error.code !== 1 && repositoryOrigins.get(repositoryRoot) === pending) repositoryOrigins.delete(repositoryRoot);
+      return '';
+    });
+  repositoryOrigins.set(repositoryRoot, pending);
+  return pending;
+}
+
+export async function repositoryIdentifier(repositoryRoot: string): Promise<string> {
+  const origin = await repositoryOrigin(repositoryRoot);
   if (origin) {
     const normalized = origin
       .replace(/^[a-z]+:\/\//u, '')
