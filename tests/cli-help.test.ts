@@ -361,11 +361,15 @@ describe('WI-0060 help accuracy', () => {
     expect(topLevel).toEqual(['hook', 'ref', 'repository', 'stat', 'task', 'work-item']);
     const root = await helpText('root');
     for (const finding of listingFindings('root', listedPaths(root), topLevel)) problems.push(`${finding.rule} ${finding.detail}`);
+    // runCli swaps the working directory, environment, and console, so help texts are read one at a time.
+    const groupHelp: string[] = [];
     for (const group of groups) {
       const expected = [...paths, ...groups].filter((path) => path.startsWith(`${group} `)).sort();
-      for (const finding of listingFindings(group, listedPaths(await helpText(group)), expected)) problems.push(`${group}: ${finding.rule} ${finding.detail}`);
+      const text = await helpText(group);
+      groupHelp.push(text);
+      for (const finding of listingFindings(group, listedPaths(text), expected)) problems.push(`${group}: ${finding.rule} ${finding.detail}`);
     }
-    const listed = new Set([...listedPaths(root), ...(await Promise.all(groups.map((group) => helpText(group)))).flatMap(listedPaths)]);
+    const listed = new Set([...listedPaths(root), ...groupHelp.flatMap(listedPaths)]);
     const rows = characterizationRows();
     for (const path of listed) {
       const run = await runCli(cli!, [...path.split(' '), '--help']);
