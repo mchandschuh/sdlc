@@ -4,7 +4,7 @@ taskUid: WI-0077-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0077-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the merged branch cleanup
 objective: Independently review the WI-0077 branch review record and deletions against the requirements, non-goals, and test strategy before merge.
 references:
@@ -44,7 +44,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,147 @@ task:
       ref: .docs/work-items/WI-0077/steps/WI-0077-10000000-test-strategy.yaml
       purpose: Check each test case against its recorded evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0077-merged-branch-cleanup at e244117 (start commit 8cd0241 on master, implementation commit e244117; merge base with master 8cd0241). `git diff --name-status master...HEAD` lists three paths, all under .docs/work-items/WI-0077/. The reviewer did not rely on the result's summary: it parsed all 51 rows of branch-review.md and recomputed, for every recorded tip, `git merge-base --is-ancestor` against origin/master f576cb8, origin/main a4541fc, and the recorded local master 64e131f. Every containment column matches, every deleted branch's tip is contained in origin/master or origin/main (14 in both, WI-0040-fix-failing-unit-tests in origin/master only), none of the 15 deleted branches exists, no kept branch is contained in either remote ref, `git branch --merged origin/master` and `--merged origin/main` print nothing now, and every 'Checked out in the worktree' reason matches the recorded worktree porcelain. Every local branch not in the table was created after the after snapshot (01:31:25Z), per its reflog. The remote-tracking refs equal the recorded ones and .git/FETCH_HEAD was last written 2026-11-27, so nothing was fetched. One literal mismatch is recorded as FIND-001: WI-0077_REQ_003_AC_001 and WI-0077-10000000_TC-OTHER-BRANCHES-KEPT require every remaining branch at the same tip after the deletions, and WI-0070-work-item-dispatch moved from fed4e52 to c9f65f7 inside the 4-second window, so EXEC-003 is recorded `failed`. The reviewer attributed the move independently: WI-0070's own worktree HEAD log (.git/worktrees/sdlc-WI-0070-work-item-dispatch/logs/HEAD) records `commit (amend)` fed4e52 to c9f65f7 at epoch 1795915884 (20:31:24-05:00) followed by its own rebase onto 64e131f, and the WI-0077 worktree HEAD log has three entries (worktree creation, `reset: moving to HEAD`, the WI-0077 commit) and none naming WI-0070; `git branch -d` cannot move another branch. The requirement that WI-0077 keep every other branch unchanged is therefore met; the criterion's literal wording is not met for that one branch because another agent moved it. The only fix an implementer could make is rewording the strategy case as the strategy review advisory SR-1 proposed and re-recording EXEC-003, which changes no fact; the reviewer classifies it lesser and accepts. Gates on e244117: yarn typecheck and yarn build exit 0; the full suite with machine-readable results ran twice: run 1 (load average about 25) had two 5000 ms timeouts in files this branch does not touch (FIND-002), the two files alone then passed 27 of 27, and run 2 passed (473 tests, 472 passed, 1 pre-existing skip, 0 failed). work-item validate exits 0 (valid, 0 findings, 0 pending), task validate exits 0 for all three tasks, and the pre-commit test-case check reports no findings. No high finding remains."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "branch-review.md has 51 rows, one per line of the recorded before listing (EXEC-001), with the same full tips, a containment column for origin/master and for origin/main, an informational local-master column, a decision (15 deleted, 36 kept), and a reason in every row. The reviewer recomputed every containment column from the recorded tips and found no mismatch, checked every worktree reason against the recorded porcelain, and confirmed from branch reflogs that every branch now present but absent from the table was created after the window. The before listing itself is implementer-recorded; it is corroborated, not independently re-taken."
+        evidenceRefs:
+          - WI-0077-20000000#result/implementation
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "For each of the 15 deleted branches the reviewer re-ran `git merge-base --is-ancestor <recorded tip>` against origin/master and origin/main: all 15 are contained in origin/master, 14 also in origin/main. None of them exists as a local branch now. The recorded after listings of `git branch --merged origin/master` and `--merged origin/main` are empty, and both are still empty on the reviewer's run, so no merged branch other than master, main, or a worktree branch remains; the exception clause is vacuous because no primary or worktree branch is contained in either remote ref."
+        evidenceRefs:
+          - WI-0077-20000000#result/implementation
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Satisfied in substance with one recorded literal exception (FIND-001). The before lines missing after are exactly the 15 deleted branches plus WI-0070-work-item-dispatch, whose tip moved from fed4e52 to c9f65f7 inside the window by a commit --amend in WI-0070's own worktree (independently confirmed from that worktree's HEAD log at 20:31:24-05:00); WI-0077's worktree log shows no operation on it. Every other kept branch had the same tip before and after, WI-0052-traceability-test-failures is b4a8b1a before and after and still exists now, and the remote-tracking refs are identical before, after, and now. Since the window, nine kept branches (master and eight worktree branches, WI-0077's own included) have moved, and WI-0064-work-item-next-dependencies, WI-0080-planning, WI-0083-planning, and WI-0084-planning were removed after integrator merges at 20:41 to 20:48 local time, all after the window (FIND-003). `git diff --name-status master...HEAD` lists only .docs/work-items/WI-0077/ paths and work-item validate exits 0. Non-goals hold: no push or fetch, no remote ref change, no worktree removed, no kept branch moved by WI-0077, no file outside the work item's directory changed on the branch."
+        evidenceRefs:
+          - WI-0077-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+          - EVID-004
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0077-30000000_FIND-001"
+          - "#finding/WI-0077-30000000_FIND-003"
+    findings:
+      - id: WI-0077-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. WI-0077_REQ_003_AC_001 and WI-0077-10000000_TC-OTHER-BRANCHES-KEPT are literally false for one branch: WI-0070-work-item-dispatch was fed4e529 in the before listing and c9f65f73 in the after listing, so EXEC-003 is `failed` and verification is `partial`, and on the literal record REQ_003_AC_001 has no passing case. The move is attributed to WI-0070's own implementer: .git/worktrees/sdlc-WI-0070-work-item-dispatch/logs/HEAD line 6 records `commit (amend)` fed4e52 to c9f65f7 at 1795915884 (20:31:24-05:00), between the before snapshot (20:31:21) and the after snapshot (20:31:25), and .git/worktrees/sdlc-WI-0077-merged-branch-cleanup/logs/HEAD has no entry naming WI-0070. The strategy review predicted this (SR-1, advisory) and proposed reflog attribution in the pass criteria; the case was not reworded. The reviewer judges the requirement met and the defect to be in the case's wording: re-running the window is impossible because the deletions are done, and rewording the case would change no fact. Not pursued as a work item: the cleanup is one-time and the case will not run again; the evidence is recorded here and in EXEC-003."
+        requestedChange: "None for this work item. A future ref-changing work item in this shared repository should word its before/after ref comparison to attribute concurrent changes by reflog, as SR-1 proposed."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0077/steps/WI-0077-10000000-test-strategy.yaml
+          - WI-0077-20000000#result/implementation
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0077-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item. The reviewer's first full suite run on e244117 (`yarn test --reporter=json`, load average about 25) failed two tests on the 5000 ms default timeout: tests/claude-entry-dispatch.test.ts `refuses the whole request when any path fails a deterministic check, and records nothing` and the WI-0045 marked test WI-0045-10000000_TC-JSON-LOSSLESS in tests/data-command.test.ts. Both files alone then passed 27 of 27, and the second full run passed with 0 failures. This branch changes no source or test file. Not pursued: the pattern is filed as WI-0106 (claude-entry-dispatch and cli tests) and WI-0104 (git-hooks), and WI-0064's review recorded the same two timeouts (WI-0064-30000000_FIND-007); a further item per file would duplicate them."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+          - tests/data-command.test.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0077-30000000_FIND-003
+        severity: informational
+        status: open
+        message: "The branch list keeps changing after the window. On the reviewer's run, 13 kept branches differ from the record: nine (master and eight worktree branches, WI-0077's own included) have other tips, and WI-0064-work-item-next-dependencies, WI-0080-planning, WI-0083-planning, and WI-0084-planning no longer exist. Those four were merged into master by integrators at 20:41:50 (53da6d1), 20:45:00 (07fdbbe), 20:45:39 (2b1c390), and 20:48:12 (723df5f) local time, 10 to 17 minutes after the window, so their removal is not WI-0077's. Seven branches now present (WI-0078, WI-0079, WI-0080-test-temp-cleanup, WI-0081, WI-0086 to WI-0088 planning) were created after the window and are correctly not in the review. No action: branch-review.md is a dated snapshot by design."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0077/branch-review.md
+        evidenceRefs:
+          - EVID-002
+          - EVID-007
+      - id: WI-0077-30000000_FIND-004
+        severity: informational
+        status: open
+        message: "The implementation commit changed the strategy record's task.status (defined to awaiting-review), a path outside the implementation task's governance.ownedPaths; this is the transition the implementer agent definition prescribes (.claude/agents/sdlc-implementer.md, 'Test strategy defined, then awaiting-review'), and no test case changed. The implementer also filed WI-0117 (TMPDIR ignored by work-item validation) on master with `work-item new` (commit 8be8fc5); that request is outside this branch's diff and edits no existing work item. No action."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0077/steps/WI-0077-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0077-20000000#result/implementation
+        claim: "`git diff --name-status master...HEAD` at e244117: A .docs/work-items/WI-0077/branch-review.md, M .docs/work-items/WI-0077/steps/WI-0077-10000000-test-strategy.yaml (task.status only), M .docs/work-items/WI-0077/steps/WI-0077-20000000-implementation.yaml. No path under src/, tests/, schemas/, scripts/, bin/, .claude/, SKILL.md, README.md, or package.json."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: repository-state
+        ref: .docs/work-items/WI-0077/branch-review.md
+        claim: "A reviewer loop over all 51 table rows (.claude/.scratch/WI-0077/reviewer-table.txt, output reviewer-table-check.txt) recomputed containment of each recorded tip in origin/master, origin/main, and 64e131f: no mismatch, no deleted branch uncontained, no deleted branch existing, no kept branch contained. `git branch --merged origin/master` and `--merged origin/main` print nothing. The 18 'Checked out in the worktree' reasons match the recorded porcelain (19 worktree branches including master). Every current branch absent from the table has a creation reflog entry after 20:31:25-05:00."
+        tier: cli-audit
+        source: agent
+      - id: EVID-003
+        kind: repository-state
+        ref: WI-0077-20000000#result/verification
+        claim: "`git for-each-ref refs/remotes` now (origin/HEAD and origin/main a4541fc, origin/master f576cb8) is byte-identical to the implementer's before listing (.claude/.scratch/WI-0077/reviewer-remotes-now.txt vs implementer-before-remotes.txt); .git/FETCH_HEAD was last modified 2026-11-27T23:20:01-05:00, before the work item started."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: repository-state
+        ref: WI-0077-20000000#result/verification
+        claim: "`git reflog show --date=iso-strict WI-0070-work-item-dispatch` lists commit fed4e52 (20:28:28), commit (amend) c9f65f7 (20:31:24), rebase (finish) 6af72ce (20:31:25), commit (amend) 4f998ec (20:42:33). The WI-0070 worktree HEAD log records the same amend at epoch 1795915884 and the rebase from that worktree. The WI-0077 worktree HEAD log has three entries (creation at 8cd0241, `reset: moving to HEAD`, the WI-0077 commit) and none touches WI-0070."
+        tier: cli-audit
+        source: repository
+      - id: EVID-005
+        kind: test
+        ref: .claude/.scratch/WI-0077/reviewer-suite-run-2.json
+        claim: "On e244117: yarn typecheck exit 0, yarn build exit 0. `yarn test --reporter=json` run 1: 473 tests, 470 passed, 2 failed (5000 ms timeouts in tests/claude-entry-dispatch.test.ts and tests/data-command.test.ts), 1 pending; those two files alone: 27 of 27 passed; run 2: exit 0, 473 tests, 472 passed, 0 failed, 1 pending (the pre-existing WI-0056 TC-SUITE-WITHOUT-LIVE-DATA skip). The branch adds or modifies no test."
+        tier: unit
+        source: agent
+      - id: EVID-006
+        kind: validation
+        ref: .docs/work-items/WI-0077/work-item.json
+        claim: "`node ./bin/cli.js work-item validate --work-item WI-0077 --json` exits 0 (valid, 0 findings, 0 pending references) before and after the reviewer's status changes; `task validate` exits 0 for WI-0077-10000000, -20000000, and -30000000; `hook precommit testCase` exits 0. Hand trace join through `task data` and `work-item data`: REQ_001_AC_001 to TC-BRANCH-REVIEW-RECORDED (EXEC-001 passed), REQ_002_AC_001 to TC-MERGED-BRANCHES-DELETED (EXEC-002 passed), REQ_003_AC_001 and REQ_003_AC_002 to TC-OTHER-BRANCHES-KEPT (EXEC-003 failed, FIND-001) and TC-SCOPE-UNCHANGED (EXEC-004 passed, reproduced). All four cases are operational, none executable; testImplementations is empty and `git grep WI-0077-10000000_TC` outside .docs finds no marker, as expected."
+        tier: cli-audit
+        source: agent
+      - id: EVID-007
+        kind: repository-state
+        ref: .docs/work-items/WI-0077/branch-review.md
+        claim: "Merge commits on master for the kept branches that no longer exist: 53da6d1 WI-0083-planning 2026-11-28T20:41:50-05:00, 07fdbbe WI-0080-planning 20:45:00, 2b1c390 WI-0084-planning 20:45:39, 723df5f WI-0064-work-item-next-dependencies 20:48:12; the recorded tips of WI-0083-planning and WI-0084-planning are ancestors of master."
+        tier: cli-audit
+        source: repository
+    limitations:
+      - "This sdlc build registers `task data`, `work-item data`, and the collection list commands, but no `work-item trace` and no `work-item merge-check`, so no merge-check result exists; the trace join was done by hand."
+      - "The before and after listings and the deletion output are implementer-recorded; the reviewer could not re-take them. It corroborated them through current refs, branch and worktree reflogs, merge commits, and ancestry checks of every recorded tip."
+      - "The deleted branches' reflogs were removed by `git branch -d`, so the deletions themselves are evidenced by the recorded output and by the branches' absence now, not by a reflog."
+      - "WI-0070-work-item-dispatch's in-window move is attributed by reflog timestamps and worktree HEAD logs; this is strong local evidence, not proof of which process issued the command."
+      - "Containment was decided against the local remote-tracking refs as they are; the remote itself was not contacted."
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+    nonClaims:
+      - This review does not approve pushing, remote branch deletion, or any change to the remote.
+      - This review is not an approval for deployment, remote publication, or production readiness.
+      - The test strategy was not re-reviewed beyond its status change.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0077-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T01:48:00Z
+      finishedAt: 2026-11-29T01:58:00Z
