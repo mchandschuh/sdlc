@@ -4,7 +4,7 @@ taskUid: WI-0087-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0087-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review validating schemas without one process per document
 objective: Independently review the WI-0087 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -109,4 +109,171 @@ task:
         ref: .docs/work-items/WI-0087/steps/WI-0087-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip ee1600d (WI-0087-fewer-validator-processes, one commit on merge base 9c686ce). Master has moved to 5a2735f since then but changed neither src/core/work-item-validation.ts nor tests/work-item-request-text.test.ts (`git diff --stat 9c686ce master` on both is empty). validateDocument now validates each document in the calling process with the schema-validate package that the selected executable belongs to: SchemaRegistryConfiguration with the child's cwd, HOME beside the document and the environment without SDLC_CONFIG, a fresh CachedRegistrySchemaResolver and SchemaInstanceValidator per document, and the CLI's `FAIL`/`  <path> [<keyword>] <message>` text. Anything it cannot reproduce falls back to the unchanged execFile path. The reviewer compared this with the installed package's dist/cli/commands/validate.command.js and found it equivalent. Ajv console warnings are captured through AsyncLocalStorage and placed before the FAIL report, as the CLI's stdout+stderr. The five executable cases are marked once each and pass. The two process-count cases fail on the master version; the three findings cases fail under mutations of the in-process text, warning order, console capture, and root selection. A parity run of `work-item validate --json` on all 85 work items gave byte-identical output on the in-process and the forced-process routes. Per-file X-TRACE counts are 0 for the git-hooks, cli, data-command and precommit-trace-enforcement files. The report's 34 rows and medians match the implementer's raw runs. Gates pass: typecheck, build, a third full `yarn test` (497 passed, 0 failed, 1 skipped) and validate. Two earlier full runs each failed one load timeout in tests/claude-entry-dispatch.test.ts, which this branch does not reach and which WI-0106 already owns. No high finding; five lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff: validateDocument calls validateDocumentInProcess first. That function resolves validatorExecutable() as execFile would: relative to cwd, or a bare name on the child environment's PATH, then followed to its real path. It loads the package once per executable through its declared exports '.' and './registry', and only when the real path is the `schema-validate` bin of a package named schema-validate. It returns undefined, which keeps the execFile path, for anything else. For the installed package (/home/michael/.local/bin/schema-validate -> json-schema-authoring/bin/schema-validate.js), validateWorkItem and validateAgainstSchema start no validator process. Mutation M1 (master version of the file) fails TC-WORK-ITEM-FEWER-PROCESSES with 'expected 5 to be less than 5' and TC-AGAINST-SCHEMA-FEWER-PROCESSES with 'expected 3 to be less than 3' (EVID-003). Both tests count through a NODE_OPTIONS --require preload that logs every Node process whose script or real path is named schema-validate*, so any route is counted. Each test first registers exactly one process for a direct CLI start as its control. The reviewer's own preload count, running tests/git-hooks.test.ts, tests/cli.test.ts, tests/data-command.test.ts and tests/precommit-trace-enforcement.test.ts alone, found 0 schema-validate processes in each (EVID-005); before the fix, git-hooks alone accounted for 27 through the spawned CLI."
+      evidenceRefs:
+      - WI-0087-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-005
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "The reviewer compared the code with the installed package's CLI (dist/cli/commands/validate.command.js, dist/core/schema/instance.js, cached-registry-schema-resolver.js, registry.js):\n- The CLI builds `new SchemaRegistryConfiguration()` from process.cwd(), os.homedir() and process.env of the child (cwd as given, HOME beside the document, no SDLC_CONFIG). validateInstanceAsync uses the default resolver, which holds the same kind of configuration, with documentPath set to the schema file and schemaRoots set to [--root, ...registered]. The in-process route passes the same cwd, `homeDirectory: environment.HOME` and environment, with a fresh resolver and validator per document.\n- It prints `FAIL <document>` and the error lines to stderr; Ajv warnings go to console.warn and so to stderr, ahead of the FAIL report. A conforming document yields [] on both routes.\n- Schema read and parse errors, a non-JSON document, and registry configuration errors fall back to the process route, which still yields the CLI's own text.\n- SDLC_SCHEMA_VALIDATE, the fixed path and PATH still select the executable. A missing executable yields `Schema validation failed: <schemaPath>`, asserted in TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL.\n\nTwo schema roots with the same ids, validated in A,B,B,A order, each give their own CLI output. Mutations M7 and M7b, which reuse the first root, fail that test; M5, a shared resolver, is an equivalent mutant because the resolver cache is keyed by the root list. Wrong keyword formatting (M2) fails all three findings tests. Printing while capturing (M3) and warnings after FAIL (M4) fail TC-VALIDATOR-OUTPUT-CAPTURED. Parity: all 85 work items in this worktree, run through `node ./bin/cli.js work-item validate --json` on the in-process route and through a shell-wrapper SDLC_SCHEMA_VALIDATE that forces the process route, gave byte-identical stdout+stderr and equal exit codes after normalizing temporary paths; 46 schema findings with FAIL lines were among them (EVID-004). The operator's ~/.schema-validate/config.json lists /home/michael/src/github/sdlc/schemas, the primary checkout's schemas, so this linked-worktree parity ran with a home registry that a missing HOME redirect would have read. The HOME-redirect mutant M6 still passes every test (FIND-002), and the redirect is proven by inspection."
+      evidenceRefs:
+      - WI-0087-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0087-30000000_FIND-002"
+      - "#finding/WI-0087-30000000_FIND-003"
+      - "#finding/WI-0087-30000000_FIND-004"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "`git diff --numstat master...HEAD` lists only tests/work-item-request-text.test.ts among the ten member files, with 235 lines added and 0 deleted. The additions are three import lines, helpers, and a second top-level describe after the existing one. The file-level afterEach (line 22) removes the new block's temporary directories too. The new tests set NODE_OPTIONS and SDLC_SCHEMA_VALIDATE only inside try/finally that restores them, so the existing WI-0057 tests run as before. All 24 member tests named in the request passed in each of the reviewer's three full runs (EVID-002). Performance report: the reviewer recomputed every one of the 24 per-test medians from implementer-run-{1,2,3}/vitest.json and every one of the 10 per-file medians from the file-duration reporter's setupDuration+collectDuration+duration, plus data-path's 41.5. All match the report, all 34 baselines match the request, and both sha256 values match the committed files. The process checks show 0 foreign vitest processes before, during and after each run (implementer-overlap.jsonl). The X-TRACE count of 36 matches implementer-trace-count.json (20 git-config-isolation, 10 work-item-request-text, 3 work-item-dependencies, 3 test-strategy-schema-guidance), with 0 documents in the sdlc-work-item-validation-* or sdlc-schema-document-* directories the code under test writes. 36 is lower than 177 (EVID-006). The reviewer did not repeat the timing runs, because the host had 23 to 77 other vitest processes running."
+      evidenceRefs:
+      - WI-0087-20000000#result/implementation
+      - EVID-002
+      - EVID-006
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-004"
+      status: satisfied
+      summary: "`git diff --name-only master...HEAD` lists only .docs/work-items/WI-0087/performance-report.md, the WI-0087 test-strategy and implementation records, src/core/work-item-validation.ts and tests/work-item-request-text.test.ts. Nothing under schemas/, scripts/, src/cli/, bin/, node_modules/, package.json, yarn.lock, vitest.config.ts, tsconfig.json or .docs/work-items/WI-0062/ changed. Every path is in a WI-0087 task's ownedPaths. The strategy record was changed by the implementer to add a case, which this review evaluates below. Trace: this branch's build registers neither `work-item trace` nor `work-item merge-check`. The reviewer joined the trace by hand from the strategy's testCases and coverage, the implementation's testImplementations and verification.tests, `git grep` of HEAD, and its own JSON results. Each of the five executable cases has exactly one testImplementations entry and exactly one marker, directly above an `it(` whose title equals the recorded selector (tests/work-item-request-text.test.ts lines 385, 403, 419, 460, 494). No other WI-0087 marker exists, and every test the diff adds is marked. Master's build of `work-item trace`, run read-only on this worktree, reports 15 rows, 0 gaps and 0 unresolved references (EVID-007). The operational cases have verification entries EXEC-004, EXEC-005 and EXEC-006 with command, status and result; the reviewer reproduced EXEC-004 and EXEC-006 and checked EXEC-005 against its raw data. Added during implementation: TC-VALIDATOR-OUTPUT-CAPTURED. It is justified, because the CLI's findings begin with Ajv warnings and the first in-process version printed them and dropped them from findings. It is in scope (REQ_002_AC_001 output equality), listed in COV-002 and in minimumRequiredTestCaseRefs, marked, and passing, and it fails under M3 and M4. Tests use mkdtemp directories only, never .docs data; the validator runs with HOME redirected. Gates: yarn typecheck 0, yarn build 0, yarn test run 3 exit 0 (497 passed, 1 skipped, the opt-in WI-0056 case), and `work-item validate --work-item WI-0087 --json` exit 0, valid. `task validate` exits 0 for all three tasks (EVID-002)."
+      evidenceRefs:
+      - WI-0087-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-007
+      findingRefs:
+      - "#finding/WI-0087-30000000_FIND-001"
+      - "#finding/WI-0087-30000000_FIND-005"
+    findings:
+    - id: WI-0087-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates this work item; not pursued because WI-0106 names this exact test. The reviewer's full runs 1 and 2 (`yarn test` with the JSON reporter, 59 and 77 other vitest processes on the host) each exited 1 with one failure: tests/claude-entry-dispatch.test.ts 'refuses the whole request when any path fails a deterministic check, and records nothing', `Test timed out in 5000ms`. That test spawns the orchestrator state script and git. Neither touches src/core/work-item-validation.ts. The file alone passed 14 of 14, and full run 3 exited 0."
+      requestedChange: "None in this work item; WI-0106 owns it."
+      criterionRefs:
+      - "#criterion/CRIT-004"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-002
+    - id: WI-0087-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. No test covers the registry locations of the in-process route: mutation M6 (real HOME and process.env with SDLC_CONFIG in SchemaRegistryConfiguration) passes all 15 tests. The code is correct by inspection: it passes the same cwd, redirected HOME and SDLC_CONFIG-free environment that the child process received. In the resolver's root order, registered roots come after --root, so an extra registered root changes a finding only when a referenced id is missing from --root. A test would need a controllable app or home registry around a temporary document, and that is worth little for a rule the diff copies verbatim from the process route."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - src/core/work-item-validation.ts
+      - tests/work-item-request-text.test.ts
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0087-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. captureValidatorConsoleOutput wraps console.log/info/debug/warn/error once for the life of the process. Outside a validation context the wrappers call through unchanged; inside one, any console output in that async context is captured into the finding. The implementation result records this as a limitation. In the sdlc CLI and the test suite, only validator code runs inside the context, and the parity run shows identical stdout and stderr for all 85 work items."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - src/core/work-item-validation.ts
+      evidenceRefs:
+      - EVID-004
+    - id: WI-0087-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL, TC-WORK-ITEM-FINDINGS-IDENTICAL and TC-VALIDATOR-OUTPUT-CAPTURED pass on the master version by design: they compare with the CLI, and unchanged code is the CLI. The strategy states this. They are regression guards for the in-process route, and mutations M2, M3, M4, M7 and M7b show each one fails when the in-process text, warning order, console capture or root selection diverges."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - tests/work-item-request-text.test.ts
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0087-30000000_FIND-005
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates this work item; not pursued. The test helper schemaValidateExecutable copies the operator-specific fallback path /home/michael/.cline/skills/sdlc/node_modules/.bin/schema-validate from validatorExecutable, so that the oracle runs the same executable as the code under test. That fallback predates this item; the path does not exist on this host, so PATH decides on both sides."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-004"
+      affectedRefs:
+      - src/core/work-item-validation.ts
+      - tests/work-item-request-text.test.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0087-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at ee1600d: 5 files (src/core/work-item-validation.ts +160/-12 lines of the module, tests/work-item-request-text.test.ts +235/-0, the performance report, and the strategy and implementation records). It also read every task record, the work item, and the installed schema-validate package's CLI, instance validator, resolver and registry sources that the in-process route reproduces."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0087/reviewer-suite-run-3.json
+      claim: "Every `STATE gates` command at ee1600d. yarn typecheck exit 0 (.claude/.scratch/WI-0087/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt). yarn test with the JSON reporter: run 1 exit 1 (496 passed, 1 failed, 1 skipped; claude-entry-dispatch timeout, FIND-001; reviewer-suite-run-1.json); run 2 exit 1, same single timeout (reviewer-suite-run-2.json); the file alone passed 14 of 14 (reviewer-claude-entry-rerun.json); run 3 exit 0, 29 files, 498 tests, 497 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (reviewer-suite-run-3.json). The five WI-0087 tests and all 24 member tests passed in all three runs. `node ./bin/cli.js work-item validate --work-item WI-0087 --json` exit 0, valid, 0 pending (reviewer-validate.json); `task validate` exit 0 for WI-0087-10000000, -20000000 and -30000000."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0087/reviewer-mutation-check.txt
+      claim: "Mutation spot-check on a `git archive HEAD` copy outside the worktree. M1 (master file) fails both process-count tests; M2 (finding format) fails the three findings tests; M3 (print while capturing) and M4 (warnings after FAIL) fail TC-VALIDATOR-OUTPUT-CAPTURED, also when it runs alone; M7 and M7b (reuse the first fixture root) fail TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL. Two mutants survive: M5, a shared resolver, which is equivalent because the cache is keyed by the root list, and M6, no HOME redirect (FIND-002)."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0087/reviewer-parity-summary.txt
+      claim: "For each of the 85 work items with a work-item.json in this worktree, `node ./bin/cli.js work-item validate --work-item <id> --json` (stdout+stderr) on the in-process route and with SDLC_SCHEMA_VALIDATE naming .claude/.scratch/WI-0087/reviewer-process-wrapper.sh (exec ~/.local/bin/schema-validate, which forces the process route): same=85, diff=0, equal exit codes, after replacing /tmp/sdlc-* directories. 83 exit 1, mostly through reference and branch-policy findings because this worktree has no origin/* refs; 46 findings carry schema-validate FAIL text. Outputs in .claude/.scratch/WI-0087/reviewer-parity/."
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0087/reviewer-count-preload.cjs
+      claim: "With NODE_OPTIONS=--require reviewer-count-preload.cjs, which logs every Node process whose script is named schema-validate*, `node node_modules/vitest/vitest.mjs run <file>` for tests/git-hooks.test.ts, tests/cli.test.ts, tests/data-command.test.ts and tests/precommit-trace-enforcement.test.ts each exited 0 with 0 schema-validate processes (.claude/.scratch/WI-0087/reviewer-count-*.txt)."
+      tier: integration
+      source: host
+    - id: EVID-006
+      kind: artifact
+      ref: .docs/work-items/WI-0087/performance-report.md
+      claim: "Recomputed from the implementer's raw runs (.claude/.scratch/WI-0087/implementer-run-{1,2,3}/vitest.json and file-durations.json): all 24 test medians and 10 file medians equal the report's 'after' column (data-path 41.5). All 34 baseline values equal the request. The two recorded sha256 values equal the committed src/core/work-item-validation.ts and tests/work-item-request-text.test.ts. Overlap log: 0 foreign vitest processes in 23 to 24 samples per run. X-TRACE per-file totals in implementer-trace-count.json sum to 36, and implementer-trace-documents.txt reports 0 production-prefix documents."
+      tier: static
+      source: host
+    - id: EVID-007
+      kind: command
+      ref: .claude/.scratch/WI-0087/reviewer-trace.txt
+      claim: "`node /home/michael/src/github/sdlc/bin/cli.js work-item trace --work-item WI-0087`, master's build run read-only from this worktree (this branch's build does not register the command), exit 0: 15 rows, 0 gaps, 0 unresolved references, markers at tests/work-item-request-text.test.ts:385, 403, 419, 460 and 494, operational cases with executions EXEC-004 to EXEC-006 passed. `git status --short` stayed clean."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This branch's build registers neither `work-item trace` nor `work-item merge-check`. The trace was joined by hand and cross-checked with master's build of `work-item trace`; no merge-check result exists."
+    - "The suite timings were not re-measured: the host ran 23 to 77 other vitest processes during this review. The report's medians were recomputed from the implementer's raw run files, not reproduced."
+    - "The in-process route was checked against the schema-validate installation on this host (json-schema-authoring 1.0.0, linked at ~/.local/bin). Another package version, or an executable that is not that package's bin script, takes the unchanged process route, and that route was exercised only through the shell-wrapper parity run and the missing-validator test."
+    - "The branch is behind master (merge base 9c686ce, master 5a2735f). Master changed neither file this item changes, so no re-review is expected unless that changes before integration."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not approve deployment or publication, and does not claim the same speed-up on another machine; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0087-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T02:50:00Z
+      finishedAt: 2026-11-29T03:15:00Z
