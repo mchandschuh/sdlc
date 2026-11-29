@@ -14,7 +14,7 @@ and the follow-up changes needed to adopt it.
 This is a research document. It adopts nothing: no schema, hook, command, agent
 definition, or script changes with it, and every process in the solutions
 section is a proposal. Statements about today's behavior describe the source at
-master 3bf666b (2026-11-29), the base of the WI-0189 branch; later changes on
+master f701e82 (2026-11-29), the base of the WI-0189 branch; later changes on
 master may make them stale.
 
 ## How records are validated today
@@ -34,13 +34,13 @@ master may make them stale.
 - Only three hooks start the dispatcher (`DISPATCHING_GIT_HOOKS`: `pre-commit`,
   `post-merge`, `pre-push`). Of these, only `pre-commit` validates work-item and
   task records:
-  - `pre-merge-commit` is a no-op (`preMergeCommit` returns 0), so a clean
-    merge validates nothing; a conflicted merge is concluded by `git commit`
-    and runs `pre-commit`.
   - `post-merge` prints a reminder (`postMerge`).
   - `pre-push` parses `work-item.json` with `JSON.parse` to find newly
     completed work items and their impact (`changedCompletedWorkItems`); it
     validates no record against a schema.
+- `pre-merge-commit` does not start the dispatcher (its wrapper is the no-op
+  block, and `preMergeCommit` returns 0), so a clean merge validates nothing; a
+  conflicted merge is concluded by `git commit` and runs `pre-commit`.
 
 ### What pre-commit checks, with which CLI and schemas
 
@@ -69,7 +69,7 @@ What that validation reads:
 | Validator code | The main checkout's `dist/` as it was last built. `bin/cli.js` imports `../dist/cli/main.js`. It follows master only because the integrator rebuilds the main checkout after a merge (`.claude/agents/sdlc-integrator.md`, "rebuild the main checkout, because the shared Git hooks run its built CLI"). | `bin/cli.js`, `scripts/git_hooks.mjs` |
 | Schemas | Files read at run time from `<schemaRegistryRoot>/schemas`. `schemaRegistryRoot` is the CLI's own package root (`packageRoot`, the main checkout) unless the sdlc configuration sets it; the configuration layers are `<package root>/.config`, `~/.sdlc`, and the directory named by `SDLC_CONFIG`, merged in that order. The hook spawns the CLI without an `env` option, so the caller's `SDLC_CONFIG` reaches it. | `commandContext` and `resolveSdlcConfig` in `src/core/configuration.ts`; `resolveConfigRoots` in `nodejs-common` |
 | Task lifecycle rules | The `x-sdlc-task-lifecycle` metadata of the same schema files (`requiredResultPaths` and the other per-status rules). | `validateTaskLifecycleTransition` in `src/core/work-item-validation.ts` |
-| Records | The committing worktree's files on disk, not the index: `validateWorkItem` reads `work-item.json` with `readFile`, and task discovery reads the steps directory with `readdir` and `readFile`. The whole work item is checked, every task and its references, not only the staged files; declared dependencies are read the same way. | `validateWorkItem` in `src/core/work-item-validation.ts`; `src/core/discovery.ts` |
+| Records | The committing worktree's files on disk, not the index: `validateWorkItem` reads `work-item.json` with `readFile`, and task discovery reads the steps directory with `readdir` and `readFile`. The whole work item is checked, every task and its references, not only the staged files. Declared dependencies of this repository are resolved from the same worktree (`resolveReference` reads the record file); since WI-0151, a dependency on another repository's work item is read from the committed primary branch of that repository's registered checkout. | `validateWorkItem` in `src/core/work-item-validation.ts`; `src/core/discovery.ts`; `validateWorkItemDependencies` in `src/core/work-item-dependencies.ts` |
 
 The test-case trace check is different: it reads the staged blobs from the index
 (`git ls-files --stage` and `git cat-file` in
@@ -126,9 +126,10 @@ the hook; how is not recorded. The cost was four questions to the user, one
 reviewer run lost to a collision, a refused planning merge, and a work item
 worked by hand. WI-0109 merged as 3bf666b.
 
-The next occurrence is predicted, not observed: WI-0180 (planned, `urgent`)
+The next occurrence is predicted, not observed: WI-0180 (`urgent`, started on
+master as ab66751)
 removes `startedAt` and `finishedAt` from the required properties of the review
-execution receipt (`$defs/ExecutionReceipt`, which requires both at 3bf666b) and
+execution receipt (`$defs/ExecutionReceipt`, which requires both at f701e82) and
 tells the reviewer to omit them, so its review record would meet the same
 refusal while the hook validates with the main checkout's schemas.
 
@@ -155,10 +156,12 @@ to a new `$defs` entry or property that a record uses under a closed object
 
 A work item that adds a required property or a narrower rule is validated by
 `pre-commit` against the main checkout's looser schema, so records that violate
-the branch's own schema are accepted at commit time. The gates that run the
-worktree's own build (`node ./bin/cli.js work-item validate`, the branch's
-`yarn test`) find them, so the deterministic check moves from the commit to the
-gate run.
+the branch's own schema are accepted at commit time. The `sdlc work-item
+validate` gate of the agent definitions accepts them too, because it uses the
+main checkout's schemas (I2), and the test suite does not read the repository's
+own records. Only a run of the worktree's own CLI (`node ./bin/cli.js work-item
+validate`, as the task records' validation procedures name it) finds them, so the
+deterministic check moves from the commit to that run.
 
 ### I5. A merged schema change applies at once to every branch (derived)
 
@@ -184,12 +187,13 @@ When I1 happens, an agent has no way to commit within process: the agent guard
 refuses `--no-verify`, `commit -n`, and redirecting `core.hooksPath`
 (`checkUniversal` in `.claude/hooks/sdlc-agent-guard.mjs`), and the work item
 forbids the placeholder values that would satisfy the old schema. The work item
-stops for the user, as WI-0109 did. The one lever that changes what the hook
-validates with, a caller's `SDLC_CONFIG` whose `schemaRegistryRoot` names
-another schema directory, is not refused by the guard. The WI-0187 plan
+stops for the user, as WI-0109 did. One lever changes what the hook validates
+with and is not refused by the guard: a caller's `SDLC_CONFIG` naming a
+configuration whose `schemaRegistryRoot` is a directory that holds another
+`schemas/`. The WI-0187 plan
 reproduced that the main checkout's CLI exits 0 on WI-0109 when its existing
-`schemaRegistryRoot` configuration selects a copy of WI-0109's index
-`schemas/`.
+`schemaRegistryRoot` configuration selects a directory holding a copy of
+WI-0109's index `schemas/`.
 
 ### Related constraints (not schema issues by themselves)
 
@@ -216,7 +220,8 @@ under both the old and the new schema:
   form in its own records. After A merges and the main checkout is rebuilt, work
   item B changes the agent definitions so new records omit the field.
 - Tightening (I4): work item A migrates every existing record to the new form
-  while the schema still accepts both. Work item B then tightens the schema.
+  and switches the writers (the agent definitions) to it while the schema still
+  accepts both. Work item B then tightens the schema.
 - New version (I3): work item A adds the schema file and its tests, with no
   record using it. Work item B moves records to it.
 
@@ -249,11 +254,11 @@ Cons:
 What it is: in this repository, `pre-commit` copies `schemas/` from the index into
 a temporary registry and selects it as `schemaRegistryRoot` for its
 `work-item validate` runs; the code stays the main checkout's build. This is the
-plan of WI-0187, which is planned on its planning branch (7187ab5) and not on
-master at 3bf666b. It detects the sdlc repository by an index `package.json`
+plan of WI-0187, whose planning merged into master (9faad19; status `planned`,
+not implemented at f701e82). It detects the sdlc repository by an index `package.json`
 with the dispatcher package's name, prints one line when the index schemas
 differ from the main checkout's, and leaves consumer repositories unchanged.
-WI-0197 (request only) asks the same for the agent gates.
+WI-0197 (request only at f701e82) asks the same for the agent gates.
 
 How records are committed: the schema-changing work item commits its records
 with a normal `git commit`; they are checked against the schemas in the same
@@ -314,10 +319,11 @@ consumer repositories run.
 ### S4. Redirect the schemas per commit with SDLC_CONFIG (no tool change)
 
 What it is: the committer sets `SDLC_CONFIG` to a directory holding a
-`config.json` whose `schemaRegistryRoot` is a copy of the branch's `schemas/`.
+`config.json` whose `schemaRegistryRoot` is a directory holding a copy of the
+branch's `schemas/`.
 The hook's CLI inherits it (see the table above), and the WI-0187 plan
 reproduced that the main checkout's CLI exits 0 on WI-0109 when its
-`schemaRegistryRoot` configuration selects such a copy.
+`schemaRegistryRoot` configuration selects such a directory.
 
 How records are committed: a normal `git commit` with the environment variable
 set; the hook runs and validates, but against schemas the caller chose.
@@ -410,12 +416,12 @@ These are named here only; WI-0189 files, plans, and changes none of them. New
 checks follow the repository's rollout order: a CLI command first, used by the
 agents in their gates, then a hook in a later work item.
 
-- F1. WI-0187 (plan on WI-0187-planning, not on master at 3bf666b): `pre-commit` validates staged work items with the
-  schemas of the tree being committed, with its notice line, in this
-  repository only.
-- F2. WI-0197 (request only): the agent gates validate a context worktree's
-  records with that worktree's schemas, and the agent definitions name the
-  command.
+- F1. WI-0187 (planned, not implemented at f701e82): `pre-commit` validates
+  staged work items with the schemas of the tree being committed, with its
+  notice line, in this repository only.
+- F2. WI-0197 (request only at f701e82): the agent gates validate a context
+  worktree's records with that worktree's schemas, and the agent definitions
+  name the command.
 - F3. A compatibility check, CLI first: for a branch that changes `schemas/`,
   validate its staged or committed records against both the branch's schemas and
   the primary branch's schemas and report the records that pass only under the
@@ -437,7 +443,7 @@ agents in their gates, then a hook in a later work item.
 
 - The issues marked derived follow from the source and have not been observed;
   I1, I2, and I6 are observed, from the cited records.
-- The document describes the source at 3bf666b and the WI-0187 plan at 7187ab5;
-  the plan may change before it lands.
+- The document describes the source at f701e82 and the WI-0187 plan as merged
+  at 9faad19; the plan may change before it lands.
 - It judges the solutions on the safeguards and issues above; it does not
   measure their cost in time or tokens.
