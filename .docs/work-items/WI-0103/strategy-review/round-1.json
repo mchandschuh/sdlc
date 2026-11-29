@@ -1,0 +1,55 @@
+{
+  "workItemId": "WI-0103",
+  "round": 1,
+  "commit": "cc17d03386549af6a8fbfc546eceb037bb442412",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED",
+      "problem": "The case leaves open how master moves between the request commit and the rollback. createWorkItemNew has no test seams, and with .git/index.lock held an ordinary `git commit` in the fixture checkout fails, so an implementer could try a timing-based arrangement. The pass criterion `git show master:<request path>` also only holds if the later commit keeps the request in its tree.",
+      "fix": "Add one sentence to the step: advance master at a fixed point, without the checkout index. For example, wrap Git.prototype.commitToBranch with vi.spyOn so that, when the original throws CommittedButNotStagedError, the test creates a commit on top of error.commit with `commit-tree <error.commit>^{tree} -p <error.commit>`, moves master to it with `update-ref`, and rethrows. Do not use a concurrent process or a timer."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0103_REQ_002_AC_001",
+      "problem": "\"says the request is committed on master\" is the only message assertion in the pass criteria with no literal text, so the test may assert it loosely or not at all. The other message assertions pin literals (`WI-0002`, the commit, `git reset -- ...`, absence of `Unable to commit`).",
+      "fix": "In TC-INDEX-LOCK-MASTER-MOVED's passCriteria, name the substring the line must contain, for example `committed on master`."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 7,
+      "subject": "FIX-NEW-REPOSITORY",
+      "problem": "The fixture's setup says the implementer chooses which work items it seeds, but both executable cases hard-code WI-0002 (and the retry criterion relies on it). The two agree only if the highest seeded identifier is WI-0001.",
+      "fix": "State in FIX-NEW-REPOSITORY that the fixture is `createWorkItemFixture(['WI-0001'])`, with master checked out and no active work items."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0103_REQ_001_AC_001",
+      "problem": "The request says to \"report that nothing changed\". The criterion and TC-INDEX-LOCK-ROLLBACK pin only the word `rolled back` in the message. The unchanged state itself is asserted (master, porcelain status, absent directory), so this is a wording gap only.",
+      "fix": "Optionally have TC-INDEX-LOCK-ROLLBACK also assert a phrase saying nothing changed (for example `nothing was changed` or `nothing was committed`), with the wording chosen in the implementation step."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": ["SR-3"],
+    "8": ["SR-1"]
+  },
+  "unverified": [
+    "No test was executed. The moved-master end state (master at a later commit on top of the request commit, index without the request path, file present, then `git reset -- <path>`) was checked by reasoning only: the agent guard blocked a scratch replay script.",
+    "That TC-INDEX-LOCK-MASTER-MOVED can be arranged through main() with vi.spyOn on Git.prototype.commitToBranch was checked by reading src/git/git.ts (commitToBranch is a prototype method; CommittedButNotStagedError carries the commit), not by running it.",
+    "The planner's reproduction (.claude/.scratch/WI-0103/planner-repro-output.txt) was read, not re-run."
+  ]
+}
