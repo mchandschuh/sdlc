@@ -807,10 +807,10 @@ function buildPrompt(root, primary, item) {
  * Landing a branch that changes a file a re-review is covering would outdate that re-review before it is
  * committed. So while an item is `review` with a re-review (claimed by a reviewer or not), every
  * `integrate` item whose branch changes a file that the waiting item's branch also changes is listed
- * `blocked` instead, naming the item it waits for. A waiting item that is merged, sent to rework, flagged
- * for the user or re-reviewed is no longer `review` with a re-review, so it holds nothing on the next
- * classification. `plan-integrate` is never held: planning branches change only their own work-item
- * directory.
+ * `blocked` instead, naming the item it waits for. A waiting item that is merged, sent to rework or flagged
+ * for the user is no longer `review` with a re-review, so it holds nothing on the next classification; once
+ * its re-review is accepted, `holdIntegrationsAfterAcceptedReReview` keeps the hold until it lands.
+ * `plan-integrate` is never held: planning branches change only their own work-item directory.
  */
 function holdIntegrationsDuringReReview(root, fallbackPrimary, items) {
   const waiting = items.filter((item) => item.stage === 'review' && item.reReview === true && typeof item.branch === 'string');
@@ -829,6 +829,73 @@ function holdIntegrationsDuringReReview(root, fallbackPrimary, items) {
     if (waitsFor.length === 0) continue;
     item.stage = 'blocked';
     item.reason = `waits for the re-review of ${waitsFor.join(', ')}: landing it now would outdate that re-review, because both branches change the same files`;
+  }
+}
+
+/**
+ * The `integrate` items whose re-review was accepted (WI-0201), each with the author date (seconds) of the
+ * newest review commit after the re-review request's tip. A re-review is accepted when the request recorded
+ * with `STATE rereview`, the open one or else the one `clear --key rereview` kept, names a tip on the branch
+ * that a review commit follows, with no implementation or rework commit after that tip, counted as
+ * `reviewHistory` counts them: a commit that also changes a review record is a review commit. A re-review
+ * found from a merge of the primary branch has no request and gets no precedence.
+ */
+function acceptedReReviews(objects, fallbackPrimary, items, states) {
+  const accepted = new Map();
+  for (const item of items) {
+    if (item.stage !== 'integrate' || typeof item.branch !== 'string') continue;
+    const state = states.get(item.workItemId) ?? {};
+    const tip = (state.reReview ?? state.clearedReReview)?.tip;
+    if (typeof tip !== 'string') continue;
+    const primary = item.primaryBranch ?? fallbackPrimary;
+    const branch = `refs/heads/${item.branch}`;
+    if (objects.run(['merge-base', '--is-ancestor', tip, branch]) === undefined) continue;
+    const tasks = tasksAt(objects, branch, item.workItemId);
+    const implementations = [...(tasks.get('implementation') ?? []), ...(tasks.get('rework') ?? [])];
+    const implementationCommits = commitsTouching(objects, primary, branch, implementations.map((task) => task.path));
+    const reviewCommits = commitsTouching(objects, primary, branch, (tasks.get('review') ?? []).map((task) => task.path));
+    const order = commitOrder(objects, primary, branch);
+    const after = lines(objects.run(['rev-list', `${tip}..${branch}`]));
+    if (after.some((sha) => implementationCommits.has(sha) && !reviewCommits.has(sha))) continue;
+    const reviews = after.filter((sha) => reviewCommits.has(sha)).sort((left, right) => (order.get(left) ?? -1) - (order.get(right) ?? -1));
+    if (reviews.length === 0) continue;
+    const at = Number(objects.run(['log', '-1', '--format=%at', reviews.at(-1)])?.trim());
+    accepted.set(item.workItemId, Number.isFinite(at) ? at : Number.POSITIVE_INFINITY);
+  }
+  return accepted;
+}
+
+/**
+ * A work item whose re-review was accepted is integrated before every other work item whose branch changes
+ * a file its branch also changes, whatever the priorities (WI-0201): each `integrate` item of `integrating`
+ * (the items that were `integrate` before any hold) that shares a file with such an item is listed `blocked`,
+ * naming the items it waits for. Of two accepted items sharing a file, the one accepted first (the earlier
+ * author date, then the lower id) goes first: the later one waits for it and does not hold it, but still
+ * holds the other items it shares a file with. The hold ends when the accepted item is no longer
+ * `integrate`: merged, sent to rework, handed to an implementer or flagged for the user.
+ */
+function holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted) {
+  if (accepted.size === 0) return;
+  const changed = new Map();
+  const changedFiles = (item) => {
+    const primary = item.primaryBranch ?? fallbackPrimary;
+    const key = `${primary}...refs/heads/${item.branch}`;
+    if (!changed.has(key)) changed.set(key, new Set(lines(git(root, ['diff', '--name-only', key]))));
+    return changed.get(key);
+  };
+  const earlier = (left, right) => accepted.get(left) - accepted.get(right) || left.localeCompare(right, 'en', { numeric: true });
+  const holders = integrating.filter((item) => accepted.has(item.workItemId));
+  for (const item of integrating) {
+    if (typeof item.branch !== 'string') continue;
+    const own = changedFiles(item);
+    const waitsFor = holders
+      .filter((holder) => holder.workItemId !== item.workItemId && (!accepted.has(item.workItemId) || earlier(holder.workItemId, item.workItemId) < 0))
+      .filter((holder) => [...changedFiles(holder)].some((file) => own.has(file)))
+      .map((holder) => holder.workItemId);
+    if (waitsFor.length === 0) continue;
+    const reason = `waits for ${waitsFor.join(', ')}, whose re-review was accepted, to be integrated first: landing it now would outdate that re-review, because both branches change the same files`;
+    item.reason = item.stage === 'blocked' ? `${item.reason}; it also ${reason}` : reason;
+    item.stage = 'blocked';
   }
 }
 
@@ -900,11 +967,13 @@ function classify(root, options) {
       });
     }));
   }
+  const states = new Map();
 
   for (const workItemId of workItemIds) {
     const base = `${WORK_ITEMS}/${workItemId}`;
     const record = readJson(objects, fallbackPrimary, `${base}/work-item.json`);
     const state = readItemState(root, workItemId);
+    states.set(workItemId, state);
     const claim = claimOf.get(workItemId);
     // Priority from the primary branch: the work-item.json `priority`, or a request-only item's front matter.
     priorityRanks.set(workItemId, priorityRank(record?.priority));
@@ -983,7 +1052,11 @@ function classify(root, options) {
     push({ title, stage: 'implement', reason: dependsOn.length === 0 ? 'planned; no dependencies' : 'planned; dependencies complete' });
   }
 
+  // Which items hold after an accepted re-review is decided before any hold changes a stage.
+  const integrating = items.filter((item) => item.stage === 'integrate');
+  const accepted = acceptedReReviews(objects, fallbackPrimary, integrating, states);
   holdIntegrationsDuringReReview(root, fallbackPrimary, items);
+  holdIntegrationsAfterAcceptedReReview(root, fallbackPrimary, integrating, accepted);
   holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attention);
 
   // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
