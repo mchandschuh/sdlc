@@ -4,7 +4,7 @@ taskUid: WI-0146-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0146-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the consumer pre-push release check
 objective: Independently review the WI-0146 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,93 @@ task:
         ref: .docs/work-items/WI-0146/steps/WI-0146-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip e9d08f3 (WI-0146-consumer-pre-push, base b1a5dc5; one implementation commit). The decision is accepted: no high finding. prePush in scripts/git_hooks.mjs now checks `git config --local --type=bool --get sdlc.releasePolicy` right after the unchanged non-primary block and returns 0 with one line when it is false; reads package.json at the tip only after the early return; prints one skip line and applies only the tag-deletion refusal when package.json does not exist; refuses an unreadable or unparsable package.json at the tip in one line; and takes the baseline from releaseBaseline (highest annotated SemVer tag reachable from the base, else the X.Y.Z version of package.json in the base commit via `git show <base>:package.json`, else 0.0.0). highestAnnotatedSemverTag, validatePrimaryTagUpdates, changedCompletedWorkItems, the impact combination, and the non-primary block have no hunk. The reviewer ran the gates on e9d08f3: yarn typecheck 0, yarn build 0, yarn test 0 (101 suites, 616 tests: 615 passed, 1 skipped, the pre-existing conditional WI-0056 skip; all six WI-0146 tests passed). work-item validate is valid with 0 findings; work-item trace has 33 rows, 0 gaps, 0 unresolved; task validate exits 0 for all three tasks. The fail-without-change proof reproduces (master's hook: 5 of 6 fail, TC-ANNOTATED-TAG-PRECEDENCE passes by design), and six targeted mutations are each caught by at least one test. Master has not changed scripts/git_hooks.mjs, tests/git-hooks.test.ts, or SKILL.md since the base. One lesser finding (SKILL.md wording on which values opt out), not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Missing package.json: after the early return, `!existsSync(packagePath)` prints 'package.json does not exist in this repository; the primary-branch release version check is skipped.' and returns validatePrimaryTagUpdates(..., null), which still refuses a SemVer tag deletion; package.json is no longer read before the early return, so no ENOENT path remains (TC-NO-PACKAGE-JSON passes; it fails on master with an ENOENT stack trace, and fails when the deletion refusal is dropped, EVID-003). Baseline: releaseBaseline prefers highestAnnotatedSemverTag, then packageVersionAt(base), then 0.0.0; lightweight tags are still filtered out by the unchanged highestAnnotatedSemverTag (TC-LIGHTWEIGHT-TAGS and TC-NO-TAGS require 0.4.0, not 0.1.0, and accept 0.4.0 with its annotated tag; both fail on master and when packageVersionAt returns null). Unparsable: packageVersionAt catches the parse error and returns null; the tip read is in one try/catch that prints one line naming package.json and returns 1 (TC-UNPARSABLE-PACKAGE-JSON; fails on master with a 13-line SyntaxError trace, and fails when the catch throws). Opt-out: releasePolicyDisabled reads only the local configuration and only a Git boolean false, and runs after the non-primary block (TC-RELEASE-POLICY-OPT-OUT; fails on master, when the check always opts out, and when it is moved before the non-primary block). SKILL.md lines 881 to 900 state every clause of WI-0146_REQ_005_AC_001 and agree with the code (EVID-005), with the lesser wording nit FIND-001."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0146-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Annotated precedence holds: TC-ANNOTATED-TAG-PRECEDENCE requires 0.8.0 with package.json 0.9.0 at the base and fails when releaseBaseline prefers package.json (EVID-003). The hook gains no write: the only new subprocesses are `git config --get` and `git show`; TC-LIGHTWEIGHT-TAGS and TC-NO-TAGS compare package.json bytes, every tag with its object, and HEAD before and after each run. `git diff --numstat master...HEAD` lists only SKILL.md (+20/-0), scripts/git_hooks.mjs (+45/-5), tests/git-hooks.test.ts (+210/-0), and the two WI-0146 task records, all inside the implementation task's ownedPaths (the strategy's status line is the implementer's conventional transition); no forbiddenFileWrites path changes and tests/foreign-repository-hooks.test.ts is untouched. The test diff only adds lines, so no existing assertion or marker changed. Each of the six executable cases has one testImplementations entry and one marker directly above a test whose title holds the id (tests/git-hooks.test.ts:619, 639, 651, 660, 684, 716); TC-SKILL-DOCUMENTATION and TC-SCOPE-AND-GATES have EXEC-002 and EXEC-003, which the reviewer reproduced. The tests use only mkdtemp repositories removed by the file's afterEach, and the suite's setup file isolates the global and system Git configuration. The gates pass (EVID-002, EVID-004)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0146-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. SKILL.md line 897 says 'only `false` opts out', but releasePolicyDisabled reads the value with `--type=bool`, which normalizes `no`, `off`, `0`, and an empty value to `false` as well (.claude/.scratch/WI-0146/reviewer-bool-normalization.txt). The behavior matches REQ_004 (a Git boolean false) and the documented command writes `false`, so a reader following the text gets the documented result; only the exhaustive wording is imprecise. The value of a separate work item is low, and the pre-push text of SKILL.md is owned by several planned work items (WI-0118 among them) that can make the wording exact when they next touch it."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-005
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0146-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at e9d08f3 (5 files), the whole of prePush, highestAnnotatedSemverTag, validatePrimaryTagUpdates, and changedCompletedWorkItems in scripts/git_hooks.mjs, the six new tests and their helpers, the existing pre-push test they follow, runDispatcher, and vitest.config.ts with its Git-isolation setup file. Master has no commit touching the three source files since the base b1a5dc5."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/git-hooks.test.ts
+        claim: "Full suite run by the reviewer at e9d08f3: `yarn test --reporter=json` exited 0, 101 suites, 616 tests, 615 passed, 0 failed, 1 skipped (the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), success true; the six WI-0146 tests passed by exact full name (.claude/.scratch/WI-0146/reviewer-suite-run-1.json, reviewer-suite-run-1.txt). `yarn typecheck` and `yarn build` exited 0 (reviewer-typecheck.txt, reviewer-build.txt)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/git-hooks.test.ts
+        claim: "Mutation runs of `vitest run tests/git-hooks.test.ts -t WI-0146` in a copy under .claude/.scratch/WI-0146/reviewer-mutation (output in out-<name>.txt and .json there). Branch hook: 6 passed. Master's hook: TC-NO-PACKAGE-JSON, TC-LIGHTWEIGHT-TAGS, TC-NO-TAGS, TC-UNPARSABLE-PACKAGE-JSON, and TC-RELEASE-POLICY-OPT-OUT fail, TC-ANNOTATED-TAG-PRECEDENCE passes, as the implementation records. m1 (package.json at base preferred over annotated tag): TC-ANNOTATED-TAG-PRECEDENCE and TC-RELEASE-POLICY-OPT-OUT fail. m2 (no deletion refusal without package.json): TC-NO-PACKAGE-JSON fails. m3 (opt-out always on): all six fail. m4 (no package.json baseline): TC-LIGHTWEIGHT-TAGS and TC-NO-TAGS fail. m5 (throw on an unparsable tip package.json): TC-UNPARSABLE-PACKAGE-JSON fails. m6 (opt-out checked before the non-primary block): TC-RELEASE-POLICY-OPT-OUT fails."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0146/steps/WI-0146-20000000-implementation.yaml
+        claim: "TC-SCOPE-AND-GATES reproduced. `STATE gates` prints yarn typecheck, yarn build, and yarn test, all exit 0 (EVID-002). `work-item validate --work-item WI-0146 --json` exit 0, valid, 0 findings, 0 pending (.claude/.scratch/WI-0146/reviewer-validate.json). `work-item trace --work-item WI-0146` exit 0, 33 rows, 0 gaps, 0 unresolved references (reviewer-trace.txt). `task validate` exit 0 for WI-0146-10000000, -20000000, and -30000000 (reviewer-task-validate-*.json). `git diff --numstat master...HEAD`: SKILL.md 20/0, scripts/git_hooks.mjs 45/5, tests/git-hooks.test.ts 210/0, and the two WI-0146 task records. `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: artifact
+        ref: SKILL.md
+        claim: "TC-SKILL-DOCUMENTATION reproduced by inspection of SKILL.md lines 877 to 900: when the release version check runs; the baseline rule (annotated tag reachable from the base, else package.json X.Y.Z at the base, else 0.0.0; lightweight tags never); the annotated tag still required at the tip and in the push; the one-line skip without package.json with the tag-deletion refusal kept; the one-line refusal of an unreadable tip package.json; and `git config --local sdlc.releasePolicy false` as a per-clone, uncommitted opt-out of every primary-branch check, including the deletion refusal, with one line, other branches unchanged. Each statement agrees with prePush, releasePolicyDisabled, releaseBaseline, and packageVersionAt, except the exhaustive 'only `false`' wording (FIND-001)."
+        tier: inspection
+        source: agent
+    limitations:
+      - "The handler is run with ref-update lines on stdin; no real push, remote, or hosted enforcement was exercised."
+      - "The opt-out is read with `git config --local`; in a linked worktree that is the shared repository configuration, so it covers every worktree of the clone. This is recorded by the implementer and matches the SKILL.md statement that it lives in the clone's .git/config."
+      - "A primary-branch stack trace from an unparsable work-item.json in changedCompletedWorkItems predates this work item and is outside its scope (non-goal completed-work-item-detection); it was not examined further."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0146-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T17:05:00Z
+      finishedAt: 2026-11-29T17:35:00Z
