@@ -392,3 +392,237 @@ describe('sdlc-claude-entry planning proportion', () => {
     expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '1'])).status).toBe(1);
   });
 });
+
+interface HoldItem {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly reason?: string;
+  readonly reReview?: boolean;
+  readonly claimedBy?: string;
+}
+
+interface HoldStart {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly agent: string;
+}
+
+interface HoldResult {
+  readonly locks: { readonly integrator: unknown };
+  readonly claims: readonly unknown[];
+  readonly items: readonly HoldItem[];
+  readonly start: readonly HoldStart[];
+}
+
+interface OrchestratorLib {
+  readonly DEFAULT_CONFIG: { readonly caps: Record<string, number> } & Record<string, unknown>;
+  readItemState(root: string, workItemId: string): Record<string, unknown>;
+}
+
+const W = 'WI-0007';
+const X = 'WI-0009';
+const Y = 'WI-0010';
+
+async function orchestratorLib(): Promise<OrchestratorLib> {
+  return import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as Promise<OrchestratorLib>;
+}
+
+/** Classify with an explicit configuration (integrator cap 1) and look items up by id. */
+async function dispatch(root: string): Promise<HoldResult & { item(id: string): HoldItem | undefined; integrators: HoldStart[] }> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...DEFAULT_CONFIG, caps: { ...DEFAULT_CONFIG.caps, integrator: 1 } };
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): HoldResult };
+  const result = classifyRepository(root, { config });
+  return {
+    ...result,
+    item: (id) => result.items.find((entry) => entry.workItemId === id),
+    integrators: result.start.filter((entry) => entry.agent === 'sdlc-integrator'),
+  };
+}
+
+/**
+ * FIX-REREVIEW-REPO: the base fixture with three completed work items on their context branches.
+ * W (WI-0007) changes src/shared.ts and its own src/w-only.ts; X (WI-0009) also changes src/shared.ts;
+ * Y (WI-0010) changes only src/y-only.ts. X and Y are added to master after W's branch was cut.
+ */
+async function rereviewFixture(): Promise<string> {
+  const root = await fixture();
+  await git(root, ['stash', '--include-untracked', '--quiet']);
+  await git(root, ['switch', '--quiet', 'WI-0007-branch']);
+  await write(root, 'src/shared.ts', 'export const owner = "W";\n');
+  await write(root, 'src/w-only.ts', 'export const w = 1;\n');
+  await commitAll(root, 'WI-0007 changes');
+  await git(root, ['switch', '--quiet', 'master']);
+  for (const id of [X, Y]) {
+    await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'planned'));
+    await write(root, `${ITEMS}/${id}/steps/${id}-20000000-implementation.yaml`, task('implementation', 'planned'));
+    await write(root, `${ITEMS}/${id}/steps/${id}-30000000-review.yaml`, task('review', 'planned'));
+  }
+  await commitAll(root, 'WI-0009 and WI-0010 planned');
+  for (const [id, path] of [[X, 'src/shared.ts'], [Y, 'src/y-only.ts']] as const) {
+    await git(root, ['switch', '--quiet', '-c', `${id}-branch`, 'master']);
+    await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'complete'));
+    await write(root, path, `export const owner = "${id}";\n`);
+    await commitAll(root, `${id} complete`);
+  }
+  await git(root, ['switch', '--quiet', 'master']);
+  return root;
+}
+
+async function requestReReview(root: string): Promise<void> {
+  const tip = await git(root, ['rev-parse', 'WI-0007-branch']);
+  const recorded = await state(root, ['rereview', '--work-item', W, '--tip', tip, '--by', 'sdlc-integrator', '--file', 'src/shared.ts']);
+  expect(recorded.status, 'rereview recorded').toBe(0);
+}
+
+async function commitReview(root: string, decision: string): Promise<void> {
+  await git(root, ['switch', '--quiet', 'WI-0007-branch']);
+  await write(root, `${ITEMS}/${W}/steps/${W}-30000000-review.yaml`, task('review', decision === 'accepted' ? 'complete' : 'reviewed', { decision }));
+  await commitAll(root, `${W} review (${decision})`);
+  await git(root, ['switch', '--quiet', 'master']);
+}
+
+function expectHeld(result: { item(id: string): HoldItem | undefined; start: readonly HoldStart[] }): void {
+  const held = result.item(X);
+  expect(held?.stage, 'X is held').toBe('blocked');
+  expect(held?.reason, 'X names the work item it waits for').toContain(W);
+  expect(result.start.find((entry) => entry.workItemId === X), 'X is not started').toBeUndefined();
+}
+
+const HOLD_TIMEOUT = 60_000;
+
+describe('sdlc-claude-entry integrations held during a re-review', () => {
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-OPEN-REQUEST
+  it('WI-0086-10000000_TC-HOLD-OPEN-REQUEST holds an integration sharing a file with a work item waiting for its re-review and names that work item', async () => {
+    const root = await rereviewFixture();
+    const before = await dispatch(root);
+    expect(before.item(X)?.stage, 'X integrates without the re-review').toBe('integrate');
+
+    await requestReReview(root);
+    const after = await dispatch(root);
+    expect(after.locks.integrator, 'integrator lock is free').toBeNull();
+    expect(after.claims, 'no agent runs').toEqual([]);
+    expect(after.item(W)).toMatchObject({ stage: 'review', reReview: true });
+    expectHeld(after);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-WHILE-CLAIMED
+  it('WI-0086-10000000_TC-HOLD-WHILE-CLAIMED keeps the hold while a reviewer holds the claim on the waiting work item', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    expect((await state(root, ['claim', '--work-item', W, '--stage', 'review', '--agent', 'sdlc-reviewer'])).status, 'claim recorded').toBe(0);
+    const result = await dispatch(root);
+    expect(result.item(W)).toMatchObject({ stage: 'review', reReview: true, claimedBy: 'sdlc-reviewer' });
+    expectHeld(result);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW
+  it('WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW ends the hold when the re-review is committed, although the request record stays', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    expectHeld(await dispatch(root));
+
+    await commitReview(root, 'accepted');
+    const after = await dispatch(root);
+    expect(after.item(W)?.stage, 'W is re-reviewed').toBe('integrate');
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, W).reReview, 'the request record stays').toBeDefined();
+    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-MERGE-DERIVED
+  it('WI-0086-10000000_TC-HOLD-MERGE-DERIVED applies the hold to a re-review found from a merge of the primary branch, without a request', async () => {
+    const root = await rereviewFixture();
+    await commitReview(root, 'accepted');
+    // The primary branch changes W's own file, not the file W and X share.
+    await write(root, 'src/w-only.ts', 'export const w = 2;\n');
+    await commitAll(root, 'master changes src/w-only.ts');
+    await git(root, ['switch', '--quiet', 'WI-0007-branch']);
+    await git(root, ['merge', '--quiet', '--no-ff', '-m', 'merge master', 'master']).catch(() => undefined);
+    await write(root, 'src/w-only.ts', 'export const w = 3;\n');
+    await git(root, ['add', 'src/w-only.ts']);
+    await git(root, ['commit', '--quiet', '--no-verify', '--no-edit']);
+    expect(await git(root, ['rev-list', '--count', '--merges', 'master..WI-0007-branch']), 'W has a merge').toBe('1');
+    await git(root, ['switch', '--quiet', 'master']);
+
+    const { readItemState } = await orchestratorLib();
+    expect(readItemState(root, W).reReview, 'no re-review request').toBeUndefined();
+    const result = await dispatch(root);
+    expect(result.item(W)).toMatchObject({ stage: 'review', reReview: true });
+    expectHeld(result);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-RELEASE-MERGED
+  it('WI-0086-10000000_TC-RELEASE-MERGED releases a held integration when the waiting work item is merged', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    expectHeld(await dispatch(root));
+
+    await git(root, ['merge', '--quiet', '--no-ff', '-m', `Merge branch 'WI-0007-branch'`, 'WI-0007-branch']);
+    expect(JSON.parse(await git(root, ['show', `master:${ITEMS}/${W}/work-item.json`])).status, 'W is complete on master').toBe('complete');
+    const after = await dispatch(root);
+    expect(after.item(W), 'W is no longer listed').toBeUndefined();
+    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+    expect(after.integrators.map((entry) => [entry.workItemId, entry.stage])).toContainEqual([X, 'integrate']);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-RELEASE-REWORK
+  it('WI-0086-10000000_TC-RELEASE-REWORK releases a held integration when the waiting work item is sent to rework', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    expectHeld(await dispatch(root));
+
+    await commitReview(root, 'changes_requested');
+    const after = await dispatch(root);
+    expect(after.item(W)?.stage, 'W is sent to rework').toBe('rework');
+    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-RELEASE-NEEDS-USER
+  it('WI-0086-10000000_TC-RELEASE-NEEDS-USER releases a held integration when the waiting work item is flagged for the user', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    expectHeld(await dispatch(root));
+
+    expect((await state(root, ['flag', '--work-item', W, '--by', 'sdlc-reviewer', '--reason', 'question for the user'])).status, 'flag recorded').toBe(0);
+    const after = await dispatch(root);
+    expect(after.item(W)?.stage, 'W needs the user').toBe('needs-user');
+    expect(after.item(X)?.stage, 'X is released').toBe('integrate');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-NO-SHARED-FILE
+  it('WI-0086-10000000_TC-NO-SHARED-FILE does not hold an integration that shares no file with the waiting work item', async () => {
+    const root = await rereviewFixture();
+    await requestReReview(root);
+    const result = await dispatch(root);
+    expect(result.item(Y)?.stage, 'Y integrates').toBe('integrate');
+    expect(result.integrators.map((entry) => [entry.workItemId, entry.stage]), 'Y is the integrate entry').toEqual([[Y, 'integrate']]);
+    expect(result.item(X)?.stage, 'X is held in the same result').toBe('blocked');
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-ORDER-UNCHANGED
+  it('WI-0086-10000000_TC-ORDER-UNCHANGED keeps the existing order for completed work items sharing files without a waiting re-review', async () => {
+    const root = await rereviewFixture();
+    const result = await dispatch(root);
+    expect(result.item(W)?.stage).toBe('integrate');
+    expect(result.item(X)?.stage).toBe('integrate');
+    expect(result.integrators.map((entry) => [entry.workItemId, entry.stage]), 'only the lower id starts').toEqual([[W, 'integrate']]);
+  }, HOLD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD
+  it('WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD does not hold a planning integration while a re-review waits', async () => {
+    const root = await rereviewFixture();
+    await git(root, ['switch', '--quiet', '-c', 'WI-0001-planning']);
+    await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned'));
+    await commitAll(root, 'WI-0001: docs(planning): plan');
+    const commit = await git(root, ['rev-parse', 'HEAD']);
+    await write(root, `${ITEMS}/WI-0001/strategy-review/round-1.json`, `${JSON.stringify({ workItemId: 'WI-0001', round: 1, commit, verdict: 'accept', findings: [] })}\n`);
+    await commitAll(root, 'WI-0001: docs(planning): strategy review round 1 (accept)');
+    await git(root, ['switch', '--quiet', 'master']);
+
+    await requestReReview(root);
+    const result = await dispatch(root);
+    expect(result.item('WI-0001')?.stage).toBe('plan-integrate');
+    expect(result.integrators.map((entry) => [entry.workItemId, entry.stage]), 'the planning item is the integrator entry').toEqual([['WI-0001', 'plan-integrate']]);
+  }, HOLD_TIMEOUT);
+});
