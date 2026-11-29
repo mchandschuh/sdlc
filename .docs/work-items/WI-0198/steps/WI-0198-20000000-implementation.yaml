@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0198
+taskUid: WI-0198-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Keep unquoted ${...} parameter expansions inside the agent guard's words
+objective: Change `simpleCommands` in .claude/hooks/sdlc-agent-guard.mjs so that an unquoted `${...}` parameter expansion stays part of the word it is in and the simple command continues after it, while command-group braces still separate commands, and add the WI-0198 guard tests.
+references:
+  required:
+  - .docs/work-items/WI-0198/work-item.json
+  - .docs/work-items/WI-0198/steps/WI-0198-10000000-test-strategy.yaml
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - tests/agent-definitions.test.ts
+  informational: []
+dependsOn:
+- WI-0198-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0198/steps/WI-0198-20000000-implementation.yaml
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - tests/agent-definitions.test.ts
+  commitSubject: 'WI-0198: fix(agents): keep unquoted ${...} expansions in the guard''s words'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0198
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: In `simpleCommands` of .claude/hooks/sdlc-agent-guard.mjs, treat an unquoted `$` followed by `{` as the start of a parameter expansion that is kept, as its source text, in the current word up to and including its closing `}`, and continue the word after it; leave every other unquoted `{` and `}` separating commands. Add three marked tests to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts.
+    changeTypes:
+    - production-code
+    - test-code
+    changeIntent: bugfix
+    inputs:
+    - id: WI-0198-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0198#work-item.json#requirement/WI-0198_REQ_001
+      purpose: An unquoted `${...}` expansion stays part of its word.
+      required: true
+    - id: WI-0198-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0198#work-item.json#requirement/WI-0198_REQ_002
+      purpose: Command-group braces still separate commands.
+      required: true
+    - id: WI-0198-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0198#work-item.json#requirement/WI-0198_REQ_003
+      purpose: Nothing else changes; gates pass.
+      required: true
+    objectives:
+    - id: WI-0198-20000000_OBJ-001
+      statement: The splitter keeps an unquoted `${...}` in its word, and the rule that blocks pushing sees a Git call whose `-C` value contains one.
+      inputRefs:
+      - WI-0198-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0198-10000000#test-case/WI-0198-10000000_TC-EXPANSION-STAYS-IN-WORD
+      - WI-0198-10000000#test-case/WI-0198-10000000_TC-PUSH-THROUGH-EXPANSION-BLOCKED
+    - id: WI-0198-20000000_OBJ-002
+      statement: Command-group braces still end simple commands.
+      inputRefs:
+      - WI-0198-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0198-10000000#test-case/WI-0198-10000000_TC-COMMAND-GROUP-SEPARATES
+    - id: WI-0198-20000000_OBJ-003
+      statement: Existing guard decisions are unchanged, the diff stays in scope, and the gates pass.
+      inputRefs:
+      - WI-0198-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0198-10000000#test-case/WI-0198-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+    nonGoals:
+    - Do not evaluate the expansion's value; the word keeps its source text, and a `-C` value holding one is resolved as a value holding `$HOME` is today.
+    - Do not change how command substitutions or backquotes are split (WI-0196), heredoc handling (WI-0102), any guard rule, or the guard's block logging.
+    - Do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.
+    steps:
+    - Rebase the context branch onto master first if master has moved (never merge master into it). WI-0196 changes the same function for command substitutions, and WI-0102, WI-0110, WI-0114, WI-0126, WI-0131, WI-0133, WI-0135, WI-0143, WI-0165 and WI-0171 also own .claude/hooks/sdlc-agent-guard.mjs; many work items also own tests/agent-definitions.test.ts. Keep their changes when they have landed.
+    - In `simpleCommands`, when an unquoted `$` is followed by `{`, append the expansion to the current word as its source text, from the `$` through the `}` that closes it as the shell matches it (a nested `${...}` or a quoted `}` inside it does not close it), mark the word started, and continue scanning after it, so neither brace ends the simple command. Every other unquoted `{` and `}`, `(`, `)`, backquote, `;`, `|`, `&` and newline ends the simple command as today.
+    - 'Add one test per executable test case of WI-0198-10000000 (TC-EXPANSION-STAYS-IN-WORD, TC-PUSH-THROUGH-EXPANSION-BLOCKED and TC-COMMAND-GROUP-SEPARATES) to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, using its runGuard and fixtureRepository helpers and the guard module''s exported `simpleCommands` and ROLES. Precede each with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0198-10000000_TC-* id, and put that id in the test title. Do not change the assertions of existing tests.'
+    - Run TC-EXPANSION-STAYS-IN-WORD and TC-PUSH-THROUGH-EXPANSION-BLOCKED against the unchanged guard and record that they fail (fail-without-change evidence); then run all three after the change.
+    - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (the existing guard tests unchanged, the branch diff, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0198).
+  result: null
