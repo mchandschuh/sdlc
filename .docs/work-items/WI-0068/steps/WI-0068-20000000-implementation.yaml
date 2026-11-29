@@ -4,7 +4,7 @@ taskUid: WI-0068-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Isolate test Git processes from the user's global and system configuration
 objective: Add one vitest setup module that isolates every Git process the suite starts from the invoking user's global configuration and, where the suite's environment reaches Git, from the system configuration; register it in vitest.config.ts; and add the hostile-configuration guard test.
 references:
@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -150,4 +150,104 @@ task:
       - "If the registration changes the text `setupFiles: ['tests/support/live-work-items-guard.ts']`, adapt only that assertion in WI-0056-10000000_TC-GUARD-REGISTRATION so it still requires the live guard to be registered."
       - "Add tests/git-config-isolation.test.ts with TC-HOSTILE-GUARD, TC-HOSTILE-CONTROL, and TC-SYSTEM-CONFIG-SKIPPED, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0068-10000000_TC-* id and with that id in the test title; follow the child-run pattern of WI-0056-10000000_TC-GUARD-FAILS-SUITE, building the child environment explicitly so it carries the hostile HOME and none of the isolation's values. Start both child runs with `--testTimeout=60000`, the TC-HOSTILE-GUARD run also with `--reporter=json --outputFile=<temporary file>`, and the TC-HOSTILE-CONTROL run with a configuration written under os.tmpdir() as a plain exported object (setupFiles naming the live guard by absolute path) passed with `--config <file> --root <repository root>`; give each child-run test an explicit timeout that exceeds its child run's total duration. As the spawned CLI or hook file, pick one whose slowest test, in a hostile run with the isolation, finished well within that per-test timeout. Run the two child runs concurrently."
       - "Run the gates and TC-HOSTILE-SUITE, inspect the diff for TC-CHANGE-SCOPE, and record verification entries for the operational and inspection cases, the name of the spawned CLI or hook file, and the system-configuration limit for Git started through simple-git."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "A new vitest setup module, tests/support/git-config-isolation.ts, registered in vitest.config.ts after the live work-item guard, points HOME and XDG_CONFIG_HOME at an empty directory under os.tmpdir() and sets GIT_CONFIG_NOSYSTEM=1 when each test file starts, removes an ambient GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM, and deletes the directory after the file. HOME and XDG_CONFIG_HOME reach Git started by tests, by simple-git in the code under test, and by spawned CLI and hook processes; GIT_CONFIG_NOSYSTEM reaches only Git started directly with the suite's environment. The new guard file tests/git-config-isolation.test.ts implements TC-HOSTILE-GUARD, TC-HOSTILE-CONTROL, and TC-SYSTEM-CONFIG-SKIPPED. The only change to an existing test is the vitest.config.ts assertion of WI-0056-10000000_TC-GUARD-REGISTRATION. No production, script, schema, or package file changed."
+      changes:
+        - id: WI-0068-20000000_CHANGE-001
+          type: test-code
+          summary: "Added the setup module. It sets HOME, XDG_CONFIG_HOME (HOME/.config), and GIT_CONFIG_NOSYSTEM=1 once per test file (not per test, so tests that change and restore them keep control), deletes ambient GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM, exports the names it sets (GIT_CONFIG_ISOLATION_VARIABLES) for the guard, and removes its temporary directory in an afterAll hook. It does not set GIT_CONFIG_GLOBAL, because that variable outranks HOME for Git started directly and would take the global configuration away from tests that set their own temporary HOME."
+          objectiveRefs:
+            - WI-0068-20000000_OBJ-001
+            - WI-0068-20000000_OBJ-002
+          paths:
+            - tests/support/git-config-isolation.ts
+        - id: WI-0068-20000000_CHANGE-002
+          type: configuration
+          summary: "Registered the module in vitest.config.ts: setupFiles is ['tests/support/live-work-items-guard.ts', 'tests/support/git-config-isolation.ts']; no include, exclude, dir, or root key."
+          objectiveRefs:
+            - WI-0068-20000000_OBJ-001
+          paths:
+            - vitest.config.ts
+        - id: WI-0068-20000000_CHANGE-003
+          type: test-code
+          summary: "Adapted only the vitest.config.ts assertion of WI-0056-10000000_TC-GUARD-REGISTRATION: it now requires 'tests/support/live-work-items-guard.ts' inside the setupFiles array instead of the exact one-element text. Title, marker, and every other assertion are unchanged."
+          objectiveRefs:
+            - WI-0068-20000000_OBJ-001
+          paths:
+            - tests/live-work-items-guard.test.ts
+        - id: WI-0068-20000000_CHANGE-004
+          type: test-code
+          summary: "Added tests/git-config-isolation.test.ts. FIX-HOSTILE-HOME is built under os.tmpdir() with the hostile settings in both ~/.gitconfig and $XDG_CONFIG_HOME/git/config. The child environment is the suite's environment with every GIT_CONFIG_ISOLATION_VARIABLES entry removed and HOME and XDG_CONFIG_HOME pointing at FIX-HOSTILE-HOME. Both child runs start together with --testTimeout=60000 and maxBuffer 64 MiB; the guard run uses the repository vitest.config.ts, --no-file-parallelism, and --reporter=json --outputFile; the control run uses a plain configuration object written under os.tmpdir() that registers only the live guard by absolute path, passed with --config and --root. The child processes get niceness 10 (os.setPriority), and each child-run test has a 240 s timeout."
+          objectiveRefs:
+            - WI-0068-20000000_OBJ-002
+            - WI-0068-20000000_OBJ-003
+          paths:
+            - tests/git-config-isolation.test.ts
+      testImplementations:
+        - testCaseRef: WI-0068-10000000#test-case/WI-0068-10000000_TC-HOSTILE-GUARD
+          path: tests/git-config-isolation.test.ts
+          selector: WI-0068-10000000_TC-HOSTILE-GUARD passes Git-using tests in a child run under a hostile global configuration
+          traceMarker: "SDLC-TEST-CASE: WI-0068-10000000_TC-HOSTILE-GUARD"
+        - testCaseRef: WI-0068-10000000#test-case/WI-0068-10000000_TC-HOSTILE-CONTROL
+          path: tests/git-config-isolation.test.ts
+          selector: WI-0068-10000000_TC-HOSTILE-CONTROL fails the same kind of child run without the isolation
+          traceMarker: "SDLC-TEST-CASE: WI-0068-10000000_TC-HOSTILE-CONTROL"
+        - testCaseRef: WI-0068-10000000#test-case/WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED
+          path: tests/git-config-isolation.test.ts
+          selector: WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED skips a system configuration for Git started with the suite environment
+          traceMarker: "SDLC-TEST-CASE: WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0068-20000000_OBJ-001
+        - WI-0068-20000000_OBJ-002
+        - WI-0068-20000000_OBJ-003
+        - WI-0068-20000000_OBJ-004
+      tests:
+        - id: WI-0068-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-HOSTILE-GUARD
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-HOSTILE-CONTROL
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED
+          command: yarn test tests/git-config-isolation.test.ts (also run inside every full yarn test below)
+          status: passed
+          result: "All three tests pass. The spawned CLI or hook file of the guard run is tests/foreign-repository-hooks.test.ts: in a hostile run of the five guard files with the isolation, its slowest test took 702 ms against the child's 60000 ms per-test timeout (alone, all 88 tests of the five files passed in 4.2 s). The control run exits non-zero with 'hostile global hook reference-transaction rejected the operation'. After the final edit, yarn test tests/git-config-isolation.test.ts exited 0 with 3 passed in 16.5 s; ps sampled during that run showed niceness 10 on the child vitest process and on the worker it forked. Strategy deviation in TC-SYSTEM-CONFIG-SKIPPED: its negative control removes only GIT_CONFIG_NOSYSTEM and keeps the isolated HOME and XDG_CONFIG_HOME, where the strategy step says 'without the isolation's variables'. Removing HOME as well would point Git at the invoking user's real global configuration, which the strategy's non-goals forbid reading; GIT_CONFIG_NOSYSTEM is the only one of the isolation's variables that controls the system configuration."
+        - id: WI-0068-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-HOSTILE-GUARD
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-HOSTILE-CONTROL
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-SYSTEM-CONFIG-SKIPPED
+          command: "Fail-without-change: HOME=<FIX-HOSTILE-HOME> XDG_CONFIG_HOME=<FIX-HOSTILE-HOME>/.config node node_modules/vitest/vitest.mjs run --testTimeout=60000 <the five guard files> at the start commit, then the guard file with the isolation disabled, then with only the registration removed"
+          status: passed
+          result: "Before the change the five guard files failed 50 of 88 tests under FIX-HOSTILE-HOME (work-item-request-text 9 of 10, work-item-dependencies 11 of 12, git 12 of 42, work-item-new 10 of 16, foreign-repository-hooks 8 of 8), each with 'hostile global hook reference-transaction rejected the operation'. With the module's environment assignments disabled (exports kept), TC-HOSTILE-GUARD failed (child exit 1) and TC-SYSTEM-CONFIG-SKIPPED failed (the system file was read: code 0, 'system-value'). With only the vitest.config.ts registration removed, TC-HOSTILE-GUARD failed; TC-SYSTEM-CONFIG-SKIPPED passed because the guard file imports the module, which applies the isolation in its own worker. TC-HOSTILE-CONTROL passes either way by design: it proves that the hostile configuration breaks a run without the isolation. With the new registration, the old exact-text assertion of WI-0056-10000000_TC-GUARD-REGISTRATION failed, which is why it was adapted."
+        - id: WI-0068-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-HOSTILE-SUITE
+          command: "HOME=<FIX-HOSTILE-HOME> XDG_CONFIG_HOME=<FIX-HOSTILE-HOME>/.config yarn test, compared with plain yarn test (EXEC-005) on the same tree; timeout-only failures rerun alone with yarn test <file> under the same environment"
+          status: passed
+          result: "FIX-HOSTILE-HOME (git config --global --list): commit.gpgsign=true, gpg.program=/bin/false, core.hookspath=<home>/hooks (pre-commit and reference-transaction exit 1), core.excludesfile=<home>/ignore-everything containing '*', in both ~/.gitconfig and ~/.config/git/config. Hostile run 1 (host load 17 rising to 35): 27 files, 454 passed, 1 skipped, 3 failed, each only by its vitest timeout (claude-entry-dispatch 'refuses the whole request when any path fails a deterministic check, and records nothing' 5000 ms, cli 'validates every object in a complete work item' 5000 ms, git-hooks 'exercises work-item start and task-processing branch enforcement through installed hooks' 15000 ms); rerun alone under the same hostile environment, claude-entry-dispatch passed 14 of 14, cli 110 of 110, git-hooks 22 of 22. Hostile run 2 (load 24): 27 files, 457 passed, 1 skipped, exit 0. The normal run fails no test, so after counting the timeout-only failures as passing the failing sets are equal (both empty)."
+        - id: WI-0068-20000000_EXEC-004
+          type: inspection
+          testCaseRefs:
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-CHANGE-SCOPE
+          target: "git diff --name-status $(git merge-base HEAD master)..HEAD; vitest.config.ts; tests/support/git-config-isolation.ts; git diff of tests/live-work-items-guard.test.ts"
+          status: passed
+          result: "Changed paths: vitest.config.ts, tests/support/git-config-isolation.ts (added), tests/git-config-isolation.test.ts (added), tests/live-work-items-guard.test.ts (one line), and .docs/work-items/WI-0068/ (start commit and task records). Nothing under src/, bin/, scripts/, or schemas/; package.json, yarn.lock, tests/git.test.ts, and tests/work-item-new.test.ts unchanged. vitest.config.ts registers the module for every test file next to the live guard. The live-work-items-guard change is confined to the vitest.config.ts assertion of WI-0056-10000000_TC-GUARD-REGISTRATION, which still requires the live guard in setupFiles and keeps its title and marker. The setup module creates exactly one directory per test file, with mkdtempSync(join(tmpdir(), 'sdlc-test-git-home-')) and its .config subdirectory, and removes it after the file; after the final runs no sdlc-test-git-home-* directory remained."
+        - id: WI-0068-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0068-10000000#test-case/WI-0068-10000000_TC-QUALITY-GATES
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0068 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "After the final code edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 27 files, 457 passed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in), including every test of tests/git.test.ts, tests/work-item-new.test.ts, and tests/git-config-isolation.test.ts. The merge base cd5446f passes 26 files, 454 passed, 1 skipped in the same environment. node ./bin/cli.js work-item validate --work-item WI-0068 --json exit 0 (valid, 0 findings, 0 pending references); node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings (it lists the three added WI-0068 markers and the unchanged WI-0056 markers of the edited file)."
+    limitations:
+      - "Git started through simple-git (by the code under test or by a spawned CLI or hook process) never receives GIT_CONFIG_NOSYSTEM, because simple-git removes ambient GIT_* variables, and still reads the system configuration file compiled into Git; fixing it would change src/git/git.ts, which a non-goal forbids. TC-SYSTEM-CONFIG-SKIPPED covers only Git started directly with the suite's environment."
+      - "HOME is redirected for every test process, not only for Git: os.homedir() and anything resolved under HOME (for example ~/.sdlc/config.json) point at the empty temporary directory during tests. The normal suite passes with the redirect, and tests that set their own HOME still do so."
+      - "Load-induced timeouts: on this shared host (load average 15 to 60 from other agents' suites) slower tests with fixed timeouts (claude-entry-dispatch scope requests 5 s, cli 'validates every object in a complete work item' 5 s, git-hooks 'exercises work-item start and task-processing branch enforcement through installed hooks' 15 s) sometimes time out. In 3 interleaved rounds at load 14 to 22 the merge base failed one such timeout (data-command WI-0045-10000000_TC-JSON-LOSSLESS) once, while the branch with and without the guard file passed 3 of 3. In 3 interleaved rounds at load 26 to 48 the merge base passed 3 of 3 and the branch failed 2 to 6 such timeouts in each run. No run without the guard file was made at that load, so attributing those failures to the guard's child run (which repeats about one fifth of the suite's work while the suite runs) is an inference, not a measurement. In response the guard run uses --no-file-parallelism (before those rounds) and niceness 10 (after them); whether the niceness reduces the failures was not measured. With both, hostile run 1 still had 3 timeouts at load 17 rising to 35, each passing on a rerun of its file. A heavily loaded host can therefore still fail the gate with timeouts that pass when rerun; the merge base shows the same failure mode at lower rates."
+      - "TC-HOSTILE-SUITE proves the result on the implementer's machine only; the machine's system Git configuration was not made hostile."
+      - Local tests do not establish remote publication or production readiness.
