@@ -1,0 +1,170 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0073
+taskUid: WI-0073-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Order work-item next and the dispatch start list by priority
+objective: Make `sdlc work-item next` select the highest-priority ready work item, with discovery order breaking ties and the dependency rule unchanged; make the start list of .claude/scripts/sdlc-dispatch-preview.mjs order its candidates by priority before the stage order and work-item id; update SKILL.md, the cli-work-item-next/v2 descriptions, and the start-order comment; add the WI-0073 tests.
+references:
+  required:
+  - .docs/work-items/WI-0073/work-item.json
+  - .docs/work-items/WI-0073/steps/WI-0073-10000000-test-strategy.yaml
+  - src/core/work-item-next.ts
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json
+  - SKILL.md
+  - tests/work-item-next.test.ts
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .docs/work-items/WI-0072/work-item.json
+  - src/cli/commands/work-item/next.command.ts
+  - src/core/discovery.ts
+  - src/core/work-item-dependencies.ts
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/agents/sdlc-claude-entry.md
+dependsOn:
+- WI-0073-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0073/steps/WI-0073-20000000-implementation.yaml
+  - src/core/work-item-next.ts
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json
+  - SKILL.md
+  - tests/work-item-next.test.ts
+  - tests/claude-entry-dispatch.test.ts
+  commitSubject: 'WI-0073: feat(work-item): order work by priority and dependencies'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0073
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Rank work items by the WI-0072 priority (`medium` when none is stated) in the `work-item next` walk and in the dispatch start-list sort, ahead of the existing orders; keep dependency gating, stages, caps, and response shapes as they are; document the order; add six executable tests.
+    changeTypes:
+    - production-code
+    - test-code
+    - documentation
+    changeIntent: feature
+    inputs:
+    - id: WI-0073-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0073#work-item.json#requirement/WI-0073_REQ_001
+      purpose: Select the highest-priority ready work item in `work-item next`.
+      required: true
+    - id: WI-0073-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0073#work-item.json#requirement/WI-0073_REQ_002
+      purpose: Keep skipping blocked work items whatever their priority, and report skipped items in the walk order.
+      required: true
+    - id: WI-0073-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0073#work-item.json#requirement/WI-0073_REQ_003
+      purpose: Order the dispatch start list by priority, then stage order, then id.
+      required: true
+    - id: WI-0073-20000000_INPUT-REQ-004
+      kind: requirement
+      ref: WI-0073#work-item.json#requirement/WI-0073_REQ_004
+      purpose: State the priority order in SKILL.md, the v2 descriptions, and the start-order comment.
+      required: true
+    - id: WI-0073-20000000_INPUT-REQ-005
+      kind: requirement
+      ref: WI-0073#work-item.json#requirement/WI-0073_REQ_005
+      purpose: Leave behavior unchanged when every work item has the same priority; gates pass.
+      required: true
+    objectives:
+    - id: WI-0073-20000000_OBJ-001
+      statement: '`work-item next` walks non-complete work items by priority, highest first, discovery order within a priority, reading the priority from work-item.json or the request front matter and using `medium` when none is stated.'
+      inputRefs:
+      - WI-0073-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-PRIORITY-ORDER
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-REQUEST-PRIORITY
+    - id: WI-0073-20000000_OBJ-002
+      statement: A work item with an incomplete dependency is never selected and is reported in `skipped` in the walk order; its dependency is selected at its own priority.
+      inputRefs:
+      - WI-0073-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-NEXT-BLOCKED-PRIORITY
+    - id: WI-0073-20000000_OBJ-003
+      statement: The start list sorts its candidates by priority, then START_ORDER, then work-item id, with priority read from the primary branch's committed objects; a blocked work item is never a candidate.
+      inputRefs:
+      - WI-0073-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-PRIORITY-START
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-DISPATCH-BLOCKED-NOT-STARTED
+    - id: WI-0073-20000000_OBJ-004
+      statement: SKILL.md, the v2 root and `skipped` descriptions, and the start-order comment state the priority order; the v2 schema is otherwise unchanged.
+      inputRefs:
+      - WI-0073-20000000_INPUT-REQ-004
+      testCaseRefs:
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-GUIDANCE
+    - id: WI-0073-20000000_OBJ-005
+      statement: The existing tests pass with their assertions unchanged, the diff stays within ownedPaths, and the gates pass.
+      inputRefs:
+      - WI-0073-20000000_INPUT-REQ-005
+      testCaseRefs:
+      - WI-0073-10000000#test-case/WI-0073-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - src/core/work-item-next.ts
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json
+    - SKILL.md
+    - tests/work-item-next.test.ts
+    - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+    - Do not raise a dependency's priority to that of the work items waiting on it, evaluate dependencies transitively, or add a cross-item ordering command.
+    - Do not add priority to any command output or response schema, change `discoverWorkItems` or `WorkItemSummary`, or add a cli-work-item-next v3.
+    - Do not change the request-document format, the priority values or default, the work-item schemas, `work-item new`, the hook, or `sdlc work-item dispatch` and its schema.
+    - Do not change stage classification, caps, claims, locks, the steward entry, other orchestrator scripts, the orchestrator configuration, or any agent definition.
+    - Do not change the assertions of existing tests, and do not read the repository's .docs data, its live orchestrator state, the real HOME configuration, or the network in tests.
+    steps:
+    - Start only after WI-0072 is complete on master; this work item uses its `parseRequestDocument`, `REQUEST_PRIORITIES`, and `DEFAULT_REQUEST_PRIORITY` (src/core/work-item-request.ts) and its work-item v3 `priority`. Rebase the context branch onto master first if master has moved (never merge master into it). WI-0086 also changes .claude/scripts/sdlc-dispatch-preview.mjs and tests/claude-entry-dispatch.test.ts, and several work items change SKILL.md; if any has landed, keep both changes.
+    - In src/core/work-item-next.ts, read the priority of each non-complete work item (work-item.json `priority`, else the request front matter, `medium` for none or for a value outside the five) and walk the items by priority rank, highest first, keeping discovery order within a rank; keep the dependency rule, the `skipped` entries, the response shape, and the command's human output as they are.
+    - In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, give each item the priority read from the primary branch (work-item.json `priority`, else the front matter of a request-only item's work-item-request.md, `medium` otherwise) and sort the start candidates by priority rank, then START_ORDER, then the existing numeric id comparison; update the start-order comment.
+    - Update the SKILL.md `work-item next` table row and the section 5 `work-item next` paragraph, and the root and `skipped` descriptions of the cli-work-item-next/v2 schema, to state the priority order; change nothing else in the schema.
+    - 'Add one test per executable test case of WI-0073-10000000: the three TC-NEXT-* cases to tests/work-item-next.test.ts, extending its item specification with a priority and a front-matter request, and the three TC-DISPATCH-* cases to tests/claude-entry-dispatch.test.ts on its `fixture()` with the configuration passed to `classifyRepository`. Precede each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0073-10000000_TC-* id, and put that id in the test title.'
+    - Run TC-NEXT-PRIORITY-ORDER and TC-DISPATCH-PRIORITY-START against the unchanged modules and record that they fail (fail-without-change evidence); then run them after the change.
+    - Record the TC-GUIDANCE inspection, and run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, schema-validate of the v2 next schema, and work-item validate for WI-0073).
+  result: null

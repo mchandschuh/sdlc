@@ -1,0 +1,221 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0073",
+  "status": "planned",
+  "title": "Update agents to work in priority/dependency order",
+  "type": "feature",
+  "objective": "Order work by the work-item priority that WI-0072 defines (urgent, high, medium, low, nit, from highest to lowest; `medium` when none is stated) while still respecting `dependsOn`. `sdlc work-item next` selects, among the non-complete work items whose declared dependencies are all `complete`, the one with the highest priority, and the earliest in discovery order among equal priorities; a work item with an incomplete dependency is still skipped and reported whatever its priority. The dispatcher's queue, the `start` list that `classifyRepository` in .claude/scripts/sdlc-dispatch-preview.mjs builds under the caps and that the agents are started from, orders its candidates by priority first, then by the existing stage order, then by work-item id. SKILL.md and the cli-work-item-next/v2 schema descriptions state the new order. When every work item has the same priority, selection and the start list are as today.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0073-priority-order",
+      "created": false,
+      "rationale": "Isolates the priority-aware `work-item next` selection, the dispatch start order, their tests, and the guidance from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nRight now agents mostly work in numeric work item order while respectings dependsOn data.\nWe want to update how we populate our queue to respect a work item's priority, defined in\nWI-0072. This work item depends on WI-0072 and requires improvements in how we dispatch/queue work\nitems. Review the sdlc work-item next process and provide updates to incorporate priority\ninto that deterministic processing",
+    "sha256": "1132bb631ade6b98168b8a377374b6acfca3207f648a4bf3071468477d02b312"
+  },
+  "dependsOn": [
+    "WI-0072"
+  ],
+  "scope": [
+    {
+      "name": "work-item-priority",
+      "description": "The priority of a work item is the `priority` of its work-item.json when that record exists, and otherwise the front-matter `priority` of its work-item-request.md, read with `parseRequestDocument` of src/core/work-item-request.ts (WI-0072). A record without `priority`, a value outside the five WI-0072 values, and a `# Title` request document all mean `medium`, the WI-0072 default. The five values rank urgent, high, medium, low, nit, from highest to lowest.",
+      "reason": "The request: \"respect a work item's priority, defined in WI-0072\". WI-0072 defines the values, the `medium` default, and the planner copying the request's priority into work-item.json."
+    },
+    {
+      "name": "work-item-next-priority",
+      "description": "In src/core/work-item-next.ts, walk the discovered non-complete work items by priority, highest first, and in discovery order within one priority, and apply the existing dependency rule unchanged: an item with a declared dependency that is not `complete` is skipped and reported in `skipped` with its blockers, and the first item without one is selected. `skipped` lists the items passed over before the selection in that walk order. The response stays cli-work-item-next/v2 with the same shape, and the human output keeps its lines; the v2 schema descriptions that say \"discovery order\" are updated to the priority order in place.",
+      "reason": "The request: \"Review the sdlc work-item next process and provide updates to incorporate priority into that deterministic processing\", while \"respecting dependsOn data\"."
+    },
+    {
+      "name": "dispatch-queue-priority",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, sort the start candidates by priority, highest first, then by the existing START_ORDER stage order, then by work-item id as today, before the caps, claims and locks are applied. Priority is read from the primary branch's committed objects, as every other fact of the script is: the work-item.json `priority`, or for a request-only work item the front matter of its work-item-request.md, `medium` otherwise. Stage classification, blocking on `dependsOn`, caps, claims, locks, and the steward entry are unchanged.",
+      "reason": "The request: \"We want to update how we populate our queue to respect a work item's priority\" and \"requires improvements in how we dispatch/queue work items\". The dispatcher (.claude/agents/sdlc-claude-entry.md) starts agents from this list, in its order, so this list is the agents' queue."
+    },
+    {
+      "name": "guidance",
+      "description": "Update the SKILL.md `work-item next` table row and the `work-item next` paragraph of section 5, which say \"first discovered\" and \"in discovery order\", the descriptions of schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json that say \"in discovery order\", and the start-order comment of .claude/scripts/sdlc-dispatch-preview.mjs, to state the priority order.",
+      "reason": "The request asks to incorporate priority into the `work-item next` process; these texts describe that process and would otherwise be wrong."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/work-item-next.test.ts (WI-0064) with priority cases on its temporary-repository fixture, and tests/claude-entry-dispatch.test.ts with start-order cases on its `fixture()` with the configuration passed to `classifyRepository` explicitly.",
+      "reason": "Repository test policy: temporary repositories only; these are the existing test files of the two changed modules."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "priority-inheritance-and-linearization",
+      "description": "Do not raise a dependency's priority to that of the work items waiting on it, do not evaluate dependencies transitively, and do not add a `work-item linearize` command or any other cross-item ordering command. A dependency is selected and started at its own priority.",
+      "reason": "The request asks to respect each work item's priority while respecting dependsOn; it does not ask for priority inheritance. Selecting the highest-priority ready item is the deterministic priority-aware dependency order.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "output-contracts",
+      "description": "Do not add priority to the output of `work-item next`, `work-item list`, or `work-item summary`, do not change `discoverWorkItems` or the `WorkItemSummary` shape, and do not add a cli-work-item-next v3 or change the v1 schema; the v2 response shape is unchanged.",
+      "reason": "The request asks for the order to change, not the output. `WorkItemSummary` is also the item shape of the closed cli-work-item-list/v1 response.",
+      "forbiddenFileWrites": [
+        "src/core/discovery.ts",
+        "src/cli/commands/work-item/list.command.ts",
+        "src/cli/commands/work-item/summary.command.ts",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-summary/",
+        "schemas/sdlc-cli-work-item-next/v1/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "priority-definition",
+      "description": "Do not change the request-document format, the priority values or default, the work-item schemas, `work-item new`, or the pre-commit hook.",
+      "reason": "WI-0072 defines priority; the request uses it as defined there.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-request.ts",
+        "src/core/work-item-new.ts",
+        "src/cli/commands/work-item/new.command.ts",
+        "schemas/work-item/",
+        "schemas/work-item-request/",
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-dispatch-command",
+      "description": "Do not change `sdlc work-item dispatch` (WI-0070) or its schema. It classifies work items and has no start list, so it has no queue to order; the start list moves to the command in WI-0119, which has to keep this order.",
+      "reason": "The queue the agents are started from is the start list of the interim script today.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch.ts",
+        "src/cli/commands/work-item/dispatch.command.ts",
+        "schemas/sdlc-cli-work-item-dispatch/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "orchestration-unchanged",
+      "description": "Do not change stage classification, caps, claims, locks, the steward entry, the orchestrator state, library, watcher, status scripts, or configuration, or any agent definition.",
+      "reason": "Agents start what the start list gives them (.claude/agents/sdlc-claude-entry.md, dispatch cycle step 2), so ordering the list orders their work without changing a definition.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs",
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, its live orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0073_REQ_001",
+        "name": "next-selects-by-priority",
+        "description": "`sdlc work-item next` must select, among the non-complete work items whose declared dependencies are all `complete`, the one with the highest priority, and the first in discovery order among equal priorities.",
+        "reason": "The request: \"Review the sdlc work-item next process and provide updates to incorporate priority into that deterministic processing\", and \"respect a work item's priority, defined in WI-0072\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0073_REQ_001_AC_001",
+            "description": "With non-complete work items without dependencies whose work-item.json records have priority `nit`, `low`, none, `high`, `urgent`, and `medium`, in that discovery order, `work-item next --json` selects the `urgent` item; as each selected item is set to `complete`, the selections follow in the order `high`, the item without a priority, the `medium` item, `low`, `nit`, so an item without a priority is `medium` and equal priorities keep discovery order. Each response validates against the cli-work-item-next/v2 schema."
+          },
+          {
+            "id": "WI-0073_REQ_001_AC_002",
+            "description": "A request-only work item takes the priority of its front matter: with a `# Title` request first in discovery order, a planned record without a priority second, and a front-matter request with priority `high` third, the command selects the `high` request; once that work item has a work-item.json with status `complete`, it selects the `# Title` request ahead of the record, both `medium`, in discovery order."
+          }
+        ]
+      },
+      {
+        "id": "WI-0073_REQ_002",
+        "name": "next-respects-dependencies",
+        "description": "`sdlc work-item next` must still skip a work item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report every work item it passes over before the selection.",
+        "reason": "The request: agents work \"while respectings dependsOn data\", and the title: \"priority/dependency order\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0073_REQ_002_AC_001",
+            "description": "With WI-0001 `high` depending on WI-0004, WI-0002 `urgent` depending on WI-0004, WI-0003 without a priority, and WI-0004 `low`, the command selects WI-0003 and `skipped` is exactly WI-0002 then WI-0001, each blocked by WI-0004; after WI-0003 is complete it selects WI-0004 with the same `skipped`; after WI-0004 is complete it selects WI-0002 with an empty `skipped`. A blocked item is never selected, and its dependency is selected at the dependency's own priority."
+          }
+        ]
+      },
+      {
+        "id": "WI-0073_REQ_003",
+        "name": "dispatch-queue-by-priority",
+        "description": "The dispatcher's start list must order its candidates by priority, highest first, then by the existing stage order, then by work-item id, so that where a cap limits how many agents of a role start, the higher-priority work items start first.",
+        "reason": "The request: \"We want to update how we populate our queue to respect a work item's priority\" and \"requires improvements in how we dispatch/queue work items\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0073_REQ_003_AC_001",
+            "description": "With an implementer cap of 1 and two `implement` work items, the higher-id one with priority `high` in its work-item.json on the primary branch is the implementer entry of `start`, and the other is not in `start`; with a planner cap of 1 and two request-only `plan` work items, the higher-id one whose request front matter has priority `high` is the planner entry of `start` and a lower-id `# Title` request is not in `start`."
+          },
+          {
+            "id": "WI-0073_REQ_003_AC_002",
+            "description": "Priority comes before stage: with an implementer cap of 1, an `implement` work item with priority `urgent` is the implementer entry of `start` ahead of a `rework` work item without a priority. With both at the same priority, the `rework` work item is started, as the existing stage order decides."
+          },
+          {
+            "id": "WI-0073_REQ_003_AC_003",
+            "description": "A `planned` work item with priority `urgent` whose dependency is not `complete` is listed `blocked` and is not in `start`, while its dependency, without a priority, has an implementer entry in `start`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0073_REQ_004",
+        "name": "guidance-states-priority-order",
+        "description": "SKILL.md, the cli-work-item-next/v2 schema descriptions, and the dispatch script's start-order comment must state the priority order.",
+        "reason": "The request asks to incorporate priority into the `work-item next` process; the texts that describe that process would otherwise be wrong.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0073_REQ_004_AC_001",
+            "description": "The SKILL.md `work-item next` table row and section 5 `work-item next` paragraph state that the ready work item with the highest priority is selected, discovery order breaking ties, that `medium` is the priority of a work item that states none, and that `skipped` follows that order; no SKILL.md text says `work-item next` selects in discovery order alone. The root and `skipped` descriptions of the v2 schema no longer say \"in discovery order\" alone, and the schema's `$id`, `required`, and properties are unchanged. The start-order comment of .claude/scripts/sdlc-dispatch-preview.mjs names priority before stage order."
+          }
+        ]
+      },
+      {
+        "id": "WI-0073_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "When every work item has the same priority, `work-item next` and the start list must behave as before, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0073_REQ_005_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0073/; the diffs of tests/work-item-next.test.ts and tests/claude-entry-dispatch.test.ts add tests and helpers but remove no existing test and change no existing assertion, and tests/cli.test.ts is unchanged; and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of the v2 next schema, and `node ./bin/cli.js work-item validate --work-item WI-0073 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0073/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "`work-item next` and the dispatcher order work by priority; the response shapes, commands, and options are unchanged, and repositories whose work items state no priority see no change.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
