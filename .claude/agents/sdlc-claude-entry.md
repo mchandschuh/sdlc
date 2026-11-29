@@ -129,6 +129,11 @@ Carry out the user's answer with the state script, and only with it:
 - stale claim: `release --work-item <ID>`;
 - stale lock: `unlock --name <integrator|main-checkout|steward>`;
 - a flagged item the user resolved: `clear --work-item <ID> --key needs-user`;
+- a `primary-gates-failed` question the user answers by running the gates again on the same primary tip:
+  `primary-gates-rerun --primary <branch>`, which replaces the recorded result;
+- a `primary-gates-failed` question the user answers by naming a work item that fixes the failing gate,
+  to be integrated while the hold applies: `primary-gates-admit --work-item <ID> --primary <branch>`; the
+  integrator still runs every gate on its rebased branch and merges only when they pass;
 - planning the user wants restarted: `clear --work-item <ID> --key planning`;
 - a draft the user approved: `request approve <key>`, which moves it to `accepted/`, where the filer files it;
 - a draft the user rejected: `request reject <key> --reason <the user's reason>`;

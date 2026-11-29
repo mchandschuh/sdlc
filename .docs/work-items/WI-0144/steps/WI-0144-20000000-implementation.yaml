@@ -4,7 +4,7 @@ taskUid: WI-0144-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Rerun the primary-branch gates on an unchanged tip and admit a fixing work item
 objective: Add `primary-gates-rerun` and `primary-gates-admit` to the orchestrator state script, let the WI-0097 hold in the dispatch classification keep an admitted work item at `integrate` for the failing tip it was admitted for, name both commands in the dispatcher's answer list, and add the marked tests.
 references:
@@ -71,7 +71,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -168,4 +168,112 @@ task:
       - Add the two answers to the list under "Carry out the user's answer with the state script, and only with it" in .claude/agents/sdlc-claude-entry.md, before the sentence that anything else is the user's to do.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0144-10000000_TC-* id, with the id in the test title. TC-SCOPE-AND-GATES (operational) gets no marker."
       - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc-orchestrator-state.mjs` gains `primary-gates-rerun [--primary <branch>]`, which runs the configured gates on the primary tip even when a result is recorded for that tip and replaces it, through the same run-and-record function as `primary-gates` (same checkout, record file and shape, `primary-gates` event, output and exit status 0, 3 or 1, the record written only after every gate ran), and `primary-gates-admit --work-item <ID> [--primary <branch>]`, which records `primaryGatesAdmission: { branch, commit, at }` in the work item's orchestrator state only when the result recorded for the branch names its current tip and failed, and otherwise exits 1 writing nothing. `primary-gates` keeps its reuse rule. The WI-0097 hold in `.claude/scripts/sdlc-dispatch-preview.mjs` leaves an `integrate` item at `integrate`, unchanged, when its admission names its primary branch and that branch's current failing tip, so it gets the ordinary integrator start entry; every other held item stays `blocked` and the one `primary-gates-failed` attention entry stays. The dispatcher's answer list names both commands for a `primary-gates-failed` question. Seven marked tests."
+      changes:
+        - id: WI-0144-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: the body of `primary-gates` moves unchanged into `runPrimaryGates(root, options, reuse)`; `primary-gates` calls it with reuse, `primary-gates-rerun` without, so the rerun skips only the reuse check. New `primary-gates-admit`: validates the work-item id, resolves the branch as the other primary-gates commands do, and throws (exit 1, no state and no event written) unless the recorded result names the branch's current tip with `passed` false; otherwise it sets `primaryGatesAdmission: { branch, commit, at }` in the item state with updateItemState, logs a `primary-gates-admit` event, and prints `{ workItemId, branch, commit, at }`. It does not check the item's stage. The header comment documents both commands beside `primary-gates`."
+          objectiveRefs:
+            - WI-0144-20000000_OBJ-001
+            - WI-0144-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0144-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs, holdIntegrationsWhilePrimaryFails: the failing map keeps the tip with the reason; an `integrate` item of a failing branch whose item state holds a `primaryGatesAdmission` with that branch and that tip is skipped, so it keeps its stage, reason and fields, and its start entry is built as for any `integrate` item. The attention entry and every other part of the hold are unchanged; the doc comment describes the admission."
+          objectiveRefs:
+            - WI-0144-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0144-20000000_CHANGE-003
+          type: documentation
+          summary: ".claude/agents/sdlc-claude-entry.md: two items added to the list under \"Carry out the user's answer with the state script, and only with it\", before the planning item: running the gates again on the same primary tip for a `primary-gates-failed` question with `primary-gates-rerun --primary <branch>`, and letting a named work item that fixes the failing gate be integrated with `primary-gates-admit --work-item <ID> --primary <branch>`, noting that the integrator still runs every gate and merges only when they pass. The sentence that anything beyond the list is the user's to do is unchanged; the \"Ask about\" list is not changed (WI-0145)."
+          objectiveRefs:
+            - WI-0144-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+        - id: WI-0144-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block after the WI-0097 block with six marked tests on the WI-0097 gate fixture (gatesFixture, setGates, classifyWith, showGates, stateSnapshot, commitOnMaster, runs) and helpers wi0144Fixture (commits a toggle gate whose run counter and exit status live in a temporary directory named by the WI0144_GATE_EFFECTS environment variable, so the configured command is the same in every fixture), wi0144State (the state script as state() runs it, plus that variable), wi0144Record, wi0144LastEvent and wi0144Shape. tests/agent-definitions.test.ts: one marked test at the end of the `sdlc agent definitions` block, using agentBody and definitionSection. No existing test or assertion changed."
+          objectiveRefs:
+            - WI-0144-20000000_OBJ-001
+            - WI-0144-20000000_OBJ-002
+            - WI-0144-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0144-20000000_CHANGE-005
+          type: documentation
+          summary: "Task records: this implementation result; test strategy WI-0144-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0144-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0144/steps/WI-0144-20000000-implementation.yaml
+            - .docs/work-items/WI-0144/steps/WI-0144-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0144-10000000#test-case/WI-0144-10000000_TC-RERUN-PASS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0144-10000000_TC-RERUN-PASS a rerun on an unchanged tip replaces a failing result with a passing one, while plain primary-gates still reuses it
+          traceMarker: "SDLC-TEST-CASE: WI-0144-10000000_TC-RERUN-PASS"
+        - testCaseRef: WI-0144-10000000#test-case/WI-0144-10000000_TC-RERUN-STILL-FAILS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0144-10000000_TC-RERUN-STILL-FAILS a rerun whose gate still fails replaces the record with the new failing result
+          traceMarker: "SDLC-TEST-CASE: WI-0144-10000000_TC-RERUN-STILL-FAILS"
+        - testCaseRef: WI-0144-10000000#test-case/WI-0144-10000000_TC-RERUN-CANNOT-RUN
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0144-10000000_TC-RERUN-CANNOT-RUN a rerun that cannot run the gates leaves the recorded result and the hold as they were
+          traceMarker: "SDLC-TEST-CASE: WI-0144-10000000_TC-RERUN-CANNOT-RUN"
+        - testCaseRef: WI-0144-10000000#test-case/WI-0144-10000000_TC-ADMIT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0144-10000000_TC-ADMIT an admitted work item reaches the ordinary integrator while the other held item stays blocked
+          traceMarker: "SDLC-TEST-CASE: WI-0144-10000000_TC-ADMIT"
+        - testCaseRef: WI-0144-10000000#test-case/WI-0144-10000000_TC-ADMIT-LAPSES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0144-10000000_TC-ADMIT-LAPSES an admission no longer applies once the primary tip moves to another failing commit
+          traceMarker: "SDLC-TEST-CASE: WI-0144-10000000_TC-ADMIT-LAPSES"
+        - testCaseRef: WI-0144-10000000#test-case/WI-0144-10000000_TC-ADMIT-REFUSED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0144-10000000_TC-ADMIT-REFUSED refuses an admission and writes nothing without a failing result for the current tip, and an admission changes nothing for an item that is not integrate-ready
+          traceMarker: "SDLC-TEST-CASE: WI-0144-10000000_TC-ADMIT-REFUSED"
+        - testCaseRef: WI-0144-10000000#test-case/WI-0144-10000000_TC-DISPATCHER-ANSWERS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0144-10000000_TC-DISPATCHER-ANSWERS names the primary-gates rerun and admission among the answers the dispatcher carries out for a primary-gates-failed question
+          traceMarker: "SDLC-TEST-CASE: WI-0144-10000000_TC-DISPATCHER-ANSWERS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0144-20000000_OBJ-001
+        - WI-0144-20000000_OBJ-002
+        - WI-0144-20000000_OBJ-003
+        - WI-0144-20000000_OBJ-004
+      tests:
+        - id: WI-0144-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-RERUN-PASS
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-RERUN-STILL-FAILS
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-RERUN-CANNOT-RUN
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-ADMIT
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-ADMIT-LAPSES
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-ADMIT-REFUSED
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-DISPATCHER-ANSWERS
+          target: tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts
+          command: npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts
+          status: passed
+          result: "With the change: both files pass, 128 tests (80 in tests/claude-entry-dispatch.test.ts, 48 in tests/agent-definitions.test.ts), including every existing test (.claude/.scratch/WI-0144/implementer-targeted-run-1.log). Fail-without-change: with the seven tests added and the state script, the preview script and the dispatcher definition as on master, `npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0144` ran 7 tests and all 7 failed (.claude/.scratch/WI-0144/implementer-fail-without-change.log): TC-DISPATCHER-ANSWERS found no rerun answer in the list; TC-RERUN-PASS, TC-RERUN-STILL-FAILS and TC-RERUN-CANNOT-RUN failed at the first `primary-gates-rerun` (exit 1, unknown command; TC-RERUN-CANNOT-RUN at its positive control, the rerun while the checkout can still be prepared, so its exit-1 and unchanged-record assertions are not reached vacuously); TC-ADMIT, TC-ADMIT-LAPSES and TC-ADMIT-REFUSED failed at the first `primary-gates-admit` that must succeed (exit 1). Steps that pass either way, and why: the reuse step of TC-RERUN-PASS (WI-0097 behavior this work item keeps, REQ_002), the refused admissions of TC-ADMIT-REFUSED (an unknown command also exits 1 and writes nothing; the test therefore also requires the admission of the review item to exit 0 and be recorded before it checks that the stage is unchanged), and the no-result classification of TC-ADMIT that provides the start entry it compares with. No new test passes as a whole without the change."
+        - id: WI-0144-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0144-10000000#test-case/WI-0144-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0144-primary-gates-rerun worktree after the final edit
+          command: git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0144 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Run after the final edit of code, tests, the definition and both task records, in the WI-0144-primary-gates-rerun worktree. Diff scope: `git diff --name-only master...HEAD` lists .claude/agents/sdlc-claude-entry.md, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts and the two WI-0144 task records: none of .claude/agents/sdlc-integrator.md, scripts/git_hooks.mjs, .claude/hooks/, .claude/sdlc-orchestrator.json, src/ or schemas/. The existing tests of both test files are unchanged: the diff adds lines only, a describe block before the WI-0152 block and one test at the end of the `sdlc agent definitions` block. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 41 test files, 794 tests: 793 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0144/implementer-suite-run-final.log). `node ./bin/cli.js work-item validate --work-item WI-0144 --json` exit 0, valid, no findings (.claude/.scratch/WI-0144/implementer-gate-validate.json). `node ./bin/cli.js hook precommit testCase` exit 0 with no findings on the staged commit."
+    limitations:
+      - "An admission is not withdrawn by a command: it lapses when the primary tip moves or the recorded result for that tip changes (a rerun that passes releases the hold for every item), and `clear --key all` removes it with the rest of the item's state. A stale admission left in the item state is inert."
+      - "`primary-gates-admit` does not check the work item's stage or whether its branch actually fixes the failing gate: the user names the item, and the integrator's own gate run on the rebased branch decides the merge. The integrator definition is unchanged, so that gate run rests on its existing rule, not on a new test."
+      - "The hold's reason text still says every integration waits until the branch passes the gates; an admitted item is the exception the user made, and the reason of the held items is unchanged so the WI-0145 presentation is not affected."
+      - "The fixture gates are scripts committed in temporary repositories; nothing proves the behavior of the repository's real gates under load, which is the false-failure case the rerun addresses."
