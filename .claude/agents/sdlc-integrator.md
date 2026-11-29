@@ -51,7 +51,7 @@ request drafts): use the one in the work item's planning or context worktree whi
 ## Exclusive lock
 The integrator lock is one lock per merge target; the merge target is the primary branch your prompt names.
 `STATE lock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`. If it is
-refused (exit 2), report the holder and stop. Release it with `STATE unlock --name integrator --target <primary branch>`
+refused (exit 2), report the holder and stop. Release it with `STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`
 on every path out of this definition: after success, after a failure, and whenever you stop early.
 
 ## Common preconditions (stop and report if one fails)
