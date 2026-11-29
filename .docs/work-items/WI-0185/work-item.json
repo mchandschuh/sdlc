@@ -1,0 +1,133 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0185",
+  "status": "planned",
+  "title": "BUG: repositoryIdentifier inherits GIT_DIR, so foreign dependsOn entries stay pending in linked-worktree hooks",
+  "type": "bug",
+  "priority": "medium",
+  "objective": "`repositoryIdentifier(root)` in src/core/global-reference.ts computes the identifier of the repository at `root` even when the process inherits repository-locating Git variables, such as the `GIT_DIR` that Git exports to the pre-commit hook of a linked worktree: its `git config --get remote.origin.url` runs with the variables that `git rev-parse --local-env-vars` lists removed. A registered checkout is then recognized inside the hook, so `work-item validate` there reports a dependency on a work item that the registered repository lacks as an unresolved target instead of `pending`. The identifier keeps its rules (normalized origin URL, otherwise `local/<basename>`), and the SKILL.md section 5 sentence that WI-0151 adds about the linked-worktree hook limitation is removed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0185-identifier-git-environment",
+      "created": false,
+      "rationale": "Isolates the environment change of repositoryIdentifier, its tests and the SKILL.md correction from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc, work item WI-0151 (branch WI-0151-foreign-depends-on, commit beb27f3), which resolves\nwork-item/v4 `dependsOn` entries naming another repository's work item through the `repositories`\nregistry: it takes the registered checkout whose `repositoryIdentifier` equals the entry's repository ID.\n\n`repositoryIdentifier` in `src/core/global-reference.ts` runs `git -C <root> config --get remote.origin.url`\nwith the inherited process environment. Git exports `GIT_DIR` (and `GIT_INDEX_FILE`) to hooks; in a linked\nworktree the pre-commit hook gets `GIT_DIR=<main>/.git/worktrees/<name>` (verified with a probe hook,\nWI-0151 scratch `implementer-hookenv`). The pre-commit hook runs `work-item validate --json` with that\nenvironment, so `git -C <registered checkout B> config ...` reads the validated repository's configuration:\nB gets the validated repository's origin (or `local/<basename of B>`) as its ID, is not recognized, and\nB's entries degrade to `pending` inside the hook, while the same command outside the hook resolves them.\n\nEvidence (built CLI, two temporary repositories with origins, WI-0151 scratch `implementer-gitdir-probe`):\nwithout `GIT_DIR`, a dependency on a work item B lacks is an unresolved `target` reference; with\n`GIT_DIR=<A>/.git` it is `pending` (\"no checkout with this repository ID is registered\").\nThe degradation is safe (the hook does not fail), but a missing foreign work item is not caught by the\nhook in a linked worktree. WI-0151 could not fix it: `src/core/global-reference.ts` is a forbidden path\nthere (non-goal \"other-references-and-identity\"). The reader WI-0151 adds\n(`src/core/foreign-work-items.ts`) already strips these variables from its own Git commands.\n\n## Required behavior\n\n- `repositoryIdentifier(root)` computes the identifier of the repository at `root`, whatever\n  repository-locating Git variables (`git rev-parse --local-env-vars`: `GIT_DIR`, `GIT_WORK_TREE`,\n  `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, ...) the process inherits: its Git\n  command runs with those variables removed.\n- A test runs `work-item validate` (or `repositoryIdentifier` directly) with `GIT_DIR` pointing at\n  another repository and shows the identifier of the registered checkout is its own.\n- The SKILL.md section 5 sentence WI-0151 adds about the linked-worktree hook limitation is removed.\n\n## Scope limits\n\n- `repositoryIdentifier` keeps its rules (normalized origin URL, otherwise `local/<basename>`); only the\n  environment of its Git command changes.\n- No change to the registry, the reader's lookup order, or `ref resolve`.\n- No network access.\n",
+    "sha256": "22306919de9c61e908406728af9d2a0771a4ac3b8421428e64b91030fc9e9480"
+  },
+  "dependsOn": [
+    "WI-0151"
+  ],
+  "scope": [
+    {
+      "name": "identifier-environment",
+      "description": "In src/core/global-reference.ts, run the Git command of `repositoryIdentifier` (through its cached origin lookup) with the variables that `git rev-parse --local-env-vars` lists removed from the inherited environment; the identifier rules and the per-root cache stay as they are.",
+      "reason": "Request: \"`repositoryIdentifier(root)` computes the identifier of the repository at `root`, whatever repository-locating Git variables (`git rev-parse --local-env-vars`: ...) the process inherits: its Git command runs with those variables removed.\" and scope limit \"only the environment of its Git command changes\"."
+    },
+    {
+      "name": "tests",
+      "description": "Add marked tests to tests/work-item-dependencies.test.ts, which imports `repositoryIdentifier` and holds the WI-0151 helpers that run `work-item validate` with a registry: one calls `repositoryIdentifier` with `GIT_DIR` and the other named variables pointing at another repository, one runs `work-item validate` with `GIT_DIR` set, and one checks the SKILL.md section.",
+      "reason": "Request: \"A test runs `work-item validate` (or `repositoryIdentifier` directly) with `GIT_DIR` pointing at another repository and shows the identifier of the registered checkout is its own.\""
+    },
+    {
+      "name": "skill-correction",
+      "description": "Remove the sentence of SKILL.md section 5 (`### Dependencies, references, and ordering`) that says Git exports `GIT_DIR` in a pre-commit hook of a linked worktree, `repositoryIdentifier` inherits it, and a registered checkout may not be recognized there; the surrounding list item keeps its other text.",
+      "reason": "Request: \"The SKILL.md section 5 sentence WI-0151 adds about the linked-worktree hook limitation is removed.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "identifier-rules-registry-and-resolution",
+      "description": "Do not change the rules of `repositoryIdentifier` (normalized origin URL, otherwise `local/<basename>`), the `repositories` registry, the configuration reader or installer, the foreign reader's lookup order, `ref resolve` or `resolveReference`, or any schema.",
+      "reason": "Request scope limits: \"`repositoryIdentifier` keeps its rules ...; only the environment of its Git command changes\" and \"No change to the registry, the reader's lookup order, or `ref resolve`.\"",
+      "forbiddenFileWrites": [
+        "src/core/configuration.ts",
+        "scripts/install.mjs",
+        "src/core/reference-resolution.ts",
+        "src/cli/commands/ref/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-network",
+      "description": "No network access: tests use temporary repositories whose origin URLs are never contacted and a temporary HOME, never the user's HOME, ~/.sdlc/config.json, SDLC_CONFIG, or this repository's .docs data.",
+      "reason": "Request scope limit: \"No network access.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0185_REQ_001",
+        "name": "identifier-ignores-locating-variables",
+        "description": "`repositoryIdentifier(root)` must compute the identifier of the repository at `root` whatever repository-locating Git variables the process inherits, by running its Git command with the variables `git rev-parse --local-env-vars` lists removed, and must keep its rules.",
+        "reason": "Request: \"`repositoryIdentifier(root)` computes the identifier of the repository at `root`, whatever repository-locating Git variables (`git rev-parse --local-env-vars`: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, ...) the process inherits: its Git command runs with those variables removed.\" Scope limit: \"`repositoryIdentifier` keeps its rules (normalized origin URL, otherwise `local/<basename>`); only the environment of its Git command changes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0185_REQ_001_AC_001",
+            "description": "While the process environment sets `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_OBJECT_DIRECTORY` to the paths of another repository A that has an origin, `repositoryIdentifier` returns the normalized origin URL of a repository B for B's root, and `local/<basename>` for the root of a repository C without an origin, not A's identifier."
+          },
+          {
+            "id": "WI-0185_REQ_001_AC_002",
+            "description": "The change to src/core/global-reference.ts is limited to the environment of the `git config --get remote.origin.url` command, and the variables it removes are those `git rev-parse --local-env-vars` lists; only the implementation task's ownedPaths and .docs/work-items/WI-0185/ change; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0185 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0185_REQ_002",
+        "name": "validate-under-git-dir",
+        "description": "A test must run `work-item validate` with `GIT_DIR` pointing at another repository than the registered checkout and show that the registered checkout is recognized by its own identifier.",
+        "reason": "Request: \"A test runs `work-item validate` (or `repositoryIdentifier` directly) with `GIT_DIR` pointing at another repository and shows the identifier of the registered checkout is its own.\" Observed need: \"a missing foreign work item is not caught by the hook in a linked worktree\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0185_REQ_002_AC_001",
+            "description": "Run through the CLI in repository A with a configuration whose `repositories` registers checkout B and with `GIT_DIR` set to A's Git directory, as a pre-commit hook has it, `work-item validate --json` for a record whose `dependsOn` holds a global reference to a work item that B's primary branch lacks exits 1 with an invalid report that lists that entry as an unresolved `target` reference naming B's repository ID, not as `pending`; a global reference to a work item committed on B's primary branch is a resolved `target` reference and the report is valid."
+          }
+        ]
+      },
+      {
+        "id": "WI-0185_REQ_003",
+        "name": "skill-limitation-removed",
+        "description": "The SKILL.md section 5 sentence about the linked-worktree hook limitation must be removed.",
+        "reason": "Request: \"The SKILL.md section 5 sentence WI-0151 adds about the linked-worktree hook limitation is removed.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0185_REQ_003_AC_001",
+            "description": "The SKILL.md section `### Dependencies, references, and ordering` no longer says that Git exports `GIT_DIR` in a pre-commit hook of a linked worktree, that `repositoryIdentifier` inherits it, or that a registered checkout may not be recognized there, and still contains the other phrases that the WI-0151 SKILL.md guidance test asserts."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0185/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Bug fix: `repositoryIdentifier` no longer reads another repository's configuration when the process inherits Git's repository-locating variables, so `work-item validate` in a linked-worktree pre-commit hook resolves registered checkouts as it does outside the hook. No command option, schema, or response contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
