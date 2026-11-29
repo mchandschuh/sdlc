@@ -2,16 +2,16 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import YAML from 'yaml';
 import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
 import { commitFailure, removeGeneratedRequest, requestContent, titleValue } from './work-item-new.js';
+import { parseRequestDocument, type RequestDocument } from './work-item-request.js';
 
 const TARGET_BRANCH = 'master';
 const MASTER_REF = `refs/heads/${TARGET_BRANCH}`;
 const WORK_ITEM_ID = /^WI-[0-9]{4}$/u;
-const TITLE_LINE = /^#\s+(.+?)\s*$/u;
-const LINE_FEED = 0x0a;
 const execFileAsync = promisify(execFile);
 
 export const WORK_ITEM_NEW_EDIT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-new-edit/v1';
@@ -46,22 +46,77 @@ function workItemIdValue(value: string): string {
   return value;
 }
 
+/** The opening `---` line of a front-matter document, with its line break. */
+const FRONT_MATTER_OPENING = /^---\r?\n/u;
+/** The closing `---` line of a front-matter head, with its line break when the document continues. */
+const FRONT_MATTER_CLOSING = /---(?:\r?\n)?$/u;
+/** The line break that ends a legacy heading line. */
+const LINE_BREAK_END = /\r?\n$/u;
+
+function invalidRequestDocument(requestPath: string): DiscoveryError {
+  return new DiscoveryError(
+    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title and a priority, or a legacy "# <title>" heading document, can be edited.`,
+  );
+}
+
 /**
- * Build the edited request from master's bytes: `--title` replaces the first line with
- * `# <title>` and keeps every byte from the first line feed on; `--request` keeps the title
- * line (or the new one) and replaces everything below it with a blank line and the content.
+ * Split master's request into its parsed document and its head bytes: the front matter through
+ * the closing `---` line, or the legacy heading line with its line break. Whether the document
+ * follows the work-item-request rule is decided by parseRequestDocument, the check `work-item
+ * list` and `work-item summary` apply; the body bytes after the head are kept as they are.
+ */
+function readRequestDocument(current: Buffer, requestPath: string): { readonly document: RequestDocument; readonly head: string; readonly body: Buffer } {
+  const source = current.toString('utf8');
+  const document = parseRequestDocument(source);
+  if (document === undefined) throw invalidRequestDocument(requestPath);
+  const head = source.slice(0, source.length - document.body.length);
+  const headBytes = Buffer.from(head, 'utf8');
+  // A head that is not valid UTF-8 cannot be rebuilt byte for byte.
+  if (!headBytes.equals(current.subarray(0, headBytes.length))) throw invalidRequestDocument(requestPath);
+  return { document, head, body: current.subarray(headBytes.length) };
+}
+
+/** Replace the `title` value of a front-matter block, keeping the other key, the key order, and comments. */
+function frontMatterWithTitle(frontMatter: string, title: string): string {
+  const yaml = YAML.parseDocument(frontMatter, { uniqueKeys: true });
+  // A new node is stringified, and quoted where YAML needs it, as formatRequestDocument writes it.
+  yaml.set('title', yaml.createNode(title));
+  return yaml.toString({ lineWidth: 0 });
+}
+
+/**
+ * Build the edited request from master's bytes. In a front-matter document `--title` replaces
+ * the `title` value and keeps the `priority`, the key order, and every byte from the closing
+ * `---` line on; in a legacy heading document it replaces the heading line with `# <title>` and
+ * keeps every byte from its line break on. `--request` keeps the head (or the retitled head) and
+ * replaces everything below it with a blank line and the content. The result is checked against
+ * the request document rule and against the intended title, priority, and body before it is used.
  */
 function editedRequest(current: Buffer, requestPath: string, title: string | undefined, content: string | undefined): { readonly bytes: Buffer; readonly title: string } {
-  const lineEnd = current.indexOf(LINE_FEED);
-  const firstLine = lineEnd === -1 ? current : current.subarray(0, lineEnd);
-  const rest = lineEnd === -1 ? Buffer.alloc(0) : current.subarray(lineEnd);
-  const match = TITLE_LINE.exec(firstLine.toString('utf8'));
-  if (!match?.[1]) {
-    throw new DiscoveryError(`Request has no "# <title>" heading on its first line on ${TARGET_BRANCH}: ${requestPath}`);
+  const { document, head, body } = readRequestDocument(current, requestPath);
+  let newHead = head;
+  // An unchanged front-matter title keeps its head bytes, so repeating an edit commits nothing.
+  if (title !== undefined && document.priority !== undefined && title !== document.title) {
+    const opening = FRONT_MATTER_OPENING.exec(head)![0];
+    const closing = FRONT_MATTER_CLOSING.exec(head)![0];
+    newHead = `${opening}${frontMatterWithTitle(head.slice(opening.length, head.length - closing.length), title)}${closing}`;
+  } else if (title !== undefined && document.priority === undefined) {
+    newHead = `# ${title}${LINE_BREAK_END.exec(head)?.[0] ?? ''}`;
   }
-  const titleLine = title === undefined ? firstLine : Buffer.from(`# ${title}`, 'utf8');
-  const body = content === undefined ? rest : Buffer.from(`\n\n${content}`, 'utf8');
-  return { bytes: Buffer.concat([titleLine, body]), title: title ?? match[1].trim() };
+  const bytes = content === undefined
+    ? Buffer.concat([Buffer.from(newHead, 'utf8'), body])
+    : Buffer.from(`${newHead.replace(LINE_BREAK_END, '')}\n\n${content}`, 'utf8');
+
+  const expectedTitle = title ?? document.title;
+  const expectedBody = content === undefined ? document.body : `\n${content}`;
+  const result = parseRequestDocument(bytes.toString('utf8'));
+  if (result === undefined) {
+    throw new DiscoveryError(`The edited ${requestPath} would not be a valid work-item request document, so nothing was written or committed; choose a title that fits the request's ${document.priority === undefined ? '"# <title>" heading line' : 'front matter'}.`);
+  }
+  if (result.title !== expectedTitle || result.priority !== document.priority || result.body !== expectedBody) {
+    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, and the body, so nothing was written or committed.`);
+  }
+  return { bytes, title: expectedTitle };
 }
 
 async function snapshotPath(path: string, requestPath: string): Promise<PathSnapshot> {
