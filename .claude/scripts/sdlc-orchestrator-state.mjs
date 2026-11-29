@@ -45,6 +45,22 @@
 //            Close the open request. approved returns the item to its implementer (stage resume);
 //            rejected (reason required) sends it to needs-user.
 //
+//   primary-gates      [--primary <branch>]
+//            Run every command `gates` prints, in order, on the tip of the primary branch (default: the
+//            classification's primary branch), in a temporary detached checkout of that commit outside the
+//            main checkout's working tree, and record { branch, commit, passed, gates: [{ command, passed,
+//            exitCode, summary }], at } for that branch, with the end of a failing gate's output as its
+//            summary. The checkout uses the node_modules of the repository it was run from (else of the main
+//            checkout) when it has a package.json. While the recorded result names the current tip, no gate
+//            runs and the recorded result is printed. Exit 0 when every gate passed, 3 when any failed, 1 when
+//            the gates cannot be run (no such branch, or the checkout cannot be created or prepared), in which
+//            case nothing is recorded. It never changes a ref, the main checkout, or a work item, and never
+//            fixes, reverts or skips anything.
+//   primary-gates-show [--primary <branch>]
+//            Read-only: print { branch, tip, current, result }: the current tip of the primary branch, the
+//            recorded result for that branch (null when none), and whether it is for that tip. Runs no gate
+//            and writes nothing, not even an event.
+//
 //   event --type <name> [--work-item <ID>] [--agent <name>] [--detail <text>]   Append to the event log.
 //   usage [--transcripts <dir>]           Print one usage record per agent run the dispatcher started in this
 //            repository (work item, task, stage, round, agent, model, start and end, duration, finished,
@@ -71,16 +87,20 @@
 //            tree, and neither holds a repository path.
 //
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
-// 3 overlap found or scope request refused.
+// 3 overlap found, scope request refused, or a primary-branch gate failed.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner,
-  logEvent, isSdlcRepository, readItemState, readJsonFile, releaseLock, repositoryRoot, SDLC_ROOT, sdlcStewardStateFile, stateDirectory,
-  stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
+  logEvent, isSdlcRepository, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock, repositoryRoot, SDLC_ROOT,
+  sdlcStewardStateFile, stateDirectory, stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -175,6 +195,100 @@ function primaryBranch(root, options) {
   if (options.primary !== undefined) return options.primary;
   loadConfig(root);
   return fallbackPrimaryBranch(root);
+}
+
+// The summary of a failing gate: the end of its output, where test runners and compilers report failures.
+const SUMMARY_LINES = 60;
+const SUMMARY_CHARACTERS = 8000;
+
+function summarize(output) {
+  const tail = output.replace(/\s+$/u, '').split('\n').slice(-SUMMARY_LINES).join('\n');
+  return tail.length > SUMMARY_CHARACTERS ? tail.slice(-SUMMARY_CHARACTERS) : tail;
+}
+
+function primaryTip(root, branch) {
+  return git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])?.trim() || undefined;
+}
+
+/** The working tree of the main checkout (the first worktree Git lists). */
+function mainCheckout(root) {
+  const line = git(root, ['worktree', 'list', '--porcelain'])?.split('\n').find((entry) => entry.startsWith('worktree '));
+  return line?.slice('worktree '.length);
+}
+
+function exists(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Make the checkout able to run the gates without changing what they check: a package.json checkout gets
+ * the installed node_modules of the repository the command was run from, else of the main checkout.
+ * Throws when the checkout declares dependencies that cannot be found, so a missing installation is never
+ * recorded as a failure of the primary branch. Returns the paths it created.
+ */
+function prepareCheckout(root, checkout) {
+  const manifestPath = join(checkout, 'package.json');
+  if (!existsSync(manifestPath)) return [];
+  const target = join(checkout, 'node_modules');
+  if (exists(target)) return [];
+  const source = [root, mainCheckout(root)].filter(Boolean).map((directory) => join(directory, 'node_modules')).find((path) => existsSync(path));
+  if (source) {
+    symlinkSync(source, target, 'dir');
+    return [target];
+  }
+  const manifest = readJsonFile(manifestPath);
+  const declared = ['dependencies', 'devDependencies'].some((key) => Object.keys(manifest?.[key] ?? {}).length > 0);
+  if (declared) throw new Error(`cannot prepare the checkout: package.json declares dependencies, but neither ${root} nor the main checkout has node_modules installed`);
+  return [];
+}
+
+/** Environment for the gates: Git variables of the caller would point Git at another repository or index. */
+function gateEnvironment() {
+  const environment = { ...process.env };
+  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY']) delete environment[name];
+  return environment;
+}
+
+/** Run every gate in `checkout`, in order, each with its stdout and stderr captured together in one file. */
+function runGates(gates, checkout, temporary) {
+  const environment = gateEnvironment();
+  return gates.map((command, index) => {
+    const log = join(temporary, `gate-${index + 1}.log`);
+    const descriptor = openSync(log, 'w');
+    let run;
+    try {
+      run = spawnSync(command, { cwd: checkout, shell: true, stdio: ['ignore', descriptor, descriptor], env: environment });
+    } finally {
+      closeSync(descriptor);
+    }
+    let output = readFileSync(log, 'utf8');
+    if (run.signal) output += `\n[terminated by ${run.signal}]`;
+    if (run.error) output += `\n[${run.error.message}]`;
+    const passed = run.error === undefined && run.status === 0;
+    return { command, passed, exitCode: run.status ?? null, summary: passed ? null : summarize(output) };
+  });
+}
+
+function removeCheckout(root, temporary, checkout, added, created) {
+  if (!added) {
+    rmSync(temporary, { recursive: true, force: true });
+    return;
+  }
+  for (const path of created) {
+    try {
+      unlinkSync(path);
+    } catch {
+      // removed with the checkout below
+    }
+  }
+  const removed = git(root, ['worktree', 'remove', '--force', checkout]) !== undefined;
+  rmSync(temporary, { recursive: true, force: true });
+  if (!removed) git(root, ['worktree', 'prune']);
 }
 
 const commands = {
@@ -388,6 +502,50 @@ const commands = {
     });
     logEvent(root, { type: 'scope-resolve', workItemId: id, task: open.task, paths: open.paths, ...resolution });
     print({ resolved: true, request: open, ...resolution });
+  },
+
+  'primary-gates'(root, options) {
+    const branch = primaryBranch(root, options);
+    const commit = primaryTip(root, branch);
+    if (!commit) throw new Error(`the primary branch ${branch} does not exist; no gate was run and nothing was recorded`);
+    const recorded = readPrimaryGates(root, branch);
+    if (recorded?.commit === commit) {
+      print(recorded);
+      return recorded.passed ? 0 : 3;
+    }
+    const gates = loadConfig(root).gates;
+    const temporary = mkdtempSync(join(tmpdir(), 'sdlc-primary-gates-'));
+    const checkout = join(temporary, 'checkout');
+    let added = false;
+    let created = [];
+    let results;
+    try {
+      try {
+        execFileSync('git', ['-C', root, 'worktree', 'add', '--detach', '--quiet', checkout, commit], {
+          encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gateEnvironment(),
+        });
+        added = true;
+      } catch (error) {
+        throw new Error(`cannot create a checkout of ${branch} at ${commit}: ${String(error?.stderr ?? error?.message ?? error).trim()}`);
+      }
+      created = prepareCheckout(root, checkout);
+      results = runGates(gates, checkout, temporary);
+    } finally {
+      removeCheckout(root, temporary, checkout, added, created);
+    }
+    const result = { branch, commit, passed: results.every((gate) => gate.passed), gates: results, at: new Date().toISOString() };
+    writeJsonFile(primaryGatesPath(root, branch), result);
+    logEvent(root, { type: 'primary-gates', branch, commit, passed: result.passed, failing: results.filter((gate) => !gate.passed).map((gate) => gate.command) });
+    print(result);
+    return result.passed ? 0 : 3;
+  },
+
+  'primary-gates-show'(root, options) {
+    const branch = primaryBranch(root, options);
+    const tip = primaryTip(root, branch);
+    if (!tip) throw new Error(`the primary branch ${branch} does not exist`);
+    const result = readPrimaryGates(root, branch) ?? null;
+    print({ branch, tip, current: result?.commit === tip, result });
   },
 
   event(root, options) {
