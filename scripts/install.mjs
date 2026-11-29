@@ -166,7 +166,13 @@ Every run except --help:
     .sdlc/version.json and the entry scripts .sdlc/scripts/*.mjs, and only those paths, when they
     differ from HEAD. It changes nothing when they already match or in the sdlc repository itself, and
     refuses without changes on another branch, on a detached HEAD, or when those paths have uncommitted
-    changes. The binding entry of the JSON report gives the outcome.
+    changes. The binding entry of the JSON report gives the outcome;
+  - adds the ignore rule .claude/.scratch/, where sdlc agents keep their temporary files, to the
+    repository's .gitignore: when the .gitignore committed at HEAD has no such line, on main or master
+    it appends the line (creating .gitignore) and commits only .gitignore. It changes nothing when the
+    rule is already there, and refuses without changes on another branch, on a detached HEAD, on a
+    branch with no commit, or when .gitignore has uncommitted changes. The gitignore entry of the JSON
+    report gives the outcome.
 Without --hooks the Git hooks are not changed; without --skill no SKILL.md link is made.
 An unknown option or an extra argument changes nothing and fails.`;
 
@@ -415,6 +421,72 @@ async function installBinding(root) {
   return { status: 'refused', reason: `${failure}${restored}` };
 }
 
+// WI-0140: the ignore rule for the agents' scratch files (`.claude/.scratch/<ID>/` in every worktree). The sdlc
+// repository commits it to its own .gitignore; this step commits it to the .gitignore of the repository the
+// installer runs in, on `main` or `master`, and touches no other path.
+const SCRATCH_RULE = '.claude/.scratch/';
+const GITIGNORE = '.gitignore';
+
+/** Put .gitignore, in the index and the working tree, back as HEAD and the run found it. */
+async function restoreGitignore(root, inHead) {
+  if (inHead) {
+    const restored = runGit(root, ['checkout', 'HEAD', '--', GITIGNORE]);
+    return restored.ok ? [] : [`${GITIGNORE}: ${oneLine(restored.stderr)}`];
+  }
+  const problems = [];
+  const unstaged = runGit(root, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', GITIGNORE]);
+  if (!unstaged.ok) problems.push(`${GITIGNORE}: ${oneLine(unstaged.stderr)}`);
+  await rm(resolve(root, GITIGNORE), { force: true });
+  return problems;
+}
+
+async function installGitignore(root) {
+  const path = resolve(root, GITIGNORE);
+  const committed = committedBytes(root, GITIGNORE);
+  const content = committed === null ? '' : committed.toString('utf8');
+  if (content.split(/\r?\n/u).some((line) => line.trim() === SCRATCH_RULE)) return { path, status: 'present' };
+
+  const branchResult = runGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (!branchResult.ok) return { path, status: 'refused', reason: `HEAD is detached; check out main or master to commit the ${SCRATCH_RULE} rule to ${GITIGNORE}.` };
+  const branch = branchResult.stdout.trim();
+  if (!PRIMARY_BRANCHES.includes(branch)) {
+    return { path, status: 'refused', reason: `The current branch is ${branch}; the ${SCRATCH_RULE} rule is committed to ${GITIGNORE} only on main or master.` };
+  }
+  const head = runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  if (!head.ok) return { path, status: 'refused', reason: `The branch ${branch} has no commit yet; commit once before the ${SCRATCH_RULE} rule can be committed to ${GITIGNORE}.` };
+  const previous = head.stdout.trim();
+
+  const status = runGit(root, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', GITIGNORE]);
+  if (!status.ok) return { path, status: 'refused', reason: `git status failed: ${oneLine(status.stderr)}` };
+  if (status.stdout.split('\n').some(Boolean)) {
+    return { path, status: 'refused', reason: `Uncommitted changes to ${GITIGNORE}; commit or discard them before the ${SCRATCH_RULE} rule can be committed.` };
+  }
+
+  const separator = content === '' || content.endsWith('\n') ? '' : '\n';
+  let failure;
+  try {
+    await writeFile(path, `${content}${separator}${SCRATCH_RULE}\n`, 'utf8');
+    const added = runGit(root, ['add', '--', GITIGNORE]);
+    if (!added.ok) failure = `git add failed: ${oneLine(added.stderr)}`;
+    else {
+      const message = `chore(sdlc): ignore agent scratch files\n\nWritten by the sdlc installer (scripts/install.mjs): adds ${SCRATCH_RULE} to ${GITIGNORE}, where sdlc agents keep their temporary files.\n`;
+      const commit = runGit(root, ['commit', '--quiet', '--only', '-m', message, '--', GITIGNORE]);
+      if (!commit.ok) failure = `git commit failed: ${oneLine(commit.stderr) || 'no reason given'}`;
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  }
+  if (failure === undefined) {
+    const tip = runGit(root, ['rev-parse', 'HEAD']).stdout.trim();
+    const parent = runGit(root, ['rev-parse', 'HEAD^']).stdout.trim();
+    if (tip !== previous && parent === previous) return { path, status: 'committed', commit: tip };
+    failure = 'git commit did not create a commit on top of the previous tip.';
+  }
+  const problems = await restoreGitignore(root, committed !== null);
+  const restored = problems.length === 0 ? '' : ` Restoring ${GITIGNORE} also failed: ${problems.join('; ')}.`;
+  return { path, status: 'refused', reason: `${failure}${restored}` };
+}
+
 try {
   const options = parseArguments(process.argv.slice(2));
   if (options.help) {
@@ -432,7 +504,13 @@ try {
     } catch (error) {
       binding = { status: 'refused', reason: error instanceof Error ? error.message : String(error) };
     }
-    console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents, binding }, null, 2));
+    let gitignore;
+    try {
+      gitignore = await installGitignore(root);
+    } catch (error) {
+      gitignore = { path: resolve(root, GITIGNORE), status: 'refused', reason: error instanceof Error ? error.message : String(error) };
+    }
+    console.log(JSON.stringify({ repositoryRoot: root, config, hooks, skill, agents, binding, gitignore }, null, 2));
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'SDLC installation failed');
