@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -381,6 +381,23 @@ task:
       fixtureRefs:
       - FIX-SESSION-REPO
       limitations: []
+    - id: WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
+      title: Session state written before this change keeps its effective configuration until the next launch
+      type: integration
+      requirementLevel: required
+      purpose: 'Added during implementation: negative case for WI-0099_REQ_002_AC_001. A session launched by the previous scripts/launch.mjs stored only its effective configuration, without a record of its command-line options; recomputing from the file would drop those options, so the classification must keep the stored configuration and neither rewrite it nor log a change. This is the state of the running session at the moment the change lands.'
+      procedure:
+        executionMode: executable
+        target: classifyRepository(root) and `config` of the state script on FIX-SESSION-REPO whose orchestrator state holds only sdlc-orchestrator/config.json, as the previous launch.mjs wrote it
+        steps:
+        - Write an effective configuration with a launch-only cap value to sdlc-orchestrator/config.json of the fixture repository, with no session record, and classify twice.
+      expectedOutcome: The stored configuration stays in force and is not rewritten; no change is logged.
+      passCriteria: Both classifications report the stored caps, `config` prints the stored configuration, the bytes of sdlc-orchestrator/config.json are unchanged, and the event log has no `config-changed` event. The test fails if the classification replaces the stored configuration with the file's or the built-in values, rewrites it, or logs a change.
+      evidenceTier: integration
+      fixtureRefs:
+      - FIX-SESSION-REPO
+      limitations:
+      - The live configuration file is not involved, because the classification does not read it when a stored configuration exists; the test asserts only the stored values.
     - id: WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES
       title: A work item claimed before a change keeps its values; one claimed after gets the new ones
       type: integration
@@ -520,7 +537,8 @@ task:
       - WI-0099-10000000_OBJ-002
       testCaseRefs:
       - WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE
-      rationale: One edit touching overridden and free keys proves both that overrides win and that the rest of the edit applies.
+      - WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
+      rationale: One edit touching overridden and free keys proves both that overrides win and that the rest of the edit applies; a session stored without a record of its options keeps its configuration, so its options are not dropped.
     - id: COV-003
       requirementRefs:
       - REQ-003
@@ -574,6 +592,7 @@ task:
     - WI-0099-10000000_TC-RELOAD-CLASSIFICATION
     - WI-0099-10000000_TC-RELOAD-STATE-SCRIPT
     - WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE
+    - WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
     - WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES
     - WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM
     - WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID

@@ -21,6 +21,11 @@
 // per classification (CommittedObjects), and each history query runs once per classification. Nothing read
 // from Git is kept after the exported call returns, so every call sees the repository as it is then.
 //
+// Configuration: each classification first applies a change of the orchestrator configuration file to the
+// running session (reloadConfig): a valid change is stored and logged as a `config-changed` event; an
+// invalid file leaves the last valid configuration in force and is reported as a `config-invalid`
+// attention entry. A configuration passed in by the caller is used as given.
+//
 // It is replaced by `sdlc work-item dispatch --json` once that command is registered.
 
 import { execFileSync } from 'node:child_process';
@@ -29,8 +34,8 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import {
-  entryOwner, git, isStale, listClaims, listRequestDrafts, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  readJsonFile, readPrimaryGates, readRequestDraft, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
+  entryOwner, git, isStale, listClaims, listRequestDrafts, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
+  readJsonFile, readPrimaryGates, readRequestDraft, reloadConfig, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
@@ -1131,16 +1136,23 @@ export function classifyRepository(root, options = {}) {
 }
 
 function classify(root, options) {
-  const config = options.config ?? loadConfig(root);
+  const { config, invalid } = options.config ? { config: options.config } : reloadConfig(root);
   const objects = new CommittedObjects(root);
   prefetchSafely(objects, () => (options.primary === undefined ? ['refs/heads/master^{commit}', `master:${WORK_ITEMS}`, `main:${WORK_ITEMS}`] : [`${options.primary}:${WORK_ITEMS}`]));
   const fallbackPrimary = options.primary ?? (refExists(objects, 'refs/heads/master') ? 'master' : 'main');
   const workItemIds = listNames(objects, fallbackPrimary, WORK_ITEMS).filter((name) => WORK_ITEM_ID.test(name)).sort();
   prefetchRecords(objects, options, fallbackPrimary, workItemIds);
   const entry = entryOwner(root);
-  const claims = listClaims(root).map((claim) => ({ ...claim, stale: isStale(claim, entry) }));
+  // The configuration a claim pins is for its agent (state script `config --work-item`), not for the report.
+  const claims = listClaims(root).map(({ config: _pinned, ...claim }) => ({ ...claim, stale: isStale(claim, entry) }));
   const claimOf = new Map(claims.map((claim) => [claim.workItemId, claim]));
   const attention = [];
+  if (invalid) {
+    attention.push({
+      kind: 'config-invalid', stage: 'needs-user', file: invalid.file, problems: invalid.problems,
+      reason: `the orchestrator configuration file ${invalid.file} is not valid, so the last valid configuration stays in force: ${invalid.problems.join('; ')}`,
+    });
+  }
   const items = [];
   const completed = [];
   const priorityRanks = new Map();

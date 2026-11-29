@@ -4142,6 +4142,274 @@ describe('WI-0197 STATE validate with the schemas of the worktree\'s tree', () =
     expect(direct.stderr).toContain('unsupportedByTheCaller');
     expect(await readFile(join(layer, 'config.json'), 'utf8'), 'the caller\'s layer is unchanged').toBe(config);
   }, WI0197_TIMEOUT);
+
+interface ReloadReport {
+  readonly caps: Record<string, number>;
+  readonly steward: { readonly every: number };
+  readonly attention: ReadonlyArray<{ readonly kind: string; readonly stage: string; readonly reason: string }>;
+  readonly items: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly claimedBy?: string }>;
+  readonly start: ReadonlyArray<{ readonly workItemId: string; readonly stage: string; readonly agent: string }>;
+}
+
+interface SessionLib {
+  recordSession(root: string, session: { configFile: string; overrides?: Record<string, unknown> }): Record<string, unknown>;
+}
+
+const RELOAD_TIMEOUT = 60_000;
+
+/** A complete, valid fixture configuration; tests change copies of it. */
+const BASE_CONFIG = {
+  caps: { planner: 2, strategyReviewer: 1, implementer: 1, reviewer: 1, scopeRequestReviewer: 1, integrator: 1 },
+  planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
+  advisor: 'off',
+  stewardEvery: 5,
+  reviewRounds: 3,
+  strategyRounds: 3,
+  staleLock: 'needs-user',
+  gates: ['gate one', 'gate two'],
+  commitTrailer: '',
+};
+
+function withChanges(changes: Record<string, unknown>): Record<string, unknown> {
+  return { ...structuredClone(BASE_CONFIG), ...changes };
+}
+
+/** Writes the fixture configuration file in its own temporary directory and returns its path. */
+async function configFile(content: Record<string, unknown>): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'sdlc-orchestrator-config-'));
+  temporaryDirectories.push(directory);
+  const path = join(directory, 'sdlc-orchestrator.json');
+  await writeFile(path, `${JSON.stringify(content, null, 2)}\n`);
+  return path;
+}
+
+/** Records the session as scripts/launch.mjs does, with the fixture file and launch overrides. */
+async function recordSession(root: string, file: string, overrides: Record<string, unknown> = {}): Promise<void> {
+  const { recordSession: record } = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as SessionLib;
+  record(root, { configFile: file, overrides });
+}
+
+async function reclassify(root: string): Promise<ReloadReport> {
+  const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string): ReloadReport };
+  return classifyRepository(root);
+}
+
+/** Runs the state script and returns its exit code and raw standard output (gates print plain lines). */
+async function stateText(root: string, args: readonly string[]): Promise<{ status: number; stdout: string }> {
+  try {
+    const { stdout } = await execFileAsync('node', [join(scripts, 'sdlc-orchestrator-state.mjs'), ...args, '--repository', root], { encoding: 'utf8', env: gitEnvironment });
+    return { status: 0, stdout: stdout.trim() };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string };
+    return { status: failed.code ?? 1, stdout: failed.stdout?.trim() ?? '' };
+  }
+}
+
+async function printedConfig(root: string): Promise<Record<string, unknown>> {
+  const printed = await stateText(root, ['config']);
+  expect(printed.status, 'config exits 0').toBe(0);
+  return JSON.parse(printed.stdout) as Record<string, unknown>;
+}
+
+async function configChangedEvents(root: string): Promise<Array<{ type: string; config: Record<string, unknown> }>> {
+  let text = '';
+  try {
+    text = await readFile(join(root, '.git', 'sdlc-orchestrator', 'events.jsonl'), 'utf8');
+  } catch {
+    return [];
+  }
+  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { type: string; config: Record<string, unknown> }).filter((event) => event.type === 'config-changed');
+}
+
+function configInvalid(report: ReloadReport): ReloadReport['attention'] {
+  return report.attention.filter((entry) => entry.kind === 'config-invalid');
+}
+
+function started(report: ReloadReport, agent: string): number {
+  return report.start.filter((entry) => entry.agent === agent).length;
+}
+
+function stageOf(report: ReloadReport, id: string): string | undefined {
+  return report.items.find((item) => item.workItemId === id)?.stage;
+}
+
+describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-RELOAD-CLASSIFICATION
+  it('WI-0099-10000000_TC-RELOAD-CLASSIFICATION applies a valid file change at the next classification', async () => {
+    const { root } = await planningFixture();
+    const file = await configFile(BASE_CONFIG);
+    await recordSession(root, file);
+
+    const before = await reclassify(root);
+    expect(before.caps.implementer, 'initial implementer cap').toBe(1);
+    expect(started(before, 'sdlc-implementer'), 'one implementer under cap 1').toBe(1);
+    expect(stageOf(before, 'WI-0006'), 'review round 1 under reviewRounds 3').toBe('rework');
+    expect(stageOf(before, 'WI-0001'), 'strategy round 1 under strategyRounds 3').toBe('plan-revise');
+    expect(before.steward.every).toBe(5);
+
+    // The cap in its own edit, so the round limits cannot change the start count.
+    const capEdit = withChanges({ caps: { ...BASE_CONFIG.caps, implementer: 2 } });
+    await writeFile(file, `${JSON.stringify(capEdit)}\n`);
+    const capped = await reclassify(root);
+    expect(capped.caps, 'caps follow the file').toEqual(capEdit.caps);
+    expect(started(capped, 'sdlc-implementer'), 'two implementers under cap 2').toBe(2);
+
+    const roundsEdit = { ...capEdit, reviewRounds: 1, strategyRounds: 1, stewardEvery: 7 };
+    const text = `${JSON.stringify(roundsEdit, null, 2)}\n`;
+    await writeFile(file, text);
+    const after = await reclassify(root);
+    expect(stageOf(after, 'WI-0006'), 'review round 1 reaches reviewRounds 1').toBe('needs-user');
+    expect(stageOf(after, 'WI-0001'), 'strategy round 1 reaches strategyRounds 1').toBe('needs-user');
+    expect(after.steward.every, 'steward interval follows the file').toBe(7);
+    expect(await readFile(file, 'utf8'), 'the configuration file is not written').toBe(text);
+  }, RELOAD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-RELOAD-STATE-SCRIPT
+  it('WI-0099-10000000_TC-RELOAD-STATE-SCRIPT prints the new gates and values from the state script after the next classification', async () => {
+    const root = await fixture();
+    const file = await configFile(BASE_CONFIG);
+    await recordSession(root, file);
+    const text = `${JSON.stringify(withChanges({ gates: ['gate three', 'gate one'], reviewRounds: 2 }), null, 2)}\n`;
+    await writeFile(file, text);
+
+    expect((await stateText(root, ['gates'])).stdout, 'old gates before the classification').toBe('gate one\ngate two');
+    expect((await stateText(root, ['config', '--key', 'reviewRounds'])).stdout, 'old reviewRounds before the classification').toBe('3');
+    await reclassify(root);
+    const gates = await stateText(root, ['gates']);
+    expect(gates.status).toBe(0);
+    expect(gates.stdout, 'new gates, one per line, in file order').toBe('gate three\ngate one');
+    expect((await stateText(root, ['config', '--key', 'reviewRounds'])).stdout, 'new reviewRounds').toBe('2');
+    expect(await readFile(file, 'utf8'), 'the configuration file is not written').toBe(text);
+  }, RELOAD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE
+  it('WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE keeps launch options over the file when the file changes the same keys', async () => {
+    const root = await fixture();
+    const file = await configFile(BASE_CONFIG);
+    await recordSession(root, file, { caps: { implementer: 2 }, gates: ['launch gate'] });
+    await writeFile(file, `${JSON.stringify(withChanges({ caps: { ...BASE_CONFIG.caps, implementer: 3 }, gates: ['file gate'], stewardEvery: 9 }))}\n`);
+
+    const report = await reclassify(root);
+    const config = await printedConfig(root);
+    expect(report.caps.implementer, 'launch cap in the report').toBe(2);
+    expect((config.caps as Record<string, number>).implementer, 'launch cap in the configuration').toBe(2);
+    expect(config.gates, 'launch gates').toEqual(['launch gate']);
+    expect(config.stewardEvery, 'the rest of the edit applies').toBe(9);
+    expect(report.steward.every).toBe(9);
+  }, RELOAD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
+  it('WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG keeps the configuration of a session stored without a record of its options', async () => {
+    const root = await fixture();
+    const stored = withChanges({ caps: { ...BASE_CONFIG.caps, implementer: 4 } });
+    const storedPath = join(root, '.git', 'sdlc-orchestrator', 'config.json');
+    await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify(stored, null, 2)}\n`);
+    const bytes = await readFile(storedPath, 'utf8');
+
+    for (const run of [1, 2]) {
+      const report = await reclassify(root);
+      expect(report.caps, `classification ${run} keeps the stored caps`).toEqual(stored.caps);
+      expect(configInvalid(report), `classification ${run} reports nothing`).toEqual([]);
+    }
+    expect(await printedConfig(root), 'config prints the stored configuration').toEqual(stored);
+    expect(await readFile(storedPath, 'utf8'), 'the stored configuration is not rewritten').toBe(bytes);
+    expect(await configChangedEvents(root), 'no change is logged').toEqual([]);
+  }, RELOAD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES
+  it('WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES keeps the values of a work item claimed before a change and gives the new ones to a later claim', async () => {
+    const root = await fixture();
+    const file = await configFile(BASE_CONFIG);
+    await recordSession(root, file);
+    expect((await state(root, ['claim', '--work-item', 'WI-0002', '--stage', 'implement', '--agent', 'sdlc-implementer'])).status, 'first claim').toBe(0);
+    const claimBefore = ((await state(root, ['status'])).output.claims as Array<Record<string, unknown>>).find((claim) => claim.workItemId === 'WI-0002');
+
+    await writeFile(file, `${JSON.stringify(withChanges({ gates: ['new gate'], reviewRounds: 5 }))}\n`);
+    const report = await reclassify(root);
+    expect((await state(root, ['claim', '--work-item', 'WI-0006', '--stage', 'rework', '--agent', 'sdlc-implementer'])).status, 'second claim').toBe(0);
+
+    expect((await stateText(root, ['gates', '--work-item', 'WI-0002'])).stdout, 'first work item keeps its gates').toBe('gate one\ngate two');
+    expect((await stateText(root, ['config', '--work-item', 'WI-0002', '--key', 'reviewRounds'])).stdout, 'first work item keeps reviewRounds').toBe('3');
+    expect((await stateText(root, ['gates', '--work-item', 'WI-0006'])).stdout, 'second work item gets the new gates').toBe('new gate');
+    expect((await stateText(root, ['config', '--work-item', 'WI-0006', '--key', 'reviewRounds'])).stdout, 'second work item gets the new reviewRounds').toBe('5');
+    expect((await stateText(root, ['gates'])).stdout, 'without a work item: the new gates').toBe('new gate');
+
+    const claims = (await state(root, ['status'])).output.claims as Array<Record<string, unknown>>;
+    expect(claims.find((claim) => claim.workItemId === 'WI-0002'), 'the first claim is unchanged').toEqual(claimBefore);
+    expect(claimBefore).toMatchObject({ agent: 'sdlc-implementer', stage: 'implement' });
+    expect(report.items.find((item) => item.workItemId === 'WI-0002')?.claimedBy, 'the claimed item').toBe('sdlc-implementer');
+    expect(report.start.find((entry) => entry.workItemId === 'WI-0002'), 'the claimed item is not started again').toBeUndefined();
+  }, RELOAD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID
+  it('WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID keeps the last valid configuration for a file that is not JSON and reports it as one attention entry', async () => {
+    const root = await fixture();
+    const file = await configFile(BASE_CONFIG);
+    await recordSession(root, file);
+    const valid = withChanges({ caps: { ...BASE_CONFIG.caps, implementer: 2 } });
+    await writeFile(file, `${JSON.stringify(valid)}\n`);
+    await reclassify(root);
+    const lastValid = await printedConfig(root);
+    expect(lastValid.caps, 'the valid change is in force').toEqual(valid.caps);
+    const events = (await configChangedEvents(root)).length;
+
+    const invalid = '{ "caps": { "implementer": 3 }\n';
+    await writeFile(file, invalid);
+    for (const run of [1, 2]) {
+      const report = await reclassify(root);
+      const entries = configInvalid(report);
+      expect(entries, `classification ${run}: one config-invalid entry`).toHaveLength(1);
+      expect(entries[0].stage, `classification ${run}: asks the user`).toBe('needs-user');
+      expect(entries[0].reason, `classification ${run}: names the file`).toContain(file);
+      expect(entries[0].reason, `classification ${run}: names the problem`).toContain('not valid JSON');
+      expect(report.caps, `classification ${run}: last valid caps`).toEqual(valid.caps);
+    }
+    expect(await printedConfig(root), 'config prints the last valid configuration').toEqual(lastValid);
+    expect((await configChangedEvents(root)).length, 'no change is logged').toBe(events);
+    expect(await readFile(file, 'utf8'), 'the invalid file is not repaired').toBe(invalid);
+  }, RELOAD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID
+  it('WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID keeps the last valid configuration for a file that fails the checks until it is fixed', async () => {
+    const root = await fixture();
+    const file = await configFile(BASE_CONFIG);
+    await recordSession(root, file);
+
+    await writeFile(file, `${JSON.stringify(withChanges({ caps: { ...BASE_CONFIG.caps, integrator: 2 } }))}\n`);
+    const rejected = await reclassify(root);
+    const entries = configInvalid(rejected);
+    expect(entries, 'one config-invalid entry').toHaveLength(1);
+    expect(entries[0].stage).toBe('needs-user');
+    expect(entries[0].reason, 'names the file').toContain(file);
+    expect(entries[0].reason, 'names the problem').toContain('caps.integrator');
+    expect(rejected.caps.integrator, 'the invalid value is not applied').toBe(1);
+    expect(((await printedConfig(root)).caps as Record<string, number>).integrator, 'config keeps the last valid value').toBe(1);
+
+    const fixed = withChanges({ caps: { ...BASE_CONFIG.caps, reviewer: 2 } });
+    await writeFile(file, `${JSON.stringify(fixed)}\n`);
+    const after = await reclassify(root);
+    expect(configInvalid(after), 'the entry is gone once the file is valid').toEqual([]);
+    expect(after.caps, 'the fixed file applies').toEqual(fixed.caps);
+  }, RELOAD_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0099-10000000_TC-CHANGE-EVENT
+  it('WI-0099-10000000_TC-CHANGE-EVENT logs each change of the effective configuration once with the new values', async () => {
+    const root = await fixture();
+    const file = await configFile(BASE_CONFIG);
+    await recordSession(root, file);
+    await reclassify(root);
+    await reclassify(root);
+    expect(await configChangedEvents(root), 'an unchanged file logs nothing').toEqual([]);
+
+    await writeFile(file, `${JSON.stringify(withChanges({ stewardEvery: 8 }))}\n`);
+    await reclassify(root);
+    const logged = await configChangedEvents(root);
+    expect(logged, 'one event for the change').toHaveLength(1);
+    expect(logged[0].config, 'the event carries the new effective configuration').toEqual(await printedConfig(root));
+    expect(logged[0].config.stewardEvery, 'with the changed value').toBe(8);
+    await reclassify(root);
+    expect(await configChangedEvents(root), 'the change is not logged again').toHaveLength(1);
+  }, RELOAD_TIMEOUT);
 });
 
 // WI-0124: `release-ended` releases the claims of an entry session that has ended, when a dispatcher

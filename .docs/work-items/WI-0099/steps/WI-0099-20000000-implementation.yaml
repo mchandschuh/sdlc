@@ -4,7 +4,7 @@ taskUid: WI-0099-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Apply orchestrator configuration changes at the next dispatch classification
 objective: Make the dispatch classification recompute the effective configuration from the configuration file and the recorded launch options, store and log each valid change, keep the last valid configuration and report one attention entry for an invalid file, pin the values a claimed agent reads, and add the WI-0099 tests next to the existing dispatch and agent-definition tests.
 references:
@@ -79,7 +79,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -187,4 +187,178 @@ task:
     - 'Add one test per executable test case of WI-0099-10000000: the seven FIX-SESSION-REPO cases in a new describe block of tests/claude-entry-dispatch.test.ts, using its existing fixture(), planningFixture() and state() helpers, and TC-DEFINITIONS-NAME-WORK-ITEM in the `sdlc agent definitions` block of tests/agent-definitions.test.ts. Precede each with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0099-10000000_TC-* id, and put that id in the test title.'
     - Run TC-RELOAD-CLASSIFICATION and TC-RUNNING-AGENT-KEEPS-VALUES against the unchanged scripts and record that they fail (fail-without-change evidence); then run them after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0099).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: 'scripts/launch.mjs now records the session through recordSession of .claude/scripts/sdlc-orchestrator-lib.mjs: the effective configuration in sdlc-orchestrator/config.json as before, and the configuration file it resolved with its command-line overrides in sdlc-orchestrator/session.json. classifyRepository of .claude/scripts/sdlc-dispatch-preview.mjs, when its caller passes no configuration, calls the new reloadConfig: with a session record it recomputes defaults, then the file, then the recorded overrides; a valid result that differs from the stored configuration is stored and logged once as a `config-changed` event; an invalid file (not JSON, not an object, or failing validateConfig) keeps the stored configuration and adds one `config-invalid` attention entry (stage needs-user) naming the file and the problems. Without a session record (no session, or one launched by the previous launch.mjs) the stored configuration stays fixed and nothing is written. `claim` of the state script records the effective configuration in the claim, and `config` and `gates` take `--work-item <ID>` to print that claim''s values. The implementer, reviewer and integrator definitions read the gates, and the reviewer the review-round limit, with `--work-item <ID>`; the entry definition describes the reload and the `config-invalid` entry. Nine executable WI-0099 tests were added; no existing test changed.'
+      changes:
+      - id: WI-0099-20000000_CHANGE-001
+        type: production-code
+        summary: 'sdlc-orchestrator-lib.mjs: loadFileConfig takes the file as a parameter (default CONFIG_FILE). New resolveConfig(configFile, overrides) returns { config, problems } for defaults, then the file (missing adds nothing), then the overrides, never throwing for the file content. New recordSession(root, { configFile, overrides }) writes session.json ({ configFile, overrides } with the options that were not given dropped) and config.json, and throws when the result is invalid. loadConfig(root, workItemId) returns the configuration recorded in that work item''s claim when there is one, else the stored configuration as before. New reloadConfig(root) implements the reload described in the summary, comparing with isDeepStrictEqual; on an invalid file it never falls back to the live file. Header comments describe session.json and the reload.'
+        objectiveRefs:
+        - WI-0099-20000000_OBJ-001
+        - WI-0099-20000000_OBJ-002
+        - WI-0099-20000000_OBJ-003
+        - WI-0099-20000000_OBJ-004
+        - WI-0099-20000000_OBJ-005
+        - WI-0099-20000000_OBJ-006
+        paths:
+        - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - id: WI-0099-20000000_CHANGE-002
+        type: production-code
+        summary: "sdlc-dispatch-preview.mjs: classifyRepository uses reloadConfig(root) when options.config is not given (a caller-supplied configuration is used as given) and adds the `config-invalid` attention entry { kind, stage: needs-user, file, problems, reason } when the file is invalid. The `claims` of the report (and the `owner` of a stale-claim entry) leave out the configuration a claim pins, so the report the dispatcher reads does not grow by a configuration per claim. The header comment describes the reload. sdlc-dispatch-watch.mjs is unchanged: its signature already includes needs-user attention entries by kind, so an invalid file wakes the dispatcher once and not on every tick."
+        objectiveRefs:
+        - WI-0099-20000000_OBJ-001
+        - WI-0099-20000000_OBJ-004
+        - WI-0099-20000000_OBJ-005
+        paths:
+        - .claude/scripts/sdlc-dispatch-preview.mjs
+      - id: WI-0099-20000000_CHANGE-003
+        type: production-code
+        summary: "sdlc-orchestrator-state.mjs: `claim` stores `config` (the effective configuration in force) in the claim file; the output of `claim` (`claim`, `heldBy`) and `release`, and the `claim` event, leave it out through a withoutConfig helper, and `status` shows the whole claim file. `config` and `gates` accept `--work-item <ID|steward>` (validated as for claim) and print the claim's recorded values, or the current configuration when the work item has no claim with one. `config` and `gates` themselves never reload, so a file change reaches them only through a classification. Usage comment updated."
+        objectiveRefs:
+        - WI-0099-20000000_OBJ-001
+        - WI-0099-20000000_OBJ-003
+        paths:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+      - id: WI-0099-20000000_CHANGE-004
+        type: production-code
+        summary: 'scripts/launch.mjs: resolves the configuration with resolveConfig(CONFIG_FILE, overrides) for the checks, --print-config and --dry-run, and records the session with recordSession after taking the entry lock (releasing the lock if recording fails). How `--advisor` is passed to the session is unchanged. The header comment describes session.json, the reload, the precedence of the options and that the advisor model is fixed at launch.'
+        objectiveRefs:
+        - WI-0099-20000000_OBJ-001
+        - WI-0099-20000000_OBJ-002
+        paths:
+        - scripts/launch.mjs
+      - id: WI-0099-20000000_CHANGE-005
+        type: documentation
+        summary: 'Agent definitions: sdlc-implementer.md and sdlc-integrator.md run the gates from `STATE gates --work-item <ID>`; sdlc-reviewer.md checks `STATE gates --work-item <ID>` and reads `STATE config --work-item <ID> --key reviewRounds`. sdlc-claude-entry.md says a file edit applies at the next classification (the advisor model excepted) and running agents keep their values, lists `config-invalid` among the needs-user attention entries, and says to ask about it once, run nothing, and keep dispatching while the user fixes the file.'
+        objectiveRefs:
+        - WI-0099-20000000_OBJ-003
+        - WI-0099-20000000_OBJ-004
+        paths:
+        - .claude/agents/sdlc-implementer.md
+        - .claude/agents/sdlc-reviewer.md
+        - .claude/agents/sdlc-integrator.md
+        - .claude/agents/sdlc-claude-entry.md
+      - id: WI-0099-20000000_CHANGE-006
+        type: test-code
+        summary: 'tests/claude-entry-dispatch.test.ts: new describe block ''sdlc-claude-entry configuration reload (WI-0099)'' with the eight FIX-SESSION-REPO cases, built on fixture(), planningFixture() and state(), plus helpers: a complete fixture configuration BASE_CONFIG written to its own temporary directory, recordSession called from the lib as launch.mjs calls it, a raw-stdout state-script runner for `gates` and string keys, and a reader of `config-changed` events from the fixture repository''s events.jsonl. Each test has a 60 s timeout. tests/agent-definitions.test.ts: one test in the `sdlc agent definitions` block that collects every backticked `STATE gates` and `STATE config` read from the flattened bodies of the three definitions and requires `--work-item <ID>` on every gates and reviewRounds read. No test reads or writes the live configuration file or the repository''s orchestrator state; the readFile import was added to the dispatch test file.'
+        objectiveRefs: &id001
+        - WI-0099-20000000_OBJ-001
+        - WI-0099-20000000_OBJ-002
+        - WI-0099-20000000_OBJ-003
+        - WI-0099-20000000_OBJ-004
+        - WI-0099-20000000_OBJ-005
+        - WI-0099-20000000_OBJ-006
+        paths:
+        - tests/claude-entry-dispatch.test.ts
+        - tests/agent-definitions.test.ts
+      - id: WI-0099-20000000_CHANGE-007
+        type: documentation
+        summary: 'Test strategy: added WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG (purpose begins "Added during implementation:"), covered under COV-002 (REQ-002, REQ-002-AC-001) and listed in minimumRequiredTestCaseRefs; set the strategy to awaiting-review. Recorded this result and set the implementation task to implemented.'
+        objectiveRefs:
+        - WI-0099-20000000_OBJ-002
+        - WI-0099-20000000_OBJ-006
+        paths:
+        - .docs/work-items/WI-0099/steps/WI-0099-10000000-test-strategy.yaml
+        - .docs/work-items/WI-0099/steps/WI-0099-20000000-implementation.yaml
+      testImplementations:
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-CLASSIFICATION
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-RELOAD-CLASSIFICATION applies a valid file change at the next classification
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-RELOAD-CLASSIFICATION'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-STATE-SCRIPT
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-RELOAD-STATE-SCRIPT prints the new gates and values from the state script after the next classification
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-RELOAD-STATE-SCRIPT'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE keeps launch options over the file when the file changes the same keys
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG keeps the configuration of a session stored without a record of its options
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES keeps the values of a work item claimed before a change and gives the new ones to a later claim
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID keeps the last valid configuration for a file that is not JSON and reports it as one attention entry
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID keeps the last valid configuration for a file that fails the checks until it is fixed
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-CHANGE-EVENT
+        path: tests/claude-entry-dispatch.test.ts
+        selector: WI-0099-10000000_TC-CHANGE-EVENT logs each change of the effective configuration once with the new values
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-CHANGE-EVENT'
+      - testCaseRef: WI-0099-10000000#test-case/WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM
+        path: tests/agent-definitions.test.ts
+        selector: WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM has the implementer, reviewer and integrator read the gates and the review-round limit for their work item
+        traceMarker: 'SDLC-TEST-CASE: WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM'
+    verification:
+      status: passed
+      objectiveRefs: *id001
+      tests:
+      - id: WI-0099-20000000_EXEC-001
+        type: integration
+        testCaseRefs:
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-CLASSIFICATION
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-STATE-SCRIPT
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-CHANGE-EVENT
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM
+        command: "npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0099 after the final code edit (also run inside the five full yarn test runs recorded in EXEC-004)"
+        status: passed
+        result: "After the change: 9 passed, 56 skipped (the other tests of the two files, filtered out by -t), exit 0. The dispatch file alone passed 32 of 32 earlier in the implementation."
+      - id: WI-0099-20000000_EXEC-002
+        type: integration
+        testCaseRefs:
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-CLASSIFICATION
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-STATE-SCRIPT
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-CHANGE-EVENT
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-DEFINITIONS-NAME-WORK-ITEM
+        command: 'Fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0099 with the new tests written and every script and definition unchanged from the start commit b1c0163 (output .claude/.scratch/WI-0099/implementer-fail-without-change.txt, not committed)'
+        status: passed
+        result: '8 failed, 1 passed. TC-DEFINITIONS-NAME-WORK-ITEM failed at ''sdlc-implementer.md: `STATE gates`: expected to contain --work-item <ID>''. The seven FIX-SESSION-REPO cases that record a session failed with ''TypeError: record is not a function'', because recordSession did not exist; their assertions are proven by EXEC-003. TC-LEGACY-SESSION-KEEPS-CONFIG passed: it records no session and guards the behavior the previous scripts already had (a stored configuration stays fixed), which the change must keep; EXEC-003 shows it fails when the change recomputes such a session.'
+      - id: WI-0099-20000000_EXEC-003
+        type: integration
+        testCaseRefs:
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-CLASSIFICATION
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RELOAD-STATE-SCRIPT
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-LAUNCH-OPTIONS-PRECEDENCE
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-LEGACY-SESSION-KEEPS-CONFIG
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-RUNNING-AGENT-KEEPS-VALUES
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-CHANGE-EVENT
+        command: 'Mutation runs of npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0099 on a temporary edit of sdlc-orchestrator-lib.mjs, restored from a copy afterwards: (a) reloadConfig returns loadConfig(root) at once and loadConfig ignores workItemId; (b) only the claim pin in loadConfig disabled; (c) reloadConfig recomputes a session without a record from the defaults and stores it (outputs .claude/.scratch/WI-0099/implementer-mutation-run.txt, implementer-mutation-claim-pin.txt, implementer-mutation-legacy.txt)'
+        status: passed
+        result: '(a) 7 failed, 1 passed: TC-RELOAD-CLASSIFICATION at ''caps follow the file'', TC-RELOAD-STATE-SCRIPT at ''new gates, one per line, in file order'' (old gates printed), TC-LAUNCH-OPTIONS-PRECEDENCE at ''the rest of the edit applies'' (5 not 9), TC-RUNNING-AGENT-KEEPS-VALUES at ''second work item gets the new gates'', TC-INVALID-JSON-KEEPS-LAST-VALID at ''the valid change is in force'', TC-INVALID-VALUES-THEN-VALID at ''one config-invalid entry'' (0 entries), TC-CHANGE-EVENT at ''one event for the change'' (0 events); TC-LEGACY-SESSION-KEEPS-CONFIG passed. (b) only TC-RUNNING-AGENT-KEEPS-VALUES failed, at ''first work item keeps its gates'' (new gate printed). (c) only TC-LEGACY-SESSION-KEEPS-CONFIG failed, at ''classification 1 keeps the stored caps''. The library file was restored byte for byte and holds no mutation.'
+      - id: WI-0099-20000000_EXEC-004
+        type: operational
+        testCaseRefs:
+        - WI-0099-10000000#test-case/WI-0099-10000000_TC-QUALITY-GATES
+        command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0099 --json; sdlc hook precommit testCase (in the WI-0099 worktree after the final code edit)
+        status: passed
+        result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (34 files passed; 593 tests passed, 1 skipped) in one run after the final code edit (load average 2 to 4); only this record changed afterwards. Before that final edit (which only left the pinned configuration out of printed claims), yarn test was run five times after the rest of the code was complete: runs 2 and 5 passed with the same counts; runs 1, 3 and 4 failed exactly 1 test, the existing 'sdlc-claude-entry scope requests > refuses the whole request when any path fails a deterministic check, and records nothing', which timed out at the 5 s default while the host load average was 35 to 47 on 18 cores from other agents. That test exercises no session record, where the classification reads the stored configuration as before; timed alone three times under the same load it took 3.8 to 4.9 s with the change and 2.5 to 4.5 s with the three scripts restored from the start commit (.claude/.scratch/WI-0099/implementer-ab-after.txt, implementer-ab-before.txt). WI-0106 (planned) owns the time limits of tests/claude-entry-dispatch.test.ts under load, so this item leaves that test unchanged. node ./bin/cli.js work-item validate --work-item WI-0099 --json exit 0 (valid, no findings). sdlc hook precommit testCase exit 0 with no findings on the staged commit."
+    limitations:
+    - Concurrent classifications (the dispatch watch and the dispatcher) that both see the same change may each store it and log a `config-changed` event; the stored configuration is the same either way. The strategy excludes testing this race.
+    - The state-script commands that classify internally (overlap, scope-request, scope-check, steward-baseline) also apply a pending change, since they run the same classification; config and gates never apply one themselves.
+    - A session launched by the previous launch.mjs keeps its stored configuration until the next launch, because its command-line options were never recorded; the reload starts with the first launch after this change.
+    - A claim made before this change has no recorded configuration; `config` and `gates` with its work item print the current configuration.
+    - The tests call the classification and the state script directly on temporary repositories; they do not run scripts/launch.mjs, a dispatcher session, the dispatch watch, or agents, and the definition test proves the instructions, not that a model follows them. launch.mjs was smoke-checked with --print-config on a temporary repository only.
+    - TC-RELOAD-CLASSIFICATION classifies with the existing steward-state read of the sdlc repository itself; it asserts only steward.every, which comes from the configuration.
+    - Local tests do not establish remote publication or production readiness.

@@ -5,9 +5,14 @@
 //
 // Usage: node <sdlc>/.claude/scripts/sdlc-orchestrator-state.mjs <command> [--repository <path>] [options]
 //
-//   config [--key <name>]                 Print the effective configuration (or one top-level key; a string
-//                                         value is printed as it is, without JSON quotes).
-//   gates                                 Print the gate commands, one per line, in order.
+//   config [--work-item <ID>] [--key <name>]   Print the effective configuration (or one top-level key; a
+//                                         string value is printed as it is, without JSON quotes). With
+//                                         --work-item, the configuration recorded in that work item's claim,
+//                                         so a running agent keeps the values it was started with; without a
+//                                         claim that recorded one, the current configuration. A change of the
+//                                         configuration file applies at the next dispatch classification.
+//   gates [--work-item <ID>]              Print the gate commands, one per line, in order; --work-item as
+//                                         for config.
 //   gate-run --work-item <ID> --agent <name> --command <command line>
 //            Run one gate (or any other full-suite run) through the shell, in the current directory, once
 //            fewer than `gateConcurrency` gate runs execute across all worktrees of the repository; until
@@ -18,6 +23,7 @@
 //   status                                Print the entry session, claims, locks and per-item state.
 //
 //   claim   --work-item <ID|steward> --stage <stage> --agent <name> [--round <n>]
+//           The claim records the effective configuration in force, for config and gates --work-item.
 //   release --work-item <ID|steward>
 //   release-ended                         Release every claim whose entry session has ended (isStale in
 //                                         sdlc-orchestrator-lib.mjs), without asking: its agents cannot still be
@@ -456,17 +462,24 @@ function requestArguments(rest) {
   return { action, key, options: parse(more) };
 }
 
+/** A claim without the configuration it pins: that stays in the claim file (and `status`) for `config --work-item`. */
+function withoutConfig(claim) {
+  if (typeof claim !== 'object' || claim === null || Array.isArray(claim)) return claim;
+  const { config: _pinned, ...rest } = claim;
+  return rest;
+}
+
 const commands = {
   config(root, options) {
-    const config = loadConfig(root);
+    const config = loadConfig(root, options['work-item'] === undefined ? undefined : workItem(options, true));
     const value = options.key === undefined ? config : config[options.key] ?? null;
     // A string is printed as it is: an empty value must read as empty in a shell, not as `""`.
     if (options.key !== undefined && typeof value === 'string') console.log(value);
     else print(value);
   },
 
-  gates(root) {
-    for (const gate of loadConfig(root).gates) console.log(gate);
+  gates(root, options) {
+    for (const gate of loadConfig(root, options['work-item'] === undefined ? undefined : workItem(options, true)).gates) console.log(gate);
   },
 
   // Writes nothing to stdout, and to stderr only its own errors, all of them before any command starts.
@@ -537,17 +550,17 @@ const commands = {
     const record = {
       workItemId: id, stage: required(options, 'stage'), agent: required(options, 'agent'),
       ...(options.round !== undefined ? { round: integer(options, 'round') } : {}),
-      entryPid: entryOwner(root)?.pid ?? null, at: new Date().toISOString(),
+      entryPid: entryOwner(root)?.pid ?? null, at: new Date().toISOString(), config: loadConfig(root),
     };
     mkdirSync(resolve(path, '..'), { recursive: true });
     const existing = readJsonFile(path);
     if (existing) {
-      print({ claimed: false, heldBy: existing });
+      print({ claimed: false, heldBy: withoutConfig(existing) });
       return 2;
     }
     writeJsonFile(path, record);
-    logEvent(root, { type: 'claim', ...record });
-    print({ claimed: true, claim: record });
+    logEvent(root, { type: 'claim', ...withoutConfig(record) });
+    print({ claimed: true, claim: withoutConfig(record) });
     return 0;
   },
 
@@ -557,7 +570,7 @@ const commands = {
     const existing = readJsonFile(path);
     rmSync(path, { force: true });
     logEvent(root, { type: 'release', workItemId: id, agent: existing?.agent, stage: existing?.stage });
-    print({ released: existing !== undefined, claim: existing ?? null });
+    print({ released: existing !== undefined, claim: existing ? withoutConfig(existing) : null });
   },
 
   // Run by the dispatcher when its session starts. Only claims are released: a lock of an ended session
