@@ -1,0 +1,303 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0143",
+  "status": "planned",
+  "title": "Add sdlc work-item withdraw and a withdrawn status for work items that will not be done",
+  "priority": "medium",
+  "type": "feature",
+  "objective": "Implement option 1 of .docs/work-item-statuses/do-not-work.md (WI-0100): a `withdrawn` status for a work item that will not be done, stored as an optional `status: withdrawn` front-matter key of a request-only item's work-item-request.md and as the value `withdrawn` of the `status` of work-item.json, and set by a new `sdlc work-item withdraw --work-item <ID> [--reason <text>] [--json]` command that makes one commit on master the way `work-item new edit` does. `work-item list` shows and filters the status for both kinds of directory; `work-item next`, both dispatch classifiers and the sdlc-planner precondition do not select a withdrawn item, and `withdrawn` never satisfies `dependsOn`; `work-item new edit` and `work-item summary` read a withdrawn request. SKILL.md documents the command and the status, and .docs/work-item-statuses/README.md lists do-not-work.md. Only `withdrawn` is added; abandoning a started work item stays with WI-0135.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0143-withdraw-work-items",
+      "created": false,
+      "rationale": "Isolates the withdrawn status, the withdraw command, the readers and selectors that learn the status, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nImplement the option chosen in .docs/work-item-statuses/do-not-work.md (written for WI-0100, on its context\nbranch WI-0100-do-not-work-design until it is merged): a `withdrawn` status, stored in the request front matter\nof a request-only work item and in the `status` of `work-item.json`, set by a new `sdlc work-item withdraw`\ncommand.\n\n## Observed need\n\nA request filed with `sdlc work-item new` is sometimes no longer needed by the time someone gets to it. Today\nthere is no way to say so: `sdlc work-item list` always reports a request-only item as `written`, the request\nfront matter accepts only `title` and `priority`, work-item/v3 has no do-not-work status, and `sdlc work-item\nnext` and dispatch keep selecting the item (dispatch gives a request-only item stage `plan`).\n\n## Required behavior\n\n- **One value in both kinds of directory: `withdrawn`.**\n  - A request-only directory stores it as an optional third front-matter key, `status: withdrawn`, whose only\n    allowed value is `withdrawn`; without the key the item is `written`, as today. work-item-request/v1 and\n    `parseRequestDocument` (src/core/work-item-request.ts) accept the key.\n  - A directory with `work-item.json` stores `\"status\": \"withdrawn\"`, a new value of the work-item status enum\n    (work-item/v3, changed in place as WI-0072 added `priority`; also work-item/v4 if WI-0085 has landed).\n- **Setting it:** `sdlc work-item withdraw --work-item <ID> [--reason <text>] [--json]` makes one commit on\n  master, as `work-item new edit` does (it reads master only, uses an isolated index and a compare-and-swap on\n  the master tip, and rolls back the same way). The subject is `<ID>: withdraw: <title>`, and the reason becomes\n  the commit body.\n  - A request-only item gets `status: withdrawn` with its title, priority and body kept byte for byte. A legacy\n    `# Title` request is converted to front matter: the heading's title, `priority: medium`,\n    `status: withdrawn`, then the body.\n  - A `planned` item whose context branch does not exist gets `status` set to `withdrawn` in `work-item.json`.\n  - It refuses, changing nothing, while the planning branch `<ID>-planning` exists, for a started item\n    (`active`, or its context branch exists), for `complete`, and for any other status.\n  - An item that is already withdrawn succeeds with no commit and reports `changed: false`.\n- **Listing:** `sdlc work-item list` shows `withdrawn` for both kinds of directory, and `--status withdrawn`\n  is accepted (`WORK_ITEM_LIST_STATUSES`).\n- **Not selected for work:**\n  - `sdlc work-item next` passes over `withdrawn` items as it does `complete` ones.\n  - `.claude/scripts/sdlc-dispatch-preview.mjs` and `sdlc work-item dispatch` give a withdrawn request stage\n    `other` instead of `plan`; a withdrawn `work-item.json` already gets `other`.\n  - `sdlc-planner`'s precondition excludes a withdrawn request.\n  - `withdrawn` never satisfies `dependsOn`.\n- `sdlc work-item new edit` keeps the `status` line byte for byte when it edits a withdrawn request, and\n  `sdlc work-item summary` reads such a request.\n- Document the command and the status in SKILL.md, and add do-not-work.md to the index in\n  .docs/work-item-statuses/README.md.\n\n## Scope limits\n\n- Only `withdrawn` is added. `deferred` keeps its meaning, and the other statuses recommended in\n  .docs/work-item-statuses/recommended-statuses.md (WI-0081) are not adopted.\n- Abandoning a started work item, one that is `active` or has a context branch, is out of scope.\n  WI-0135, \"Add capability to abandon a work item\" (a request without a body), may cover that. Whoever plans\n  either item should check the other for overlap.\n- The pre-commit hook's request check needs no change; it checks only for a title.\n- No existing work item is withdrawn by this work item.\n",
+    "sha256": "6ac60d55185ae06c9d3cd4a71d41d771af279be757ffe1b3007b7f8927230681"
+  },
+  "dependsOn": [
+    "WI-0100"
+  ],
+  "scope": [
+    {
+      "name": "withdrawn-status-values",
+      "description": "Add an optional `status` key whose only allowed value is `withdrawn` to schemas/work-item-request/v1/work-item-request.schema.json (changed in place) and to `parseRequestDocument` in src/core/work-item-request.ts, which reports it; a request without the key is `written` as today. Add `withdrawn` to the `status` definition (`enum`, a `oneOf` entry, `examples`) of schemas/work-item/v3/work-item.schema.json and schemas/work-item/v4/work-item.schema.json, identically in both, in place as WI-0072 added `priority`.",
+      "reason": "Request: \"One value in both kinds of directory: `withdrawn`\", with the front-matter key, the work-item status enum value, and \"also work-item/v4 if WI-0085 has landed\" (it has: work-item/v4 is on master)."
+    },
+    {
+      "name": "withdraw-command",
+      "description": "Add src/core/work-item-withdraw.ts, src/cli/commands/work-item/withdraw.command.ts for `sdlc work-item withdraw --work-item <ID> [--reason <text>] [--repository-root <path>] [--json]`, and its closed JSON response schema schemas/sdlc-cli-work-item-withdraw/v1/sdlc-cli-work-item-withdraw.schema.json. The command reads the record from master only and makes one commit on master that changes only that record, with an isolated index and a compare-and-swap on the master tip it read, rolling back a staging failure in a master checkout as `work-item new edit` does; the subject is `<ID>: withdraw: <title>` and `--reason` is the commit body. A request-only item gets `status: withdrawn` in its front matter (a legacy `# Title` request is converted to front matter); a `planned` item whose context branch does not exist gets `\"status\": \"withdrawn\"` in work-item.json. It refuses, changing nothing, while `<ID>-planning` exists, for a started item, for `complete` and any other status; an item that is already withdrawn succeeds with no commit.",
+      "reason": "Request: \"Setting it\", with its five bullets. `--repository-root` is the option `work-item new edit` uses to select the repository; the response schema is the closed contract every `--json` response of the CLI has, as cli-work-item-new-edit/v1 is for `new edit`."
+    },
+    {
+      "name": "readers-and-selectors",
+      "description": "src/core/discovery.ts reports a request with `status: withdrawn` as `withdrawn`; `withdrawn` joins WORK_ITEM_LIST_STATUSES in src/core/work-item-list-filter.ts; src/core/work-item-next.ts passes over withdrawn items as it does complete ones; src/core/work-item-dispatch.ts and .claude/scripts/sdlc-dispatch-preview.mjs give a withdrawn request stage `other` instead of `plan`; the precondition of .claude/agents/sdlc-planner.md excludes a withdrawn request; src/core/work-item-new-edit.ts keeps the `status` line when it edits a withdrawn request; `work-item summary` reads such a request through `parseRequestDocument`.",
+      "reason": "Request: \"Listing\", \"Not selected for work\", and \"`sdlc work-item new edit` keeps the `status` line byte for byte when it edits a withdrawn request, and `sdlc work-item summary` reads such a request.\""
+    },
+    {
+      "name": "agent-guard-entry",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, `sdlcAction` reports `work-item withdraw`, so the roles the guard keeps from `work-item new` (and `new edit`) are kept from `work-item withdraw` too. No other guard rule changes.",
+      "reason": "Request: the command \"makes one commit on master, as `work-item new edit` does\". The guard classifies `work-item new` and `new edit` as commands that change repository state; without the entry, the read-only, dispatcher, strategy-reviewer and scope-request-reviewer roles could commit to master with the new command. WI-0135, planned on master, adds the same entry for `work-item abandon`."
+    },
+    {
+      "name": "documentation",
+      "description": "Document `work-item withdraw` and the `withdrawn` status in SKILL.md (the section 2 command table, the request document rule of section 3.1, and the `work-item next` description), and add a do-not-work.md row to the index table of .docs/work-item-statuses/README.md.",
+      "reason": "Request: \"Document the command and the status in SKILL.md, and add do-not-work.md to the index in .docs/work-item-statuses/README.md.\""
+    },
+    {
+      "name": "tests",
+      "description": "Add tests/work-item-withdraw.test.ts for the command, in the style of tests/work-item-new-edit.test.ts. Extend tests/work-item-new.test.ts (request schema), the `work-item v4 schema` block of tests/work-item-dependencies.test.ts (work-item status), tests/work-item-list-filter.test.ts, tests/work-item-summary.test.ts, tests/work-item-next.test.ts, tests/work-item-dispatch.test.ts, tests/claude-entry-dispatch.test.ts, tests/work-item-new-edit.test.ts and tests/agent-definitions.test.ts with the WI-0143 cases; add the command module to the pinned command-module lists of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts.",
+      "reason": "Every requirement needs a test that fails when it is violated; the pinned command-module lists fail when a command module is added."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "only-withdrawn",
+      "description": "Add no status other than `withdrawn`: `deferred` keeps its meaning and gains no request-side form, `written` stays the absence of the key and is never a stored value, and the other statuses of .docs/work-item-statuses/recommended-statuses.md (WI-0081) are not adopted. Do not change work-item/v2.",
+      "reason": "Request scope limit: \"Only `withdrawn` is added.\"",
+      "forbiddenFileWrites": [
+        "schemas/work-item/v2/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-abandon-of-started-items",
+      "description": "Do not abandon or withdraw a started work item (`active`, or with an existing context branch), and do not remove branches or worktrees; `work-item start` is not changed.",
+      "reason": "Request scope limit: abandoning a started work item is out of scope and may be WI-0135, which is planned on master as `sdlc work-item abandon`.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-start.ts",
+        "src/core/work-item-abandon.ts",
+        "src/cli/commands/work-item/abandon.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "hook-unchanged",
+      "description": "Do not change the pre-commit hook or any other Git hook; its request check, which looks only for a title, already accepts a front matter with a `status` key.",
+      "reason": "Request scope limit: \"The pre-commit hook's request check needs no change; it checks only for a title.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-existing-item-withdrawn",
+      "description": "Do not withdraw or otherwise change the record of any existing work item in .docs/work-items/ other than WI-0143's own task records, and do not migrate existing requests.",
+      "reason": "Request scope limit: \"No existing work item is withdrawn by this work item.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests use temporary repositories and the package schemas; they never read or write the repository's own .docs data, its branches or worktrees, the user's HOME configuration, or the network.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0143_REQ_001",
+        "name": "withdrawn-status-values",
+        "description": "The request front matter must accept an optional `status` key whose only allowed value is `withdrawn` (work-item-request/v1 and `parseRequestDocument`), a request without it stays `written`, and the work-item/v3 and work-item/v4 status enums must accept `withdrawn`, with the same `status` definition in both.",
+        "reason": "Request, \"One value in both kinds of directory\": \"A request-only directory stores it as an optional third front-matter key, `status: withdrawn`, whose only allowed value is `withdrawn`; without the key the item is `written`, as today. work-item-request/v1 and `parseRequestDocument` (src/core/work-item-request.ts) accept the key.\" and \"A directory with `work-item.json` stores `\"status\": \"withdrawn\"`, a new value of the work-item status enum (work-item/v3, ... also work-item/v4 if WI-0085 has landed).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_001_AC_001",
+            "description": "schemas/work-item-request/v1/work-item-request.schema.json validates a front matter with `title`, `priority` and `status: withdrawn`, and one without `status`; it rejects a `status` of any other value (for example `written`, `deferred`, or empty), and still requires `title` and `priority` and rejects other keys."
+          },
+          {
+            "id": "WI-0143_REQ_001_AC_002",
+            "description": "A work-item/v3 record and a work-item/v4 record whose `status` is `withdrawn` validate against their schemas; the `status` definitions of the two schemas are equal and contain `withdrawn` in `enum`, in a `oneOf` entry and in `examples`, and every value they accepted before is still accepted."
+          },
+          {
+            "id": "WI-0143_REQ_001_AC_003",
+            "description": "`parseRequestDocument` accepts a front-matter request with `status: withdrawn` and reports the status, and still rejects a front matter whose `status` has another value: `work-item summary` of such a request fails with `Invalid work-item request document: <path>`, and `work-item list` reports the same finding and exits 1, as for any other key the rule does not allow."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_002",
+        "name": "withdraw-command",
+        "description": "`sdlc work-item withdraw --work-item <ID> [--reason <text>] [--json]` must withdraw a request-only work item and a `planned` work item whose context branch does not exist, reading the record from master only and making one commit on master that changes only that record, with the subject `<ID>: withdraw: <title>` and the reason as the commit body.",
+        "reason": "Request, \"Setting it\": \"`sdlc work-item withdraw --work-item <ID> [--reason <text>] [--json]` makes one commit on master, as `work-item new edit` does (it reads master only ...). The subject is `<ID>: withdraw: <title>`, and the reason becomes the commit body.\", \"A request-only item gets `status: withdrawn` with its title, priority and body kept byte for byte. A legacy `# Title` request is converted to front matter: the heading's title, `priority: medium`, `status: withdrawn`, then the body.\" and \"A `planned` item whose context branch does not exist gets `status` set to `withdrawn` in `work-item.json`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_002_AC_001",
+            "description": "For a request-only item with a front-matter request, the command exits 0 and master gains exactly one commit, whose parent is the previous master tip, that changes only the request path; the committed request equals the previous bytes with one line `status: withdrawn` inserted directly before the closing `---` line, so the title, the priority and the body are kept byte for byte. The commit subject is `<ID>: withdraw: <title>`; with `--reason <text>` the commit body is the text, and without it the message has no body."
+          },
+          {
+            "id": "WI-0143_REQ_002_AC_002",
+            "description": "For a request-only item with a legacy `# Title` request, the committed request is a front-matter document whose keys are, in order, `title` (the heading's title), `priority: medium` and `status: withdrawn`, and whose bytes after the closing `---` line equal the bytes after the original heading line; `work-item list` then shows the item with that title and status `withdrawn`."
+          },
+          {
+            "id": "WI-0143_REQ_002_AC_003",
+            "description": "For a work item whose work-item.json on master has status `planned` and whose context branch does not exist, the commit changes only work-item.json, whose parsed content equals the previous record except that `status` is `withdrawn`, and the committed record validates against its own work-item schema (v3 or v4); the commit subject uses the record's title."
+          },
+          {
+            "id": "WI-0143_REQ_002_AC_004",
+            "description": "With `--json`, the command prints one response that validates against the closed schema schemas/sdlc-cli-work-item-withdraw/v1/sdlc-cli-work-item-withdraw.schema.json, naming the work item, the changed record's path, `changed: true`, the commit and its message; without `--json` it prints one line naming the work item and the commit. The record is read from master only: run from a checkout on another branch whose working-tree copy of the record differs from master's, the committed record is built from master's bytes, and that checkout keeps its branch, working tree, index and `git status --porcelain` unchanged; run from a clean master checkout, the checkout then holds the committed record in its working tree and index, and `git status --porcelain` stays empty."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_003",
+        "name": "withdraw-commit-safety",
+        "description": "The withdraw commit must use a compare-and-swap on the master tip it read and roll back a commit whose staging in a master checkout fails, as `work-item new edit` does.",
+        "reason": "Request, \"Setting it\": \"(it reads master only, uses an isolated index and a compare-and-swap on the master tip, and rolls back the same way).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_003_AC_001",
+            "description": "When master moves after the command read the record and before it commits, the command exits 1 with one stderr line, and master keeps the commit it moved to, with no withdraw commit."
+          },
+          {
+            "id": "WI-0143_REQ_003_AC_002",
+            "description": "When staging the record in a master checkout fails after master moved to the withdraw commit (another process holds `.git/index.lock`), master is moved back to the commit it had, the record and its index entry are restored, and the command exits 1 with one stderr line that says nothing was committed and names the index lock; `git status --porcelain` is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_004",
+        "name": "withdraw-refusals",
+        "description": "The command must refuse, with exit status 1, one message naming the cause, and nothing changed, while the planning branch `<ID>-planning` exists, for a started item (`active`, or its context branch exists), for `complete`, and for any other status.",
+        "reason": "Request, \"Setting it\": \"It refuses, changing nothing, while the planning branch `<ID>-planning` exists, for a started item (`active`, or its context branch exists), for `complete`, and for any other status.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_004_AC_001",
+            "description": "Each of these exits 1 with one stderr line naming the cause, with and without `--json`, and leaves master, every branch and its tip, the worktree list, the working tree, the index and `git status --porcelain` unchanged: a request-only item and a `planned` item whose `<ID>-planning` branch exists; an `active` item; a `planned` item whose context branch exists; a `complete` item; a `deferred` item; and a work-item identifier with no record on master."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_005",
+        "name": "withdraw-already-withdrawn",
+        "description": "Withdrawing an item that is already withdrawn must succeed with no commit and report `changed: false`.",
+        "reason": "Request, \"Setting it\": \"An item that is already withdrawn succeeds with no commit and reports `changed: false`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_005_AC_001",
+            "description": "For a request-only item whose request has `status: withdrawn` and for a work item whose work-item.json has status `withdrawn`, the command exits 0, master does not move, the working tree and index are unchanged, and the `--json` response reports `changed: false` with a null `commit` and `message` and validates against cli-work-item-withdraw/v1."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_006",
+        "name": "list-withdrawn",
+        "description": "`sdlc work-item list` must show `withdrawn` for a withdrawn item of both kinds of directory and accept `--status withdrawn`.",
+        "reason": "Request, \"Listing\": \"`sdlc work-item list` shows `withdrawn` for both kinds of directory, and `--status withdrawn` is accepted (`WORK_ITEM_LIST_STATUSES`).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_006_AC_001",
+            "description": "In a repository with a request whose front matter has `status: withdrawn`, a work-item.json with status `withdrawn`, a request without `status` and a planned work-item.json, `work-item list --json` reports the two withdrawn items with status `withdrawn`, the request without `status` as `written`, and the planned item as `planned`; `--status withdrawn` lists exactly the two withdrawn items, with `--json` and in plain output, and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_007",
+        "name": "withdrawn-not-selected",
+        "description": "A withdrawn item must not be selected for work: `work-item next` passes over it as it does `complete` ones, both dispatch classifiers give a withdrawn request stage `other` instead of `plan`, the sdlc-planner precondition excludes a withdrawn request, and `withdrawn` never satisfies `dependsOn`.",
+        "reason": "Request, \"Not selected for work\": its four bullets, \"`sdlc work-item next` passes over `withdrawn` items as it does `complete` ones.\", \".claude/scripts/sdlc-dispatch-preview.mjs and `sdlc work-item dispatch` give a withdrawn request stage `other` instead of `plan`; a withdrawn `work-item.json` already gets `other`.\", \"`sdlc-planner`'s precondition excludes a withdrawn request.\" and \"`withdrawn` never satisfies `dependsOn`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_007_AC_001",
+            "description": "`work-item next --json` never selects a withdrawn item of either kind, even when it has the highest priority and no dependencies, and does not list it in `skipped`, as for a `complete` item; it selects the next ready item instead. A work item that depends on a withdrawn work item is not selected and is listed in `skipped` with that dependency and status `withdrawn`."
+          },
+          {
+            "id": "WI-0143_REQ_007_AC_002",
+            "description": "`sdlc work-item dispatch --json` gives a request whose front matter has `status: withdrawn` stage `other` with a reason that names `withdrawn`, a request without `status` stage `plan` as before, and a work-item.json with status `withdrawn` stage `other`; a planned item that depends on a withdrawn work item is `blocked` and names it in `dependsOn`."
+          },
+          {
+            "id": "WI-0143_REQ_007_AC_003",
+            "description": "`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs gives a request whose front matter has `status: withdrawn` stage `other` with a reason that names `withdrawn` and starts no agent for it, while a request without `status` keeps stage `plan`; a planned item that depends on a withdrawn work item is `blocked`."
+          },
+          {
+            "id": "WI-0143_REQ_007_AC_004",
+            "description": "The precondition of .claude/agents/sdlc-planner.md, which requires a `written` work item, states that a request whose front matter has `status: withdrawn` is not `written` and is reported instead of planned."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_008",
+        "name": "readers-of-withdrawn-requests",
+        "description": "`sdlc work-item new edit` must keep the `status` line byte for byte when it edits a withdrawn request, and `sdlc work-item summary` must read such a request.",
+        "reason": "Request: \"`sdlc work-item new edit` keeps the `status` line byte for byte when it edits a withdrawn request, and `sdlc work-item summary` reads such a request.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_008_AC_001",
+            "description": "On a request withdrawn by `work-item withdraw`, `work-item new edit --title <new>` commits a request whose only changed line is the `title` line, so the `priority` and `status: withdrawn` lines and the body are byte for byte unchanged; `--request <content>` keeps the whole front matter byte for byte; after each edit `work-item list` still reports the item as `withdrawn`."
+          },
+          {
+            "id": "WI-0143_REQ_008_AC_002",
+            "description": "`work-item summary` of a withdrawn request exits 0 and prints the title from its front matter and the request body, and its `--json` response is the one it gives for the same request without `status`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_009",
+        "name": "documentation",
+        "description": "SKILL.md must document `work-item withdraw` and the `withdrawn` status, and .docs/work-item-statuses/README.md must list do-not-work.md in its index.",
+        "reason": "Request: \"Document the command and the status in SKILL.md, and add do-not-work.md to the index in .docs/work-item-statuses/README.md.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_009_AC_001",
+            "description": "SKILL.md has a `work-item withdraw` row in the section 2 command table and describes the command (what it withdraws, the commit on master and its subject and body, the refusals, and the no-op for an item already withdrawn) and the `withdrawn` status (the optional `status: withdrawn` front-matter key of section 3.1, the work-item status value, shown by `work-item list`, passed over by `work-item next` and dispatch, never satisfying `dependsOn`); the index table of .docs/work-item-statuses/README.md has a row linking do-not-work.md."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_010",
+        "name": "guard-treats-withdraw-as-state-changing",
+        "description": "The agent guard must treat `sdlc work-item withdraw` as a command that changes repository state, as it treats `sdlc work-item new` and `new edit`.",
+        "reason": "Request: \"makes one commit on master, as `work-item new edit` does\". The guard keeps the read-only roles from `work-item new` and `new edit`; a command that commits to master the same way must not be open to those roles. See the agent-guard-entry scope reason.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_010_AC_001",
+            "description": "For each role the guard keeps from `work-item new` (read-only, dispatcher, strategy-reviewer, scope-request-reviewer), the guard blocks `sdlc work-item withdraw --work-item WI-0001` and `node ./bin/cli.js work-item withdraw --work-item WI-0001` with exit 2, and still allows `sdlc work-item list`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0143_REQ_011",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior must otherwise be unchanged, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0143_REQ_011_AC_001",
+            "description": "No path under a forbiddenFileWrites entry changes and only the implementation task's ownedPaths and WI-0143 records change; the schema diffs add only the `status` key of work-item-request/v1 and the `withdrawn` value of the work-item status; no existing test assertion is removed or changed except the command module added to the pinned lists of tests/command-discovery.test.ts and of WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts; and `yarn typecheck`, `yarn build`, `yarn test`, the schema-validate gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0143 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0143/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a command, an optional request front-matter key and a work-item status value, all backward compatible: every existing request and record keeps its meaning, and existing commands behave as before for items that are not withdrawn.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
