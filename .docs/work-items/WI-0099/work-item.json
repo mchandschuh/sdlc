@@ -1,0 +1,208 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0099",
+  "status": "planned",
+  "title": "Apply orchestrator configuration changes without restarting the dispatcher",
+  "type": "feature",
+  "objective": "Let a running dispatcher session pick up an edit to the orchestrator configuration file (.claude/sdlc-orchestrator.json) at its next dispatch classification instead of only at the next launch: caps, round limits, gates and the steward interval change in place, values given as scripts/launch.mjs options keep their precedence over the file, and agents already running keep the values they were started with. An invalid file leaves the last valid effective configuration in force and is reported as one attention entry for the user, and every change of the effective configuration is logged as an event with the new values.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0099-live-config-reload",
+      "created": false,
+      "rationale": "Isolates the orchestrator configuration reload, its agent-definition changes and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the process reviews of 2026-11-28 and 2026-11-29 in the sdlc repository, from the orchestrator\nevent log (`<git-common-dir>/sdlc-orchestrator/events.jsonl`).\n\n`scripts/launch.mjs` writes the effective configuration once, to\n`<git-common-dir>/sdlc-orchestrator/config.json`, and `loadConfig` in\n`.claude/scripts/sdlc-orchestrator-lib.mjs` reads only that file while it exists. An edit to\n`.claude/sdlc-orchestrator.json` therefore reaches a running dispatcher session only when the session is\nlaunched again, and a relaunch ends every agent the session started.\n\n- 2026-11-28: d1e8f40 (17:44Z) removed `schema-validate` from the gate list. The running session kept the\n  old list, so the integrators of WI-0049 (18:01Z) and WI-0046 (18:44Z) still ran the removed gate, failed\n  and flagged their work items. Both waited for the relaunch at 19:09:59Z.\n- 2026-11-29: the dispatcher was launched three times in 24 minutes (00:08:27Z, 00:10:23Z, 00:31:47Z).\n  Each `entry-started` event logs a configuration that differs from the one before it in caps or round\n  limits, and the configuration commits d9ca8e1 (00:08:24Z) and f33cd8f (00:31:25Z) precede a launch by 3\n  and 22 seconds.\n  - The session started at 00:08:27Z ended at 00:10:19Z. 8 of its 9 agents were cut off after at most 84\n    seconds; their 53,170 output tokens were discarded. It left 9 stale claims.\n  - The session started at 00:10:23Z ended at 00:31:41Z. One agent was cut off (WI-0060, after 19\n    minutes) and 11 claims were left stale.\n  - Each set of stale claims needed a question to the user before the work items could be dispatched\n    again (asked 00:10:46Z, answered 00:11:41Z; the second answered at 00:35:50Z).\n\n## Required behavior\n\nA change to the configuration file takes effect in a running dispatcher session at its next dispatch\nclassification, without a relaunch: caps, round limits, gates and the steward interval. Options given on\nthe launch command line keep their precedence over the file. Agents that are already running finish\nunder the values they started with.\n\nWhen the changed file is not valid, the last valid effective configuration stays in force and the\nclassification reports the problem once, as an `attention` entry for the user.\n\nEach change of the effective configuration is logged as an event with the new values.\n\n## Scope limits\n\nThe configuration file's format and values are not changed, and no code writes to that file. Settings that\nare fixed when the session process starts (the advisor model) are out of scope. Stale-claim handling is\nnot changed. Tests use temporary repositories and fixture configuration, never the live configuration\nfile or the repository's live orchestrator state.",
+    "sha256": "3545237663705b8ea90d0c01584adb7a12832e2080b5b89a40e6c39445b0ff09"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "session-configuration-reload",
+      "description": "scripts/launch.mjs records, in the repository's orchestrator state, what the dispatch classification needs to recompute the effective configuration: its command-line overrides and the configuration file it resolved. The classification of .claude/scripts/sdlc-dispatch-preview.mjs, when it is not given a configuration by its caller, recomputes the effective configuration as the built-in defaults, then the file, then the recorded launch overrides; when the result is valid and differs from the stored effective configuration (sdlc-orchestrator/config.json), it stores the new result, logs one event with it, and classifies with it. Shared helpers live in .claude/scripts/sdlc-orchestrator-lib.mjs.",
+      "reason": "Request: \"A change to the configuration file takes effect in a running dispatcher session at its next dispatch classification, without a relaunch\" and \"Options given on the launch command line keep their precedence over the file.\""
+    },
+    {
+      "name": "invalid-file-attention",
+      "description": "When the file is not valid JSON or fails the existing validateConfig checks, the classification keeps the stored effective configuration and reports one attention entry of kind `config-invalid`, stage `needs-user`, naming the file and the problems.",
+      "reason": "Request: \"When the changed file is not valid, the last valid effective configuration stays in force and the classification reports the problem once, as an `attention` entry for the user.\""
+    },
+    {
+      "name": "running-agents-keep-values",
+      "description": "A claim recorded with `sdlc-orchestrator-state.mjs claim` keeps the effective configuration in force at that moment; `config` and `gates` of the state script accept `--work-item <ID>` and then print that claim's values. The implementer, reviewer and integrator definitions name their work item where they read the gates or the review-round limit.",
+      "reason": "Request: \"Agents that are already running finish under the values they started with.\" Agents read the gates and the review-round limit from the state script during their run, so without this a running agent would read the new values."
+    },
+    {
+      "name": "reload-tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts (the dispatch tests WI-0074 last repaired) with the WI-0099 cases in their own describe block, using temporary repositories with fixture orchestrator state and a fixture configuration file, and add one definition-content case to the `sdlc agent definitions` block of tests/agent-definitions.test.ts.",
+      "reason": "Request: \"Tests use temporary repositories and fixture configuration, never the live configuration file or the repository's live orchestrator state.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "configuration-file-unchanged",
+      "description": "Do not change the format or the values of .claude/sdlc-orchestrator.json, and add no code that writes to it.",
+      "reason": "Request scope limit: \"The configuration file's format and values are not changed, and no code writes to that file.\"",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "session-start-settings",
+      "description": "Do not apply a changed advisor model to the running session, and do not change how scripts/launch.mjs passes `--advisor` to the session it starts.",
+      "reason": "Request scope limit: \"Settings that are fixed when the session process starts (the advisor model) are out of scope.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "stale-claim-handling",
+      "description": "Do not change how stale claims are detected, reported or released (isStale, the `stale-claim` attention entries and needs-user reasons, `release`).",
+      "reason": "Request scope limit: \"Stale-claim handling is not changed.\" WI-0124 owns releasing an ended session's claims.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-hooks-and-other-agents",
+      "description": "Do not change the sdlc CLI (including `sdlc work-item dispatch`), schemas, the agent guard, or the agent definitions that read only the commit trailer (planner, strategy reviewer, scope-request reviewer, steward).",
+      "reason": "The request concerns the orchestrator scripts and the values agents read during a run; the CLI dispatch command is WI-0119's, and the commit trailer is not one of the values the request names.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        ".claude/hooks/",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-in-tests",
+      "description": "Tests never read or write the live .claude/sdlc-orchestrator.json, the repository's own orchestrator state in its Git common directory, its .docs data, or the user's HOME.",
+      "reason": "Request scope limit: \"Tests use temporary repositories and fixture configuration, never the live configuration file or the repository's live orchestrator state.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0099_REQ_001",
+        "name": "reload-at-next-classification",
+        "description": "A valid change to the configuration file must take effect in a running session at its next dispatch classification, without a relaunch, for the caps, the round limits, the gates and the steward interval.",
+        "reason": "Request: \"A change to the configuration file takes effect in a running dispatcher session at its next dispatch classification, without a relaunch: caps, round limits, gates and the steward interval.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0099_REQ_001_AC_001",
+            "description": "With session state recorded as scripts/launch.mjs records it and a valid configuration file, after the file's caps, `reviewRounds`, `strategyRounds` and `stewardEvery` are changed, the next classification run without a caller-supplied configuration reports the new `caps`, applies the new cap to its `start` list, classifies items against the new round limits, and reports the new `steward.every`."
+          },
+          {
+            "id": "WI-0099_REQ_001_AC_002",
+            "description": "After that classification, `sdlc-orchestrator-state.mjs gates` prints the file's new gate list and `sdlc-orchestrator-state.mjs config` prints the new values, without the session state being written again by scripts/launch.mjs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0099_REQ_002",
+        "name": "launch-options-keep-precedence",
+        "description": "Values given as scripts/launch.mjs options must keep their precedence over the configuration file when the file changes.",
+        "reason": "Request: \"Options given on the launch command line keep their precedence over the file.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0099_REQ_002_AC_001",
+            "description": "With launch overrides recorded for a cap and for the gates, a file change to those keys leaves the override values in the effective configuration after the next classification, while a file change to another key in the same edit takes effect."
+          }
+        ]
+      },
+      {
+        "id": "WI-0099_REQ_003",
+        "name": "running-agents-keep-their-values",
+        "description": "An agent already running when the effective configuration changes must finish under the values in force when it was started.",
+        "reason": "Request: \"Agents that are already running finish under the values they started with.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0099_REQ_003_AC_001",
+            "description": "For a work item claimed before a change, `gates --work-item <ID>` and `config --work-item <ID> --key reviewRounds` of the state script print the values in force when the claim was recorded, while a work item claimed after the change gets the new values; the classification that applies the change leaves the existing claim in place."
+          },
+          {
+            "id": "WI-0099_REQ_003_AC_002",
+            "description": "The implementer, reviewer and integrator definitions read the gates, and the reviewer reads the review-round limit, with the state script given `--work-item <ID>`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0099_REQ_004",
+        "name": "invalid-file-keeps-last-valid",
+        "description": "When the changed file is not valid, the last valid effective configuration must stay in force and the classification must report the problem as one attention entry for the user.",
+        "reason": "Request: \"When the changed file is not valid, the last valid effective configuration stays in force and the classification reports the problem once, as an `attention` entry for the user.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0099_REQ_004_AC_001",
+            "description": "When the file is not valid JSON, or is JSON that fails the configuration checks, the classification uses the last valid effective configuration, the state script prints it, and `attention` holds exactly one entry of kind `config-invalid` with stage `needs-user` whose reason names the file and the problem, in every classification while the file stays invalid."
+          },
+          {
+            "id": "WI-0099_REQ_004_AC_002",
+            "description": "Once the file is valid again, the next classification has no `config-invalid` entry and applies the file's values."
+          }
+        ]
+      },
+      {
+        "id": "WI-0099_REQ_005",
+        "name": "change-event",
+        "description": "Each change of the effective configuration must be logged as an event with the new values.",
+        "reason": "Request: \"Each change of the effective configuration is logged as an event with the new values.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0099_REQ_005_AC_001",
+            "description": "A classification that changes the effective configuration appends exactly one `config-changed` event to the orchestrator event log, whose `config` equals the new effective configuration; a classification with an unchanged or invalid file appends none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0099_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: no code writes the configuration file, and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion, with the request's scope limit \"no code writes to that file\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0099_REQ_006_AC_001",
+            "description": "In every WI-0099 scenario that classifies or runs the state script, the fixture configuration file's bytes are unchanged afterwards."
+          },
+          {
+            "id": "WI-0099_REQ_006_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0099 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0099/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes the orchestrator's behavior for a running session (configuration reload, a new attention kind and event type) and adds a `--work-item` option to two state-script commands; the CLI, schemas and hooks are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
