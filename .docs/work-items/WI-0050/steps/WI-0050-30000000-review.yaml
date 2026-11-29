@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -140,8 +140,8 @@ task:
         required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Re-review of round 1 at rebased tip 7111c97 (merge base 9d7eb9c; master was at d87176e when this review finished). The integrator rebased the branch onto a master that had changed .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-reviewer.md, and SKILL.md. The decision is changes requested, for one reason: the repository test gate is red at this tip. The WI-0050 implementation itself has no defect. `git range-diff 349615b..9460d1b 9d7eb9c..7111c97` shows each WI-0050 commit unchanged by the rebase (all `=`). The merged content of the three shared files serves both sides: master's changes in them (WI-0046, WI-0049, and two tooling commits) are kept, and WI-0050's command-table rows, mapping note, and trace-data sentence are intact. All 13 WI-0050 tests pass, and the trace is complete. However `yarn test` exits 1: 425 tests, 420 passed, 4 failed, 1 skipped. The four failures are in tests/claude-entry-dispatch.test.ts, which this branch does not change, and the same four fail on master at 9c5f084. They come from the tooling commit that lowered the round limits in the live .claude/sdlc-orchestrator.json while the dispatch tests read that file. WI-0050_REQ_005_AC_003, CRIT-007, and the `STATE gates` criterion all require the suite to pass, so FIND-008 is required. Its fix belongs on master (WI-0095, already filed), not in WI-0050's code: once master is green, the branch is rebased onto it and the gates are rerun. FIND-009 records that the branch still carries ecc9262, a tooling commit that master replaced with d9ca8e1. The earlier advisory and informational findings FIND-001 to FIND-007 carry over unchanged."
+    decision: accepted
+    summary: "Review round 2 of tip be8e61c (merge base f9230bb). The decision is accepted. The round-1 re-review found one required finding, FIND-008: the repository test gate was red at 7111c97 because of four tests/claude-entry-dispatch.test.ts failures that master caused. It is resolved. The implementer rebased onto master f9230bb, which contains the master fix 42944f4, and changed only the implementation record. `git range-diff 9d7eb9c..667753f f9230bb..fdb02cd` shows every WI-0050 commit unchanged (all `=`), and ecc9262 was dropped, which resolves FIND-009. At be8e61c the reviewer ran yarn typecheck (exit 0), `rm -rf dist && yarn build` (exit 0), the full suite with the JSON reporter (exit 0: 421 tests, 420 passed, 0 failed, 1 opt-in skip), and work-item validate (valid, 0 findings, 0 pending). All 13 WI-0050 tests passed, and the hand-joined trace is complete. A mutation run that restored the merge-base runner, module, commands, SKILL.md, and sdlc-reviewer.md in a temporary copy failed 10 of the 13 tests, which matches the recorded fail-without-change proof. One integration issue arose during this review. Master moved to cd5446f, which merges WI-0044 and adds src/cli/commands/work-item/summary.command.ts. Rebasing this branch onto it conflicts in tests/command-discovery.test.ts, and TC-COMMAND-REGRESSION then fails, because its pinned list of 20 command files lacks summary.command.ts. FIND-006 had predicted this. It is recorded as advisory, not required, because the reviewed tip has no defect and the integrator must rerun the gates after its rebase. The fix is to add one line to the WI-0050-owned test file."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -149,55 +149,54 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "At 7111c97, src/core/collection-list.ts, both collection-list command modules, and schemas/sdlc-collection-list/ are absent. After `rm -rf dist && yarn build`, dist/cli/commands/task and dist/cli/commands/work-item hold no collection-list module. TC-MODULE-FILES-REMOVED, TC-NO-IMPORTERS (with its planted-import control), and TC-SCHEMA-REMOVED passed in the reviewer's full run. TC-SCHEMA-REMOVED scans the rebased SKILL.md and README.md, so the SKILL.md text master added still passes it. The rebase left every WI-0050 patch unchanged (range-diff), so the importer inventory and the earlier mutation results (EVID-003) still apply."
+        summary: "At be8e61c, src/core/collection-list.ts, both collection-list command modules, and schemas/sdlc-collection-list/ are absent. After `rm -rf dist && yarn build`, dist/cli/commands/task and dist/cli/commands/work-item hold only data, linearize, list, next, validate, new, and start modules. TC-MODULE-FILES-REMOVED, TC-NO-IMPORTERS (with its planted-import control), and TC-SCHEMA-REMOVED passed. A `git grep` of the module name and its ten exports over the merged tree `git merge-tree --write-tree master HEAD`, covering src, tests, scripts, schemas, SKILL.md, README.md, and .claude/agents, finds no match, so WI-0044 adds no new importer."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs: []
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "`git diff master...HEAD -- src/cli/command-runner.ts` is the same removal as before the rebase: the collectionNamesForCommand import, parameterizedCommandMatches, the parameterized parser block, the isCollectionCommand exception, and the per-collection loop are gone, and one comment is added. src/cli/command-discovery.ts and src/cli/command-types.ts are not in the diff. TC-WORK-ITEM-COLLECTION-UNKNOWN, TC-TASK-COLLECTION-UNKNOWN, and TC-PARAMETERIZED-PATH-REMOVED passed. A fresh `node ./bin/cli.js task test-case list --task WI-0050-10000000` exits 2 with `Unknown arguments: task, test-case, list` and the help hint. FIND-001 (the surviving mutation of the `<`/`[` skip line) still applies."
+        summary: "`git diff master...HEAD -- src/cli/command-runner.ts` removes the collectionNamesForCommand import, parameterizedCommandMatches, the parameterized parser block, the isCollectionCommand exception, and the per-collection loop, and adds one comment. The `<`/`[` skip, the root, flat-child, and nested registration paths, and the fail() handler are kept. src/cli/command-discovery.ts and src/cli/command-types.ts are not in the diff. TC-WORK-ITEM-COLLECTION-UNKNOWN, TC-TASK-COLLECTION-UNKNOWN, and TC-PARAMETERIZED-PATH-REMOVED passed. Their snapshot covers file hashes, `git status --porcelain --ignored`, every ref, and HEAD. FIND-001 still applies."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs:
           - "#finding/WI-0050-30000000_FIND-001"
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
-        summary: "From a freshly built dist/, `node ./bin/cli.js -h`, `work-item -h`, `task -h`, and `work-item requirement list -h` each exit 0. None has a line matching `<collection>` or `sdlc (work-item|task) <name> list`. `work-item -h` and `task -h` list `sdlc work-item data` and `sdlc task data`. TC-HELP-SURFACES passed."
+        summary: "From the freshly built dist/, `node ./bin/cli.js work-item --help` and `task --help` list data, list, next, start, validate, new, and data, linearize, list, next, validate respectively, and no `<name> list` collection line. TC-HELP-SURFACES passed. It covers `-h`, `work-item -h`, `task -h`, and `work-item requirement list -h`, and requires both data commands."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs: []
       - criterionRef: "#criterion/CRIT-004"
         status: satisfied
-        summary: "TC-REPLACEMENT-MAPPING, TC-REPLACEMENT-NEGATIVES, and TC-SKILL-TABLE passed at 7111c97. The MAPPING table, the test file, and the SKILL.md table rows and mapping note are byte-identical to the reviewed 9460d1b patches (range-diff). TC-SKILL-TABLE reads only the `### Implemented command families` section, which master's SKILL.md changes do not touch. The earlier mechanical comparison with the 349615b registry (EVID-004) therefore still applies. No WI-0045 file is in the diff."
+        summary: "TC-REPLACEMENT-MAPPING asserts 53 rows (4 work-item, 2 task-envelope, 47 task-data) with unique keys, and checks that every task-data path equals its former path without `/task`. It reads each row through `work-item data`, `task data`, or `ref resolve` in a fixture repository and compares the result with the fixture array. It also covers the acceptance-criterion, test-strategy kind, and delivery phase selections client-side, and the dependsOn read through `task linearize`. TC-REPLACEMENT-NEGATIVES and TC-SKILL-TABLE passed. The SKILL.md rows and mapping note match the tested mapping. The table is byte-identical to the one the round-1 review compared with the 349615b registry (EVID-004). No WI-0045 file is in the diff."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs: []
       - criterionRef: "#criterion/CRIT-005"
         status: satisfied
-        summary: "TC-SCHEMA-DISCOVERY-INTACT passed. `git diff --name-only master...HEAD` touches no .docs path outside .docs/work-items/WI-0050/. `work-item validate --work-item WI-0050 --json` is valid with 0 findings and 0 pending references."
+        summary: "TC-SCHEMA-DISCOVERY-INTACT passed. `git diff --name-only master...HEAD` touches no .docs path outside .docs/work-items/WI-0050/. work-item validate and task validate of all three tasks are valid, and task linearize is valid (10000000, 20000000, 30000000)."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs: []
       - criterionRef: "#criterion/CRIT-006"
         status: satisfied
-        summary: "Against merge base 9d7eb9c, `git diff master...HEAD -- tests` removes exactly the 15 collection-list `it` titles in tests/cli.test.ts and no SDLC-TEST-CASE line. It adds the 13 marked WI-0050 tests. tests/cli-parse-failure.test.ts loses only the `gamma <item> list` synthetic module, its SHAPES row, and two assertion lines, and every WI-0058 title and marker remains. tests/live-work-items-guard.test.ts loses three INVENTORY entries and changes two counts. The new test file uses mkdtemp fixture repositories and does not read .docs/work-items."
+        summary: "Against merge base f9230bb, `git diff master...HEAD -- tests/` removes exactly the 15 collection-list `it` titles named in the scope, all in tests/cli.test.ts, and 0 SDLC-TEST-CASE lines. It adds 13 `it` lines and 13 markers, all in tests/collection-list-removal.test.ts. tests/cli-parse-failure.test.ts loses only the `gamma <item> list` synthetic module, its SHAPES row, and two assertion lines, and every WI-0058 title and marker remains. tests/live-work-items-guard.test.ts loses three INVENTORY entries and changes two counts. The new test file builds its repositories with mkdtemp. It clones only the stored fixture tests/fixtures/work-items/WI-0055, never this repository's .docs/work-items, points HOME at an empty temporary directory, and runs Git with GIT_CONFIG_GLOBAL=/dev/null."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs:
           - "#finding/WI-0050-30000000_FIND-002"
       - criterionRef: "#criterion/CRIT-007"
-        status: unsatisfied
-        summary: "Trace: this build registers `work-item data` and `task data`, but neither `work-item trace` nor `work-item merge-check`, so the trace was joined by hand. The inputs were `work-item data --path /requirements/items` (14 acceptance criteria), `task data --path /result` for the strategy and the implementation, the committed markers, and the JSON results. All 14 acceptance criteria map through COV-001 to COV-006. All 15 test cases are minimum-required. Each of the 13 executable cases has one testImplementations entry and one marker at tests/collection-list-removal.test.ts, directly above an `it` whose title equals the recorded selector. All 13 passed. No WI-0050 marker is orphaned, duplicated, or undefined. The pinned command list equals the merge-base list minus the two collection-list files. Gates: yarn typecheck exit 0, `rm -rf dist && yarn build` exit 0, and work-item validate exit 0. The full suite (`npx vitest run --reporter=json`, the same runner as `yarn test`) exits 1: 425 tests, 420 passed, 4 failed, 1 skipped. TC-QUALITY-GATES and WI-0050_REQ_005_AC_003 therefore do not hold at this tip (FIND-008). The cause lies outside WI-0050."
+        status: satisfied
+        summary: "Trace: this build registers `work-item data` and `task data`, but neither `work-item trace` nor `work-item merge-check`, so the trace was joined by hand from the strategy, the implementation result, the committed markers, and the JSON results. All 14 acceptance criteria map through strategy inputs AC-001 to AC-014 and COV-001 to COV-006 to 15 minimum-required test cases. Each of the 13 executable cases has one testImplementations entry and one marker at tests/collection-list-removal.test.ts, directly above an `it` whose title equals the recorded selector and contains the id. All 13 passed in the reviewer's run. No WI-0050 marker is orphaned, duplicated, or undefined. TC-TEST-INVENTORY (inspection, EXEC-002) was reproduced with the counts above. TC-QUALITY-GATES (operational, EXEC-003) was reproduced: yarn typecheck exit 0, rm -rf dist exit 0, yarn build exit 0, `npx vitest run --reporter=json` (the runner of `yarn test`) exit 0 with 421 tests, 420 passed, and 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), and work-item validate exit 0. These are every command `STATE gates` prints. The pinned list equals the merge-base list minus the two collection-list files. Modified tests owned by other work items keep their own markers."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs:
-          - "#finding/WI-0050-30000000_FIND-008"
           - "#finding/WI-0050-30000000_FIND-003"
           - "#finding/WI-0050-30000000_FIND-005"
           - "#finding/WI-0050-30000000_FIND-006"
       - criterionRef: "#criterion/CRIT-008"
         status: satisfied
-        summary: "No alias, forwarding command, parameterized mechanism, collection registry, WI-0045 change, or command-discovery change was added, and nothing was pushed or tagged. Every path the WI-0050 commits change is in an owning task's ownedPaths. The one path outside them in `git diff master...HEAD`, .claude/sdlc-orchestrator.json, comes from ecc9262, a tooling commit that is not a WI-0050 change (FIND-009). Re-review of the three shared files: master changed them in 3c2b7a8 (WI-0049_REQ_005: SKILL.md documents the request-only pre-commit exemption and the validate response without work-item.json), faf6ec6 (WI-0046_REQ_004: SKILL.md section 6 gives the positive and negative test-case guidance), d56d9b5 (tooling, no work item: proportional planning text in SKILL.md), and 9d7eb9c (tooling, no work item: the scratch-directory section in both agent definitions and SKILL.md). Those changes sit in other sections from WI-0050's command-table rows, mapping note, and agent trace-data sentence, and they make no competing demand. `git diff master HEAD` of the three files equals `git diff master...HEAD`, so master's content is kept and only the WI-0050 hunks differ. tests/agent-definitions.test.ts, which 9d7eb9c extended, passed at this tip, and so did TC-AGENT-DEFINITIONS and TC-SKILL-TABLE. Both of those fail on master's versions of the files, which still have the `<collection> list` rows and the collection citations."
+        summary: "No alias, forwarding command, parameterized mechanism, collection registry, WI-0045 change, or command-discovery change was added, and nothing was pushed or tagged. `git diff --name-only master...HEAD` lists 17 paths, and each one is in an owning task's ownedPaths (the WI-0050 records, the three deleted sources, the schema, the runner, SKILL.md, two agent definitions, and five test files). .claude/sdlc-orchestrator.json is no longer listed (FIND-009 resolved). No path is under a forbiddenFileWrites entry. work-item.json changes only `context.branch.created`."
         evidenceRefs:
           - WI-0050-20000000#result/implementation
         findingRefs:
@@ -207,32 +206,42 @@ task:
     findings:
       - id: WI-0050-30000000_FIND-008
         severity: required
-        status: open
-        message: "High. The repository test gate fails at tip 7111c97, so WI-0050_REQ_005_AC_003 (`npm run test` exits 0), CRIT-007, and the `STATE gates` criterion are unmet. `npx vitest run --reporter=json` exits 1: 425 tests, 420 passed, 4 failed, 1 skipped (the opt-in WI-0056 case). The failing tests, all in tests/claude-entry-dispatch.test.ts, are `dispatch preview > returns to review after rework, and asks the user after three review rounds` (expected { stage: 'rework', round: 3 }, received { stage: 'needs-user', round: 2 }) and three `planning proportion` cases (expected `plan-revise`, received `needs-user`). None of them is a WI-0050 test or carries a marker. WI-0050 does not cause the failure. The branch does not change that test file or the dispatch scripts. The same four tests fail in the main checkout at master 9c5f084 (log .claude/.scratch/WI-0050/reviewer-master-dispatch-test.log). The cause is the tooling commit that lowered `reviewRounds` from 3 to 2 and `strategyRounds` from 3 to 1 in the live .claude/sdlc-orchestrator.json, which the dispatch scripts load through CONFIG_FILE while the tests expect three rounds. WI-0095 (`Make the dispatch tests independent of the live orchestrator round limits`, request-only on master b20c768) owns the fix. The reviewer judged this finding high, not lesser, because the work item's own acceptance criterion requires a green suite, and an accepted record cannot claim that at this tip."
-        requestedChange: "No change to WI-0050 source, tests, or ownedPaths, and no scope request for tests/claude-entry-dispatch.test.ts or .claude/sdlc-orchestrator.json. Once WI-0095 (or an equivalent master fix) makes `yarn test` pass on master, rebase the branch onto master, rerun yarn typecheck, `rm -rf dist && yarn build`, the full suite, and work-item validate, record the green TC-QUALITY-GATES run, and return the work item to review. If master stays red, the item goes to the user."
+        status: resolved
+        message: "Resolved in round 2. At 7111c97 the repository test gate failed: four tests/claude-entry-dispatch.test.ts failures came from master's lowered round limits. Master fixed them in 42944f4. The branch was rebased onto f9230bb, which contains that fix, and at be8e61c the reviewer's full run exits 0 (421 tests, 420 passed, 1 opt-in skip). The implementer's first full run had one 5000 ms timeout under load (.claude/.scratch/WI-0050/implementer-rework2-test.log). The reviewer's run had no failure."
+        requestedChange: "None."
         criterionRefs:
           - "#criterion/CRIT-007"
         affectedRefs:
           - tests/claude-entry-dispatch.test.ts
-          - .claude/sdlc-orchestrator.json
         evidenceRefs:
-          - EVID-102
-          - EVID-103
+          - EVID-201
       - id: WI-0050-30000000_FIND-009
         severity: advisory
-        status: open
-        message: "Lesser, integration. The branch is based on 9d7eb9c and still carries ecc9262 (`tooling: Reduce review/strategy rounds`). On master, d9ca8e1, which has the same subject and timestamp and also changes the caps, replaced that commit. As a result `git diff master...HEAD` lists .claude/sdlc-orchestrator.json, which is outside every WI-0050 ownedPaths list, and the branch does not sit on a master commit. The content is harmless: `git merge-tree --write-tree master HEAD` merges cleanly, and the merged tree keeps master's .claude/sdlc-orchestrator.json (no diff against master). Not filed: this is not a WI-0050 change, and the rebase that FIND-008 requires removes it, because the replayed commit becomes empty against d9ca8e1."
-        requestedChange: "When rebasing for FIND-008, rebase onto current master so that ecc9262 is dropped, and confirm that `git diff --name-only master...HEAD` no longer lists .claude/sdlc-orchestrator.json."
+        status: resolved
+        message: "Resolved in round 2. The rebase dropped ecc9262 (`tooling: Reduce review/strategy rounds`). The range-diff shows it as `<` with no counterpart, and `git diff --name-only master...HEAD` no longer lists .claude/sdlc-orchestrator.json."
+        requestedChange: "None."
         criterionRefs:
           - "#criterion/CRIT-008"
         affectedRefs:
           - .claude/sdlc-orchestrator.json
         evidenceRefs:
-          - EVID-101
+          - EVID-200
+      - id: WI-0050-30000000_FIND-006
+        severity: advisory
+        status: open
+        message: "Lesser, integration. The round-1 prediction has materialized. During this review master moved from 5e65f1d to cd5446f (`Merge branch 'WI-0044-work-item-summary'`), which adds src/cli/commands/work-item/summary.command.ts and changes tests/command-discovery.test.ts and SKILL.md. `git merge-tree --write-tree master HEAD` now exits 1 with a content conflict in tests/command-discovery.test.ts, and SKILL.md auto-merges. In a temporary copy of the merged tree, with the conflict resolved to master's list minus the two collection-list entries, yarn typecheck and yarn build pass. The full suite fails WI-0050-10000000_TC-COMMAND-REGRESSION (`expected [ …(21) ] to deeply equal [ …(20) ]`), because its pinned list lacks `cli/commands/work-item/summary.command.ts`. The other five failures in that copy come from the history-less copy (git show of a baseline commit, repository discovery) and not from the merge. Kept advisory, not required: the reviewed tip be8e61c meets every criterion, the integrator must rerun the gates after its rebase and cannot merge on red, and the fix is one line in a WI-0050-owned file that only exists after the rebase. Not filed: WI-0084 (shared pinned-list tests) already covers the long-term need."
+        requestedChange: "Integration: rebase onto master cd5446f or later. Resolve tests/command-discovery.test.ts to master's list minus `cli/commands/task/collection-list.command.ts` and `cli/commands/work-item/collection-list.command.ts`, and add `cli/commands/work-item/summary.command.ts` between `start.command.ts` and `validate.command.ts` in the TC-COMMAND-REGRESSION list of tests/collection-list-removal.test.ts. That second edit is an implementer change and needs a rework pass if the integrator does not own it. Then rerun every gate. The re-review the shared files trigger (SKILL.md, tests/command-discovery.test.ts) should confirm that the `work-item summary` row master added to SKILL.md sits beside WI-0050's data rows."
+        criterionRefs:
+          - "#criterion/CRIT-007"
+        affectedRefs:
+          - tests/collection-list-removal.test.ts
+          - tests/command-discovery.test.ts
+        evidenceRefs:
+          - EVID-203
       - id: WI-0050-30000000_FIND-001
         severity: advisory
         status: open
-        message: "Carried over unchanged from the review of 9460d1b, because the rebase did not change the runner patch. Lesser. Deleting the line `if (command.command.includes('<') || command.command.includes('[')) continue;` from src/cli/command-runner.ts leaves every runner, discovery, CLI, and WI-0050 test passing. Without it, a synthetic `gamma <item> list` module is registered under a mangled child name, and `gamma item list` runs the handler. TC-PARAMETERIZED-PATH-REMOVED asserts only `gamma x list`, as WI-0050_REQ_002_AC_003 specifies. The skip line predates WI-0050. Not pursued: no `<`/`[` command module exists, and a future parameterized command would need its own registration and tests."
+        message: "Carried over unchanged; the runner patch is identical. Lesser. Deleting the line `if (command.command.includes('<') || command.command.includes('[')) continue;` from src/cli/command-runner.ts leaves every test passing. Without it a synthetic `gamma <item> list` module is registered under a mangled child name, and `gamma item list` runs its handler. TC-PARAMETERIZED-PATH-REMOVED asserts only `gamma x list`, as WI-0050_REQ_002_AC_003 specifies. The skip line predates WI-0050. Not pursued: no `<`/`[` command module exists."
         requestedChange: "Optional, outside this work item: also assert that `gamma item list` and `gamma item` are rejected in the synthetic-runner test."
         criterionRefs:
           - "#criterion/CRIT-002"
@@ -244,7 +253,7 @@ task:
       - id: WI-0050-30000000_FIND-002
         severity: informational
         status: open
-        message: "Carried over. The implementation commit (now 870118a) added the WI-0050_REQ_006 inputs, requirement, invariant, objective, test case, coverage, and minimum-required entry to the strategy record, under the implementer's added-during-implementation rule. The diff only adds lines, and CHANGE-007 discloses it. Not pursued: this is the sanctioned process."
+        message: "Carried over. The implementation commit (now a243dcf) added the WI-0050_REQ_006 inputs, requirement, invariant, objective, test case, coverage, and minimum-required entry to the strategy record, under the added-during-implementation rule. The diff only adds lines, and CHANGE-007 discloses it. Not pursued: this is the sanctioned process."
         criterionRefs:
           - "#criterion/CRIT-006"
           - "#criterion/CRIT-007"
@@ -261,11 +270,11 @@ task:
         affectedRefs:
           - .docs/work-items/WI-0050/steps/WI-0050-20000000-implementation.yaml
         evidenceRefs:
-          - EVID-002
+          - EVID-001
       - id: WI-0050-30000000_FIND-004
         severity: advisory
         status: open
-        message: "Carried over. Lesser, style. In .claude/agents/sdlc-reviewer.md, the edited trace-data step is left as one line of about 175 characters, while the paragraph wraps near 110. Master's 9d7eb9c also added a long line to the same file (the scratch-directory sentence in the opening paragraph). No test enforces a width. Not pursued: cosmetic."
+        message: "Carried over. Lesser, style. In .claude/agents/sdlc-reviewer.md, the edited trace-data step is one line of about 175 characters, while the paragraph wraps near 110. No test enforces a width. Not pursued: cosmetic."
         criterionRefs:
           - "#criterion/CRIT-008"
         affectedRefs:
@@ -275,25 +284,13 @@ task:
       - id: WI-0050-30000000_FIND-005
         severity: informational
         status: open
-        message: "Carried over. `schema-validate --root schemas <every *.schema.json>` exits 1 on the branch and on master. It is not one of the gates `STATE gates` prints. Not pursued: the failures predate this work item, and the request-only WI-0071 and WI-0075 own them. This re-review did not rerun it."
+        message: "Carried over. `schema-validate --root schemas <every *.schema.json>` exits 1 on the branch and on master. It is not one of the gates `STATE gates` prints. Not pursued: the failures predate this work item, and WI-0071 and WI-0075 own them. Not rerun in this round."
         criterionRefs:
           - "#criterion/CRIT-007"
         affectedRefs:
           - schemas/
         evidenceRefs:
           - EVID-002
-      - id: WI-0050-30000000_FIND-006
-        severity: advisory
-        status: open
-        message: "Carried over. Lesser, integration risk. TC-COMMAND-REGRESSION pins the exact 20 command files. WI-0044 adds src/cli/commands/work-item/summary.command.ts and is not yet on master (master d87176e has no summary.command.ts). Whichever of WI-0044 and WI-0050 lands second will fail this test after its rebase. Not refiled: WI-0084 covers shared pinned-list tests."
-        requestedChange: "Integration: after the second of WI-0044 and WI-0050 rebases, add `cli/commands/work-item/summary.command.ts` to the TC-COMMAND-REGRESSION list through rework or a scope request. Long term: WI-0084."
-        criterionRefs:
-          - "#criterion/CRIT-007"
-        affectedRefs:
-          - tests/collection-list-removal.test.ts
-          - tests/command-discovery.test.ts
-        evidenceRefs:
-          - EVID-006
       - id: WI-0050-30000000_FIND-007
         severity: informational
         status: open
@@ -306,64 +303,69 @@ task:
         evidenceRefs:
           - EVID-006
     evidence:
-      - id: EVID-101
+      - id: EVID-200
         kind: repository-state
         ref: WI-0050-20000000#result/implementation
-        claim: "Re-review of tip 7111c97, merge base 9d7eb9c. The STATE reReview request names tip 7111c97 and the files .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-reviewer.md, and SKILL.md. `git range-diff 349615b..9460d1b 9d7eb9c..7111c97` maps ccd8519, 12e83d4, 9921373, and 9460d1b to 1e6cd21, 870118a, 5d85d31, and 1991097, all `=`. It also shows the added ecc9262 and the earlier review commit 7111c97. Master changed the three shared files in 3c2b7a8 (WI-0049), faf6ec6 (WI-0046), d56d9b5 (tooling), and 9d7eb9c (tooling), and has not changed them since 9d7eb9c. `git diff master HEAD` of the three files equals `git diff master...HEAD` of them. `git merge-tree --write-tree master HEAD` exits 0 with no conflict, and its tree has no .claude/sdlc-orchestrator.json difference from master. `git diff master...HEAD --check` is clean."
+        claim: "Reviewed tip be8e61c, merge base f9230bb. `git range-diff 9d7eb9c..667753f f9230bb..fdb02cd` maps 1e6cd21, 870118a, 5d85d31, 1991097, 7111c97, and 667753f to 84e4e2b, a243dcf, 1460d5d, f829a3f, e9283d8, and fdb02cd, all `=`, and drops ecc9262. be8e61c changes only .docs/work-items/WI-0050/steps/WI-0050-20000000-implementation.yaml (4 lines: the rebased run results). `git diff master...HEAD --check` is clean."
         tier: inspection
         source: repository
-      - id: EVID-102
+      - id: EVID-201
         kind: validation
         ref: WI-0050-20000000#result/implementation
-        claim: "Run by the reviewer at 7111c97. yarn typecheck exit 0. rm -rf dist, then yarn build exit 0. `npx vitest run --reporter=json` exit 1: 425 tests, 420 passed, 4 failed (all in tests/claude-entry-dispatch.test.ts), 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, opt-in). All 13 WI-0050 tests passed (.claude/.scratch/WI-0050/reviewer-suite-run-1.json). `work-item validate --work-item WI-0050 --json` exit 0, valid, 0 findings, 0 pending references. task validate is valid for all three tasks, and task linearize is valid (10000000, 20000000, 30000000). This build registers neither `work-item trace` nor `work-item merge-check`."
+        claim: "Run by the reviewer at be8e61c: yarn typecheck exit 0 (.claude/.scratch/WI-0050/reviewer-r2-typecheck.txt), rm -rf dist exit 0, yarn build exit 0 (reviewer-r2-build.txt), `npx vitest run --reporter=json` exit 0: 421 tests, 420 passed, 0 failed, 1 skipped (reviewer-r2-suite-run-1.json). All 13 WI-0050 tests passed. `work-item validate --work-item WI-0050 --json` exit 0, valid, 0 findings, 0 pending references (reviewer-r2-wi-validate.json). task validate is valid for all three tasks, and task linearize is valid."
         tier: cli-audit
         source: agent
-      - id: EVID-103
+      - id: EVID-202
         kind: test
         ref: WI-0050-20000000#result/implementation
-        claim: "In the main checkout on master 9c5f084 (clean), `npx vitest run tests/claude-entry-dispatch.test.ts` exit 1: 4 failed, 14 passed, the same four tests as on the branch. .claude/scripts/sdlc-orchestrator-lib.mjs loads CONFIG_FILE (<sdlc>/.claude/sdlc-orchestrator.json) over DEFAULT_CONFIG (reviewRounds 3, strategyRounds 3). The live file now sets 2 and 1. WI-0095 on master b20c768 records this failure and its required fix."
+        claim: "Fail-without-change spot check. In a temporary copy of be8e61c outside the worktree, the reviewer restored the merge-base src/cli/command-runner.ts, src/core/collection-list.ts, both collection-list command modules, SKILL.md, and .claude/agents/sdlc-reviewer.md, and ran tests/collection-list-removal.test.ts. 10 failed: MODULE-FILES-REMOVED, NO-IMPORTERS, WORK-ITEM- and TASK-COLLECTION-UNKNOWN, HELP-SURFACES, PARAMETERIZED-PATH-REMOVED, SCHEMA-REMOVED, SKILL-TABLE, COMMAND-REGRESSION, and AGENT-DEFINITIONS. 3 passed, as intended: SCHEMA-DISCOVERY-INTACT, REPLACEMENT-MAPPING, and REPLACEMENT-NEGATIVES, which test the replacement commands that exist on both sides."
+        tier: integration
+        source: agent
+      - id: EVID-203
+        kind: test
+        ref: WI-0050-20000000#result/implementation
+        claim: "Master moved to cd5446f during the review. `git merge-tree --write-tree master HEAD` exits 1: CONFLICT (content) in tests/command-discovery.test.ts, SKILL.md auto-merged. In a temporary copy of the merged tree, with the conflict resolved to master's list minus the two collection-list entries, tsc --noEmit and tsc passed, and the full suite had 451 tests, 444 passed, 6 failed, and 1 skipped. WI-0050-10000000_TC-COMMAND-REGRESSION failed with 21 command files against its pinned 20. The other five failures, `discovers repository information from nested files and directories` and four WI-0046 schema-guidance cases that `git show` a baseline commit, come from the single-commit copy without history. A grep of the merged tree finds no use of the removed module or exports."
         tier: integration
         source: agent
       - id: EVID-001
         kind: diff
         ref: WI-0050-20000000#result/implementation
-        claim: "From the review of 9460d1b, still valid because the rebase left every WI-0050 patch unchanged (EVID-101). The diff deletes three source files and one schema, and edits src/cli/command-runner.ts, SKILL.md, two agent definitions, and five test files. No path is under a forbiddenFileWrites entry."
+        claim: "The diff deletes three source files and one schema, and edits src/cli/command-runner.ts, SKILL.md, two agent definitions, and five test files. No path is under a forbiddenFileWrites entry. Confirmed again at be8e61c."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: validation
         ref: WI-0050-20000000#result/implementation
-        claim: "From the review of 9460d1b: the suite then had 396 tests, 395 passed, and 1 skipped. schema-validate exits 1 as on master. EVID-102 supersedes this for the current tip."
+        claim: "From the review of 9460d1b: schema-validate exits 1 as on master. EVID-201 supersedes the suite counts."
         tier: cli-audit
         source: agent
       - id: EVID-003
         kind: test
         ref: WI-0050-20000000#result/implementation
-        claim: "From the review of 9460d1b, still valid for the identical patches. Restoring the merge-base runner, module, and commands fails 8 of the 13 new tests. Restoring the merge-base SKILL.md and sdlc-reviewer.md fails SKILL-TABLE and AGENT-DEFINITIONS. Deleting only the `<`/`[` skip line fails no test (FIND-001). By inspection at 7111c97, master's SKILL.md still has the two `<collection> list` table rows, and master's sdlc-implementer.md and sdlc-reviewer.md still cite `sdlc task test-case list`. TC-SKILL-TABLE and TC-AGENT-DEFINITIONS therefore still fail against master's versions of the shared files."
+        claim: "From the review of 9460d1b, still valid for the identical patches: deleting only the `<`/`[` skip line in src/cli/command-runner.ts fails no test (FIND-001)."
         tier: integration
         source: agent
       - id: EVID-004
         kind: command
         ref: WI-0050-20000000#result/implementation
-        claim: "From the review of 9460d1b: the 53-row MAPPING table equals the registry on 349615b. The table is unchanged by the rebase."
+        claim: "From the review of 9460d1b: the 53-row MAPPING table equals the registry on 349615b. The table is unchanged by both rebases."
         tier: cli-audit
         source: agent
       - id: EVID-006
         kind: repository-state
         ref: WI-0050-20000000#result/implementation
-        claim: "WI-0044 is not on master d87176e (no src/cli/commands/work-item/summary.command.ts). WI-0060, WI-0083, and WI-0084 are as recorded in the review of 9460d1b."
+        claim: "WI-0044 is on master since cd5446f. WI-0060, WI-0083, and WI-0084 exist as request or planned work items."
         tier: inspection
         source: repository
     limitations:
-      - "The suite was run on the branch tip, not on the merge-tree result. The merged tree differs from the tip only in master's WI-0064 planning records, master's caps in .claude/sdlc-orchestrator.json, and the d87176e status edits to WI-0001 to WI-0025."
-      - "The opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA test was not run. This re-review did not repeat the no-live-data scratch-repository run (EVID-005 of the earlier review), because the test file is unchanged."
-      - "No mutation runs were repeated. The fail-without-change evidence carries over through the range-diff identity of the patches."
+      - "The suite was run on the branch tip be8e61c, which sits on f9230bb, not on current master cd5446f. The merged tree was run only in a copy without history (EVID-203). The integrator's post-rebase gate run is the authoritative check of the merged result."
+      - "The opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA test was not run. It is skipped in the default suite as on master."
       - "This build registers neither `work-item trace` nor `work-item merge-check`, so no merge-check result exists, and the trace was joined by hand."
       - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
       - This review does not establish deployment, remote publication, or production readiness.
     nonClaims:
       - This review is not an approval for deployment or remote publication.
-      - "FIND-008 does not claim that WI-0050 caused the failing tests. It records that the gate the work item's acceptance criterion requires is red at this tip."
+      - "Acceptance covers the reviewed tip be8e61c. It does not claim that the branch rebased onto cd5446f passes the gates without the FIND-006 edit."
       - "The WI-0045 data commands were exercised only as replacement reads."
     reproducibility:
       policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -371,7 +373,7 @@ task:
       agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0050-30000000_EXEC-REREVIEW-1
+      executionId: WI-0050-30000000_EXEC-REVIEW-ROUND-2
       status: succeeded
-      startedAt: 2026-11-29T00:11:54Z
-      finishedAt: 2026-11-29T00:25:00Z
+      startedAt: 2026-11-29T00:30:00Z
+      finishedAt: 2026-11-29T00:55:00Z
