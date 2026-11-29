@@ -52,7 +52,8 @@ export default function createWorkItemValidateCommand(_context: SdlcCommandConte
       if (Array.isArray(argv.workItem)) throw new DiscoveryError('Duplicate --work-item option.');
       if (typeof argv.workItem !== 'string' || argv.workItem.length === 0) throw new DiscoveryError(renderUsage(HELP));
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
-      const report = await validateWorkItem(context.repositoryRoot, argv.workItem, undefined, context.schemaRegistryRoot);
+      // The registry of the configuration lets validation read dependencies on other repositories' work items.
+      const report = await validateWorkItem(context.repositoryRoot, argv.workItem, undefined, context.schemaRegistryRoot, { repositories: context.config?.repositories });
       printReport(report, argv.json === true);
       return report.valid ? 0 : 1;
     },
