@@ -1,0 +1,105 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0165
+taskUid: WI-0165-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0165-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review work-item update-priority
+objective: Independently review the WI-0165 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0165/work-item.json
+    - .docs/work-items/WI-0165/steps/WI-0165-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0165/steps/WI-0165-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - SKILL.md
+    - tests/agent-definitions.test.ts
+    - tests/command-discovery.test.ts
+    - tests/collection-list-removal.test.ts
+  informational:
+    - src/core/work-item-new-edit.ts
+    - src/core/work-item-start.ts
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+dependsOn:
+  - WI-0165-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0165/steps/WI-0165-30000000-review.yaml
+  commitSubject: "WI-0165: review(work-item): inspect work-item update-priority"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0165
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the update on master and on the context branch, the all-or-nothing branch update and the rollback, the refusals, the guard change, the SKILL.md text, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0165-20000000
+      result:
+        ref: WI-0165-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The command sets the priority in the front-matter request and in work-item.json on master and on an existing context branch, changes nothing else, leaves a legacy request of a qualified work item unchanged, moves both branches together, brings the checked-out worktrees in line for the two files only, refuses every case of WI-0165_REQ_003 before anything changes, puts the branches, files, and index entries back after a late failure, and never writes a planning branch.
+        purpose: Verify the requested behavior.
+        required: true
+        evidenceRefs:
+          - WI-0165-20000000#result/implementation
+      - id: CRIT-002
+        statement: The guard blocks the command for the read-only roles, SKILL.md documents it, no forbidden path changed, existing test assertions are unchanged apart from the two pinned-list entries, every executable test case has exactly one marker, the new tests fail without the command as recorded, the tests use only temporary repositories, TC-SCOPE-AND-GATES has a verification entry, and the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0165-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0165-20000000#result/implementation
+        purpose: Inspect the command, the schema, the guard change, the tests, and the SKILL.md text.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0165/steps/WI-0165-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
