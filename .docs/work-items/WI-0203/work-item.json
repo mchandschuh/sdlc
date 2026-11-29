@@ -1,0 +1,187 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0203",
+  "status": "planned",
+  "title": "Work items that each add a test to tests/agent-definitions.test.ts conflict by position on rebase",
+  "type": "maintenance",
+  "priority": "medium",
+  "objective": "Give tests about agent definitions and the agent guard a place where two work items never insert at the same line: a test that a work item adds about an agent definition or the agent guard goes in a test file of that work item alone, `tests/agent-definitions/<work-item id>.test.ts`, and not into `tests/agent-definitions.test.ts`. Helpers such files share are imported from a new module, tests/support/agent-definitions.ts, which copies the definition-reading and guard-running helper functions of tests/agent-definitions.test.ts (not its pinned lists); a helper only one work item uses stays in that work item's file. tests/agent-definitions.test.ts itself is left byte for byte as it is, so its tests keep their ids, markers, titles and assertions, `sdlc work-item trace` reports for the work items whose markers are in it what it reports today, and this change adds no conflict of its own against any open context branch that changes that file: it adds only new files under tests/, and its guidance sentences go where none of those branches changes a line. The planner definition, the strategy reviewer definition and SKILL.md section 3.3, the texts that say which test file a plan extends, state the rule, so the next plan does not return to the shared insertion point.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0203-definition-test-files",
+      "created": false,
+      "rationale": "Isolates the new test location, its shared helpers, the guidance that names it and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Sources: the orchestrator event log (`.git/sdlc-orchestrator/events.jsonl`), the integrator\nreports of 2026-11-29 and the context branches as they were at master f701e82 (19:53 UTC), read by the process\nreview of that date (eleventh review). All times are UTC.\n\n`tests/agent-definitions.test.ts` (860 lines, 43 tests) has three `describe` blocks: `sdlc agent definitions`,\n`sdlc agent guard` and `scratch directory ignore rule`. A work item that changes an agent definition or the\nagent guard adds its test at the end of one of the first two blocks. Two such work items therefore insert at\nthe same line. Neither changes a line of the other's test, and the second one to land still stops on a rebase\nconflict, which costs a re-review.\n\n- Conflicts of this kind, each resolved by keeping both tests and each followed by a re-review: WI-0109 at\n  18:38:24 (against WI-0147's test), WI-0109 at 18:51:30 (against WI-0141's eight tests), WI-0170 at 19:11:12\n  (against WI-0141's tests; the integrator's report: both were added after the same test, \"neither changes the\n  other's lines\"), and WI-0109 a third time at 19:43 (against WI-0170's test, in a session the user ran).\n- 12 of the 62 `rereview` events in the log name this file. Only `SKILL.md` is named more often (31).\n- At f701e82, 14 context branches change the file: WI-0098, WI-0099, WI-0102, WI-0108, WI-0110, WI-0114,\n  WI-0121, WI-0122, WI-0124, WI-0126, WI-0127, WI-0128, WI-0165 and WI-0180. In 10 of them a hunk inserts\n  directly before the closing line of a `describe` block or at the end of the file (`git diff -U0` against\n  each merge base): six at the end of `sdlc agent definitions` (WI-0099, WI-0108, WI-0110, WI-0121, WI-0124,\n  WI-0180), four at the end of `sdlc agent guard` (WI-0102, WI-0110, WI-0114, WI-0126), one at the end of the\n  file (WI-0098).\n- `git merge-tree --write-tree master <branch>` at f701e82 already reports a conflict in this file for five of\n  them (WI-0099, WI-0108, WI-0110, WI-0121, WI-0124). Each of the others that inserts at the end of a block\n  will conflict as soon as another one lands.\n- WI-0122 (accepted, not merged) removes the re-review after a rebase without a conflict. These rebases stop\n  on a conflict, so each still costs a re-review after WI-0122: in the eleventh review's window a re-review ran\n  3 to 14 minutes and used 16,000 to 38,000 output tokens, plus a second run of the one integrator.\n\nThe planning rules lead there: a plan follows the test file of the closest completed work item (SKILL.md,\nsection 3.3), and `.claude/agents/sdlc-planner.md` names `tests/agent-definitions.test.ts` as the file a work\nitem owns when it adds or removes a command.\n\n## Required behavior\n\n- Two work items that each add a test about an agent definition or the agent guard, and change no line of each\n  other's tests, rebase onto each other without a conflict in a test file.\n- The existing tests keep their ids, markers, titles and assertions, and `sdlc work-item trace` reports for the\n  completed work items whose markers are in the file what it reports today.\n- The plan says how this change itself lands without a conflict against every open branch that changes the\n  file (14 when this was filed). Leaving the existing tests where they are and giving new tests another place\n  is one way; the planner decides.\n- Wherever SKILL.md and the agent definitions say where a test about a definition or the guard goes, they state\n  the new rule, so the next plan does not return to the shared insertion point.\n\n## Scope limits\n\n- Test layout and the guidance that names it. No assertion is weakened or removed, and no agent definition\n  changes its rules.\n- Not `SKILL.md`: its shared sections are a separate question, and WI-0122 covers its rebases without a\n  conflict.\n- Not the pinned-list tests (WI-0084) and not the trace rule for a test that carries another work item's\n  marker (WI-0190).\n",
+    "sha256": "ad09467748de3456c9c41d607f5e0bae1e249830439b1822b663cacb8600cf4f"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "new-test-location",
+      "description": "Tests that a work item adds about an agent definition or the agent guard go in `tests/agent-definitions/<work-item id>.test.ts`, one file per work item, which vitest collects with its default include pattern. A new module tests/support/agent-definitions.ts exports copies of the helpers of tests/agent-definitions.test.ts that such a file needs to read the definitions and their sections and to run the guard in a fixture repository; the existing file keeps its own definitions and is not changed. This work item's own tests are the first file there, tests/agent-definitions/WI-0203.test.ts.",
+      "reason": "Request: \"Two work items that each add a test about an agent definition or the agent guard, and change no line of each other's tests, rebase onto each other without a conflict in a test file.\" and \"Leaving the existing tests where they are and giving new tests another place is one way; the planner decides.\" A file per work item gives every work item its own insertion point; a file per definition or per describe block would bring back the end-of-file collision. A new file cannot import the existing test file without registering its tests again, so the shared helpers need a module of their own."
+    },
+    {
+      "name": "existing-file-unchanged",
+      "description": "tests/agent-definitions.test.ts is not changed: its tests stay where they are, with their ids, markers, titles and assertions, and with its pinned list PLANNED_COMMANDS.",
+      "reason": "Request: \"The existing tests keep their ids, markers, titles and assertions, and `sdlc work-item trace` reports for the completed work items whose markers are in the file what it reports today.\" and \"The plan says how this change itself lands without a conflict against every open branch that changes the file\". A change that adds no line to the file cannot conflict in it with any branch that changes it."
+    },
+    {
+      "name": "guidance",
+      "description": "Add the rule as a new sentence, keeping every existing sentence, to the \"Follow an established pattern\" bullet of the Proportion section of .claude/agents/sdlc-planner.md, to the Proportion section of .claude/agents/sdlc-strategy-reviewer.md (where it lists the planner's rules it judges plans by), and to the planning-proportion paragraph of SKILL.md section 3.3 (\"a plan follows the test file and helpers of the closest completed work item\"). The sentences that name tests/agent-definitions.test.ts for a pinned-list entry (planner step 5, the implementer's pinned-list rule and the SKILL.md scope-request example) stay as they are.",
+      "reason": "Request: \"Wherever SKILL.md and the agent definitions say where a test about a definition or the guard goes, they state the new rule, so the next plan does not return to the shared insertion point.\" These three texts are the ones that tell a plan which test file to extend; no other agent definition says where a test goes."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "existing-tests-and-assertions",
+      "description": "Do not change, move, rename or re-mark any existing test, and weaken or remove no assertion; tests/agent-definitions.test.ts is not written at all.",
+      "reason": "Request scope limit: \"No assertion is weakened or removed\". Leaving the file unchanged is also how this change avoids a conflict with the open branches that change it.",
+      "forbiddenFileWrites": [
+        "tests/agent-definitions.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-rules",
+      "description": "No agent definition changes its rules: the only change to a definition is the added sentence about where a test about a definition or the guard goes. The agent guard, hooks, CLI, schemas and orchestrator scripts are unchanged.",
+      "reason": "Request scope limit: \"Test layout and the guidance that names it. ... no agent definition changes its rules.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "skill-shared-sections",
+      "description": "Do not restructure SKILL.md or change how its shared sections are edited; the only SKILL.md change is the rule sentence in section 3.3.",
+      "reason": "Request scope limit: \"Not `SKILL.md`: its shared sections are a separate question, and WI-0122 covers its rebases without a conflict.\" The fourth required behavior still asks SKILL.md to state the rule where it says which test file a plan follows.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "pinned-lists-and-other-marker-rule",
+      "description": "Do not change the pinned-list rules or tests (WI-0084), such as PLANNED_COMMANDS, or the trace rule for a test that carries another work item's marker (WI-0190). Work items already planned keep their plans.",
+      "reason": "Request scope limit: \"Not the pinned-list tests (WI-0084) and not the trace rule for a test that carries another work item's marker (WI-0190).\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0203_REQ_001",
+        "name": "own-file-per-work-item",
+        "description": "A test that a work item adds about an agent definition or the agent guard must go in `tests/agent-definitions/<work-item id>.test.ts`, a file of that work item alone, so two such work items that change no line of each other's tests rebase onto each other without a conflict in a test file.",
+        "reason": "Request: \"Two work items that each add a test about an agent definition or the agent guard, and change no line of each other's tests, rebase onto each other without a conflict in a test file.\" and \"giving new tests another place is one way\": the place must serve tests about the guard as well as the definitions.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0203_REQ_001_AC_001",
+            "description": "In a temporary Git repository whose first commit holds tests/agent-definitions.test.ts as it is on the context branch, two branches cut from that commit each add, under a different work-item id, a file `tests/agent-definitions/<work-item id>.test.ts` with one test about an agent definition and one test that runs the agent guard; rebasing one branch onto the other completes without a conflict. The same two tests per branch added instead at the end of the `sdlc agent definitions` and `sdlc agent guard` describe blocks of tests/agent-definitions.test.ts stop the rebase on a conflict in that file."
+          },
+          {
+            "id": "WI-0203_REQ_001_AC_002",
+            "description": "A test file under tests/agent-definitions/ reads the agent definitions and runs the agent guard through helpers exported by tests/support/agent-definitions.ts, without importing tests/agent-definitions.test.ts: the helpers load every definition file under .claude/agents/, and the guard run through them blocks `git push` and allows `git status` for an agent role."
+          }
+        ]
+      },
+      {
+        "id": "WI-0203_REQ_002",
+        "name": "existing-tests-kept",
+        "description": "The existing tests of tests/agent-definitions.test.ts must keep their ids, markers, titles and assertions, and `sdlc work-item trace` must report for the completed work items whose markers are in that file what it reports without this change.",
+        "reason": "Request: \"The existing tests keep their ids, markers, titles and assertions, and `sdlc work-item trace` reports for the completed work items whose markers are in the file what it reports today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0203_REQ_002_AC_001",
+            "description": "`git diff master...HEAD -- tests/agent-definitions.test.ts` on the context branch prints nothing."
+          },
+          {
+            "id": "WI-0203_REQ_002_AC_002",
+            "description": "For each completed work item with an `SDLC-TEST-CASE` marker in tests/agent-definitions.test.ts, `sdlc work-item trace --work-item <id> --json`, run with the same CLI build in the context worktree and in a checkout of master, exits with the same status and reports the same gaps and the same marker count for each test case."
+          }
+        ]
+      },
+      {
+        "id": "WI-0203_REQ_003",
+        "name": "lands-without-conflict",
+        "description": "This change must add no conflict against any open context branch that changes tests/agent-definitions.test.ts, because it changes no existing file under tests/ and only adds new ones, and adds its guidance sentences where no such branch changes a line; conflicts such a branch already has with master, and SKILL.md conflicts, are outside this requirement.",
+        "reason": "Request: \"The plan says how this change itself lands without a conflict against every open branch that changes the file (14 when this was filed). Leaving the existing tests where they are and giving new tests another place is one way; the planner decides.\" SKILL.md is excepted by the scope limit \"Not `SKILL.md`: its shared sections are a separate question, and WI-0122 covers its rebases without a conflict.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0203_REQ_003_AC_001",
+            "description": "`git diff --name-status master...HEAD -- tests` lists only added files; and for every local context branch that changes tests/agent-definitions.test.ts relative to its merge base with master when the implementation result is recorded, `git merge-tree --write-tree --name-only <context branch> <that branch>` lists no conflicted path that `git merge-tree --write-tree --name-only master <that branch>` does not list, SKILL.md apart: the change adds no conflict of its own to the conflicts such a branch already has with master."
+          }
+        ]
+      },
+      {
+        "id": "WI-0203_REQ_004",
+        "name": "guidance-states-rule",
+        "description": "Wherever SKILL.md and the agent definitions say which test file a plan extends, they must state the new rule, so the next plan does not put a test about an agent definition or the agent guard at the shared insertion point.",
+        "reason": "Request: \"Wherever SKILL.md and the agent definitions say where a test about a definition or the guard goes, they state the new rule, so the next plan does not return to the shared insertion point.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0203_REQ_004_AC_001",
+            "description": "The \"Follow an established pattern\" bullet of the Proportion section of .claude/agents/sdlc-planner.md says that a test about an agent definition or the agent guard goes in the work item's own file `tests/agent-definitions/<work-item id>.test.ts`, not into tests/agent-definitions.test.ts, that shared helpers come from tests/support/agent-definitions.ts, and that a helper only that work item uses stays in its own file."
+          },
+          {
+            "id": "WI-0203_REQ_004_AC_002",
+            "description": "The Proportion section of .claude/agents/sdlc-strategy-reviewer.md states the same rule among the planner's rules it judges plans by."
+          },
+          {
+            "id": "WI-0203_REQ_004_AC_003",
+            "description": "The paragraph of SKILL.md section 3.3 that says a plan follows the test file and helpers of the closest completed work item states the same rule."
+          },
+          {
+            "id": "WI-0203_REQ_004_AC_004",
+            "description": "No sentence of the planner, strategy reviewer or implementer definition or of SKILL.md directs a new test about an agent definition or the agent guard into tests/agent-definitions.test.ts: every sentence there that names that file concerns a pinned-list entry or names it as the place such a test does not go."
+          }
+        ]
+      },
+      {
+        "id": "WI-0203_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "No assertion is weakened or removed, no agent definition changes its rules, and the quality gates pass.",
+        "reason": "Request scope limit: \"Test layout and the guidance that names it. No assertion is weakened or removed, and no agent definition changes its rules.\" This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0203_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only .claude/agents/sdlc-planner.md, .claude/agents/sdlc-strategy-reviewer.md, SKILL.md, tests/support/agent-definitions.ts, tests/agent-definitions/WI-0203.test.ts and paths under .docs/work-items/WI-0203/; the diffs of the two definitions and SKILL.md add the rule sentence and remove no word of the existing text; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0203 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0203/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the test layout, a test support module and planning guidance in two agent definitions and SKILL.md change; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
