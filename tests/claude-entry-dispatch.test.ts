@@ -14,7 +14,10 @@ const scripts = resolve(import.meta.dirname, '..', '.claude', 'scripts');
 const temporaryDirectories: string[] = [];
 
 // Fixture Git commands ignore the user's global and system configuration (for example commit signing).
-const gitEnvironment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+// Every fixture commit has the same author date unless a test passes `--date`: the start list orders the
+// two integrator stages by the author date of their branch tip (WI-0188), so fixtures whose commits span a
+// second boundary would otherwise change which integrator entry starts. Committer dates are left as they are.
+const gitEnvironment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '@1767225600 +0000' };
 
 interface Classified {
   readonly stage: string;
@@ -1012,6 +1015,151 @@ describe('sdlc-claude-entry start order by priority (WI-0073)', () => {
     expect(result.startOf('WI-0003')).toBeUndefined();
     expect(result.startOf('WI-0002')).toMatchObject({ workItemId: 'WI-0002', stage: 'implement', agent: 'sdlc-implementer' });
   }, PRIORITY_TIMEOUT);
+});
+
+// WI-0188: within one priority, `plan-integrate` and `integrate` share one place in the start order, and the
+// work item whose branch tip has the oldest author date starts first.
+
+const WAITING_TIMEOUT = 120_000;
+
+/** A `git commit --date` value `hours` after the fixed fixture author date. */
+function authorDate(hours: number): string {
+  return `@${1_767_225_600 + hours * 3600} +0000`;
+}
+
+async function commitAt(root: string, message: string, hours: number): Promise<void> {
+  await git(root, ['add', '-A']);
+  await git(root, ['commit', '--quiet', '--no-verify', '--date', authorDate(hours), '-m', message]);
+}
+
+/** FIX-INTEGRATOR-QUEUE: a repository with one commit on the primary branch and the pinned round limits. */
+async function queueRepository(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-waiting-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await pinRoundLimits(root);
+  await write(root, 'README.md', '# queue\n');
+  await commitAll(root, 'fixture');
+  return root;
+}
+
+/** A work item in stage `integrate`: active on the primary branch, complete on its context branch, whose tip is authored at `hours`. */
+async function addIntegration(root: string, id: string, hours: number, priority = 'medium'): Promise<void> {
+  await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'active', { priority }));
+  await commitAll(root, `${id} started`);
+  await git(root, ['switch', '--quiet', '-c', `${id}-branch`]);
+  await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'complete', { priority }));
+  await commitAt(root, `${id} complete`, hours);
+  await git(root, ['switch', '--quiet', 'master']);
+}
+
+/** A work item in stage `plan-integrate`: requested on the primary branch, accepted on its planning branch, whose tip is authored at `hours`. */
+async function addPlanning(root: string, id: string, hours: number, priority = 'medium'): Promise<void> {
+  await write(root, `${ITEMS}/${id}/work-item-request.md`, `---\ntitle: ${id} request\npriority: ${priority}\n---\n\nA request.\n`);
+  await commitAll(root, `${id}: request`);
+  await git(root, ['switch', '--quiet', '-c', `${id}-planning`]);
+  await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, 'planned', { priority }));
+  await commitAt(root, `${id}: docs(planning): plan`, hours);
+  const commit = await git(root, ['rev-parse', 'HEAD']);
+  await write(root, `${ITEMS}/${id}/strategy-review/round-1.json`, `${JSON.stringify({ workItemId: id, round: 1, commit, verdict: 'accept', findings: [] })}\n`);
+  await commitAt(root, `${id}: docs(planning): strategy review round 1 (accept)`, hours);
+  await git(root, ['switch', '--quiet', 'master']);
+}
+
+/** Land a branch as the integrator does: a merge commit on the primary branch. */
+async function land(root: string, branch: string): Promise<void> {
+  await git(root, ['merge', '--quiet', '--no-ff', '--no-edit', branch]);
+}
+
+type Dispatched = Awaited<ReturnType<typeof dispatch>>;
+
+function integratorEntries(result: Dispatched): Array<[string, string]> {
+  return result.integrators.map((entry) => [entry.workItemId, entry.stage]);
+}
+
+function stagesOf(result: Dispatched, ids: readonly string[]): Record<string, string | undefined> {
+  return Object.fromEntries(ids.map((id) => [id, result.item(id)?.stage]));
+}
+
+function listedIn(result: Dispatched, stage: string): string[] {
+  return result.items.filter((entry) => entry.stage === stage).map((entry) => entry.workItemId);
+}
+
+describe('sdlc-claude-entry integrator start order by waiting time (WI-0188)', () => {
+  // SDLC-TEST-CASE: WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE
+  it('WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE starts integrations while planning merges of the same priority keep arriving, and still starts planning merges', async () => {
+    // Tip author dates: I1 < P1 < P2 < I2 < P3 < P4 < P5. Neither the ids nor the order in which the
+    // commits are made follow the author dates.
+    const [i1, p1, p2, i2] = ['WI-0024', 'WI-0022', 'WI-0021', 'WI-0023'];
+    const [p3, p4, p5] = ['WI-0003', 'WI-0002', 'WI-0001'];
+    const root = await queueRepository();
+    await addIntegration(root, i2, 4);
+    await addPlanning(root, p2, 3);
+    await addIntegration(root, i1, 1);
+    await addPlanning(root, p1, 2);
+
+    const first = await dispatch(root);
+    expect(stagesOf(first, [i1, p1, p2, i2]), 'first classification').toEqual({ [i1]: 'integrate', [p1]: 'plan-integrate', [p2]: 'plan-integrate', [i2]: 'integrate' });
+    expect(integratorEntries(first), 'the oldest, an integration, starts first').toEqual([[i1, 'integrate']]);
+    expect(listedIn(first, 'plan-integrate').length, 'planning merges wait while an integration starts').toBeGreaterThan(0);
+
+    await land(root, `${i1}-branch`);
+    await addPlanning(root, p3, 5);
+    const second = await dispatch(root);
+    expect(stagesOf(second, [i1, p1, p2, i2, p3]), 'second classification: I1 landed and is complete').toEqual({ [i1]: undefined, [p1]: 'plan-integrate', [p2]: 'plan-integrate', [i2]: 'integrate', [p3]: 'plan-integrate' });
+    expect(integratorEntries(second), 'the oldest, a planning merge, starts next').toEqual([[p1, 'plan-integrate']]);
+    expect(listedIn(second, 'integrate'), 'an integration waits while a planning merge starts').toEqual([i2]);
+
+    await land(root, `${p1}-planning`);
+    await addPlanning(root, p4, 6);
+    const third = await dispatch(root);
+    expect(stagesOf(third, [p1, p2, i2, p3, p4]), 'third classification').toEqual({ [p1]: 'implement', [p2]: 'plan-integrate', [i2]: 'integrate', [p3]: 'plan-integrate', [p4]: 'plan-integrate' });
+    expect(integratorEntries(third), 'a second planning merge in a row: the order is by waiting time, not by turns').toEqual([[p2, 'plan-integrate']]);
+    expect(listedIn(third, 'integrate'), 'an integration waits while a planning merge starts').toEqual([i2]);
+
+    await land(root, `${p2}-planning`);
+    await addPlanning(root, p5, 7);
+    const fourth = await dispatch(root);
+    expect(stagesOf(fourth, [p2, i2, p3, p4, p5]), 'fourth classification').toEqual({ [p2]: 'implement', [i2]: 'integrate', [p3]: 'plan-integrate', [p4]: 'plan-integrate', [p5]: 'plan-integrate' });
+    expect(integratorEntries(fourth), 'the older integration starts before the newer planning merges').toEqual([[i2, 'integrate']]);
+    expect(listedIn(fourth, 'plan-integrate').sort(), 'planning merges wait while an integration starts').toEqual([p5, p4, p3]);
+  }, WAITING_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER
+  it('WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal', async () => {
+    const root = await queueRepository();
+    await addIntegration(root, 'WI-0013', 1);
+    await addIntegration(root, 'WI-0011', 1);
+    await addPlanning(root, 'WI-0012', 1);
+
+    const first = await dispatch(root);
+    expect(stagesOf(first, ['WI-0011', 'WI-0012', 'WI-0013'])).toEqual({ 'WI-0011': 'integrate', 'WI-0012': 'plan-integrate', 'WI-0013': 'integrate' });
+    expect(integratorEntries(first), 'equal dates: plan-integrate first, though the integrations have lower ids').toEqual([['WI-0012', 'plan-integrate']]);
+
+    await land(root, 'WI-0012-planning');
+    const second = await dispatch(root);
+    expect(stagesOf(second, ['WI-0011', 'WI-0012', 'WI-0013'])).toEqual({ 'WI-0011': 'integrate', 'WI-0012': 'implement', 'WI-0013': 'integrate' });
+    expect(integratorEntries(second), 'equal dates in one stage: the lower id, though it was made later').toEqual([['WI-0011', 'integrate']]);
+  }, WAITING_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING
+  it('WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other', async () => {
+    const planningHigh = await queueRepository();
+    await addIntegration(planningHigh, 'WI-0011', 1, 'medium');
+    await addPlanning(planningHigh, 'WI-0012', 5, 'high');
+    const first = await dispatch(planningHigh);
+    expect(stagesOf(first, ['WI-0011', 'WI-0012'])).toEqual({ 'WI-0011': 'integrate', 'WI-0012': 'plan-integrate' });
+    expect(integratorEntries(first), 'the newer high planning merge starts first').toEqual([['WI-0012', 'plan-integrate']]);
+    expect(first.start.find((entry) => entry.workItemId === 'WI-0011'), 'the older medium integration waits').toBeUndefined();
+
+    const integrationHigh = await queueRepository();
+    await addPlanning(integrationHigh, 'WI-0011', 1, 'medium');
+    await addIntegration(integrationHigh, 'WI-0012', 5, 'high');
+    const second = await dispatch(integrationHigh);
+    expect(stagesOf(second, ['WI-0011', 'WI-0012'])).toEqual({ 'WI-0011': 'plan-integrate', 'WI-0012': 'integrate' });
+    expect(integratorEntries(second), 'the newer high integration starts first').toEqual([['WI-0012', 'integrate']]);
+    expect(second.start.find((entry) => entry.workItemId === 'WI-0011'), 'the older medium planning merge waits').toBeUndefined();
+  }, WAITING_TIMEOUT);
 });
 
 // WI-0091 characterization: the complete classification report and the complete state-command results,
