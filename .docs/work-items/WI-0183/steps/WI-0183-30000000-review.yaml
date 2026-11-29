@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0183
+taskUid: WI-0183-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0183-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review work-item new --file
+objective: Independently review the WI-0183 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0183/work-item.json
+    - .docs/work-items/WI-0183/steps/WI-0183-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0183/steps/WI-0183-20000000-implementation.yaml
+    - src/cli/commands/work-item/new.command.ts
+    - src/core/work-item-new.ts
+    - tests/work-item-new.test.ts
+  informational:
+    - src/core/work-item-request.ts
+    - tests/cli-parse-failure.test.ts
+    - tests/work-item-new-edit.test.ts
+    - tests/cli-command-behavior.test.ts
+    - tests/support/cli-command-fixture.ts
+    - tests/fixtures/cli-help/work-item-new.txt
+    - SKILL.md
+dependsOn:
+  - WI-0183-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0183/steps/WI-0183-30000000-review.yaml
+  commitSubject: "WI-0183: review(work-item): inspect work-item new --file"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0183
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the `--file` option, its front-matter conformance check, its option validation, the unchanged committed bytes and report, the unchanged behavior without `--file`, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0183-20000000
+      result:
+        ref: WI-0183-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`work-item new --file` commits a file that parseRequestDocument reads as a front-matter document unchanged as the next request, with the front-matter title in the subject and the usual report; refuses every other file, including a legacy `# Title` document, and every invalid use of `--file` before writing anything; and leaves invocations without `--file`, `work-item new edit`, the request rule, and the schemas unchanged."
+        purpose: Verify the option and that it stays within the request.
+        required: true
+        evidenceRefs:
+          - WI-0183-20000000#result/implementation
+      - id: CRIT-002
+        statement: Every executable test case has exactly one marker, the tests that should fail against the unchanged code do as recorded, no existing assertion other than the pinned `work-item new` usage, help, and parser rows was changed or removed, TC-SCOPE-AND-GATES has a verification entry, only the owned paths and WI-0183 records changed, and the gates pass.
+        purpose: Verify traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0183-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0183-20000000#result/implementation
+        purpose: Inspect the option change and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0183/steps/WI-0183-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
