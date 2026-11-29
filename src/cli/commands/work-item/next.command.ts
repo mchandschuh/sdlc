@@ -1,10 +1,16 @@
 import type { CommandHelp, SdlcCommandContext, SdlcCommandModule } from '../../command-types.js';
 import { registerDocumentedOptions } from '../../help.js';
 import { resolveCommandContext } from '../../../core/operative-root.js';
-import { nextWorkItem, type SkippedWorkItem } from '../../../core/work-item-next.js';
+import { nextWorkItem, type SkippedWorkItem, type WorkItemBlocker } from '../../../core/work-item-next.js';
+
+/** A blocker as declared, followed by its status, or by why it has none. */
+function blockerText(blocker: WorkItemBlocker): string {
+  const state = blocker.status ?? (blocker.reason === 'unavailable' ? 'repository unavailable' : blocker.reason);
+  return `${blocker.dependency} (${state})`;
+}
 
 function skippedLine(item: SkippedWorkItem): string {
-  const blockers = item.blockedBy.map((dependency) => `${dependency.workItemId} (${dependency.status ?? 'missing'})`).join(', ');
+  const blockers = item.blockedBy.map(blockerText).join(', ');
   return `Skipped ${item.workItemId}  ${item.status}: waiting on ${blockers}`;
 }
 
@@ -16,7 +22,7 @@ export const HELP: CommandHelp = {
     'Non-complete work items are considered by priority, highest first (urgent, high, medium, low, nit), and in work-item ID order within one priority. The priority is the priority of work-item.json, or the front-matter priority of a request-only work-item-request.md; a work item that states none is medium. A non-complete work item is skipped while any work item in its own dependsOn is not complete; a dependency that is missing, request-only, unreadable, the item itself, or part of a cycle blocks it. Every skipped work item is reported with its blocking dependencies and their statuses: one line each in human output, and in the skipped array of the JSON response. Blockers are not findings and do not change the exit status.',
   ],
   options: [
-    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-next/v2 JSON response.' },
+    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-next/v3 JSON response.' },
   ],
   examples: [
     'sdlc work-item next',
@@ -35,7 +41,9 @@ export default function createWorkItemNextCommand(_context: SdlcCommandContext):
     help: HELP,
     builder: (argv) => registerDocumentedOptions(argv, HELP.options),
     handler: async (argv) => {
-      const report = await nextWorkItem((await resolveCommandContext()).repositoryRoot);
+      const context = await resolveCommandContext();
+      // The registry of the configuration lets next read dependencies on other repositories' work items.
+      const report = await nextWorkItem(context.repositoryRoot, { repositories: context.config?.repositories });
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));
       else {
         for (const item of report.skipped) console.log(skippedLine(item));

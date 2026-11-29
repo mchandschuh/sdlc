@@ -20,11 +20,13 @@
 // It is replaced by `sdlc work-item dispatch --json` once that command is registered.
 
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import {
   entryOwner, git, isStale, listClaims, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  readPrimaryGates, repositoryRoot, stewardCovered, withCommonDirectoryMemo,
+  readJsonFile, readPrimaryGates, repositoryRoot, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
@@ -32,6 +34,9 @@ export const ACTIONABLE_STAGES = ['plan-integrate', 'integrate', 'review', 'stra
 const WORK_ITEMS = '.docs/work-items';
 export const STRATEGY_REVIEWS = 'strategy-review';
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
+// The global work-item reference form a work-item/v4 dependsOn entry may take, as src/core/work-item-dependencies.ts
+// defines it: the path names a work item and the selector names the work-item.json definition of the same work item.
+const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)\/([A-Z]{1,10}-[0-9]+)#work-item\.json%23work-item\/([A-Z]{1,10}-[0-9]+)$/u;
 
 // Start order: work-item priority first (urgent, high, medium, low, nit; `medium` when none is stated, as
 // WI-0072 defines it), then the stage order below, which finishes what is closest to done first so
@@ -213,7 +218,10 @@ function prefetchRecords(objects, options, fallbackPrimary, workItemIds) {
     }
     if (record === null || record.status === 'complete') return [];
     const primary = options.primary ?? record.context?.mergeTarget?.branch ?? fallbackPrimary;
-    const dependencies = (Array.isArray(record.dependsOn) ? record.dependsOn : []).map((dependency) => `${primary}:${WORK_ITEMS}/${dependency}/work-item.json`);
+    // Only bare IDs name a path here; a global reference to this repository is read once it is classified.
+    const dependencies = (Array.isArray(record.dependsOn) ? record.dependsOn : [])
+      .filter((dependency) => typeof dependency === 'string' && WORK_ITEM_ID.test(dependency))
+      .map((dependency) => `${primary}:${WORK_ITEMS}/${dependency}/work-item.json`);
     const name = record.context?.branch?.name;
     if (typeof name !== 'string') return dependencies;
     const ref = `refs/heads/${name}`;
@@ -249,6 +257,174 @@ function readJson(objects, ref, path) {
   } catch {
     return null;
   }
+}
+
+/**
+ * One dependsOn entry classified as src/core/work-item-dependencies.ts classifies it: `current` for a bare ID or a
+ * global work-item reference whose percent-decoded repository ID is `currentRepositoryId`, `foreign` for one naming
+ * another repository, and `invalid` for any other value, including a repository segment that does not decode.
+ */
+function classifyDependency(entry, currentRepositoryId) {
+  if (typeof entry !== 'string') return { kind: 'invalid' };
+  if (WORK_ITEM_ID.test(entry)) return { kind: 'current', workItemId: entry };
+  const match = GLOBAL_WORK_ITEM.exec(entry);
+  if (!match || match[2] !== match[3]) return { kind: 'invalid' };
+  let repositoryId;
+  try {
+    repositoryId = decodeURIComponent(match[1]);
+  } catch {
+    return { kind: 'invalid' };
+  }
+  return { kind: repositoryId === currentRepositoryId ? 'current' : 'foreign', repositoryId, workItemId: match[2] };
+}
+
+/**
+ * The repository ID of the repository at `root`, as `repositoryIdentifier` of src/core/global-reference.ts computes
+ * it: the normalized origin URL, otherwise `local/<basename of root>`. One local git process.
+ */
+function repositoryIdentifier(root) {
+  const origin = git(root, ['config', '--get', 'remote.origin.url'])?.trim();
+  if (origin) {
+    const normalized = origin
+      .replace(/^[a-z]+:\/\//u, '')
+      .replace(/^git@/u, '')
+      .replace(/^[^:]+:/u, (prefix) => prefix.slice(0, -1) + '/')
+      .replace(/\.git$/u, '')
+      .replace(/^\/+|\/+$/gu, '');
+    if (normalized) return normalized;
+  }
+  return `local/${basename(root)}`;
+}
+
+/**
+ * The `repositories` registry of the sdlc configuration, read at call time from the files the CLI's configuration
+ * resolution reads, later files taking precedence: the package's .config/config.json, $HOME/.sdlc/config.json, and
+ * config.json in the directory SDLC_CONFIG names. A file that is missing or not valid JSON adds nothing, and so does
+ * an entry whose path is not an absolute path string. Entries keep the order the merged configuration gives them.
+ */
+function sdlcRepositories() {
+  const files = [join(SDLC_ROOT, '.config', 'config.json'), join(homedir(), '.sdlc', 'config.json')];
+  if (process.env.SDLC_CONFIG) files.push(join(process.env.SDLC_CONFIG, 'config.json'));
+  const registry = {};
+  for (const file of files) {
+    const repositories = readJsonFile(file)?.repositories;
+    if (typeof repositories !== 'object' || repositories === null || Array.isArray(repositories)) continue;
+    for (const [name, path] of Object.entries(repositories)) {
+      if (typeof path === 'string' && path.startsWith('/')) registry[name] = path;
+    }
+  }
+  return Object.entries(registry);
+}
+
+function isDirectory(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads the work items `wanted` names (repository ID to work-item IDs) from the registered checkouts of other
+ * repositories, as the CLI's ForeignWorkItemReader finds them: the first registered checkout, in registry order, that
+ * is an existing directory and whose repository ID matches; its primary branch is master when it exists, otherwise
+ * main. Each repository costs one git process per registered checkout whose ID is computed and one `git cat-file
+ * --batch` for the branch choice and every record, whatever the number of work items; nothing is fetched. Returns the
+ * cause each work item blocks with, by the JSON key of [repository ID, work-item ID]; undefined when it is complete.
+ */
+function foreignCauses(wanted) {
+  const causes = new Map();
+  if (wanted.size === 0) return causes;
+  const registry = sdlcRepositories();
+  const identifiers = new Map();
+  const identifierOf = (root) => {
+    if (!identifiers.has(root)) identifiers.set(root, repositoryIdentifier(root));
+    return identifiers.get(root);
+  };
+  for (const [repositoryId, workItemIds] of wanted) {
+    const key = (workItemId) => JSON.stringify([repositoryId, workItemId]);
+    const checkout = registry.find(([, root]) => isDirectory(root) && identifierOf(root) === repositoryId)?.[1];
+    if (checkout === undefined) {
+      for (const workItemId of workItemIds) causes.set(key(workItemId), 'repository unavailable');
+      continue;
+    }
+    const objects = new CommittedObjects(checkout);
+    const files = (ref) => [...workItemIds].flatMap((workItemId) => [`${ref}:${WORK_ITEMS}/${workItemId}/work-item.json`, `${ref}:${WORK_ITEMS}/${workItemId}/work-item-request.md`]);
+    prefetchSafely(objects, () => ['refs/heads/master^{commit}', 'refs/heads/main^{commit}', ...files('refs/heads/master'), ...files('refs/heads/main')]);
+    const branch = ['master', 'main'].find((name) => refExists(objects, `refs/heads/${name}`));
+    for (const workItemId of workItemIds) {
+      if (branch === undefined) {
+        causes.set(key(workItemId), 'repository unavailable');
+        continue;
+      }
+      const ref = `refs/heads/${branch}`;
+      const record = readJson(objects, ref, `${WORK_ITEMS}/${workItemId}/work-item.json`);
+      if (record === undefined) {
+        causes.set(key(workItemId), objects.exists(`${ref}:${WORK_ITEMS}/${workItemId}/work-item-request.md`) ? 'incomplete' : 'missing');
+      } else if (record === null) {
+        causes.set(key(workItemId), 'missing');
+      } else if (record.status !== 'complete') {
+        causes.set(key(workItemId), 'incomplete');
+      }
+    }
+  }
+  return causes;
+}
+
+/** The dependsOn entries of a record whose dependencies are evaluated: planned or active, with an array. */
+function evaluatedEntries(record) {
+  return (record?.status === 'planned' || record?.status === 'active') && Array.isArray(record.dependsOn) ? record.dependsOn : [];
+}
+
+/**
+ * What the dependsOn entries of the classified records need beyond the primary branch, or undefined when every entry
+ * is a bare ID: then the registry is not read and no repository ID is computed.
+ */
+function dependencyContext(root, records) {
+  const entries = records.flatMap(evaluatedEntries);
+  if (entries.every((entry) => typeof entry === 'string' && WORK_ITEM_ID.test(entry))) return undefined;
+  const currentRepositoryId = repositoryIdentifier(root);
+  const wanted = new Map();
+  for (const entry of entries) {
+    const dependency = classifyDependency(entry, currentRepositoryId);
+    if (dependency.kind !== 'foreign') continue;
+    if (!wanted.has(dependency.repositoryId)) wanted.set(dependency.repositoryId, new Set());
+    wanted.get(dependency.repositoryId).add(dependency.workItemId);
+  }
+  return { currentRepositoryId, foreign: foreignCauses(wanted) };
+}
+
+/**
+ * The dependsOn entries of `record` that are not complete, as declared, each with the reason text it adds. A bare ID
+ * is read from `primary` as before and adds only itself; every other entry is classified first, never used as a path,
+ * and adds `<entry> (<cause>)`: a global reference to the current repository is read from `primary` as its bare ID,
+ * one to another repository from the dependency context, and anything else is invalid.
+ */
+function incompleteDependencies(objects, primary, record, context) {
+  const incomplete = [];
+  for (const entry of evaluatedEntries(record)) {
+    if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) {
+      if (readJson(objects, primary, `${WORK_ITEMS}/${entry}/work-item.json`)?.status !== 'complete') incomplete.push({ entry, text: entry });
+      continue;
+    }
+    const declared = typeof entry === 'string' ? entry : JSON.stringify(entry) ?? String(entry);
+    const dependency = context === undefined ? { kind: 'invalid' } : classifyDependency(entry, context.currentRepositoryId);
+    let cause;
+    if (dependency.kind === 'invalid') {
+      cause = 'invalid';
+    } else if (dependency.kind === 'foreign') {
+      const key = JSON.stringify([dependency.repositoryId, dependency.workItemId]);
+      cause = context.foreign.has(key) ? context.foreign.get(key) : undefined;
+    } else {
+      const directory = `${WORK_ITEMS}/${dependency.workItemId}`;
+      const dependencyRecord = readJson(objects, primary, `${directory}/work-item.json`);
+      if (dependencyRecord === undefined) cause = listNames(objects, primary, directory).includes('work-item-request.md') ? 'incomplete' : 'missing';
+      else if (dependencyRecord === null) cause = 'missing';
+      else if (dependencyRecord.status !== 'complete') cause = 'incomplete';
+    }
+    if (cause !== undefined) incomplete.push({ entry: declared, text: `${declared} (${cause})` });
+  }
+  return incomplete;
 }
 
 /** The rank of a priority, 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`. */
@@ -711,6 +887,19 @@ function classify(root, options) {
   const items = [];
   const completed = [];
   const priorityRanks = new Map();
+  const records = workItemIds.map((workItemId) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${workItemId}/work-item.json`));
+  const context = dependencyContext(root, records);
+  // Global references to this repository, once classified, are read with one batch like the bare IDs.
+  if (context !== undefined) {
+    prefetchSafely(objects, () => records.flatMap((record) => {
+      const primary = options.primary ?? record?.context?.mergeTarget?.branch ?? fallbackPrimary;
+      return evaluatedEntries(record).flatMap((entry) => {
+        if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) return [];
+        const dependency = classifyDependency(entry, context.currentRepositoryId);
+        return dependency.kind === 'current' ? [`${primary}:${WORK_ITEMS}/${dependency.workItemId}/work-item.json`, `${primary}:${WORK_ITEMS}/${dependency.workItemId}`] : [];
+      });
+    }));
+  }
 
   for (const workItemId of workItemIds) {
     const base = `${WORK_ITEMS}/${workItemId}`;
@@ -755,7 +944,9 @@ function classify(root, options) {
       continue;
     }
     const dependsOn = Array.isArray(record.dependsOn) ? record.dependsOn : [];
-    const incomplete = dependsOn.filter((dependency) => readJson(objects, primary, `${WORK_ITEMS}/${dependency}/work-item.json`)?.status !== 'complete');
+    const blocking = incompleteDependencies(objects, primary, record, context);
+    const incomplete = blocking.map((dependency) => dependency.entry);
+    const reasons = blocking.map((dependency) => dependency.text).join(', ');
     const branch = record.context?.branch?.name;
     const branchRef = typeof branch === 'string' ? `refs/heads/${branch}` : undefined;
     // An open scope request waits on its reviewer whatever else the branch shows: the implementer stopped for it.
@@ -773,7 +964,7 @@ function classify(root, options) {
     if (commits === undefined || lines(commits).length > 0) {
       const classified = classifyBranch(objects, primary, workItemId, record, branchRef, state, config);
       if (classified.stage === 'rework' && incomplete.length > 0) {
-        push({ title, branch, stage: 'blocked', reason: `rework waits on dependencies: ${incomplete.join(', ')}`, dependsOn: incomplete });
+        push({ title, branch, stage: 'blocked', reason: `rework waits on dependencies: ${reasons}`, dependsOn: incomplete });
       } else if (classified.stage === 'in-progress' && !claim) {
         push({ title, branch, stage: 'resume', reason: `${classified.reason}, and no agent holds the work item` });
       } else {
@@ -786,7 +977,7 @@ function classify(root, options) {
       continue;
     }
     if (incomplete.length > 0) {
-      push({ title, stage: 'blocked', reason: `dependencies not complete: ${incomplete.join(', ')}`, dependsOn: incomplete });
+      push({ title, stage: 'blocked', reason: `dependencies not complete: ${reasons}`, dependsOn: incomplete });
       continue;
     }
     push({ title, stage: 'implement', reason: dependsOn.length === 0 ? 'planned; no dependencies' : 'planned; dependencies complete' });

@@ -4,7 +4,7 @@ taskUid: WI-0152-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0152-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review blocking next and dispatch on dependencies in other repositories
 objective: Independently review the WI-0152 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -58,7 +58,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -116,4 +116,135 @@ task:
         ref: .docs/work-items/WI-0152/steps/WI-0152-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 re-review of rebased branch tip b6df281e (merge base 40f84645), rebased by the integrator from b10b14cb on b24052ad. The decision stays accepted: no high finding. `git range-diff b24052ad..b10b14cb 40f84645..b6df281e` maps the review commit as `=` and the implementation commit as `!` only because one SKILL.md hunk's context now includes master's `work-item update-priority` table row (rereviewer-range-diff.txt), so the code, tests and records are unchanged and the round-1 mutation runs (EVID-004) still apply. The files that both master (since b24052ad) and WI-0152 change are SKILL.md and tests/support/cli-command-fixture.ts; master changed both in 1daa81ea and 8054086a (WI-0165, `work-item update-priority`): SKILL.md for WI-0165_REQ_006 skill-documents-update-priority (the section 2 table row and section 3.4), and the fixture for the WI-0060 characterization guard that every new command needs (update-priority rows, parser snapshot, captured literals and the FIX-PRIORITIZED fixture). The demands do not compete: in SKILL.md WI-0152 changes only the `work-item next` row and section 5, and the merged file keeps WI-0165's row and section 3.4 byte for byte, with no section renumbered; in the fixture WI-0152 changes only the schema id in the `json : work-item next --json` literal, which runs on FIX-CLI-REPO, and every update-priority row stays as WI-0165 wrote it. update-priority edits only priority values and never reads dependsOn or the next response, and no consumer of the next or dispatch output was added on master (grep of src, scripts, .claude/scripts and .claude/hooks). Master's other changes since b24052ad (WI-0180's task-review/v1 timestamps, WI-0165's guard and command-discovery entries, the WI-0103 rollback in work-item-new.ts) share no path with WI-0152. Following WI-0180, this record no longer carries the receipt timestamps. The reviewer reran every gate on b6df281e: yarn typecheck 0, yarn build 0, yarn test --reporter=json exit 0 (780 tests: 779 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all eleven WI-0152 tests, all WI-0064, WI-0073 and WI-0142 next tests and all ten WI-0165 tests passed), the schema-validate gate 0 (77 PASS, 0 FAIL), work-item validate valid with 0 findings and 0 pending, work-item trace valid with 15 rows, 0 gaps, 0 unresolved, task validate 0 for all three tasks, `git diff master...HEAD --check` clean, and `git merge-tree --write-tree master HEAD` exits 0. Master has since moved to 8f4f8b1e (a process-review record under .docs only), which shares no path with WI-0152. Read-only smoke runs of `work-item next --json` (v3 schema) and `work-item dispatch --json` exit 0 and leave git status clean. work-item merge-check is not registered in this build (exit 2, unknown arguments). The round-1 review follows. Round 1 review of branch tip 91c5514c (WI-0152-foreign-dependency-blocking, merge base b24052ad; one implementation commit). The decision is accepted: no high finding. `work-item next` (src/core/work-item-next.ts, next.command.ts) receives the configuration's `repositories` map, classifies entries with WI-0142's declaredDependencies, evaluates current-repository entries (bare or global) by the statuses discovery reads from the working tree, and reads foreign entries per repository with the new ForeignWorkItemReader.readMany (src/core/foreign-work-items.ts), which after the WI-0151 lookup reads every record and request of one repository with one `git cat-file --batch` on refs/heads/<master|main>, never the working tree. Blockers carry workItemId, dependency (the entry as declared), status and reason (incomplete, missing, unavailable); only invalid entries keep the WI-0142 finding. The new closed schemas/sdlc-cli-work-item-next/v3 schema requires the four blocker fields; v1 and v2 are untouched. `work-item dispatch` (src/core/work-item-dispatch.ts) and .claude/scripts/sdlc-dispatch-preview.mjs read every primary-branch record first, build a dependency context only when some planned or active entry is not a bare ID, never build a path from an unparsed entry, read a current-repository global entry from the primary branch as its bare ID, read foreign entries from the registered checkout's primary branch with one batch per repository, and block implement and rework with the declared entries and `<entry> (<cause>)` reason text; bare-ID text is unchanged. The dispatch/v1 schema diff changes only description and example strings. SKILL.md documents the behavior. Gates rerun by the reviewer on 91c5514c: yarn typecheck 0, yarn build 0, vitest with JSON results exit 0 (762 tests, 761 passed, 0 failed, 1 pre-existing opt-in skip; all eleven WI-0152 tests and all 22 existing WI-0064, WI-0073 and WI-0142 next tests passed); schema gate 0 (76 PASS, 0 FAIL); work-item validate WI-0152 valid; work-item trace exit 0 with 15 rows, 0 gaps, 0 unresolved. Two source mutations in a scratch copy are each caught. Read-only smoke runs of next, dispatch and the preview in the worktree exit 0 and leave git status unchanged. Three lesser findings, none pursued as a new work item (FIND-001 is covered by WI-0186 for the CLI reader and by WI-0119 for the interim script). Master has moved past the merge base and changed SKILL.md and tests/support/cli-command-fixture.ts, which this branch also changes, so the integrator's rebase will require a re-review."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code. next.command.ts passes context.config?.repositories to nextWorkItem; nextWorkItem groups the foreign entries of non-complete candidates by repository ID and calls readMany once per repository, then maps each ForeignWorkItem to an EvaluatedDependency (unavailable: status null, reason unavailable; missing or unreadable: status null, reason missing; request-only: status written, reason incomplete; record: its string status, or null with reason incomplete). Current-repository entries use the statuses discovered in the working tree. selectNextWorkItem gives every blocker workItemId, dependency, status and reason, deduplicated by the declared entry. Only invalid entries make a candidate unselectable and produce the finding; a foreign entry is a blocker. The v3 schema is closed (additionalProperties false), requires workItemId, dependency, status and reason, and limits reason to incomplete, missing and unavailable. Human output prints `<entry> (<status>)`, `<entry> (missing)` or `<entry> (repository unavailable)`; bare-ID lines are unchanged. Tests: NEXT-FOREIGN-COMPLETE (B's working tree active, master complete; A's dependency complete only in A's working tree), NEXT-FOREIGN-BLOCKED (incomplete, missing, unavailable), NEXT-RESPONSE-SCHEMA-V3 (conformance plus four rejected mutations) and NEXT-DECLARED-OUTPUT pass; each compares main() with the core selection. Mutating the unavailable reason to missing makes FOREIGN-BLOCKED, DECLARED-OUTPUT and the re-pinned WI-0142 test fail (EVID-004)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0152-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Read in the code. Both classifiers read every primary-branch record first, then dependencyContext returns undefined when every planned or active entry is a bare ID, so a repository of bare IDs computes no repository ID, reads no registry and starts no additional git process. incompleteDependencies reads a bare ID from the record's primary branch exactly as before (text: the ID alone); every other entry is classified with classifyDependency (CLI: imported from work-item-dependencies.ts; preview: the same regular expression and decoding), so no path is built from an unparsed entry; a current-repository global entry is read from the primary branch by its work-item ID (request-only: incomplete, absent: missing); a foreign entry takes its cause from the context (CLI: readMany; preview: one CommittedObjects batch per repository covering the master and main commit checks and every record and request); anything else is invalid. Rework is blocked with `rework waits on dependencies: <reasons>`. The preview computes repositoryIdentifier with the same normalization as src/core/global-reference.ts and reads the registry from the same three files as resolveConfigJson (package .config, $HOME/.sdlc, $SDLC_CONFIG), merged per entry as its deep merge does. No added line runs fetch, pull, ls-remote, push or clone. Tests: DISPATCH-FOREIGN (implement and rework, then blocked with each cause; every report validates against dispatch/v1), DISPATCH-ENTRY-FORMS, PREVIEW-FOREIGN (origin-URL repository IDs), DISPATCH-GIT-PROCESSES and PREVIEW-GIT-PROCESSES (equal non-zero counts in B for one and three records, no network subcommand) pass; the existing dispatch and preview tests pass with their assertions unchanged. Removing the preview's incomplete cause makes PREVIEW-FOREIGN fail (EVID-004); the implementer's per-record mutation made both process-count tests fail (4 against 8, 3 against 5)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0152-30000000_FIND-001"
+          - "#finding/WI-0152-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The dispatch/v1 diff changes only the top-level description, the stage, dependsOn and reason descriptions, and two examples arrays; `$id`, types, enums, required lists and every other keyword are unchanged, and DISPATCH-CONTRACT-WORDING checks the new wording. schemas/sdlc-cli-work-item-next/v1 and v2 have no diff. SKILL.md changes the `work-item next` table row and section 5: the v3 response, the registry read of foreign dependencies from the registered checkout's primary branch against the working-tree read of the current repository, the blocker fields and human output, v2 unchanged, the current-repository global entry as its bare ID, the findings sentence for invalid entries, dispatch blocking with entries and causes, the process bound and that nothing is fetched; TC-SKILL-GUIDANCE checks each, and the WI-0055, WI-0142 and WI-0151 SKILL tests of tests/work-item-dependencies.test.ts pass. No forbiddenFileWrites path is in the diff: work-item-dependencies.ts, work-item-validation.ts, validate.command.ts, reference-resolution.ts, global-reference.ts, work-item-start.ts, start.command.ts, scripts/git_hooks.mjs, dependency-graph.ts, configuration.ts, schemas/sdlc-config, scripts/install.mjs, .claude/agents and .claude/hooks are untouched. No consumer of the v2 next response exists in .claude or scripts (grep)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-006
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Each of the eleven executable test cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker directly above the `it(` whose title starts with its id, at the recorded path and selector (work-item trace: 15 rows, 0 gaps, 0 unresolved); every acceptance criterion has a passing test case. TC-SCOPE-AND-GATES is operational with verification entry WI-0152-20000000_EXEC-002, which the reviewer reproduced: `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and two WI-0152 records; tests/cli.test.ts, tests/support/cli-command-fixture.ts and tests/fixtures/cli-help/work-item-next.txt each change one line, the next schema id; the existing tests of tests/work-item-dispatch.test.ts and tests/claude-entry-dispatch.test.ts are unchanged (new code appended, imports extended); in tests/work-item-next.test.ts the existing tests keep every title and marker and change only the v3 schema id, the dependency and reason of expected blockers (helper `blocker`), the v2-shape validation in TC-RESPONSE-SCHEMA-V2, the v3 schema check in TC-NEXT-PRIORITY-ORDER, and the two WI-0142 tests, as WI-0152_REQ_007_AC_001 allows; typecheck, build, the suite, the schema gate and work-item validate exit 0. The recorded fail-without-change run (all eleven new tests failing on master sources) is consistent with the code; no test case was added during implementation."
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+          - EVID-005
+          - EVID-006
+        findingRefs: []
+    findings:
+      - id: WI-0152-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued as a new work item. The new foreign reads can lazy-fetch in a registered checkout that is a partial clone: readMany runs `git cat-file --batch` with gitEnvironment(), which does not disable lazy fetching, and the preview's foreign CommittedObjects batch runs `git cat-file --batch` with the inherited environment. Dispatch runs often, so this widens the WI-0151 finding to the dispatcher. Found by reading the code, not reproduced. It is not high: the added commands run no network command, the acceptance criteria are met, and registered checkouts are normally full clones. WI-0186 (request) already fixes gitEnvironment() in src/core/foreign-work-items.ts, which readMany uses, and WI-0119 retires the interim script, so a separate work item would duplicate them."
+        requestedChange: None in this work item; WI-0186 covers the CLI reader and WI-0119 retires the interim script.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/foreign-work-items.ts
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0152-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Two edge cases fall outside the documented wording: a foreign work-item.json that is not valid JSON blocks as `missing` (status null) rather than with a cause of its own, and a foreign record without a string status prints `<entry> (incomplete)` in human output, a form SKILL.md and WI-0152_REQ_002_AC_002 do not list. Both still block, which is the safe outcome; the implementation result names both as limitations, and the v3 status description covers the second. Neither has a test. The value of a follow-up is low against a v3 enum that would have to grow."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-next.ts
+          - src/cli/commands/work-item/next.command.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0152-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The interim script differs from the CLI in two tolerated ways: it reads the configuration files tolerantly (an unreadable file or an entry that is not an absolute path adds nothing, where the CLI rejects an invalid configuration), and its foreign git commands keep the inherited environment instead of removing the repository-locating Git variables as the CLI reader does. The script is not run from a Git hook, the implementation result names the first difference, and WI-0119 retires the script in favor of `work-item dispatch`."
+        requestedChange: None; WI-0119 retires the interim script.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0152-20000000#result/implementation
+        claim: "The reviewer read the complete `git diff master...HEAD` (17 files) and the changed code: the batch reader, next selection and command, the v3 schema, the CLI and interim dispatch classifiers, the dispatch/v1 wording, SKILL.md and all test changes; the configuration layering of nodejs-common resolveConfigJson and the callers of nextWorkItem, classifyWorkItems and selectNextWorkItem were checked. reviewer-src.diff in .claude/.scratch/WI-0152/ holds the source diff."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0152/reviewer-suite.json
+        claim: "Full suite with JSON results on 91c5514c, SDLC_CONFIG unset: exit 0, 762 tests, 761 passed, 0 failed, 1 skipped (the pre-existing opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); every WI-0152 test passed once. reviewer-typecheck.txt and reviewer-build.txt in the same directory: exit 0."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0152/reviewer-trace.txt
+        claim: "work-item trace WI-0152: exit 0, 15 rows, 0 gaps, 0 unresolved references. work-item validate WI-0152 --json: valid (reviewer-validate.json). Schema gate: exit 0, 76 PASS, 0 FAIL (reviewer-schema-gate.txt). `hook precommit testCase`: exit 0. Diff scope and the added-line network check reproduced. `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0152/reviewer-mutation-next-unavailable.txt
+        claim: "In a scratch copy of the sources and tests (removed afterwards), mapping a foreign unavailable dependency to reason missing in work-item-next.ts makes WI-0152 NEXT-FOREIGN-BLOCKED, NEXT-DECLARED-OUTPUT and WI-0142 TC-NEXT-UNEVALUABLE-ENTRY fail; removing the preview's incomplete cause for a foreign record makes PREVIEW-FOREIGN fail (reviewer-mutation-preview-incomplete.txt)."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: other
+        ref: .claude/.scratch/WI-0152/implementer-git-process-mutation.txt
+        claim: "The implementer's recorded mutation of the process bound (one reader.read per record in the CLI, no foreign batch in the preview) failed both process-count tests; the reviewer checked by reading the code that the counted processes are the identity lookup, the branch check and one batch in the CLI, and the identity lookup and one batch in the preview, none of which depends on the number of records."
+        tier: inspection
+        source: agent
+      - id: EVID-006
+        kind: command
+        ref: .claude/.scratch/WI-0152/rereviewer-range-diff.txt
+        claim: "Re-review of rebased tip b6df281e on 40f84645 (shared files SKILL.md and tests/support/cli-command-fixture.ts; master changes 1daa81ea and 8054086a, WI-0165_REQ_006 and the WI-0060 characterization rows for update-priority). range-diff maps the review commit as `=` and the implementation commit as differing only in SKILL.md hunk context (rereviewer-range-diff.txt); merge-tree with master exits 0. Gates on b6df281e: yarn typecheck 0 (reviewer-typecheck.txt), yarn build 0 (reviewer-build.txt), yarn test --reporter=json 0 with 780 tests, 779 passed, 0 failed, 1 pre-existing conditional skip, all eleven WI-0152 tests passed (reviewer-suite-run-1.json); schema-validate gate 0, 77 PASS (rereviewer-schema-validate.txt); work-item validate valid, 0 findings, 0 pending (reviewer-validate.json); work-item trace valid, 15 rows, 0 gaps, 0 unresolved, one committed marker per executable case directly above the test whose title holds its id (reviewer-trace.json); task validate 0 for all three tasks; no changed path under a forbiddenFileWrites entry; smoke runs of next and dispatch exit 0 with git status clean (rereviewer-smoke-next.json, rereviewer-smoke-dispatch.json); merge-check unregistered (rereviewer-merge-check.txt)."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - "Re-review: covers b6df281e on 40f84645. Fail-without-change was checked by reasoning only: range-diff shows the code and tests unchanged, so the round-1 mutation runs (EVID-004) and the implementer's process-count mutation (EVID-005) still apply. Master has since moved to 8f4f8b1e (.docs/process-reviews only), which shares no path with WI-0152."
+      - Review covers 91c5514c on merge base b24052ad. Master (c78b94c3) has moved past the base and changed SKILL.md and tests/support/cli-command-fixture.ts, which this branch also changes; nothing was rerun against master, and the integrator's rebase will require a re-review.
+      - "All evidence is local: temporary repositories, a temporary HOME and in-process main(); the smoke runs in the worktree exercised no foreign dependsOn entry, because the live records hold none. The partial-clone path (FIND-001) was found by reading and not reproduced."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - This review does not establish deployment, remote publication, or production readiness.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0152-30000000_EXEC-REVIEW-R1
+      status: succeeded

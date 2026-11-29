@@ -1436,7 +1436,7 @@ describe('discovery commands', () => {
       output.length = 0;
       await expect(main(['work-item', 'next', '--json'])).resolves.toBe(0);
       const workItem = JSON.parse(output.join('\n')) as { schema: string; selection: string; workItem: { workItemId: string } };
-      expect(workItem.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2');
+      expect(workItem.schema).toBe('https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3');
       expect(workItem.selection).toBe('selected');
       expect(workItem.workItem.workItemId).toBe('WI-0099');
     } finally {

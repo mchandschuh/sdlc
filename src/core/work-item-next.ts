@@ -1,16 +1,39 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { discoverWorkItems, type WorkItemSummary } from './discovery.js';
+import { ForeignWorkItemReader, type ForeignWorkItem, type RepositoryRegistry } from './foreign-work-items.js';
 import { repositoryIdentifier } from './global-reference.js';
 import { declaredDependencies, invalidDependencyReason, type DeclaredDependency } from './work-item-dependencies.js';
 import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
-export const WORK_ITEM_NEXT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2' as const;
+export const WORK_ITEM_NEXT_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3' as const;
 
-/** A declared dependency that is not `complete`; `status` is null when no record was discovered for it. */
+/**
+ * Why a dependency blocks: `incomplete` when its record exists and is not `complete` (a request-only work item is
+ * `written`), `missing` when no record was found for it, and `unavailable` when it names another repository that no
+ * registered, existing checkout with a primary branch provides.
+ */
+export type BlockerReason = 'incomplete' | 'missing' | 'unavailable';
+
+/**
+ * A declared dependency that is not `complete`: the entry as declared, the work-item ID it names, its status (null
+ * when no record was found), and why it blocks.
+ */
 export interface WorkItemBlocker {
   readonly workItemId: string;
+  readonly dependency: string;
   readonly status: string | null;
+  readonly reason: BlockerReason;
+}
+
+/** A declared dependency as the selection evaluates it: the entry, the work-item ID it names, and its state. */
+export interface EvaluatedDependency {
+  readonly dependency: string;
+  readonly workItemId: string;
+  /** The status found for it, null when no record was found. */
+  readonly status: string | null;
+  /** Why it blocks when it is not complete; derived from `status` when absent (null: `missing`, else `incomplete`). */
+  readonly reason?: BlockerReason;
 }
 
 /** A non-complete work item passed over because at least one declared dependency is not `complete`. */
@@ -35,24 +58,27 @@ export function priorityRank(priority: unknown): number {
 }
 
 /**
- * Select the non-complete work item with the highest priority whose declared dependencies are all
- * discovered with status exactly `complete`, the first in the given order among equal priorities. The
- * non-complete items are walked by priority, highest first, keeping the given order within a priority;
- * every item passed over before the selection because of an unsatisfied dependency is returned in
- * `skipped`, in that walk order, with its unsatisfied dependencies in declaration order. Only each item's
- * own dependencies are checked; a dependency that was not discovered blocks with status null, so missing,
- * unreadable, self, and cyclic dependencies block without separate detection, and the walk always ends.
- * An item for which `isSelectable` returns false is never selected: it is passed over, and listed in
- * `skipped` only when it also has an unsatisfied dependency. Without `priorityOf`, or when every item has
- * the same priority, the walk is the given order.
+ * Select the non-complete work item with the highest priority whose declared dependencies are all `complete`, the
+ * first in the given order among equal priorities. The non-complete items are walked by priority, highest first,
+ * keeping the given order within a priority; every item passed over before the selection because of an unsatisfied
+ * dependency is returned in `skipped`, in that walk order, with its unsatisfied dependencies in declaration order,
+ * each entry once. Only each item's own dependencies are checked. `dependenciesOf` gives each dependency's entry, the
+ * work-item ID it names, and its status; an entry without one is evaluated as a work item of the given items, by its
+ * discovered status, so missing, unreadable, self, and cyclic dependencies block without separate detection, and the
+ * walk always ends. An item for which `isSelectable` returns false is never selected: it is passed over, and listed in
+ * `skipped` only when it also has an unsatisfied dependency. Without `priorityOf`, or when every item has the same
+ * priority, the walk is the given order.
  */
 export function selectNextWorkItem(
   items: readonly WorkItemSummary[],
-  dependenciesOf: (item: WorkItemSummary) => readonly string[],
+  dependenciesOf: (item: WorkItemSummary) => readonly (string | EvaluatedDependency)[],
   priorityOf: (item: WorkItemSummary) => RequestPriority | undefined = () => undefined,
   isSelectable: (item: WorkItemSummary) => boolean = () => true,
 ): WorkItemSelection {
   const statuses = new Map(items.map((item) => [item.workItemId, item.status]));
+  const evaluate = (dependency: string | EvaluatedDependency): EvaluatedDependency => typeof dependency === 'string'
+    ? { dependency, workItemId: dependency, status: statuses.get(dependency) ?? null }
+    : dependency;
   const skipped: SkippedWorkItem[] = [];
   // Array.prototype.sort is stable, so equal priorities keep the given (discovery) order.
   const walk = items
@@ -61,9 +87,14 @@ export function selectNextWorkItem(
     .sort((left, right) => left.rank - right.rank)
     .map(({ item }) => item);
   for (const item of walk) {
-    const blockedBy = [...new Set(dependenciesOf(item))]
-      .map((workItemId) => ({ workItemId, status: statuses.get(workItemId) ?? null }))
-      .filter((dependency) => dependency.status !== 'complete');
+    const seen = new Set<string>();
+    const blockedBy: WorkItemBlocker[] = [];
+    for (const dependency of dependenciesOf(item).map(evaluate)) {
+      if (seen.has(dependency.dependency) || dependency.status === 'complete') continue;
+      seen.add(dependency.dependency);
+      const reason: BlockerReason = dependency.reason ?? (dependency.status === null ? 'missing' : 'incomplete');
+      blockedBy.push({ workItemId: dependency.workItemId, dependency: dependency.dependency, status: dependency.status, reason });
+    }
     if (blockedBy.length > 0) skipped.push({ ...item, blockedBy });
     else if (isSelectable(item)) return { selection: 'selected', workItem: item, skipped };
   }
@@ -72,10 +103,10 @@ export function selectNextWorkItem(
 
 /** What the selection needs from one discovered work item: its declared dependencies and its priority. */
 interface SelectionFacts {
-  /** The work-item IDs of the current-repository entries, bare or global. */
-  readonly dependencies: readonly string[];
-  /** The entries `next` cannot evaluate: invalid entries and global references to another repository. */
-  readonly unevaluable: readonly DeclaredDependency[];
+  /** The valid entries, in declaration order: of the current repository, bare or global, and of other repositories. */
+  readonly dependencies: readonly (DeclaredDependency & { readonly kind: 'current' | 'foreign' })[];
+  /** The entries `next` cannot evaluate: entries that are neither a bare ID nor a global work-item reference. */
+  readonly invalid: readonly (DeclaredDependency & { readonly kind: 'invalid' })[];
   readonly priority: RequestPriority | undefined;
 }
 
@@ -88,52 +119,99 @@ interface SelectionFacts {
 async function readSelectionFacts(repositoryRoot: string, currentRepositoryId: string, item: WorkItemSummary): Promise<SelectionFacts> {
   try {
     const source = await readFile(join(repositoryRoot, item.path), 'utf8');
-    if (!item.path.endsWith('/work-item.json')) return { dependencies: [], unevaluable: [], priority: parseRequestDocument(source)?.priority };
+    if (!item.path.endsWith('/work-item.json')) return { dependencies: [], invalid: [], priority: parseRequestDocument(source)?.priority };
     const record: unknown = JSON.parse(source);
     const priority = typeof record === 'object' && record !== null ? (record as { priority?: unknown }).priority : undefined;
     const declared = declaredDependencies(record, currentRepositoryId);
     return {
-      dependencies: declared.flatMap((dependency) => dependency.kind === 'current' ? [dependency.workItemId] : []),
-      unevaluable: declared.filter((dependency) => dependency.kind !== 'current'),
+      dependencies: declared.filter((dependency): dependency is DeclaredDependency & { readonly kind: 'current' | 'foreign' } => dependency.kind !== 'invalid'),
+      invalid: declared.filter((dependency): dependency is DeclaredDependency & { readonly kind: 'invalid' } => dependency.kind === 'invalid'),
       priority: isRequestPriority(priority) ? priority : undefined,
     };
   } catch {
     // Discovery has just read this file; a file that changed in between is treated as declaring nothing.
-    return { dependencies: [], unevaluable: [], priority: undefined };
+    return { dependencies: [], invalid: [], priority: undefined };
   }
 }
 
 /** One finding naming a work item that `next` does not select and every entry it cannot evaluate. */
-function unevaluableFinding(item: WorkItemSummary, unevaluable: readonly DeclaredDependency[]): string {
-  const entries = unevaluable.map((dependency) => dependency.kind === 'invalid'
-    ? `$.dependsOn[${dependency.index}] ${JSON.stringify(dependency.entry) ?? String(dependency.entry)} (${invalidDependencyReason(dependency)})`
-    : `$.dependsOn[${dependency.index}] ${JSON.stringify(dependency.entry)} (${dependency.workItemId} of repository ${dependency.repositoryId}, which is not read)`);
+function invalidFinding(item: WorkItemSummary, invalid: readonly (DeclaredDependency & { readonly kind: 'invalid' })[]): string {
+  const entries = invalid.map((dependency) => `$.dependsOn[${dependency.index}] ${JSON.stringify(dependency.entry) ?? String(dependency.entry)} (${invalidDependencyReason(dependency)})`);
   return `${item.workItemId} is not selected: its dependsOn has entries work-item next cannot evaluate: ${entries.join('; ')}.`;
+}
+
+/** The status a foreign work item gives a dependency: its record's status, `written` for a request, null when none. */
+function foreignDependency(dependency: string, workItemId: string, foreign: ForeignWorkItem): EvaluatedDependency {
+  switch (foreign.status) {
+    case 'unavailable':
+      return { dependency, workItemId, status: null, reason: 'unavailable' };
+    case 'missing':
+    case 'unreadable':
+      return { dependency, workItemId, status: null };
+    case 'request-only':
+      return { dependency, workItemId, status: 'written' };
+    case 'record': {
+      const status = typeof foreign.record === 'object' && foreign.record !== null ? (foreign.record as { status?: unknown }).status : undefined;
+      // A record without a usable status is not complete: it blocks as incomplete, with no status.
+      return typeof status === 'string' && status.length > 0 ? { dependency, workItemId, status } : { dependency, workItemId, status: null, reason: 'incomplete' };
+    }
+  }
+}
+
+export interface NextWorkItemOptions {
+  /**
+   * The `repositories` registry of the sdlc configuration. A dependency on another repository's work item is read from
+   * the primary branch of the registered checkout with that repository's ID; without a registry nothing is registered,
+   * so every such dependency is unavailable.
+   */
+  readonly repositories?: RepositoryRegistry;
 }
 
 /**
  * Discover the work items of a repository and select the ready one with the highest priority: the first,
  * in discovery order, among the highest-priority work items whose declared dependencies are complete. An
- * entry naming the current repository, bare or global, is evaluated by that work item's discovered status;
- * a work item with an invalid entry, or one naming another repository's work item, is never selected and is
- * reported in `findings`, after the discovery findings, in discovery order.
+ * entry naming the current repository, bare or global, is evaluated by that work item's status discovered in the
+ * working tree. An entry naming another repository's work item is evaluated by that work item's work-item.json on the
+ * primary branch of the checkout the registry names for that repository (see {@link ForeignWorkItemReader}), never
+ * its working tree; the records of one repository are read together. A work item with an invalid entry is never
+ * selected and is reported in `findings`, after the discovery findings, in discovery order.
  */
-export async function nextWorkItem(repositoryRoot: string): Promise<WorkItemNextReport> {
+export async function nextWorkItem(repositoryRoot: string, options: NextWorkItemOptions = {}): Promise<WorkItemNextReport> {
   const report = await discoverWorkItems(repositoryRoot);
   const currentRepositoryId = await repositoryIdentifier(repositoryRoot);
   const facts = new Map<string, SelectionFacts>();
   for (const item of report.items) {
     if (item.status !== 'complete') facts.set(item.workItemId, await readSelectionFacts(repositoryRoot, currentRepositoryId, item));
   }
+
+  // Every foreign work item any candidate names, read per repository with one reader.
+  const foreignIds = new Map<string, Set<string>>();
+  for (const fact of facts.values()) {
+    for (const dependency of fact.dependencies) {
+      if (dependency.kind !== 'foreign') continue;
+      const ids = foreignIds.get(dependency.repositoryId) ?? new Set<string>();
+      ids.add(dependency.workItemId);
+      foreignIds.set(dependency.repositoryId, ids);
+    }
+  }
+  const reader = new ForeignWorkItemReader(options.repositories ?? {});
+  const foreign = new Map<string, ForeignWorkItem>();
+  for (const [repositoryId, ids] of foreignIds) {
+    for (const [workItemId, read] of await reader.readMany(repositoryId, [...ids])) foreign.set(JSON.stringify([repositoryId, workItemId]), read);
+  }
+
+  const statuses = new Map(report.items.map((item) => [item.workItemId, item.status]));
   const selection = selectNextWorkItem(
     report.items,
-    (item) => facts.get(item.workItemId)?.dependencies ?? [],
+    (item) => (facts.get(item.workItemId)?.dependencies ?? []).map((dependency) => dependency.kind === 'current'
+      ? { dependency: dependency.entry, workItemId: dependency.workItemId, status: statuses.get(dependency.workItemId) ?? null }
+      : foreignDependency(dependency.entry, dependency.workItemId, foreign.get(JSON.stringify([dependency.repositoryId, dependency.workItemId]))!)),
     (item) => facts.get(item.workItemId)?.priority,
-    (item) => (facts.get(item.workItemId)?.unevaluable.length ?? 0) === 0,
+    (item) => (facts.get(item.workItemId)?.invalid.length ?? 0) === 0,
   );
   const dependencyFindings = report.items.flatMap((item) => {
-    const unevaluable = facts.get(item.workItemId)?.unevaluable ?? [];
-    return unevaluable.length > 0 ? [unevaluableFinding(item, unevaluable)] : [];
+    const invalid = facts.get(item.workItemId)?.invalid ?? [];
+    return invalid.length > 0 ? [invalidFinding(item, invalid)] : [];
   });
   return { schema: WORK_ITEM_NEXT_SCHEMA, ...selection, findings: [...report.findings, ...dependencyFindings] };
 }

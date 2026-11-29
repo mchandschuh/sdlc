@@ -139,7 +139,7 @@ The current command registry exposes these families:
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
-| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. |
+| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. |
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
@@ -795,18 +795,53 @@ are checked, using the same entries validation resolves; a dependency that is
 missing, request-only (`written`), unreadable, the item itself, or part of a
 cycle is not `complete`, so it blocks. The command reports every skipped item
 with its blocking dependencies and their statuses, in the order of the walk: in
-the `skipped` array of its `cli-work-item-next/v2` JSON response, and as one line
+the `skipped` array of its `cli-work-item-next/v3` JSON response, and as one line
 per skipped item in human output. Blockers are not findings and do not change the
 exit code. When every work item has the same priority, the order is discovery
 order. The orchestrator's dispatch start list orders its candidates the same way
 first: by priority, then by stage, then by work-item id.
 
-A global reference to the current repository is evaluated as its bare ID, and
-blocks under that bare ID. `work-item next` does not select a work item whose
-`dependsOn` holds an entry it cannot evaluate, an invalid entry or a global
-reference to another repository's work item: it reports the work item and each
-such entry in `findings`, which makes the exit code 1, and lists the work item
-in `skipped` only when it also waits on a current-repository dependency.
+`work-item next` reads a dependency on another repository's work item through the
+`repositories` registry of the sdlc configuration, finding the checkout as
+validation does, and reads that work item's `work-item.json` from the primary
+branch of the registered checkout, not its working tree; the statuses of the
+current repository's work items are read from its working tree, as before. Such
+a dependency is satisfied only when its `work-item.json` there is `complete`; a
+work item that is not complete there blocks, a request-only one as `written`, and
+a missing work item or an unavailable repository blocks too, without a status. A
+repository is unavailable when no registered checkout that exists and has a
+`master` or `main` branch has its repository ID. Each blocker in `blockedBy` of
+the `cli-work-item-next/v3` response gives the entry as declared, its status and
+its reason: `dependency` is the entry exactly as declared (a bare ID or a global
+reference), `workItemId` the work item it names, `status` its status or null, and
+`reason` one of `incomplete`, `missing` and `unavailable`. Human output prints each
+blocker as `<entry> (<status>)`, `<entry> (missing)` or
+`<entry> (repository unavailable)`. `cli-work-item-next/v2` is unchanged; the
+command no longer emits it.
+
+A global reference to the current repository counts as its bare ID: it is
+evaluated by that work item's status and blocks under that work item, reported
+with the entry as declared. `work-item next` does not select a work item whose
+`dependsOn` holds an entry it cannot evaluate, an entry that is neither a bare ID
+nor a global work-item reference: it reports the work item and each such entry
+in `findings`, which makes the exit code 1, and lists the work item in `skipped`
+only when it also waits on another dependency.
+
+Dispatch classifies a work item `blocked` while any `dependsOn` entry is not
+complete on the primary branch of its own repository. `work-item dispatch` and
+the interim classifier `.claude/scripts/sdlc-dispatch-preview.mjs` read a bare ID,
+and a global reference to the current repository, from the current repository's
+primary branch, and a global reference to another repository's work item from the
+primary branch of the checkout the `repositories` registry names for that
+repository; an entry that is neither is invalid and never complete. They hold
+back `implement` and `rework` alike. The blocked item lists the blocking entries
+as declared in `dependsOn`, and its reason names each bare ID alone and each other
+entry with its cause: `incomplete`, `missing`, `repository unavailable` or
+`invalid`. They never build a file path from an entry they have not parsed, read
+the registry and compute repository IDs only when some entry is not a bare ID, and
+read each other repository's records with a fixed number of Git processes,
+whatever the number of records. Nothing is fetched: `work-item next` and dispatch
+read only the local checkouts the registry names, with local Git commands.
 
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at

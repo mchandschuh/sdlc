@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1",
   "title": "SDLC CLI Work-Item Dispatch v1",
-  "description": "Closed JSON response envelope for the read-only work-item dispatch command: every work item of the primary branch that is not complete, classified into the stage that needs an agent next from committed Git objects of the primary branch and each context branch, and the planner and integrator locks of the repository.",
+  "description": "Closed JSON response envelope for the read-only work-item dispatch command: every work item of the primary branch that is not complete, classified into the stage that needs an agent next from committed Git objects of the primary branch and each context branch (and, for dependencies on other repositories' work items, of the primary branch of each registered checkout), and the planner and integrator locks of the repository.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "repository", "primaryBranch", "locks", "items"],
@@ -86,7 +86,7 @@
         "stage": {
           "type": "string",
           "enum": ["plan", "implement", "review", "rework", "integrate", "needs-user", "blocked", "in-progress", "other"],
-          "description": "The stage that needs an agent next. plan: request only. implement: planned, every dependency complete, no context-branch commits. review: every implementation and rework task record is implemented on the context branch and not reviewed since. rework: the latest review, committed after the last implementation commit, requested changes. integrate: the work item is complete on its context branch. needs-user: the third review round still requests changes, or work-item.json is not valid JSON on the primary branch. blocked: a dependency is not complete, including for rework. in-progress: work is under way and no rule above applies. other: a status outside planned, active, and complete.",
+          "description": "The stage that needs an agent next. plan: request only. implement: planned, every dependency complete, no context-branch commits. review: every implementation and rework task record is implemented on the context branch and not reviewed since. rework: the latest review, committed after the last implementation commit, requested changes. integrate: the work item is complete on its context branch. needs-user: the third review round still requests changes, or work-item.json is not valid JSON on the primary branch. blocked: a dependency is not complete on the primary branch of its own repository, including for rework; a dependency on another repository's work item is read from the primary branch of the checkout that the repositories registry of the sdlc configuration names for that repository, and is not complete when that work item is not complete there, is missing there, or the repository is not available; an entry that is neither a bare work-item ID nor a global work-item reference never counts as complete. in-progress: work is under way and no rule above applies. other: a status outside planned, active, and complete.",
           "examples": ["review"]
         },
         "round": {
@@ -104,15 +104,15 @@
         "dependsOn": {
           "type": "array",
           "minItems": 1,
-          "description": "For a blocked item, the work items in its dependsOn that are not complete on the primary branch, in declaration order.",
+          "description": "For a blocked item, the entries of its dependsOn, as declared (bare work-item IDs or global work-item references), that are not complete on the primary branch of the dependency's own repository, in declaration order. A global reference to the current repository counts as its bare ID.",
           "items": {"type": "string"},
-          "examples": [["WI-0043"]]
+          "examples": [["WI-0043"], ["sdlc://repo/github.com%2Fexample%2Fother/WI-0140#work-item.json%23work-item/WI-0140"]]
         },
         "reason": {
           "type": "string",
           "minLength": 1,
-          "description": "Why the work item is in its stage.",
-          "examples": ["implementation is implemented and not yet reviewed"]
+          "description": "Why the work item is in its stage. For a blocked item, the blocking entries follow; a bare work-item ID is given alone, and every other entry is followed by its cause in parentheses: incomplete, missing, repository unavailable, or invalid.",
+          "examples": ["implementation is implemented and not yet reviewed", "dependencies not complete: WI-0043, sdlc://repo/github.com%2Fexample%2Fother/WI-0140#work-item.json%23work-item/WI-0140 (incomplete)"]
         }
       }
     }
