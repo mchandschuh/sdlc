@@ -3,7 +3,7 @@ import { discoverWorkItems, WORK_ITEM_LIST_SCHEMA } from '../../../core/discover
 import { resolveCommandContext } from '../../../core/operative-root.js';
 import { applyWorkItemListOptions, formatWorkItemListLine, parseWorkItemListOptions, terminalWidth } from '../../../core/work-item-list-filter.js';
 
-const USAGE = 'Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]';
+const USAGE = 'Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]';
 
 export default function createWorkItemListCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
@@ -13,6 +13,7 @@ export default function createWorkItemListCommand(_context: SdlcCommandContext):
       .usage(USAGE)
       .option('work-item', { type: 'string', describe: 'Limit output to one work-item ID' })
       .option('status', { type: 'string', describe: 'Include only items with this status (repeatable; work-item statuses or written)' })
+      .option('priority', { type: 'string', describe: 'Include only items with this priority (repeatable; urgent, high, medium, low, or nit; an item that states none is medium)' })
       .option('search', { type: 'string', describe: 'Include only items whose directory content contains this literal, case-sensitive text' })
       .option('sort', { type: 'string', describe: 'Order by work-item ID: asc (default) or desc' })
       .option('limit', { type: 'string', describe: 'List at most this many items, after filtering and sorting' })
@@ -21,6 +22,7 @@ export default function createWorkItemListCommand(_context: SdlcCommandContext):
       const options = parseWorkItemListOptions({
         workItem: argv.workItem,
         status: argv.status,
+        priority: argv.priority,
         search: argv.search,
         sort: argv.sort,
         limit: argv.limit,

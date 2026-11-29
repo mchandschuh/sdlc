@@ -1456,7 +1456,8 @@ describe('discovery commands', () => {
     await expect(main(['work-item', 'list', '--help'])).resolves.toBe(0);
     await expect(main(['task', 'list', '--help'])).resolves.toBe(0);
 
-    expect(output).toContain('Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]');
+    expect(output).toContain('Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>] [--sort <asc|desc>] [--limit <number>]');
+    expect(output).toContain('[--json]');
     expect(output).toContain('Usage: sdlc task list --work-item <work-item> [--json]');
   });
 

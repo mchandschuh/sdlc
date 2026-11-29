@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { DiscoveryReport, WorkItemSummary } from './discovery.js';
+import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, type RequestPriority } from './work-item-request.js';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 
@@ -23,6 +24,8 @@ export type WorkItemListSort = 'asc' | 'desc';
 export interface WorkItemListOptions {
   readonly workItem?: string;
   readonly statuses?: readonly string[];
+  /** The `--priority` values: list only the items whose priority is one of them. */
+  readonly priorities?: readonly RequestPriority[];
   readonly search?: string;
   readonly sort: WorkItemListSort;
   readonly limit?: number;
@@ -50,6 +53,7 @@ function singleString(value: unknown, option: string): string | undefined {
 export function parseWorkItemListOptions(raw: {
   readonly workItem?: unknown;
   readonly status?: unknown;
+  readonly priority?: unknown;
   readonly search?: unknown;
   readonly sort?: unknown;
   readonly limit?: unknown;
@@ -79,6 +83,19 @@ export function parseWorkItemListOptions(raw: {
     }
   }
 
+  let priorities: RequestPriority[] | undefined;
+  if (raw.priority !== undefined) {
+    const values = Array.isArray(raw.priority) ? raw.priority : [raw.priority];
+    priorities = [];
+    for (const value of values) {
+      if (typeof value !== 'string') throw new WorkItemListOptionError('--priority requires a value.');
+      if (!isRequestPriority(value)) {
+        throw new WorkItemListOptionError(`Unknown --priority value: ${value === '' ? '(empty)' : value}. Accepted values: ${REQUEST_PRIORITIES.join(', ')}.`);
+      }
+      priorities.push(value);
+    }
+  }
+
   const search = singleString(raw.search, '--search');
   if (search === '') throw new WorkItemListOptionError('--search requires a non-empty value.');
 
@@ -90,6 +107,7 @@ export function parseWorkItemListOptions(raw: {
   return {
     ...(workItem === undefined ? {} : { workItem }),
     ...(statuses === undefined ? {} : { statuses }),
+    ...(priorities === undefined ? {} : { priorities }),
     ...(search === undefined ? {} : { search }),
     sort: sortText ?? 'asc',
     ...(limit === undefined ? {} : { limit }),
@@ -115,14 +133,32 @@ async function directoryContains(directory: string, text: string): Promise<boole
   return false;
 }
 
+/**
+ * The priority of a discovered work item, as `work-item next` ranks it: the `priority` of its work-item.json,
+ * or the front-matter `priority` of a request-only item's work-item-request.md. A record or request that
+ * states none, or states a value that is not a request priority, and a `# Title` request, are `medium`.
+ */
+async function workItemPriority(repositoryRoot: string, item: WorkItemSummary): Promise<RequestPriority> {
+  try {
+    const source = await readFile(join(repositoryRoot, item.path), 'utf8');
+    if (!item.path.endsWith('/work-item.json')) return parseRequestDocument(source)?.priority ?? DEFAULT_REQUEST_PRIORITY;
+    const record: unknown = JSON.parse(source);
+    const priority = typeof record === 'object' && record !== null ? (record as { priority?: unknown }).priority : undefined;
+    return isRequestPriority(priority) ? priority : DEFAULT_REQUEST_PRIORITY;
+  } catch {
+    // Discovery has just read this file; a file that changed in between is treated as stating none.
+    return DEFAULT_REQUEST_PRIORITY;
+  }
+}
+
 async function isDirectory(path: string): Promise<boolean> {
   if (!existsSync(path)) return false;
   return (await stat(path)).isDirectory();
 }
 
 /**
- * Apply the `work-item list` options to a discovery report: the `--work-item`, `--status`, and
- * `--search` filters first, then the `--sort` order, then the `--limit` cap. Discovery findings are
+ * Apply the `work-item list` options to a discovery report: the `--work-item`, `--status`,
+ * `--priority`, and `--search` filters first, then the `--sort` order, then the `--limit` cap. Discovery findings are
  * kept; a well-formed `--work-item` without a work-item directory adds a `Work item not found` finding.
  */
 export async function applyWorkItemListOptions(
@@ -142,6 +178,14 @@ export async function applyWorkItemListOptions(
   if (options.statuses !== undefined) {
     const statuses = new Set(options.statuses);
     items = items.filter((item) => statuses.has(item.status));
+  }
+  if (options.priorities !== undefined) {
+    const priorities = new Set(options.priorities);
+    const matches: WorkItemSummary[] = [];
+    for (const item of items) {
+      if (priorities.has(await workItemPriority(repositoryRoot, item))) matches.push(item);
+    }
+    items = matches;
   }
   if (options.search !== undefined) {
     const search = options.search;
