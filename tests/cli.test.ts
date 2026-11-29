@@ -31,6 +31,7 @@ const execFileAsync = promisify(execFile);
 
 /** The package root; captured at module load because tests change the working directory. */
 const packageRoot = process.cwd();
+const temporaryDirectories: string[] = [];
 
 /**
  * Copy the stored WI-0026 fixture work item and the package sources into a temporary root,
@@ -38,6 +39,7 @@ const packageRoot = process.cwd();
  */
 async function workItem26Fixture(prefix: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), prefix));
+  temporaryDirectories.push(root);
   await copyStoredWorkItemFixture(root, 'WI-0026');
   for (const entry of ['schemas', '.cline', 'src', 'tests']) {
     await cp(join(process.cwd(), entry), join(root, entry), { recursive: true });
@@ -150,8 +152,9 @@ async function filesUnder(directory: string): Promise<string[]> {
   return files;
 }
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
 describe('CLI interface', () => {
@@ -190,6 +193,7 @@ describe('CLI interface', () => {
 
   it('resolves repository-dependent commands from a nested CWD repository', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-operative-root-'));
+    temporaryDirectories.push(root);
     const nested = join(root, 'nested');
     await mkdir(nested, { recursive: true });
     await writeFile(join(root, 'README.md'), 'separate repository\n');
@@ -227,6 +231,7 @@ describe('CLI interface', () => {
 
   it('resolves configuration provenance without using a configured repository root fallback', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-config-precedence-'));
+    temporaryDirectories.push(root);
     const application = join(root, 'application');
     const home = join(root, 'home');
     const environmentRoot = join(root, 'environment');
@@ -264,6 +269,7 @@ describe('CLI interface', () => {
 
   it('rejects invalid configured paths before selecting a repository', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-invalid-config-'));
+    temporaryDirectories.push(root);
     const application = join(root, 'application');
     await mkdir(join(application, '.config'), { recursive: true });
     await writeFile(join(application, '.config', 'config.json'), JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositoryRoot: '../outside' }));
@@ -376,6 +382,7 @@ describe('CLI interface', () => {
 
   it('validates an external repository without a local schemas directory when explicitly selected', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-external-validation-'));
+    temporaryDirectories.push(root);
     const item = join(root, '.docs', 'work-items', 'BTCUSD-0000');
     await mkdir(join(item, 'steps'), { recursive: true });
     await writeFile(join(item, 'work-item.json'), JSON.stringify({
@@ -406,6 +413,7 @@ describe('CLI interface', () => {
   it('resolves every canonical task-owned identifier prefix directly', async () => {
     const prefixes = ['INPUT', 'OBJ', 'TARGET', 'VAL', 'TC', 'CHANGE', 'EXEC', 'ART', 'FIND', 'PROC', 'INV', 'R', 'O', 'Q', 'UQ'] as const;
     const root = await mkdtemp(join(tmpdir(), 'sdlc-task-owned-prefixes-'));
+    temporaryDirectories.push(root);
     const workItem = join(root, '.docs', 'work-items', 'WI-0099');
     const steps = join(workItem, 'steps');
     await mkdir(steps, { recursive: true });
@@ -704,6 +712,7 @@ describe('CLI interface', () => {
 
   it('reports missing and duplicate requirement identifiers without mutating the source', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-requirement-resolution-'));
+    temporaryDirectories.push(root);
     const workItemDirectory = join(root, '.docs', 'work-items', 'WI-0099');
     await mkdir(workItemDirectory, { recursive: true });
     const workItemPath = join(workItemDirectory, 'work-item.json');
@@ -790,6 +799,7 @@ describe('CLI interface', () => {
 
   it('migrates recognized task-local references within the selected path and reports replacements', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-task-local-migration-'));
+    temporaryDirectories.push(root);
     const selected = join(root, 'nested');
     await mkdir(selected, { recursive: true });
     await writeFile(join(root, 'outside.yaml'), 'ref: "WI-0099|10000000#result/R-001"\n');
@@ -844,6 +854,7 @@ describe('CLI interface', () => {
 
   it('is a no-op for canonical content and rejects unsafe migration paths', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-task-local-migration-safe-'));
+    temporaryDirectories.push(root);
     await writeFile(join(root, 'canonical.yaml'), 'ref: "#intent/objectives/OBJ-001"\nvalue: "OBJ-001"\n');
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     const before = await readFile(join(root, 'canonical.yaml'), 'utf8');
@@ -868,6 +879,7 @@ describe('CLI interface', () => {
 
   it('preserves and reports recognized references whose task-local targets cannot resolve', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-task-local-migration-unresolvable-'));
+    temporaryDirectories.push(root);
     const target = join(root, 'WI-0099-10000000-task.yaml');
     await writeFile(target, [
       'taskUid: WI-0099-10000000',
@@ -904,6 +916,7 @@ describe('CLI interface', () => {
 
   it('migrates an entire selected work item and leaves sibling work items unchanged', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-migration-'));
+    temporaryDirectories.push(root);
     const selected = join(root, '.docs', 'work-items', 'WI-0099');
     const sibling = join(root, '.docs', 'work-items', 'WI-0100');
     await mkdir(join(selected, 'steps'), { recursive: true });
@@ -948,6 +961,7 @@ describe('CLI interface', () => {
 
   it('rejects invalid, missing, and conflicting whole-work-item migration options', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-migration-errors-'));
+    temporaryDirectories.push(root);
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     const errors: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => errors.push(values.join(' ')));
@@ -969,6 +983,7 @@ describe('CLI interface', () => {
 
   it('provides a distinct migrate-work-item-up command with deterministic idempotent scope', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-migrate-work-item-up-'));
+    temporaryDirectories.push(root);
     const selected = join(root, '.docs', 'work-items', 'WI-0099');
     const sibling = join(root, '.docs', 'work-items', 'WI-0100');
     await mkdir(join(selected, 'steps'), { recursive: true });
@@ -1019,6 +1034,7 @@ describe('CLI interface', () => {
 
   it('reports migrate-work-item-up help and rejects unsafe selections without writes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-migrate-work-item-up-errors-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'work-items', 'WI-0099'), { recursive: true });
     const marker = join(root, '.docs', 'work-items', 'WI-0099', 'work-item.json');
     await writeFile(marker, '{"workItemId":"WI-0099"}\n');
@@ -1052,6 +1068,7 @@ describe('CLI interface', () => {
 
   it('centralizes deterministic enumeration for every supported work-item object extension', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-supported-object-enumeration-'));
+    temporaryDirectories.push(root);
     const steps = join(root, '.docs', 'work-items', 'WI-0099', 'steps');
     await mkdir(steps, { recursive: true });
     for (const extension of SUPPORTED_WORK_ITEM_OBJECT_EXTENSIONS) {
@@ -1063,6 +1080,7 @@ describe('CLI interface', () => {
 
   it.each([...SUPPORTED_WORK_ITEM_OBJECT_EXTENSIONS])('discovers migration task context for %s files', async (extension) => {
     const root = await mkdtemp(join(tmpdir(), `sdlc-migration-context-${extension.slice(1)}-`));
+    temporaryDirectories.push(root);
     const directory = join(root, '.docs', 'work-items', 'WI-0099');
     const steps = join(directory, 'steps');
     await mkdir(steps, { recursive: true });
@@ -1095,6 +1113,7 @@ describe('CLI interface', () => {
 
   it('migrates a BTCUSD-style JSON task and no longer reports no-task-context for the JSON extension', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-btcusd-json-context-'));
+    temporaryDirectories.push(root);
     const directory = join(root, '.docs', 'work-items', 'BTCUSD-0000');
     const steps = join(directory, 'steps');
     await mkdir(steps, { recursive: true });
@@ -1123,6 +1142,7 @@ describe('CLI interface', () => {
 
   it('applies depth defaults and expands a flat deduplicated reference map by rounds', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-reference-depth-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'work-items', 'WI-0099'), { recursive: true });
     await mkdir(join(root, '.docs', 'work-items', 'WI-0100'), { recursive: true });
     await mkdir(join(root, '.docs', 'work-items', 'WI-0101'), { recursive: true });
@@ -1373,6 +1393,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 02 decomposition and research collections through the generic boundary', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-02-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'decomposition.yaml'), [
       'task:',
@@ -1420,6 +1441,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 03 research result and decision intent collections', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-03-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'research.yaml'), [
       'task:',
@@ -1456,6 +1478,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 04 decision and design collections through schema-specific paths', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-04-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'decision.yaml'), [
       'task:',
@@ -1497,6 +1520,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 05 design result collections through the shared registry', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-05-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'design.yaml'), [
       'task:',
@@ -1529,6 +1553,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 06 implementation collections through task-implementation paths', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-06-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'implementation.yaml'), [
       'task:',
@@ -1562,6 +1587,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 07 test-strategy collections and supports the kind filter', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-07-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'strategy.yaml'), [
       'task:',
@@ -1604,6 +1630,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 08 test-strategy and validation collections', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-08-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'validation.yaml'), [
       'task:',
@@ -1641,6 +1668,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 09 review and validation result collections', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-09-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'review.yaml'), [
       'task:',
@@ -1677,6 +1705,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 10 delivery, rework, and task-input collections', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-10-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'delivery.yaml'), [
       'task:',
@@ -1729,6 +1758,7 @@ describe('discovery commands', () => {
 
   it('indexes batch 11 delivery artifact/procedure/execution collections', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-batch-11-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'tasks'), { recursive: true });
     await writeFile(join(root, '.docs', 'tasks', 'delivery.yaml'), [
       'task:',
@@ -1773,6 +1803,7 @@ describe('discovery commands', () => {
 
   it('preserves valid empty collections and reports constrained path failures', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-collection-list-'));
+    temporaryDirectories.push(root);
     const workItemDirectory = join(root, '.docs', 'work-items', 'WI-0099');
     await mkdir(workItemDirectory, { recursive: true });
     await writeFile(join(workItemDirectory, 'work-item.json'), JSON.stringify({
@@ -1798,6 +1829,7 @@ describe('discovery commands', () => {
 
   it('selects the first unprocessed task and reports no task when exhausted', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-next-task-'));
+    temporaryDirectories.push(root);
     const workItems = join(root, '.docs', 'work-items', 'WI-0099', 'steps');
     await mkdir(workItems, { recursive: true });
     await writeFile(join(root, '.docs', 'work-items', 'WI-0099', 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'planned', title: 'Fixture', stepsPath: '.docs/work-items/WI-0099/steps/' }));
@@ -1853,6 +1885,7 @@ describe('discovery commands', () => {
   // SDLC-TEST-CASE: WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION
   it('WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION selects dependency-aware tasks and initial non-complete work items read-only', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-next-dependency-'));
+    temporaryDirectories.push(root);
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     await execFileAsync('git', ['-C', root, 'checkout', '-b', 'main']);
     const workItemDir = join(root, '.docs', 'work-items', 'WI-0099');
@@ -2004,6 +2037,7 @@ describe('discovery commands', () => {
 
   it('builds explicit dependency graphs with deterministic linearization and blocking findings', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-dependency-graph-'));
+    temporaryDirectories.push(root);
     const steps = join(root, '.docs', 'work-items', 'WI-0099', 'steps');
     await mkdir(steps, { recursive: true });
     await writeFile(join(root, '.docs', 'work-items', 'WI-0099', 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'planned', title: 'Graph fixture', stepsPath: '.docs/work-items/WI-0099/steps/' }));
@@ -2312,6 +2346,7 @@ describe('discovery commands', () => {
   // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-REFERENCE-RESOLUTION
   it('resolves task results to recorded results and reports results that are pending or missing', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-result-resolution-'));
+    temporaryDirectories.push(root);
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     await writeResolutionWorkItem(root, 'WI-0099', [
       { orderKey: '10000000', taskType: 'implementation', status: 'planned' },
@@ -2351,6 +2386,7 @@ describe('discovery commands', () => {
   // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-REFERENCE-RESOLUTION
   it('resolves test-case references only to their test-strategy definitions', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-test-case-resolution-'));
+    temporaryDirectories.push(root);
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     const definedId = 'WI-0099-05000000_TC-DEFINED';
     const definition = { id: definedId, title: 'Defined case' };
@@ -2410,6 +2446,7 @@ describe('discovery commands', () => {
   // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-PENDING-TARGETS
   it('reports pending references in work-item validation without failing it', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-pending-references-'));
+    temporaryDirectories.push(root);
     await execFileAsync('git', ['-C', root, 'init', '--quiet']);
     await writeResolutionWorkItem(root, 'WI-0099', [
       { orderKey: '10000000', taskType: 'implementation', status: 'planned' },
@@ -2433,6 +2470,7 @@ describe('discovery commands', () => {
   // SDLC-TEST-CASE: WI-0013-05000000_TC-VALIDATE-OBJECT-FINDINGS
   it('continues reference validation after schema failure and preserves remediation context', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-validation-continuation-'));
+    temporaryDirectories.push(root);
     const workItem = join(root, '.docs', 'work-items', 'WI-0099');
     await mkdir(join(workItem, 'steps'), { recursive: true });
     await writeFile(join(workItem, 'work-item.json'), JSON.stringify({ workItemId: 'WI-0099', status: 'planned', title: 'Invalid fixture', objective: 'fixture', references: { required: ['#not-a-reference'] }, stepsPath: '.docs/work-items/WI-0099/steps/' }));
@@ -2466,6 +2504,7 @@ describe('discovery commands', () => {
 
   it('reports malformed work-item objects without mutating the fixture', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-validation-'));
+    temporaryDirectories.push(root);
     const workItem = join(root, '.docs', 'work-items', 'WI-0098');
     await mkdir(join(workItem, 'steps'), { recursive: true });
     const workItemPath = join(workItem, 'work-item.json');
@@ -2500,6 +2539,7 @@ describe('discovery commands', () => {
 
   it('lists request-only work items from their Markdown heading in plain and JSON forms', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-request-only-heading-'));
+    temporaryDirectories.push(root);
     const originalCwd = process.cwd();
     const output: string[] = [];
     const errors: string[] = [];
@@ -2541,6 +2581,7 @@ describe('discovery commands', () => {
 
   it('reports request-only documents without a level-one heading', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-request-only-list-'));
+    temporaryDirectories.push(root);
     const requestPath = join(root, '.docs', 'work-items', 'WI-0099', 'work-item-request.md');
     await mkdir(join(root, '.docs', 'work-items', 'WI-0099'), { recursive: true });
     await writeFile(requestPath, 'Request body without a title\n');
@@ -2553,6 +2594,7 @@ describe('discovery commands', () => {
 
   it('discovers fixture records and preserves their bytes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sdlc-discovery-'));
+    temporaryDirectories.push(root);
     const workItems = join(root, '.docs', 'work-items');
     const workItemDirectory = join(workItems, 'WI-0009');
     const stepsDirectory = join(workItemDirectory, 'steps');
@@ -2587,6 +2629,7 @@ describe('discovery commands', () => {
     expect(errors).toEqual(['Work item not found: WI-9999']);
 
     const root = await mkdtemp(join(tmpdir(), 'sdlc-malformed-'));
+    temporaryDirectories.push(root);
     await mkdir(join(root, '.docs', 'work-items', 'WI-0001'), { recursive: true });
     await writeFile(join(root, '.docs', 'work-items', 'WI-0001', 'work-item.json'), '{');
     const report = await discoverWorkItems(root);
