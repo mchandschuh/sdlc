@@ -7,7 +7,10 @@ import { DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQU
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 
-/** The work-item v3 lifecycle status values, plus `written` for request-only intake entries. */
+/**
+ * The work-item v3 lifecycle status values, `withdrawn` included, plus `written` for request-only intake
+ * entries; a request-only entry whose front matter has `status: withdrawn` is `withdrawn`.
+ */
 export const WORK_ITEM_LIST_STATUSES = [
   'planned',
   'accepted',
@@ -17,6 +20,7 @@ export const WORK_ITEM_LIST_STATUSES = [
   'implemented-unproven',
   'complete',
   'deferred',
+  'withdrawn',
   'written',
 ] as const;
 

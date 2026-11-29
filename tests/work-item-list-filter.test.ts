@@ -798,3 +798,51 @@ describe('WI-0167 work-item list --search without field names', { timeout: 120_0
     expect(await ids(root, ['--search', SEARCH_COMMENT_TOKEN])).toEqual(['WI-0031', 'WI-0032']);
   });
 });
+
+/**
+ * FIX-READER-REPO for WI-0143: a withdrawn request (WI-0001), a withdrawn work-item.json (WI-0002), a request
+ * without `status` (WI-0003), and a planned work-item.json (WI-0004).
+ */
+const WITHDRAWN_FIXTURE_FILES: Readonly<Record<string, string>> = {
+  '.docs/work-items/WI-0001/work-item-request.md': '---\ntitle: Withdrawn request WI-0001\npriority: high\nstatus: withdrawn\n---\n\nRequest body.\n',
+  '.docs/work-items/WI-0002/work-item.json': record('WI-0002', 'withdrawn'),
+  '.docs/work-items/WI-0003/work-item-request.md': priorityRequest('Written request WI-0003', 'medium', 'Request body.'),
+  '.docs/work-items/WI-0004/work-item.json': record('WI-0004', 'planned'),
+};
+
+describe('WI-0143 work-item list withdrawn status', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-withdrawn-', files: WITHDRAWN_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-LIST-WITHDRAWN
+  it('WI-0143-10000000_TC-LIST-WITHDRAWN shows withdrawn for both kinds of directory and filters them with --status withdrawn', async () => {
+    const all = await run(root, ['--json']);
+    expect(all.code).toBe(0);
+    expect(report(all).findings).toEqual([]);
+    expect(report(all).items.map((item) => [item.workItemId, item.status])).toEqual([
+      ['WI-0001', 'withdrawn'],
+      ['WI-0002', 'withdrawn'],
+      ['WI-0003', 'written'],
+      ['WI-0004', 'planned'],
+    ]);
+
+    expect(await ids(root, ['--status', 'withdrawn'])).toEqual(['WI-0001', 'WI-0002']);
+
+    const plain = await run(root, ['--status', 'withdrawn']);
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toEqual([]);
+    expect(plain.stdout).toEqual([
+      'Work items:',
+      `  WI-0001  ${'withdrawn'.padEnd(12)} ${'high'.padEnd(6)} Withdrawn request WI-0001`,
+      `  WI-0002  ${'withdrawn'.padEnd(12)} ${'medium'.padEnd(6)} Fixture WI-0002`,
+    ]);
+  });
+});

@@ -744,3 +744,35 @@ describe('work-item dispatch waits for the work items a request declares (WI-015
     expect(item(second, 'WI-0020')?.dependsOn).toBeUndefined();
   }, TIMEOUT);
 });
+
+/**
+ * FIX-DISPATCH-REPO for WI-0143: master holds a withdrawn request (WI-0001), a request without `status`
+ * (WI-0002), a withdrawn work-item.json (WI-0003), and a planned item that depends on it (WI-0004).
+ */
+async function withdrawnFixture(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dispatch-withdrawn-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await write(root, `${ITEMS}/WI-0001/work-item-request.md`, '---\ntitle: Withdrawn request\npriority: medium\nstatus: withdrawn\n---\n\nBody.\n');
+  await write(root, `${ITEMS}/WI-0002/work-item-request.md`, '---\ntitle: Written request\npriority: medium\n---\n\nBody.\n');
+  await write(root, recordPath('WI-0003'), workItem('WI-0003', 'withdrawn'));
+  await write(root, recordPath('WI-0004'), workItem('WI-0004', 'planned', { dependsOn: ['WI-0003'] }));
+  await git(root, ['add', '-A']);
+  await git(root, ['commit', '--quiet', '-m', 'withdrawn fixture']);
+  return root;
+}
+
+describe('work-item dispatch of withdrawn work items (WI-0143)', () => {
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-DISPATCH-WITHDRAWN
+  it('WI-0143-10000000_TC-DISPATCH-WITHDRAWN gives a withdrawn request stage other and blocks dependants of withdrawn items', async () => {
+    const report = await dispatch(await withdrawnFixture());
+    expect(stages(report)).toEqual({
+      'WI-0001': { stage: 'other' },
+      'WI-0002': { stage: 'plan' },
+      'WI-0003': { stage: 'other' },
+      'WI-0004': { stage: 'blocked' },
+    });
+    expect(item(report, 'WI-0001')?.reason).toContain('withdrawn');
+    expect(item(report, 'WI-0004')?.dependsOn).toEqual(['WI-0003']);
+  }, TIMEOUT);
+});
