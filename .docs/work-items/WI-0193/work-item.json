@@ -1,0 +1,127 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0193",
+  "status": "planned",
+  "title": "Agent scratch file names collide between rounds of the same role",
+  "type": "bugfix",
+  "priority": "low",
+  "objective": "Change the scratch-file naming rule of the agent definitions so that an agent never picks a scratch file name that an earlier agent of the same role on the same work item already used: before its first write, the agent lists `.claude/.scratch/<ID>/` and names its files `<role>-r<n>-<purpose>`, with `<n>` one more than the highest run number of its role already there. The rule replaces the bare `<role>-<purpose>` rule in the Scratch directory section of every agent definition that has one (planner, strategy reviewer, implementer, reviewer, scope-request reviewer, integrator), and in the SKILL.md paragraph that repeats it. Scratch directories are still created, ignored and removed as today, and no existing file is renamed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0193-scratch-run-names",
+      "created": false,
+      "rationale": "Isolates the scratch naming guidance change in the agent definitions, SKILL.md and their test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc (github.com/mchandschuh/sdlc), work item WI-0089, re-review in round 1 after the integrator rebased the branch.\n\nThe agent definitions tell every agent to name its scratch files `<role>-<purpose>` under\n`.claude/.scratch/<ID>/` and never to change another agent's files. A later agent with the same role on the\nsame work item, such as a re-reviewer after a rebase or a reviewer in round 2, gets the same role prefix, and\nnothing in the naming rule tells the two apart. In WI-0089 the re-reviewer ran its gates into\n`reviewer-typecheck.txt`, `reviewer-build.txt`, `reviewer-suite-run-1.json`, and `reviewer-suite-run-1.log`.\nThose names had already been used by the round-1 reviewer, so the round-1 full-suite JSON was overwritten. That\nJSON held the failed run behind the round-1 finding WI-0089-30000000_FIND-003. The WI-0089 review record\n(.docs/work-items/WI-0089/steps/WI-0089-30000000-review.yaml, re-review limitations) records the loss.\n\n## Required behavior\n\n- An agent can always choose scratch file names that no earlier agent of the same role on the same work item\n  has used. For example, the naming rule could include the round, or mark a re-review\n  (`reviewer-r2-suite-run-1.json`, `rereviewer-...`), or tell the agent to list the directory before writing\n  and pick unused names.\n- The rule applies to every agent definition that has the scratch directory section.\n\n## Scope limits\n\n- Change only the scratch-directory guidance in the agent definitions (and SKILL.md if it repeats the rule),\n  plus any test that pins that text.\n- Do not change how scratch directories are created, ignored, or removed, and do not rename existing files.\n",
+    "sha256": "0802d9536e1a6e9540130825eb95aff96de0d15fea01700b0878133062ed9dfe"
+  },
+  "scope": [
+    {
+      "name": "definition-naming-rule",
+      "description": "In the `## Scratch directory` section of .claude/agents/sdlc-planner.md, .claude/agents/sdlc-strategy-reviewer.md, .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-reviewer.md, .claude/agents/sdlc-scope-request-reviewer.md, .claude/agents/sdlc-integrator.md, replace the naming sentence \"Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`)\" with the run-numbered rule: before its first write in `.claude/.scratch/<ID>/` the agent lists that directory, and it names every file it makes there `<role>-r<n>-<purpose>`, where `<n>` is one more than the highest `<n>` of the `<role>-r<n>-` files already there and 1 when there is none (for example `reviewer-r2-suite-run-1.json` for the second reviewer). The rest of the sentence (never change or delete another agent's files; cite a file by its path) and the rest of the section stay.",
+      "reason": "Request: \"An agent can always choose scratch file names that no earlier agent of the same role on the same work item has used.\" and \"The rule applies to every agent definition that has the scratch directory section.\""
+    },
+    {
+      "name": "skill-naming-rule",
+      "description": "In the SKILL.md section 4 paragraph about agent scratch files, replace \"named `<role>-<purpose>`\" with the same run-numbered rule.",
+      "reason": "Scope limit: \"Change only the scratch-directory guidance in the agent definitions (and SKILL.md if it repeats the rule)\". SKILL.md section 4 repeats the `<role>-<purpose>` rule."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/agent-definitions.test.ts, which already pins the Scratch directory section of the six definitions, with one marked test for the definitions and one for SKILL.md.",
+      "reason": "Scope limit: \"plus any test that pins that text\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "scratch-lifecycle-unchanged",
+      "description": "Do not change how scratch directories are created (`mkdir -p`), ignored (.gitignore, the shared info/exclude rule of scripts/launch.mjs and the orchestrator library), or removed (with the worktree), and do not change the agent guard's write rules for them.",
+      "reason": "Scope limit: \"Do not change how scratch directories are created, ignored, or removed\".",
+      "forbiddenFileWrites": [
+        ".gitignore",
+        "scripts/launch.mjs",
+        ".claude/scripts/",
+        ".claude/hooks/",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-renames",
+      "description": "Do not rename, move or delete any existing scratch file, in any worktree; existing `<role>-<purpose>` files stay as they are.",
+      "reason": "Scope limit: \"do not rename existing files\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-guidance-unchanged",
+      "description": "Do not change any other section of the agent definitions or SKILL.md, the definitions without a Scratch directory section (advisor, claude-entry, steward), the sdlc CLI, or any schema. Do not push, tag, or publish.",
+      "reason": "Scope limit: \"Change only the scratch-directory guidance in the agent definitions (and SKILL.md if it repeats the rule), plus any test that pins that text.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-steward.md",
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0193_REQ_001",
+        "name": "definitions-run-numbered-names",
+        "description": "Every agent definition that has a `## Scratch directory` section must state the run-numbered naming rule: before its first write in `.claude/.scratch/<ID>/` the agent lists that directory, and it names every file it makes there `<role>-r<n>-<purpose>`, where `<n>` is one more than the highest `<n>` of the `<role>-r<n>-` files already there and 1 when there is none (for example `reviewer-r2-suite-run-1.json` for the second reviewer); it must no longer give the bare `<role>-<purpose>` form as the naming rule.",
+        "reason": "Request: \"An agent can always choose scratch file names that no earlier agent of the same role on the same work item has used. For example, the naming rule could include the round, or mark a re-review (`reviewer-r2-suite-run-1.json`, `rereviewer-...`), or tell the agent to list the directory before writing and pick unused names.\" and \"The rule applies to every agent definition that has the scratch directory section.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0193_REQ_001_AC_001",
+            "description": "Exactly the six definitions .claude/agents/sdlc-planner.md, sdlc-strategy-reviewer.md, sdlc-implementer.md, sdlc-reviewer.md, sdlc-scope-request-reviewer.md and sdlc-integrator.md have a `## Scratch directory` section, and in each that section tells the agent to list `.claude/.scratch/<ID>/` before its first write there, gives the file name form `<role>-r<n>-<purpose>`, says `<n>` is one more than the highest `<n>` of its role's `<role>-r<n>-` files already in the directory and 1 when there is none, and gives an `-r2-` example; none of the six sections still contains \"Name your files `<role>-<purpose>`\"."
+          }
+        ]
+      },
+      {
+        "id": "WI-0193_REQ_002",
+        "name": "skill-run-numbered-names",
+        "description": "The SKILL.md paragraph on agent scratch files (section 4) must state the same run-numbered naming rule instead of \"named `<role>-<purpose>`\".",
+        "reason": "Scope limit: \"Change only the scratch-directory guidance in the agent definitions (and SKILL.md if it repeats the rule)\". SKILL.md section 4 repeats the rule: \"Agents sharing a worktree can read each other's scratch files, named `<role>-<purpose>`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0193_REQ_002_AC_001",
+            "description": "SKILL.md section `## 4. Branch-safe work-item processing` states that an agent lists the scratch directory before its first write and names its files `<role>-r<n>-<purpose>`, with `<n>` one more than the highest `<n>` of its role already there and 1 when there is none, and no longer contains \"named `<role>-<purpose>`\"."
+          }
+        ]
+      },
+      {
+        "id": "WI-0193_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: only the scratch naming guidance and its test change; scratch directories are created, ignored and removed as before, no existing file is renamed, and the gates pass.",
+        "reason": "Scope limits: \"Change only the scratch-directory guidance in the agent definitions (and SKILL.md if it repeats the rule), plus any test that pins that text.\" and \"Do not change how scratch directories are created, ignored, or removed, and do not rename existing files.\" This is the one permitted unchanged-behavior criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0193_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0193/; in the six definitions and SKILL.md the diff changes only the scratch naming sentence (the `mkdir -p`, ignore and worktree-removal text is unchanged); the diff of tests/agent-definitions.test.ts removes no test and changes no existing assertion; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0193 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0193/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only agent guidance text and its test change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
