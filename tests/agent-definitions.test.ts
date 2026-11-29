@@ -246,6 +246,31 @@ describe('sdlc agent definitions', () => {
     expect(body).not.toContain('sdlc work-item dispatch');
   });
 
+  // SDLC-TEST-CASE: WI-0136-10000000_TC-ENTRY-NAMES-AGENTS
+  it('WI-0136-10000000_TC-ENTRY-NAMES-AGENTS has the dispatcher start a work item\'s agent with the name <workItemId>-<agent>', async () => {
+    const steps = dispatchCycleSteps(await agentBody('sdlc-claude-entry.md'));
+    expect(steps.start, 'step 2b').toMatch(/^b\. Start the agent in the background with the Agent tool/u);
+    expect(steps.start, 'name form').toMatch(/\bName the agent of a work item's entry `<workItemId>-<agent>`/u);
+    expect(steps.start, 'example').toMatch(/\bfor example `WI-[0-9]+-sdlc-[a-z-]+`/u);
+    expect(steps.start, 'name and description').toMatch(/\bpass that name as the Agent tool's `name` and use it as the agent's description\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0136-10000000_TC-ENTRY-KEEPS-IDENTIFIERS
+  it('WI-0136-10000000_TC-ENTRY-KEEPS-IDENTIFIERS keeps the subagent type, prompt, model rule and claim and event identifiers, and gives the steward no prefix', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const cycle = markdownSection(body, '## Dispatch cycle');
+    const steps = dispatchCycleSteps(body);
+    expect(steps.claim, 'step 2a').toContain('claim --work-item <workItemId> --stage <stage> --agent <agent>`');
+    expect(steps.start, 'subagent type').toContain('subagent type `agent`, prompt exactly the entry\'s `prompt` with nothing added or removed.');
+    expect(steps.start, 'model rule').toContain('Pass a model only when the entry has `model`, and then pass exactly that value.');
+    expect(steps.finishedEvent, 'step 3b').toContain('event --type agent-finished --work-item <workItemId> --agent <agent> --detail');
+    expect(cycle, 'work-item name as --agent').not.toMatch(/--agent <workItemId>/u);
+    expect(cycle, 'work-item name as subagent type').not.toMatch(/subagent type `<workItemId>/u);
+    expect(steps.start, 'steward').toMatch(
+      /\bThe steward entry, whose `workItemId` is `steward`, has no work item: start it without a work-item prefix, with `<agent>` as its name and description\./u,
+    );
+  });
+
   it('keeps planning proportional: no baseline tracking, no planning test-suite run, declines and overlaps handled', async () => {
     const agents = new Map((await loadAgents()).map((agent) => [agent.file, agent.body]));
     for (const [file, body] of agents) expect(body, `${file} baseline`).not.toMatch(/baseline set to/u);
@@ -1095,6 +1120,30 @@ function definitionSection(body: string, heading: string): string {
   if (start < 0) return '';
   const end = body.indexOf('\n## ', start + 1);
   return body.slice(start, end < 0 ? undefined : end).replace(/[ \t]*\n[ \t]*(?!- |\d+\. )/gu, ' ');
+}
+
+/**
+ * Steps 2a (claim), 2b (start) and 3b (agent-finished event) of the dispatcher's "Dispatch cycle" section, each
+ * from its `a.`/`b.` line up to the next numbered or lettered step, with its whitespace collapsed by flat().
+ */
+function dispatchCycleSteps(body: string): { claim: string; start: string; finishedEvent: string } {
+  const lines = body.split('\n');
+  const first = lines.findIndex((line) => line.startsWith('## Dispatch cycle'));
+  const last = lines.findIndex((line, index) => index > first && line.startsWith('## '));
+  const steps = new Map<string, string[]>();
+  let step = '';
+  let key = '';
+  for (const line of first === -1 ? [] : lines.slice(first + 1, last === -1 ? undefined : last)) {
+    const marker = /^\s*(\d+|[a-z])\. /u.exec(line)?.[1];
+    if (marker !== undefined) {
+      if (/^\d+$/u.test(marker)) step = marker;
+      key = /^\d+$/u.test(marker) ? marker : `${step}${marker}`;
+      steps.set(key, []);
+    }
+    steps.get(key)?.push(line);
+  }
+  const text = (name: string): string => flat((steps.get(name) ?? []).join('\n')).trim();
+  return { claim: text('2a'), start: text('2b'), finishedEvent: text('3b') };
 }
 
 /** The top-level `- ` bullets of a section, each on one line. */
