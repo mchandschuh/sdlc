@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0118",
+  "round": 1,
+  "commit": "d564f1aebce701d1bc550e99c8377ba872cf9f7e",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0118-10000000_TC-EVERY-HOOK-SILENT, WI-0118-10000000_TC-PASSING-COMMIT-SILENT",
+      "problem": "Both cases assert an empty combined output, but the createRepository fixture of tests/git-hooks.test.ts runs git with the inherited environment and the user's global Git configuration: it sets no commit.gpgsign or core.autocrlf and runs `git init` without --initial-branch. An empty-output assertion is more sensitive to user configuration than the existing assertions on the same fixture. The trace fixture in tests/precommit-trace-enforcement.test.ts already pins commit.gpgsign=false and core.autocrlf=false and strips inherited GIT_* variables (cleanEnvironment).",
+      "fix": "In the two new tests, set the repository-local config commit.gpgsign=false and core.autocrlf=false on the fixture repository before staging, or reuse the trace file's approach. Do not change the existing tests."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0118-10000000_TC-VALIDATION-FINDINGS-ONLY",
+      "problem": "The real `work-item validate` reads a home schema registry under HOME (src/core/work-item-validation.ts, the registry-environment comment near line 393). The case compares the hook's output with a separate validate run. The tryCommit helper passes process.env through, so the user's HOME affects both runs. createRealCliRepository already returns a fixture `home` for this purpose.",
+      "fix": "Run the reference `work-item validate --json` and the blocked `git commit` with HOME set to the `home` returned by createRealCliRepository."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0118-10000000_TC-TRACE-FINDINGS-ONLY",
+      "problem": "WI-0118_REQ_002_AC_002 requires the `finding TEST_CASE_UNDEFINED ...` line \"with its remediation\". The pass criteria check this only through expectBlocked, which matches `finding TEST_CASE_UNDEFINED` and nothing after it. An implementation that cut the line before `Remediation:` would pass this case. The criterion is still protected, because WI-0059-10000000_TC-FAILURE-OUTPUT asserts `Remediation: Define` in the gate run.",
+      "fix": "Add one assertion that the output matches /finding TEST_CASE_UNDEFINED \\S+ \\S+ .* Remediation: / for the undefined marker."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-1", "SR-2"]
+  },
+  "unverified": [
+    "Did not run the planned tests. The plan claims that a passing check writes nothing and that a pre-push wrapper with an arbitrary argument and stdin exits 0 silently on both main/master and other branches. These claims were checked only by reading prePush and validatePrimaryTagUpdates in scripts/git_hooks.mjs.",
+    "Did not reproduce that findings printed by the hook (run under the GIT_* environment of git commit) equal a standalone `work-item validate --json` run once the temporary-directory suffix is masked. The suffix itself was confirmed in src/core/work-item-validation.ts (mkdtemp in /tmp) and in the planner's .claude/.scratch/WI-0118/planner-repro-invalid2.txt."
+  ]
+}
