@@ -1,0 +1,273 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0152",
+  "status": "planned",
+  "title": "Block work-item next and dispatch on dependencies in other repositories",
+  "type": "feature",
+  "priority": "high",
+  "objective": "Third slice of WI-0142: `work-item next` and dispatch classification evaluate a work-item/v4 `dependsOn` entry that names another repository's work item instead of reporting or misreading it. `work-item next` reads that work item from the primary branch (`master`, otherwise `main`) of the local checkout that the `repositories` registry of the sdlc configuration (WI-0138) names for its repository ID, as WI-0151 resolves it, and treats the dependency as satisfied only when its `work-item.json` there has `status: complete`; an incomplete or missing work item or an unavailable repository blocks the dependent. Every blocker is reported as declared, with its work-item ID, status and the reason it blocks, in a new closed response contract `sdlc-cli-work-item-next/v3`; v2 stays unchanged, the WI-0142 interim finding for a foreign entry becomes a blocker, and an invalid entry keeps its finding. The current repository's statuses are still read from its working tree. `work-item dispatch` and the interim classifier .claude/scripts/sdlc-dispatch-preview.mjs classify a work item `blocked` while any entry, local or foreign, is not complete on the primary branch of its own repository, list the blocking entries as declared, name the cause of each entry that is not a bare ID, read a global reference to the current repository as its bare ID, and never build a path from an unparsed entry; they read each foreign repository's records with a number of git processes that does not grow with the number of records, and never fetch. The `sdlc-cli-work-item-dispatch/v1` descriptions and SKILL.md describe the behavior. Work items whose `dependsOn` holds only bare IDs keep their selection and classification.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0152-foreign-dependency-blocking",
+      "created": false,
+      "rationale": "Isolates the foreign-dependency evaluation of `work-item next` and of both dispatch classifiers, the new next contract, the dispatch contract wording, the SKILL.md update and their tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nSplit from WI-0142 (Allow dependsOn to name work items in other repositories with global references), whose\nplanner planned only the first slice and filed the rest. Depends on WI-0142, and on WI-0151 (the WI-0142\nslice that resolves foreign dependsOn entries through the WI-0138 repository registry), for reading\nanother repository's records.\n\n## Observed need\n\nWI-0142 lets a `dependsOn` entry in work-item/v4 be a global reference in the `sdlc/reference/v1`\nwork-item form (`sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`), with the identity\n(repository ID, work-item ID). The selection and dispatch commands do not handle that yet:\n\n- `work-item next` (`src/core/work-item-next.ts`): after WI-0142 it evaluates an entry that names the\n  current repository, bare or global, by that work item's status, but it cannot evaluate a dependency on\n  another repository's work item. It does not select such an item and reports it in `findings`, which\n  makes the command exit 1. The closed `sdlc-cli-work-item-next/v2` contract cannot report the\n  dependency as a blocker: `blockedBy[].workItemId` has the bare pattern `^[A-Z]{1,10}-[0-9]+$`.\n- `next` reads local statuses from the working tree, while dispatch reads the primary branch.\n- `classifyWorkItem` in `src/core/work-item-dispatch.ts` reads `${WORK_ITEMS}/${dependency}/work-item.json`\n  on the primary branch via git for every raw `dependsOn` string, and blocks `implement` and `rework`.\n  For a global entry it builds a path from the unparsed string, so the item is blocked forever with a\n  misleading reason, even when the entry names a complete work item of the current repository.\n- `.claude/scripts/sdlc-dispatch-preview.mjs` (about lines 474-507) duplicates that logic; it is what\n  sdlc-claude-entry runs today. WI-0119 retires it.\n- `sdlc-cli-work-item-dispatch/v1` describes a blocked item's `dependsOn: string[]` and says \"complete\"\n  means \"on the primary branch\".\n\n## Required behavior\n\n### `work-item next`\n- A foreign dependency is satisfied only when its `work-item.json` on the foreign primary branch has\n  `status: complete`; an unavailable foreign repository or a missing item blocks, with a reason.\n- Blockers report the dependency as declared (bare ID or global reference) and its status. Add a new\n  contract version (or an added field in a new version) and keep `sdlc-cli-work-item-next/v2` unchanged.\n  The WI-0142 interim finding for a foreign dependency is replaced by the blocker.\n- Decide whether to align local reads with dispatch (primary branch instead of working tree); foreign\n  reads always use the primary branch.\n\n### Dispatch classification\n- `src/core/work-item-dispatch.ts` and `.claude/scripts/sdlc-dispatch-preview.mjs` (unless WI-0119 has\n  removed it) classify an item `blocked` while any dependency, local or foreign, is not complete, with the\n  declared entry in `dependsOn` and a reason naming why (incomplete, missing, unavailable repository).\n  They never build a file path from an unparsed entry; a global reference to the current repository is\n  read as the bare ID.\n- Update the `sdlc-cli-work-item-dispatch/v1` descriptions (or version) so \"complete\" means \"on the\n  primary branch of the dependency's own repository\".\n- The dispatcher runs often; read each foreign repository's records with as few git processes as the\n  local reads use (see WI-0091), and do not fetch.\n- Update the SKILL.md command table (`work-item next`) and section 5 for this behavior, including the new\n  `next` contract.\n\n## Scope limits\n\n- No network access and no `git fetch`: only local checkouts named by the WI-0138 registry are read.\n- No change to `work-item validate` or to dependency resolution in validation (WI-0142 and WI-0151).\n- No automatic start, ordering, or cross-repository merge coordination beyond `next`/dispatch blocking;\n  `work-item start` and merges keep not enforcing dependencies.\n- No change to task-envelope `dependsOn` (`src/core/dependency-graph.ts`, `task linearize`, `task next`).\n- Items whose `dependsOn` has only bare IDs keep their current selection and classification.\n",
+    "sha256": "8b3ec2a25719e5db3cac82493177992aeb4aff19e2c11cf0ca27b7b3655257a9"
+  },
+  "dependsOn": [
+    "WI-0138",
+    "WI-0142",
+    "WI-0151"
+  ],
+  "scope": [
+    {
+      "name": "next-foreign-dependencies",
+      "description": "In src/core/work-item-next.ts and src/cli/commands/work-item/next.command.ts, give the selection the `repositories` registry of the configuration the command context resolves, and evaluate a `dependsOn` entry that names another repository's work item by that work item's `work-item.json` on the primary branch of the registered checkout, never its working tree: satisfied only when its status is `complete`; otherwise a blocker whose reason is `incomplete` (a record that is not complete), `missing` (no such work item on that branch) or `unavailable` (no registered, existing checkout with a readable primary branch for that repository ID). A foreign work item that has only its request on that branch blocks as a local request-only dependency does: status `written`, reason `incomplete`. Such an entry no longer produces the WI-0142 finding; an invalid entry still does. Entries naming the current repository, bare or global, keep being evaluated by the statuses discovered in the working tree.",
+      "reason": "Request, `work-item next`: \"A foreign dependency is satisfied only when its `work-item.json` on the foreign primary branch has `status: complete`; an unavailable foreign repository or a missing item blocks, with a reason.\", \"The WI-0142 interim finding for a foreign dependency is replaced by the blocker.\" and \"Decide whether to align local reads with dispatch (primary branch instead of working tree); foreign reads always use the primary branch.\" The decision is to keep local reads, because the scope limit \"Items whose `dependsOn` has only bare IDs keep their current selection and classification\" rules out changing what bare-ID items are selected on."
+    },
+    {
+      "name": "next-v3-contract",
+      "description": "Add the closed response schema schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json (new), id `https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3`: the v2 contract with each blocker also requiring `dependency`, the entry exactly as declared (bare ID or global reference), and `reason` (`incomplete`, `missing` or `unavailable`), its `workItemId` being the work-item ID the entry names. `work-item next --json` emits v3, its `--json` help names v3, and its human output prints each blocker as declared. schemas/sdlc-cli-work-item-next/v1 and v2 are not changed.",
+      "reason": "Request: \"Blockers report the dependency as declared (bare ID or global reference) and its status. Add a new contract version (or an added field in a new version) and keep `sdlc-cli-work-item-next/v2` unchanged.\" The v2 blocker is closed and its `workItemId` has the bare pattern, so the declared entry and the reason are added fields of v3; `reason` is what distinguishes a missing work item from an unavailable repository, both of which have no status."
+    },
+    {
+      "name": "dispatch-foreign-dependencies",
+      "description": "In src/core/work-item-dispatch.ts, src/cli/commands/work-item/dispatch.command.ts (which passes the registry of its configuration) and .claude/scripts/sdlc-dispatch-preview.mjs (which reads the `repositories` map synchronously, at call time, from the configuration files the CLI reads), classify every `dependsOn` entry before reading anything, and read the registry and the repository IDs only when some entry is not a bare ID: a bare ID, or a global reference to the current repository read as its bare ID, is read from the primary branch as today; a global reference to another repository is read from the primary branch of its registered checkout; any other entry blocks as invalid. A work item is `blocked`, for `implement` and for `rework`, while any entry is not complete; `dependsOn` lists the blocking entries as declared, and the reason keeps its current text for bare IDs and adds the cause (`incomplete`, `missing`, `repository unavailable` or `invalid`) after each other entry; a foreign work item that has only its request on its repository's primary branch has the cause `incomplete`.",
+      "reason": "Request, dispatch: \"classify an item `blocked` while any dependency, local or foreign, is not complete, with the declared entry in `dependsOn` and a reason naming why (incomplete, missing, unavailable repository). They never build a file path from an unparsed entry; a global reference to the current repository is read as the bare ID.\" The bare-ID text is kept because of the scope limit \"Items whose `dependsOn` has only bare IDs keep their current selection and classification\"; WI-0119 has not removed the script, so it changes too."
+    },
+    {
+      "name": "foreign-read-cost",
+      "description": "Read the records both classifiers need from one foreign repository with a fixed number of local git processes per repository (the identity lookup of each registered checkout, the primary-branch choice and one batched object read), whatever the number of its records, extending src/core/foreign-work-items.ts (created by WI-0151) where the CLI needs a reader of several records; never run `git fetch` or any network command.",
+      "reason": "Request: \"The dispatcher runs often; read each foreign repository's records with as few git processes as the local reads use (see WI-0091), and do not fetch.\" and the scope limit \"No network access and no `git fetch`: only local checkouts named by the WI-0138 registry are read.\" The script's local reads are batched since WI-0091, so a per-repository count that does not grow with the records read is the bound both classifiers can meet and a test can check without an invented number."
+    },
+    {
+      "name": "dispatch-contract-wording",
+      "description": "Change only description and example text in schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json so that a dependency is complete when it is complete on the primary branch of the dependency's own repository and a blocked item's `dependsOn` holds the entries as declared; keep its `$id` and every validation keyword.",
+      "reason": "Request: \"Update the `sdlc-cli-work-item-dispatch/v1` descriptions (or version) so \\\"complete\\\" means \\\"on the primary branch of the dependency's own repository\\\".\" The `dependsOn` strings still fit v1, so the version stays."
+    },
+    {
+      "name": "skill-guidance",
+      "description": "Update the `work-item next` row of the SKILL.md command table and the work-item dependsOn passages of section 5 (`### Dependencies, references, and ordering`) for foreign dependencies in `next` and dispatch, the local working-tree read, and the v3 contract.",
+      "reason": "Request: \"Update the SKILL.md command table (`work-item next`) and section 5 for this behavior, including the new `next` contract.\""
+    },
+    {
+      "name": "tests",
+      "description": "Add the marked tests to tests/work-item-next.test.ts (createNextRepository, runNext and nextJson, as WI-0064, WI-0073 and WI-0142 do), tests/work-item-dispatch.test.ts (fixture, commitOn and dispatch, as WI-0070 does) and tests/claude-entry-dispatch.test.ts (fixture and classifyRepository, as WI-0073 and WI-0091 do), each with a temporary HOME whose `.sdlc/config.json` holds the registry. Re-pin the existing next assertions that the v3 contract changes (the schema id, and the `dependency` and `reason` of each blocker), the two WI-0142 next tests for the foreign blocker and the declared current-repository entry, and the next schema id pinned in tests/cli.test.ts, tests/support/cli-command-fixture.ts and tests/fixtures/cli-help/work-item-next.txt, keeping every title and marker.",
+      "reason": "Every requirement needs a test, and those files and helpers test `next`, the CLI dispatch command and the interim classifier. The re-pinned assertions pin the v2 output this request replaces with v3."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "validation-and-resolution",
+      "description": "Do not change `work-item validate`, dependency resolution in validation, `ref resolve`, `resolveReference` or `repositoryIdentifier`.",
+      "reason": "Request scope limit: \"No change to `work-item validate` or to dependency resolution in validation (WI-0142 and WI-0151).\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dependencies.ts",
+        "src/core/work-item-validation.ts",
+        "src/cli/commands/work-item/validate.command.ts",
+        "src/core/reference-resolution.ts",
+        "src/core/global-reference.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "start-merge-and-ordering",
+      "description": "No automatic start, ordering or cross-repository merge coordination beyond the blocking of `next` and dispatch; `work-item start`, merges and the Git hooks keep not enforcing dependencies.",
+      "reason": "Request scope limit: \"No automatic start, ordering, or cross-repository merge coordination beyond `next`/dispatch blocking; `work-item start` and merges keep not enforcing dependencies.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-start.ts",
+        "src/cli/commands/work-item/start.command.ts",
+        "scripts/git_hooks.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "task-dependencies",
+      "description": "Do not change task-envelope `dependsOn`, `task linearize` or `task next`.",
+      "reason": "Request scope limit: \"No change to task-envelope `dependsOn` (`src/core/dependency-graph.ts`, `task linearize`, `task next`).\"",
+      "forbiddenFileWrites": [
+        "src/core/dependency-graph.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-contracts",
+      "description": "Do not change the v1 and v2 `work-item next` response schemas, the work-item schemas, the reference schemas, or the stored work-item fixtures.",
+      "reason": "Request: \"keep `sdlc-cli-work-item-next/v2` unchanged\"; the other contracts are WI-0142's and WI-0151's.",
+      "forbiddenFileWrites": [
+        "schemas/sdlc-cli-work-item-next/v1/",
+        "schemas/sdlc-cli-work-item-next/v2/",
+        "schemas/work-item/",
+        "schemas/common/",
+        "tests/fixtures/work-items/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "registry-contract",
+      "description": "Do not change the registry the installer writes, the sdlc/config/v1 schema or the configuration reader; this work item only reads the `repositories` map that WI-0138 defines.",
+      "reason": "Request: \"only local checkouts named by the WI-0138 registry are read\"; WI-0138 owns the registry and its contract.",
+      "forbiddenFileWrites": [
+        "src/core/configuration.ts",
+        "schemas/sdlc-config/",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Do not change the agent definitions or hooks under .claude/.",
+      "reason": "WI-0153 describes dependencies on other repositories in the agent definitions.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-network",
+      "description": "No network access and no `git fetch`, `git pull`, `git ls-remote` or `git push`: only the local checkouts the registry names are read. Tests use temporary repositories and a temporary HOME, never the user's HOME, ~/.sdlc/config.json, SDLC_CONFIG, or this repository's .docs data.",
+      "reason": "Request scope limit: \"No network access and no `git fetch`: only local checkouts named by the WI-0138 registry are read.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0152_REQ_001",
+        "name": "next-foreign-dependency",
+        "description": "`work-item next` must treat a `dependsOn` entry that names another repository's work item as satisfied only when that work item's `work-item.json` on the primary branch of the checkout the `repositories` registry names for that repository has `status: complete`, and must not select the dependent, giving a reason, while that work item is not complete there, is missing there, or the repository is unavailable.",
+        "reason": "Request, `work-item next`: \"A foreign dependency is satisfied only when its `work-item.json` on the foreign primary branch has `status: complete`; an unavailable foreign repository or a missing item blocks, with a reason.\" and \"foreign reads always use the primary branch\"; scope limit: \"only local checkouts named by the WI-0138 registry are read\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0152_REQ_001_AC_001",
+            "description": "Run through the CLI with a configuration whose `repositories` registers checkout B, `work-item next --json` in repository A selects A's only non-complete work item, whose `dependsOn` holds a global reference to a work item that is `complete` on B's primary branch while B's working tree gives that work item another status, and exits 0 with empty `findings`."
+          },
+          {
+            "id": "WI-0152_REQ_001_AC_002",
+            "description": "With the same candidate, `work-item next --json` exits 0, selects nothing, lists the candidate in `skipped` with one blocker for the entry, and has no finding naming the entry: with status `active` and reason `incomplete` when the work item is `active` on B's primary branch and `complete` in B's working tree; with status null and reason `missing` when B's primary branch has no such work item; and with status null and reason `unavailable` when the configuration registers no checkout for B's repository ID."
+          }
+        ]
+      },
+      {
+        "id": "WI-0152_REQ_002",
+        "name": "next-v3-contract",
+        "description": "`work-item next` must report each blocking dependency as declared, a bare ID or a global reference, with its status and the reason it blocks, in a new closed response contract `sdlc-cli-work-item-next/v3`, and keep `sdlc-cli-work-item-next/v2` unchanged; a foreign entry becomes a blocker instead of the WI-0142 finding, and an invalid entry keeps that finding.",
+        "reason": "Request: \"Blockers report the dependency as declared (bare ID or global reference) and its status. Add a new contract version (or an added field in a new version) and keep `sdlc-cli-work-item-next/v2` unchanged. The WI-0142 interim finding for a foreign dependency is replaced by the blocker.\" The finding for an invalid entry is WI-0142's and the request does not replace it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0152_REQ_002_AC_001",
+            "description": "`work-item next --json` responses carry `schema: https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3` and conform to schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json, which is closed, requires every blocker to have `workItemId`, `dependency`, `status` and `reason`, accepts only `incomplete`, `missing` and `unavailable` as `reason`, and rejects a blocker without `dependency` and a response with the v2 schema id; a blocker's `dependency` is the entry exactly as declared, a bare ID, a global reference to the current repository or one to another repository, and its `workItemId` is the work-item ID that entry names."
+          },
+          {
+            "id": "WI-0152_REQ_002_AC_002",
+            "description": "The human output of `work-item next` prints each blocking dependency of a skipped work item as declared, followed by its status in parentheses, or by `(missing)` or `(repository unavailable)` when it has none; and a candidate whose `dependsOn` holds an entry that is neither a bare ID nor a global work-item reference is still not selected and named in `findings` with exit 1, while a foreign entry adds no finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0152_REQ_003",
+        "name": "dispatch-blocking",
+        "description": "`work-item dispatch` and the classification of .claude/scripts/sdlc-dispatch-preview.mjs must classify a work item `blocked`, instead of `implement` or `rework`, while any `dependsOn` entry, local or foreign, is not complete on the primary branch of its own repository, with the blocking entries as declared in `dependsOn` and a reason naming why each entry that is not a bare ID blocks; they must read a global reference to the current repository as its bare ID and never build a file path from an entry that is not a bare ID.",
+        "reason": "Request, dispatch: \"`src/core/work-item-dispatch.ts` and `.claude/scripts/sdlc-dispatch-preview.mjs` (unless WI-0119 has removed it) classify an item `blocked` while any dependency, local or foreign, is not complete, with the declared entry in `dependsOn` and a reason naming why (incomplete, missing, unavailable repository). They never build a file path from an unparsed entry; a global reference to the current repository is read as the bare ID.\" Bare IDs keep their reason text because of the scope limit \"Items whose `dependsOn` has only bare IDs keep their current selection and classification\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0152_REQ_003_AC_001",
+            "description": "Run through the CLI with a configuration whose `repositories` registers B, `work-item dispatch --json` in A classifies a planned work item whose `dependsOn` holds a global reference to a work item of B as `implement` when that work item is `complete` on B's primary branch, and as `blocked`, with `dependsOn` holding exactly that entry and a reason that contains the entry and names the cause, when the work item is `active` on B's primary branch and `complete` in B's working tree (`incomplete`), when B's primary branch has no such work item (`missing`), and when no checkout for B's repository ID is registered (`repository unavailable`); and a work item whose last review requested changes is classified `blocked`, not `rework`, while such a foreign dependency is not complete."
+          },
+          {
+            "id": "WI-0152_REQ_003_AC_002",
+            "description": "`work-item dispatch --json` classifies a planned work item whose `dependsOn` holds a global reference to a work item of A itself as `implement` when that work item is `complete` on A's primary branch and as `blocked` with the global entry in `dependsOn` when it is not; and a planned work item whose `dependsOn` holds an entry that is neither a bare ID nor a global work-item reference as `blocked` with that entry in `dependsOn` and a reason that names it invalid."
+          },
+          {
+            "id": "WI-0152_REQ_003_AC_003",
+            "description": "`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, with the sdlc configuration taken from a temporary HOME whose registry registers B, gives the work items of WI-0152_REQ_003_AC_001 and WI-0152_REQ_003_AC_002 the same stages and `dependsOn` values, and reasons naming the same causes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0152_REQ_004",
+        "name": "dispatch-contract-wording",
+        "description": "The descriptions of `sdlc-cli-work-item-dispatch/v1` must say that a dependency counts as complete when it is complete on the primary branch of the dependency's own repository, and that a blocked item's `dependsOn` holds the blocking entries as declared.",
+        "reason": "Request: \"Update the `sdlc-cli-work-item-dispatch/v1` descriptions (or version) so \\\"complete\\\" means \\\"on the primary branch of the dependency's own repository\\\".\" The entries as declared follow from the dispatch bullet \"with the declared entry in `dependsOn`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0152_REQ_004_AC_001",
+            "description": "schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json keeps the `$id` `https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1`; the description of an item's `dependsOn` says that it holds the entries as declared, bare IDs or global references, that are not complete on the primary branch of the dependency's own repository; the description of the `blocked` stage says the same of a dependency; and every `work-item dispatch --json` response of the WI-0152 dispatch tests conforms to the schema."
+          }
+        ]
+      },
+      {
+        "id": "WI-0152_REQ_005",
+        "name": "foreign-read-cost",
+        "description": "Both dispatch classifiers must read each foreign repository's records with a number of git processes that does not grow with the number of its records they read, and must never fetch.",
+        "reason": "Request: \"The dispatcher runs often; read each foreign repository's records with as few git processes as the local reads use (see WI-0091), and do not fetch.\" and the scope limit \"No network access and no `git fetch`\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0152_REQ_005_AC_001",
+            "description": "With a configuration whose `repositories` registers B, `work-item dispatch --json` in A, and separately `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, start as many git processes in B when the open work items of A depend on three work items of B as when they depend on one, and no git process either classifier starts runs `fetch`, `pull`, `ls-remote` or `push`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0152_REQ_006",
+        "name": "skill-guidance",
+        "description": "SKILL.md must describe, in the command table row for `work-item next` and in section 5, how `work-item next` and dispatch handle a dependency on another repository's work item, including the `sdlc-cli-work-item-next/v3` contract.",
+        "reason": "Request: \"Update the SKILL.md command table (`work-item next`) and section 5 for this behavior, including the new `next` contract.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0152_REQ_006_AC_001",
+            "description": "The `work-item next` row of the SKILL.md command table says that a dependency on another repository's work item must be `complete` on that repository's primary branch; and the section `### Dependencies, references, and ordering` says that `work-item next` reads such a dependency through the `repositories` registry from the primary branch of the registered checkout, not its working tree, while the current repository's statuses are read from its working tree; that a missing work item or an unavailable repository blocks; that each blocker gives the entry as declared, its status and its reason in the `cli-work-item-next/v3` response, and that v2 is unchanged; that dispatch classifies a work item `blocked` while any entry is not complete on the primary branch of its own repository, with the entries as declared and the cause; that a global reference to the current repository counts as its bare ID; and that nothing is fetched. The sentence that `work-item next` does not select a work item whose `dependsOn` holds an entry it cannot evaluate and reports it in `findings` stays, for invalid entries."
+          }
+        ]
+      },
+      {
+        "id": "WI-0152_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Work items whose `dependsOn` holds only bare IDs must keep their selection and classification, `work-item next` must keep reading the current repository's statuses from its working tree, only the owned files may change, no network command may be added, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged. Request scope limits: \"Items whose `dependsOn` has only bare IDs keep their current selection and classification.\" and \"No network access and no `git fetch`\"; the decision on \"Decide whether to align local reads with dispatch\" is to keep the working-tree read.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0152_REQ_007_AC_001",
+            "description": "`work-item next` counts a dependency of the current repository whose status is `complete` only in the uncommitted working tree as complete; the existing tests of tests/work-item-dispatch.test.ts and tests/claude-entry-dispatch.test.ts pass with their assertions unchanged; and the existing tests of tests/work-item-next.test.ts pass with their selections, `skipped` order and human output lines unchanged, re-pinned only for the v3 schema id, the `dependency` and `reason` of each blocker, and, in the WI-0142 tests, the foreign entry reported as a blocker instead of a finding and the current-repository global entry reported as declared, with every title and marker kept."
+          },
+          {
+            "id": "WI-0152_REQ_007_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0152/; the diff of schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json changes only description and example text; tests/cli.test.ts, tests/support/cli-command-fixture.ts and tests/fixtures/cli-help/work-item-next.txt change only the next schema id; the added lines run no `git fetch`, `git pull`, `git ls-remote` or other network command; and `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0152 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0152/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "`work-item next` emits a new `sdlc-cli-work-item-next/v3` response whose blockers report the declared entry and a reason, and selects or blocks on other repositories' work items; both dispatch classifiers block on them. No command or option is removed, v1 and v2 schemas are unchanged, and bare-ID work items are selected and classified as before, as WI-0064's v1-to-v2 change was.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
