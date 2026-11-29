@@ -1,0 +1,129 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0114",
+  "status": "planned",
+  "title": "BUG: the agent guard blocks resolving rebase conflicts because HEAD is detached",
+  "priority": "medium",
+  "type": "bug",
+  "objective": "Let the agent guard, .claude/hooks/sdlc-agent-guard.mjs, find the branch of a linked worktree while a rebase is in progress there. Today it reads the branch with `git symbolic-ref --quiet --short HEAD`, which prints nothing while a rebase stops on a conflict, because HEAD is detached; its write rules then refuse every Edit and Write of the implementer in that worktree and every scratch-file write of the integrator, so a conflict met while rebasing a context branch onto the primary branch cannot be resolved with the file tools. Reproduced on master with a fixture repository, for `git rebase` and `git rebase --apply`: the implementer's edit of the conflicted file and both agents' scratch writes are blocked, while the integrator's edit of the conflicted file is already allowed, because that rule reads the unmerged files, not the branch. While `rebase-merge/head-name` or `rebase-apply/head-name` exists in the worktree's Git directory, the guard takes the branch from that head-name and applies the same rules as on that branch; a detached HEAD with no rebase in progress stays refused.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0114-guard-rebase-branch",
+      "created": false,
+      "rationale": "Isolates the agent-guard change and its guard tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nThe implementer and integrator definitions, and SKILL.md section 7, tell an agent that rebases a context\nbranch onto the primary branch to resolve conflicts, `git add` the files, and continue with\n`GIT_EDITOR=true git rebase --continue`. While a rebase stops on a conflict, HEAD is detached. The agent\nguard (.claude/hooks/sdlc-agent-guard.mjs) reads the branch with `git symbolic-ref --quiet --short HEAD`,\ngets nothing, and `checkWrite` then refuses every Edit and Write in the worktree with \"the implementer\nwrites only in a work item's worktree, on its context branch\". So the conflict cannot be resolved with the\nfile tools at all.\n\nObserved on 2026-11-29 while WI-0070's implementer rebased WI-0070-work-item-dispatch onto master. WI-0067\nhad added tests at the same place in tests/agent-definitions.test.ts. All three Edit calls that resolved\nthe conflict markers were blocked. The implementer aborted the rebase, moved its own test so the hunks no\nlonger touched, amended its commit on the branch, and rebased again without a conflict. That workaround\nonly works when one side's change can be moved.\n\n## Required behavior\n\nWhile a rebase is in progress in a linked worktree (`rebase-merge/head-name` or `rebase-apply/head-name`\nexists in that worktree's Git directory), the guard takes the branch from that head-name. It then applies\nthe same write rules as on the branch, so an implementer or integrator can edit the conflicted files of its\nown context branch. Detached HEAD with no rebase in progress stays refused. A test covers both cases.\n\n## Scope limits\n\nOnly the branch detection of the agent guard and its tests. Do not change which roles may rebase, or the\nrebase rules in the agent definitions or SKILL.md.",
+    "sha256": "ee24fad22fa9f0fd0c45cf3f1f448150f3e9318242cdc21c0031fd3519a7f500"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "rebase-branch-detection",
+      "description": "Change how .claude/hooks/sdlc-agent-guard.mjs determines the branch of a linked worktree: while `rebase-merge/head-name` or `rebase-apply/head-name` exists in that worktree's Git directory, the branch is the one that head-name names, and every rule that reads the branch applies to it as it would on that branch. With no rebase in progress, and in the main checkout, the branch is determined as today.",
+      "reason": "The request's Required behavior, first and second sentences, and its scope limit: only the branch detection of the agent guard."
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its fixtureRepository helper and its helper for the guard's decision on a role and hook input, with the marked tests of the test strategy.",
+      "reason": "The request's Required behavior, last sentence: a test covers both cases; the existing guard tests live in that describe block."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "rebase-rules-and-roles",
+      "description": "Do not change which roles may rebase, or the rebase rules in the agent definitions or SKILL.md.",
+      "reason": "The request's Scope limits say so literally.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        "SKILL.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-guard-rules",
+      "description": "Do not change any guard rule itself (which role may write which path, or run which Git command), the guard's block logging, or how it parses Bash command lines; do not address the other reported guard bugs (WI-0102, data heredocs; WI-0126, shared Git configuration writes; WI-0133, replacing a primary-branch commit); and do not change the orchestrator scripts, the CLI, schemas, or Git hooks.",
+      "reason": "The request's Scope limits: only the branch detection of the agent guard and its tests. Those requests are separate work items.",
+      "forbiddenFileWrites": [
+        ".claude/scripts/",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0114_REQ_001",
+        "name": "branch-from-rebase-head-name",
+        "description": "While a rebase is in progress in a linked worktree (`rebase-merge/head-name` or `rebase-apply/head-name` exists in that worktree's Git directory), the guard must take the branch from that head-name and apply the same write rules as on that branch, so that an implementer or integrator can edit the conflicted files of its own context branch.",
+        "reason": "The request's Required behavior, first and second sentences.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0114_REQ_001_AC_001",
+            "description": "In a linked worktree whose rebase of the context branch WI-0001-feature onto master stopped on a conflict, with `rebase-merge/head-name` (`git rebase`) and with `rebase-apply/head-name` (`git rebase --apply`), the guard allows the implementer's Edit of the conflicted file, the integrator's Edit of the conflicted file, and the Write of a file under `.claude/.scratch/WI-0001/` by each of them."
+          },
+          {
+            "id": "WI-0114_REQ_001_AC_002",
+            "description": "In the same stopped rebase, the guard blocks, with the reason it gives on the branch WI-0001-feature, the integrator's Edit of a file that has no unresolved conflict, the reviewer's Edit of a source file outside `.docs/work-items/WI-0001/`, and the implementer's Write of a file under `.claude/.scratch/WI-0002/`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0114_REQ_002",
+        "name": "detached-head-without-rebase-refused",
+        "description": "A detached HEAD in a linked worktree with no rebase in progress must stay refused.",
+        "reason": "The request's Required behavior, third sentence: detached HEAD with no rebase in progress stays refused.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0114_REQ_002_AC_001",
+            "description": "In a linked worktree whose HEAD is detached and whose Git directory has neither `rebase-merge` nor `rebase-apply`, the guard blocks the implementer's Edit of a file in the worktree with the reason `the implementer writes only in a work item's worktree, on its context branch`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0114_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Only the branch detection of the agent guard and its tests may change; every guard decision with no rebase in progress must stay as it is, and the gates must pass.",
+        "reason": "The request's Scope limits, and the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0114_REQ_003_AC_001",
+            "description": "Every test that the `sdlc agent guard` describe block of tests/agent-definitions.test.ts had before this work item passes with its assertions unchanged; `git diff --name-only master...HEAD` on the context branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0114/; and `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0114 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0114/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: writes during a rebase in a linked worktree are decided as on the rebased branch; no command, option, schema, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
