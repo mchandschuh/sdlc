@@ -4,7 +4,7 @@ taskUid: WI-0079-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0079-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item.json deletion remediation
 objective: Independently review the WI-0079 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,110 @@ task:
         ref: .docs/work-items/WI-0079/steps/WI-0079-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 43527be (start commit c05512b on master is the merge base; implementation commit 43527be). The deletion block in classifyRequestOnlyWorkItems (scripts/git_hooks.mjs line 301) now prints, once per deleted work-item.json, `... Unstage the deletion and keep the worktree copy with git restore --staged -- <path>; if the file is also missing from the worktree, then restore it with git restore --worktree -- <path>. Commit blocked.` The old `git restore --staged --worktree -- <path>` text is gone from the repository outside .docs. Detection, `return null`, and every other handler are unchanged: the scripts/git_hooks.mjs diff is 1 line removed and 1 added, the template literal only. Two marked hook tests follow the remediation in temporary hooked repositories: after `git rm --cached` of an edited record the commit is blocked, the line names the index-only restore and not `--staged --worktree`, and running it keeps the edit with status ` M <path>` and HEAD unmoved; after `git rm`, the worktree restore appears only after the index-only restore and after a `missing ... worktree` clause, and running both commands restores the committed content with an empty status. The reviewer ran the full suite with JSON results (474 passed, 0 failed, 1 pre-existing skip); yarn test failed twice under load average 20 to 46 in untouched files (cli, data-command, claude-entry-dispatch) and passed on the third run. The hand trace join is complete, both mutations of the hook text fail the new tests, the new tests pass shuffled with an empty HOME, and work-item and task validation pass. No high finding; three lesser findings, none filed. Decision: accepted."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The message suggests `git restore --staged -- ${path}` (index only; keeps the worktree copy) and names `git restore --worktree -- ${path}` only in the clause `if the file is also missing from the worktree, then restore it with ...`; `--staged --worktree` no longer appears. It is still one console.error per deleted path inside the existing loop, followed by `return null`, so the commit stays blocked. The remediation is correct git semantics: after `git rm --cached`, `git restore --staged` restores the index from HEAD and leaves the edited file (TC-RM-CACHED-EDIT-KEPT asserts ` M <path>` and the edited bytes); after `git rm`, the index restore leaves the file deleted in the worktree and `git restore --worktree` restores it from the index (TC-ABSENT-FILE-WORKTREE-RESTORE asserts the committed bytes and an empty status). Both tests passed in the reviewer's JSON run (EVID-002). Removing the clause fails TC-ABSENT-FILE-WORKTREE-RESTORE, and master's text fails both new tests (EVID-003)."
+        evidenceRefs:
+          - WI-0079-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists scripts/git_hooks.mjs, tests/git-hooks.test.ts, and the strategy and implementation records under .docs/work-items/WI-0079/; numstat is `1 1` for scripts/git_hooks.mjs and `66 0` for tests/git-hooks.test.ts, so no existing test line changed. No forbiddenFileWrites path (scripts/install.mjs, src/, schemas/, package.json, yarn.lock, SKILL.md, .docs/work-items/WI-0049/, .env*) is touched. The changed hook line is the message only, and the hook still reads only the index, so blocking is unchanged; WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED and the other existing hook tests pass as written. The strategy record's status change in the implementation commit is outside the implementation ownedPaths (FIND-001, lesser)."
+        evidenceRefs:
+          - WI-0079-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0079-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Trace join by hand (no `work-item trace` in this build): the three acceptance criteria map through COV-001 to COV-003 to TC-RM-CACHED-EDIT-KEPT, TC-ABSENT-FILE-WORKTREE-RESTORE, and TC-SCOPE-AND-GATES. The two executable cases each have exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker (tests/git-hooks.test.ts lines 630 and 660), directly above an `it(` whose title begins with the id and equals the recorded selector; both passed. No other WI-0079 marker exists, and the diff adds no unmarked test. The operational case has verification entry EXEC-002; the reviewer reproduced its diff checks and gates (EVID-001, EVID-002). The new tests use createRepository (mkdtemp under the system temp directory, a stub CLI, a local identity) and no live .docs data or network, and pass shuffled with an empty HOME and no system config (EVID-004). Gates: yarn typecheck and yarn build exit 0; yarn test exits 0 on the third run after two load timeouts in untouched files (FIND-002); work-item validate and task validate exit 0."
+        evidenceRefs:
+          - WI-0079-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0079-30000000_FIND-002"
+          - "#finding/WI-0079-30000000_FIND-003"
+    findings:
+      - id: WI-0079-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. The implementation commit 43527be moved the test strategy WI-0079-10000000 from `defined` to `awaiting-review`, a path owned by the strategy task, not by the implementation task; no test case was added, removed, or changed (CHANGE-003 records it). Accepted as in WI-0064 FIND-001; this review sets the strategy to complete. Not pursued: no value in a separate work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0079/steps/WI-0079-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0079-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item. Under one-minute load average 20 to 46 from concurrent agents, yarn test failed twice in files this branch does not change: run 1 had five failures, four 5000 ms timeouts (tests/cli.test.ts: `allows active task lifecycle records with null results`, `allows blocked task lifecycle records with partial results`, `reports pending references in work-item validation without failing it`; tests/data-command.test.ts: WI-0045-10000000_TC-JSON-LOSSLESS) and WI-0045-10000000_TC-SCOPE-ISOLATION failing in 161 ms with `SyntaxError: Unexpected end of JSON input` right after the TC-JSON-LOSSLESS timeout in the same file; run 2 had one timeout in tests/claude-entry-dispatch.test.ts (`refuses the whole request when any path fails a deterministic check, and records nothing`). The two files alone failed TC-JSON-LOSSLESS again on the 5000 ms default and passed 123 of 123 with --testTimeout=60000; run 3 of yarn test passed 474 of 475 with the pre-existing skip. WI-0106 (cli and claude-entry-dispatch timeouts) and WI-0108 (limit concurrent suite runs, naming the data-command TC-JSON-LOSSLESS failure) already cover this; not refiled. The TC-SCOPE-ISOLATION follow-on failure is a consequence of the preceding timeout and passed in the isolated rerun and run 3."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/cli.test.ts
+          - tests/data-command.test.ts
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0079-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item. The tests/git-hooks.test.ts fixtures, which the plan required the new tests to reuse, run git with the inherited HOME and global Git configuration and leave their mkdtemp directories behind. The new tests pass with HOME set to an empty directory and GIT_CONFIG_NOSYSTEM=1 (EVID-004). WI-0068 (test Git configuration isolation) and WI-0080 (test temporary-directory cleanup) cover these suite-wide; not refiled. The WI-0056 TC-SUITE-WITHOUT-LIVE-DATA skip in every run also predates this work item."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0079-20000000#result/implementation
+        claim: "On 43527be over merge base c05512b (= master's start commit; master has since moved but has not changed scripts/git_hooks.mjs or tests/git-hooks.test.ts): `git diff --name-only master...HEAD` lists the two WI-0079 step records, scripts/git_hooks.mjs, and tests/git-hooks.test.ts; `git diff --numstat` gives `1 1` and `66 0`; the scripts/git_hooks.mjs hunk is the single deletion-block console.error template. `grep -rn 'git restore --staged --worktree'` outside node_modules, dist, .docs, and .claude finds nothing."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0079-20000000#result/implementation
+        claim: "Run by the reviewer on 43527be (.claude/.scratch/WI-0079/reviewer-*): yarn typecheck and yarn build exit 0 (reviewer-typecheck.log, reviewer-build.log). `npx vitest run --reporter=json` exits 0: 475 tests, 474 passed, 0 failed, 1 pending, the pre-existing WI-0056 TC-SUITE-WITHOUT-LIVE-DATA skip; WI-0079-10000000_TC-RM-CACHED-EDIT-KEPT, WI-0079-10000000_TC-ABSENT-FILE-WORKTREE-RESTORE, and WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION-BLOCKED passed (reviewer-suite.json). yarn test run 1 exits 1 with 5 failed (reviewer-yarn-test.log), run 2 exits 1 with 1 failed (reviewer-yarn-test-2.log), run 3 exits 0 with 27 files, 474 passed, 1 skipped (reviewer-yarn-test-3.log); tests/cli.test.ts with tests/data-command.test.ts alone fail one timeout (reviewer-rerun-cli-data.log) and pass 123 of 123 with --testTimeout=60000 (reviewer-rerun-cli-data-timeout60.log). Trace collections were read with `task test-case list`, `task coverage list`, `task test-implementation list`, `task verification-test list`, and `work-item acceptance-criterion list` (reviewer-test-cases.json, reviewer-coverage.json, reviewer-test-impls.json, reviewer-verification-tests.json, reviewer-acs.json). `work-item validate --work-item WI-0079 --json` exits 0, valid, 0 findings, 0 pending (reviewer-validate.json); `task validate` exits 0 for WI-0079-10000000, -20000000, and -30000000."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0079-20000000#result/implementation
+        claim: "Mutations in a git archive copy of 43527be in the session scratchpad outside the worktree, running tests/git-hooks.test.ts -t 'WI-0079|WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION': dropping the clause `if the file is also missing from the worktree,` fails TC-ABSENT-FILE-WORKTREE-RESTORE on /missing|absent/ (reviewer-mutant-noclause.log); master's hook text fails both new tests while the WI-0049 deletion test passes (reviewer-mutant-master-text.log), matching the implementer's fail-without-change record (implementer-tests-without-fix.log)."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: tests/git-hooks.test.ts
+        claim: "With HOME and XDG_CONFIG_HOME set to an empty directory and GIT_CONFIG_NOSYSTEM=1, `npx vitest run tests/git-hooks.test.ts -t 'WI-0079|WI-0049-10000000_TC-WORK-ITEM-JSON-DELETION' --sequence.shuffle --sequence.seed=7979` passes 3 of 3 (reviewer-empty-home-shuffle.log). The new tests read no .docs data of the repository; vitest.config.ts installs the live work-item guard, which did not fire."
+        tier: integration
+        source: agent
+    limitations:
+      - "This sdlc build registers no `work-item trace` and no `work-item merge-check`; the trace join was done by hand from the collection list commands, the committed markers, and the reviewer's JSON results, and no merge-check result exists."
+      - "yarn test passed only on the third attempt; the first two failed on load timeouts in files this branch does not change (FIND-002). The JSON run and yarn test run 3 are the gate evidence."
+      - "The single message serves both deletion forms because the hook reads only the index (non-goal); after `git rm --cached` the reader skips the worktree clause by its stated condition. This is by design, not proven by any check of reader behavior."
+      - "Local hook runs in temporary repositories do not prove hosted enforcement or remote behavior."
+      - "The reproducibility digests are zero placeholders: this build produces no policy, prompt, configuration, or receipt digest."
+    nonClaims:
+      - This review is not an approval for deployment, remote publication, or production readiness.
+      - The test strategy was not re-reviewed beyond its status change in the implementation commit.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0079-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T01:58:00Z
+      finishedAt: 2026-11-29T02:10:00Z
