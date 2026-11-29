@@ -120,6 +120,7 @@ The current command registry exposes these families:
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
+| `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
 | `work-item <collection> list` | Read a registered work-item collection such as requirements or acceptance criteria. |
 | `task list` | Discover task envelopes under the selected work item's `stepsPath`. |
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
@@ -142,6 +143,7 @@ Typical read-only checks are:
 ```bash
 node ./bin/cli.js work-item list --json
 node ./bin/cli.js work-item validate --work-item <id> --json
+node ./bin/cli.js work-item trace --work-item <id> --json
 node ./bin/cli.js task list --work-item <id> --json
 node ./bin/cli.js task linearize --work-item <id> --json
 node ./bin/cli.js task next --work-item <id> --json
