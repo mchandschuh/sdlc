@@ -1,0 +1,198 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0187",
+  "status": "planned",
+  "title": "BUG: pre-commit validates a branch's records with the main checkout's schemas, so a work item that changes a record schema cannot commit its own records",
+  "type": "bugfix",
+  "priority": "high",
+  "objective": "Make pre-commit in the sdlc repository validate staged work items with the schemas of the tree being committed. Every worktree shares one hooks directory, and preCommit in scripts/git_hooks.mjs runs `work-item validate` with the CLI beside the main checkout's dispatcher, which resolves schemas from its own package, so a branch whose records follow a schema it changes cannot commit them (reproduced during planning: the main checkout's CLI exits 1 on WI-0109 with the two `reproducibility` findings of the request; the same CLI exits 0 when its existing schemaRegistryRoot configuration selects a copy of WI-0109's index `schemas/`). After the change, when the index holds a package.json with the dispatcher package's name and files under schemas/, the hook copies the index's schemas/ into a temporary schema registry and selects it for the `work-item validate` runs through an SDLC_CONFIG configuration layer; when those schemas differ from the main checkout's, exactly one output line says so. Records that do not conform to the tree's schemas are still refused with today's findings, consumer repositories keep the installed CLI's schemas, no check is removed or made optional and no switch is added, and SKILL.md documents the rule and what keeps a branch from passing an invalid record by loosening a schema.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0187-tree-schemas-pre-commit",
+      "created": false,
+      "rationale": "Isolates the pre-commit schema selection, its hook tests and the SKILL.md text from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Work item: WI-0109 (\"Stop recording review reproducibility digests that nothing computes\").\nAll times are UTC on 2026-11-29.\n\nIn the sdlc repository every worktree shares one hooks directory. The installed `pre-commit` wrapper runs the\nmain checkout's `scripts/git_hooks.mjs`, which validates staged work items with the CLI beside it\n(`resolve(import.meta.dirname, '..', 'bin/cli.js')`). That CLI is the main checkout's build of the primary\nbranch, and it resolves schemas from its own package. A commit on a context branch is therefore validated with\nthe primary branch's schemas, not with the schemas of the tree being committed.\n\nWI-0109 removes `reproducibility` from the required properties of a review result and tells reviewers to leave\nit out. Its own review record follows the changed schema, so the hook refuses it:\n\n- 18:18:32, the dispatcher's reviewer: `git commit` exit 1 with `/result [required] must have required\n  property 'reproducibility'` and `Lifecycle status complete requires /result/reproducibility in\n  sdlc-task-review/v1/sdlc-task-review.schema.json`. With the branch's own build, `work-item validate`,\n  `task validate` and `work-item trace` exit 0 for the same records. Event log, 18:31:29: `agent-finished`,\n  \"accepted on merits but review commit blocked by master pre-commit hook\".\n- 18:44:25 and 18:57:46, two re-reviews of the rebased branch, in the session the user started in the\n  worktree: the same two findings, and nothing else, each time.\n\nThree refusals on one work item. The reviewers did not use `--no-verify` and did not write placeholder digests,\nwhich the work item forbids. What it cost:\n\n- The user took the work item over by hand (flag at 18:43:56). The first two records were committed past\n  the hook; the third is staged and not committed at 19:20.\n- Four questions to the user (18:32:04, 18:42:46, 18:49:47, 18:53:15), one dispatcher reviewer run that\n  stopped on a collision with the user's session (18:40:34 to 18:42:43), and one planning merge refused the\n  integrator lock (WI-0154, 18:49:32).\n- WI-0109 is not merged.\n\nThis is the first work item whose own records need the schema it changes. The next one is planned: WI-0180\n(\"Remove startedAt/finishedAt tracking\", urgent, planning merged as 8afd986) removes two required properties\nof the review execution receipt and tells the reviewer to omit them, so its review record meets the same\nrefusal.\n\nNo other commit was refused by a Git hook in the 173 commit and merge calls that the dispatcher's agents made\nfrom 18:13 to 19:05.\n\n## Required behavior\n\n- In the sdlc repository, a commit whose tree carries its own `schemas/` is validated against the schemas of\n  the tree being committed. A work-item or task record that conforms to those schemas is accepted, also when\n  the primary branch's schemas would reject it.\n- A record that does not conform to the schemas of the tree being committed is still refused, with the\n  findings the hook prints today.\n- The plan says what keeps a branch from passing an invalid record by loosening a schema in the same commit,\n  since the hook then checks against the loosened schema.\n- When the hook validates with schemas other than the main checkout's, its output says so in one line.\n- Tests cover both directions on a temporary repository: a branch that removes a required property and\n  commits a record without it (accepted), and a record that violates the branch's schemas (refused).\n\n## Scope limits\n\n- A repository that does not carry the sdlc schemas (a consumer repository) keeps validating with the\n  installed sdlc CLI and its schemas, as WI-0053 established.\n- No check is removed, skipped or made optional. No option, environment variable or configuration key turns\n  validation off, and nothing in this work item allows `--no-verify`.\n- The test-case trace check (`sdlc hook precommit testCase`), `pre-push` and `post-merge` are not changed\n  unless the same defect is shown for them.\n- The records of WI-0109 and WI-0180 are not changed.\n- How the hook obtains the schemas of the tree being committed is for the plan.\n",
+    "sha256": "c87625f57558ed7eb0ef20a460bc34d472a9717ae1ddc4cbe5764b9841d1e30a"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "pre-commit-tree-schemas",
+      "description": "In preCommit of scripts/git_hooks.mjs, before the `work-item validate` runs: when the index holds a package.json whose `name` is the `name` of the package.json beside the dispatcher and holds files under schemas/, compare the index's schemas/ with the schemas/ directory beside the dispatcher; when they differ, copy the index's schemas/ into a temporary registry, pass an SDLC_CONFIG configuration layer that sets schemaRegistryRoot to it to the `work-item validate` runs only, print one notice line, and remove the temporary directories afterwards.",
+      "reason": "Request, Required behavior: \"a commit whose tree carries its own `schemas/` is validated against the schemas of the tree being committed\" and \"When the hook validates with schemas other than the main checkout's, its output says so in one line.\"; scope limit: \"How the hook obtains the schemas of the tree being committed is for the plan.\""
+    },
+    {
+      "name": "hook-tests",
+      "description": "Extend tests/git-hooks.test.ts with marked tests that commit, through the installed hooks and the real CLI, in a linked worktree of a temporary repository whose branch changes a schema (accepted and refused records), and tests/foreign-repository-hooks.test.ts with a marked test for a consumer repository that has a schemas/ directory of its own.",
+      "reason": "Request, Required behavior: \"Tests cover both directions on a temporary repository: a branch that removes a required property and commits a record without it (accepted), and a record that violates the branch's schemas (refused).\"; scope limit on consumer repositories."
+    },
+    {
+      "name": "skill-pre-commit-schemas",
+      "description": "Extend the pre-commit bullet of SKILL.md section 7 with the schemas pre-commit validates with, the notice line, the effect on branches cut before a schema change, and what keeps a branch from passing an invalid record by loosening a schema.",
+      "reason": "Request, Required behavior: \"The plan says what keeps a branch from passing an invalid record by loosening a schema in the same commit\"; .cline/README.md requires the skill to stay aligned with hook behavior in the same work item."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-check-removed-or-switch-added",
+      "description": "No check of pre-commit is removed, skipped or made optional, and no command-line option, environment variable or configuration key that turns validation off or decides whether it runs is added; the hook uses the CLI's existing schemaRegistryRoot configuration and adds nothing to the CLI. Nothing allows --no-verify.",
+      "reason": "Scope limit: \"No check is removed, skipped or made optional. No option, environment variable or configuration key turns validation off, and nothing in this work item allows `--no-verify`.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "schemas/",
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-hooks-unchanged",
+      "description": "Do not change the test-case trace check (`sdlc hook precommit testCase`, its spawn and environment), prePush, postMerge, preMergeCommit, the installer or the wrapper forms, the agent definitions, guard or scripts.",
+      "reason": "Scope limit: \"The test-case trace check (`sdlc hook precommit testCase`), `pre-push` and `post-merge` are not changed unless the same defect is shown for them.\" No such defect was shown.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-item-records",
+      "description": "Do not change the records of WI-0109 or WI-0180.",
+      "reason": "Scope limit: \"The records of WI-0109 and WI-0180 are not changed.\"",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0109/",
+        ".docs/work-items/WI-0180/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "record-source-and-validator-code",
+      "description": "The CLI keeps reading the records it validates from the working tree, and the code that validates stays the main checkout's build; only the schemas it validates with change. Validating with a branch's own CLI code is not in scope.",
+      "reason": "The request asks for the schemas of the tree being committed, not its code or a different record source.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests use temporary repositories and a temporary HOME only; they never read or write this repository's .docs data, the user's HOME, ~/.sdlc/config.json, SDLC_CONFIG of the caller, or the network.",
+      "reason": "Request: \"Tests cover both directions on a temporary repository\".",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0187_REQ_001",
+        "name": "tree-schemas-accept-conforming-records",
+        "description": "In a repository whose index holds a package.json with the `name` of the package.json beside the dispatcher (the sdlc repository) and holds files under schemas/, pre-commit must validate each staged work item with the schemas in the index, the tree being committed, instead of the main checkout's schemas: a work-item or task record that conforms to those schemas is accepted, also when the main checkout's schemas would reject it. The hook obtains them by copying the index's schemas/ into a temporary schema registry and selecting that registry for its `work-item validate` runs through the CLI's existing schemaRegistryRoot configuration.",
+        "reason": "Request, Required behavior: \"In the sdlc repository, a commit whose tree carries its own `schemas/` is validated against the schemas of the tree being committed. A work-item or task record that conforms to those schemas is accepted, also when the primary branch's schemas would reject it.\" Scope limit: \"How the hook obtains the schemas of the tree being committed is for the plan.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0187_REQ_001_AC_001",
+            "description": "In a temporary repository on master with the installed hooks and the real CLI (package.json, bin/cli.js, dist/ and schemas/ copied from this checkout) and a work item started into a linked worktree on its context branch: a commit on the context branch that stages, together, a schema change removing a property from a `required` list of a schema and a record of the work item without that property exits 0, and the record and the schema change are in the branch's HEAD; the same record staged in the main checkout on master is refused with a finding that names the missing property."
+          }
+        ]
+      },
+      {
+        "id": "WI-0187_REQ_002",
+        "name": "non-conforming-records-refused",
+        "description": "A record that does not conform to the schemas of the tree being committed must still be refused with the findings the hook prints today, the CLI's validation response and the line `Work-item validation failed for <ID>. Commit blocked.`, without a commit. The schemas are those of the index, not those of the working tree.",
+        "reason": "Request, Required behavior: \"A record that does not conform to the schemas of the tree being committed is still refused, with the findings the hook prints today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0187_REQ_002_AC_001",
+            "description": "On the context branch of WI-0187_REQ_001_AC_001, after its schema change, a commit that stages a record missing a property the branch's committed schemas still require exits non-zero; its output contains the validation response with a finding that names that property and the line `Work-item validation failed for <ID>. Commit blocked.`; HEAD is unchanged and the record is still staged."
+          },
+          {
+            "id": "WI-0187_REQ_002_AC_002",
+            "description": "When the working-tree copy of that schema is then edited so that it would accept the record, and the edit is not staged, the same commit is still refused with the same finding."
+          }
+        ]
+      },
+      {
+        "id": "WI-0187_REQ_003",
+        "name": "one-line-notice",
+        "description": "When the hook validates staged work items with schemas of the tree being committed that differ from the main checkout's schemas (the schemas/ directory beside the dispatcher), exactly one line of its output must say so and contain the phrase \"schemas of the tree being committed\"; when the index's schemas are the same as the main checkout's, no output line contains it.",
+        "reason": "Request, Required behavior: \"When the hook validates with schemas other than the main checkout's, its output says so in one line.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0187_REQ_003_AC_001",
+            "description": "The accepted commit of WI-0187_REQ_001_AC_001 and the refused commit of WI-0187_REQ_002_AC_001 each print exactly one output line containing \"schemas of the tree being committed\"."
+          },
+          {
+            "id": "WI-0187_REQ_003_AC_002",
+            "description": "The refused master commit of WI-0187_REQ_001_AC_001, made in the main checkout whose index schemas equal its schemas/ directory, prints no output line containing \"schemas of the tree being committed\"."
+          }
+        ]
+      },
+      {
+        "id": "WI-0187_REQ_004",
+        "name": "consumer-repositories-unchanged",
+        "description": "A repository whose index does not hold a package.json with the dispatcher package's name, a consumer repository, must keep validating with the installed sdlc CLI and its schemas as WI-0053 established, also when it has a schemas/ directory of its own: the hook runs the CLI beside the dispatcher with the consumer root as working directory, sets no SDLC_CONFIG for it, and prints no line containing \"schemas of the tree being committed\".",
+        "reason": "Scope limit: \"A repository that does not carry the sdlc schemas (a consumer repository) keeps validating with the installed sdlc CLI and its schemas, as WI-0053 established.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0187_REQ_004_AC_001",
+            "description": "In a consumer repository with hooks installed from a separate sdlc fixture, whose index holds its own package.json with another name and files under schemas/, a commit that stages a work item runs the sdlc fixture's bin/cli.js `work-item validate` for it with the consumer root as working directory and SDLC_CONFIG unset, and no output line contains \"schemas of the tree being committed\"."
+          }
+        ]
+      },
+      {
+        "id": "WI-0187_REQ_005",
+        "name": "pre-commit-schema-documentation",
+        "description": "The pre-commit bullet of SKILL.md section 7 must state which schemas pre-commit validates with, the notice line, that a branch cut before a schema change reached the primary branch is validated with its own older schemas until it is brought up to date, and what keeps a branch from passing an invalid record by loosening a schema in the same commit: the hook then checks only that the tree's records and schemas agree, and the control is the review of the schema change before the branch is merged.",
+        "reason": "Request, Required behavior: \"The plan says what keeps a branch from passing an invalid record by loosening a schema in the same commit, since the hook then checks against the loosened schema.\" .cline/README.md: the skill keeps hook behavior aligned with the implementation, in the same work item.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0187_REQ_005_AC_001",
+            "description": "The pre-commit bullet of SKILL.md section 7 states that in the sdlc repository (an index whose package.json has the installed package's name and that holds schemas/) staged work items are validated with the index's schemas, and elsewhere with the installed CLI's; that one line says so when they differ from the main checkout's; that a branch cut before a schema change reached the primary branch is validated with its own older schemas until it is brought up to date; and that a branch can make an invalid record pass by loosening a schema, even in the same commit, because the hook then checks only that the tree's records and schemas agree, so the control is the review of the schema change before the branch is merged (the reviewer checks that every changed path is inside ownedPaths and outside forbiddenFileWrites, and that the change satisfies the work item's requirements and stays within its scope)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0187_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, pre-commit and the other hooks must behave as they do today: no check is removed, skipped or made optional, no option, environment variable or configuration key that turns validation off is added, the test-case trace check, pre-push and post-merge are unchanged, the records of WI-0109 and WI-0180 are unchanged, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, from the scope limits: \"No check is removed, skipped or made optional. No option, environment variable or configuration key turns validation off\", \"The test-case trace check (`sdlc hook precommit testCase`), `pre-push` and `post-merge` are not changed\" and \"The records of WI-0109 and WI-0180 are not changed.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0187_REQ_006_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only scripts/git_hooks.mjs, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, SKILL.md and paths under .docs/work-items/WI-0187/; the diff of scripts/git_hooks.mjs removes no check, adds no path on which a staged work item is not validated, adds no option, environment variable or configuration key that turns validation off, and changes neither the `hook precommit testCase` run nor prePush, postMerge or preMergeCommit; no existing test is removed and no existing assertion is changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0187 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0187/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes which schemas the shared pre-commit hook validates with in the sdlc repository and adds one notice line there; consumer repositories, the CLI, its commands, schemas and configuration keys do not change.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
