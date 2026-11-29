@@ -1,0 +1,125 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0166",
+  "status": "planned",
+  "title": "Add priority column to work-item list",
+  "priority": "medium",
+  "type": "feature",
+  "objective": "Show each work item's priority in the plain output of `sdlc work-item list`, as a column between the status and the title, so each line reads in the order the request gives: work-item ID, status, priority, title. The priority is the one the `--priority` filter of `work-item list` already selects by: the `priority` of the item's work-item.json, or the front-matter `priority` of a request-only item's work-item-request.md, and `medium` when the item states none. The command help describes the new column. The `--json` response, the filters, sorting, limiting, and the terminal-width cut stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0166-list-priority-column",
+      "created": false,
+      "rationale": "Isolates the work-item list priority column and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nI want it ordered as follows:\n\nwork-item-id | status | priority | title",
+    "sha256": "c7505623e8211dcfdc046d98aa4b1ced66ec6b10c693a6b9ab6168361a069568"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "priority-column",
+      "description": "Change the plain `work-item list` item line in src/core/work-item-list-filter.ts from `  <id>  <status padded to 12> <title>` to `  <id>  <status padded to 12> <priority padded to 6> <title>`, using the priority the `--priority` filter reads, and keep cutting the whole line to the terminal width when standard output is a terminal. Update the help description in src/cli/commands/work-item/list.command.ts and its golden help file.",
+      "reason": "The request title, \"Add priority column to work-item list\", and its body, \"I want it ordered as follows: work-item-id | status | priority | title\"."
+    },
+    {
+      "name": "priority-column-tests",
+      "description": "Add the WI-0166 cases to tests/work-item-list-filter.test.ts on the WI-0158 FIX-PRIORITY-REPO fixture, and re-pin the existing tests whose expected plain lines gain the priority column: the WI-0042, WI-0078, and WI-0158 line pins in tests/work-item-list-filter.test.ts and the `work-item list` characterization rows in tests/support/cli-command-fixture.ts.",
+      "reason": "The column must be proven, and the existing pins of the old line format would fail on the new one."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "plain-output-only",
+      "description": "Do not add a `priority` field to the `--json` items or change the cli-work-item-list/v1 schema, discovery, `work-item next`, or the request document parser. Do not add a header row, column separators such as `|`, ordering by priority, or new options.",
+      "reason": "The request asks for a column in the listed lines, in a given order; the cli-work-item-list/v1 item schema is closed (additionalProperties false), so a `priority` JSON field would be a schema change the request does not ask for.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/discovery.ts",
+        "src/core/work-item-next.ts",
+        "src/core/work-item-request.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-documentation-change",
+      "description": "Do not edit SKILL.md, README.md, or .cline/README.md: none of them describes the columns of the `work-item list` lines, which the command help documents.",
+      "reason": "The request asks for the column, not for documentation.",
+      "forbiddenFileWrites": [
+        "SKILL.md",
+        "README.md",
+        ".cline/README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0166_REQ_001",
+        "name": "priority-column",
+        "description": "Each plain `sdlc work-item list` item line must show the work item's priority between its status and its title, as `  <id>  <status padded to 12> <priority padded to 6> <title>`. The priority is the `priority` of the item's work-item.json, or the front-matter `priority` of a request-only item's work-item-request.md, and `medium` when it states none, as the `--priority` filter reads it. The command help must describe each line as the ID, status, priority, and title, in that order.",
+        "reason": "The request title, \"Add priority column to work-item list\", and the body, \"I want it ordered as follows: work-item-id | status | priority | title\". The `|` marks the column order, not a separator: the existing lines separate columns with spaces and pad the status, so the priority column is padded to 6, the length of the longest priority (`urgent`, `medium`). The help criterion follows from the column order, because the current help says each line has the ID, status, and title.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0166_REQ_001_AC_001",
+            "description": "When standard output is not a terminal, in a repository whose work items state priorities in work-item.json and in request front matter, and that also has a work-item.json without `priority` and a `# Title` request, plain `work-item list` exits 0, prints nothing on stderr, and prints `Work items:` followed by exactly one line per item, `  <id>  <status padded to 12> <priority padded to 6> <title>`, in ascending ID order, where the priority is the stated one, and `medium` for the two items that state none."
+          },
+          {
+            "id": "WI-0166_REQ_001_AC_002",
+            "description": "`sdlc work-item list --help` exits 0 and its description says each line shows the ID, status, priority, and title, in that order; it no longer says `ID, status, and title`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0166_REQ_002",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from the priority column and the help description, `work-item list` must behave as it does today: a line longer than the terminal is still cut to the terminal width, the `--json` response is unchanged, the existing tests change only where they pin the plain line format, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0166_REQ_002_AC_001",
+            "description": "When standard output is a terminal of a given width, a line that fits, priority column included, is printed in full, and a longer line is cut to exactly that width with no marker."
+          },
+          {
+            "id": "WI-0166_REQ_002_AC_002",
+            "description": "The `--json` output of `work-item list` in the same repository as WI-0166_REQ_001_AC_001 validates against schemas/sdlc-cli-work-item-list/v1/sdlc-cli-work-item-list.schema.json, and each listed item has exactly the keys `workItemId`, `status`, `title`, and `path`."
+          },
+          {
+            "id": "WI-0166_REQ_002_AC_003",
+            "description": "On the context branch, the existing tests in tests/work-item-list-filter.test.ts and tests/support/cli-command-fixture.ts change only in their expected plain lines and the line-format helpers and constants that build them, each changed test keeping its marker and title; `git diff --name-only master...HEAD` lists only the implementation task's owned paths and paths under .docs/work-items/WI-0166/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0166 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0166/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a column to the human-readable output of a public command; options, exit statuses, and the cli-work-item-list/v1 JSON response are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
