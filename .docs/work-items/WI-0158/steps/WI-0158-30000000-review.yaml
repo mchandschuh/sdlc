@@ -4,7 +4,7 @@ taskUid: WI-0158-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0158-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item list priority filter
 objective: Independently review the WI-0158 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,105 @@ task:
         ref: .docs/work-items/WI-0158/steps/WI-0158-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip a191e31 (WI-0158-list-priority-filter, one commit on merge base f4798b6). Master has moved 19 commits since the merge base but changed none of the branch's files. `sdlc work-item list` gains a repeatable `--priority <priority>` option. parseWorkItemListOptions validates each value against REQUEST_PRIORITIES, case-sensitively, before discovery, and throws WorkItemListOptionError naming `--priority`, the value (`(empty)` for an empty one) and the five accepted values. applyWorkItemListOptions keeps only the items whose priority is one of the given values, after `--work-item` and `--status` and before `--search`, sort and limit. The private workItemPriority reads the priority the same way readSelectionFacts in src/core/work-item-next.ts does: the JSON `priority` of a work-item.json item, or parseRequestDocument's priority for a request item, and `medium` otherwise. list.command.ts declares the option with a description naming the five values and adds it to USAGE. The five executable cases are marked once each, pass in the reviewer's full suite run, and failed without the change. Four reviewer mutations were each caught by at least one of them. The JSON items and plain lines are unchanged. The only existing test line changed is the WI-0042 usage pin, split into two assertions because the help wraps the 168-character usage line at 160 columns. No high finding; two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff. Repeatable: raw.priority is taken as an array or a single string. Each value must be a string, and isRequestPriority must accept it, so the check is case-sensitive; otherwise the parser throws `Unknown --priority value: <value or (empty)>. Accepted values: urgent, high, medium, low, nit.`. Parsing happens before discovery, so stdout stays empty and the exit is 1. Selection: workItemPriority returns the work-item.json `priority` when isRequestPriority accepts it, and the front-matter priority for a work-item-request.md; it returns DEFAULT_REQUEST_PRIORITY (`medium`) for a record without priority, a `# Title` request, or a read or parse error. This is the same rule readSelectionFacts in src/core/work-item-next.ts follows, built on the same exported primitives from src/core/work-item-request.ts. The filter runs after `--work-item` and `--status`, before `--search`, then items are sorted, reversed for desc, and sliced by limit, so an item must pass every filter and the cap applies last. Help: the option description names urgent, high, medium, low and nit, and the usage line names `[--priority <priority>]...`. Nothing in the output branches of list.command.ts, the item shape, formatWorkItemListLine, discovery or the cli-work-item-list/v1 schema changed. Tests: TC-PRIORITY-SELECTION (AC_001) asserts the exact ID lists for urgent (json and front matter), medium (json medium plus the json without priority and the `# Title` request), and low+nit in both orders, and the exact plain lines. TC-PRIORITY-COMBINED (AC_002) shows each other filter alone gives a different set than the intersection, covers `--sort desc --limit 2` and `--limit 1` placed before `--priority`, and the unused `high` priority in JSON (`items: []`) and plain (`  none`). TC-PRIORITY-HELP (AC_003) checks `--priority` and the five values in the help. TC-PRIORITY-INVALID (REQ_002_AC_001) checks the four invalid forms with and without `--json` through expectRejected: exit 1, empty stdout, and stderr naming the option, the value and all five priorities. TC-PRIORITY-JSON-CONTRACT (REQ_003_AC_001) validates both responses against the schema with at least one item and exactly four keys per item. Reviewer mutations M1 (front-matter priority ignored), M2 (no-priority default not medium), M3 (priority filter after limit) and M4 (case-insensitive validation) each failed at least one of these tests (EVID-003). A read-only smoke run of the built CLI in this worktree lists the six urgent items and rejects `bogus` and an empty value with exit 1 (EVID-004)."
+      evidenceRefs:
+      - WI-0158-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0158-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Trace: `work-item trace --work-item WI-0158` exit 0, 14 rows, 0 gaps, 0 unresolved references. Each of the five executable cases has exactly one testImplementations entry (path tests/work-item-list-filter.test.ts, selector equal to the test title) and exactly one marker, directly above the `it(` whose title starts with the id (lines 542, 559, 582, 591, 604). `git grep 'SDLC-TEST-CASE: WI-0158' HEAD` finds no other marker outside the implementation record's traceMarker fields. The operational TC-SCOPE-AND-GATES has verification entry EXEC-002, which the reviewer reproduced (EVID-002, EVID-005). No test case was added during implementation. Fail-without-change: .claude/.scratch/WI-0158/implementer-fail-without-change.txt shows all five WI-0158 tests failing on the unchanged source. Existing tests: `git diff --numstat master...HEAD -- tests` gives tests/work-item-list-filter.test.ts 112 added, 0 removed. It gives tests/cli.test.ts 2 added, 1 removed, the removed line being the usage line WI-0042-10000000_TC-HELP-USAGE pins; its marker and title are kept. The added `expect(output).toContain('[--json]')` is not vacuous: the help is logged line by line (src/cli/command-runner.ts line 178) and toContain on the array needs an element equal to `[--json]`, which only the wrapped work-item list usage line produces (FIND-001). Scope: `git diff --name-only master...HEAD` lists only src/core/work-item-list-filter.ts, src/cli/commands/work-item/list.command.ts, tests/work-item-list-filter.test.ts, tests/cli.test.ts and two WI-0158 step records, all in ownedPaths or the work item's records; no forbiddenFileWrites path (schemas/, discovery.ts, work-item-next.ts, work-item-request.ts, SKILL.md, README.md, .cline/README.md) changed. The tests use their own committed fixture repository from createWorkItemFixtureRepository, removed in afterAll, and read only the repository's schemas, as the WI-0042 contract test does; they use no .docs data, HOME, network or providers. Gates: yarn typecheck 0, yarn build 0, full vitest run with the JSON reporter exit 0 (620 tests, 619 passed, 0 failed, 1 skipped, the opt-in WI-0056 live-data case), `work-item validate --work-item WI-0158 --json` 0 (EVID-002, EVID-005)."
+      evidenceRefs:
+      - WI-0158-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-005
+      findingRefs:
+      - "#finding/WI-0158-30000000_FIND-001"
+    findings:
+    - id: WI-0158-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The new usage line is 168 characters, and the help, wrapped at 160 columns by `.wrap(160)` in src/cli/command-runner.ts (not owned), prints `[--json]` alone on a second help line. The WI-0042 usage pin in tests/cli.test.ts was therefore split into two toContain assertions, one changed line and one added line. This meets WI-0158_REQ_003_AC_002 as worded (no existing line changed except the pinned usage line). The split pin still needs an exact `[--json]` output line, which only the wrapped work-item list usage produces, but it no longer pins that `[--json]` follows `[--limit <number>]` directly. This is cosmetic, and the `--json` option is still documented in the Options list. Not pursued: WI-0060 (planned) replaces the help system and validates every command's help documentation, so a separate work item would duplicate it."
+      requestedChange: "None in this work item; WI-0060 owns help formatting."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - src/cli/commands/work-item/list.command.ts
+      - tests/cli.test.ts
+      evidenceRefs:
+      - EVID-001
+      - EVID-004
+    - id: WI-0158-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. workItemPriority in src/core/work-item-list-filter.ts copies the priority read of readSelectionFacts in src/core/work-item-next.ts, which is not exported and is a forbiddenFileWrite of this work item. If the `work-item next` rule changes, the two commands could disagree about an item's priority. The implementation result records this as a limitation. Not pursued: the copy is six lines over shared exported primitives (isRequestPriority, parseRequestDocument, DEFAULT_REQUEST_PRIORITY). Both functions sit in the two files a future change to the priority rule would read. Extracting a shared helper is a refactor beyond this request, and filing it adds less than it costs."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - src/core/work-item-list-filter.ts
+      - src/core/work-item-next.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0158-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at a191e31: src/core/work-item-list-filter.ts (+48/-2), src/cli/commands/work-item/list.command.ts (+3/-1), tests/work-item-list-filter.test.ts (+112), tests/cli.test.ts (+2/-1), and the strategy and implementation records. It also read the work item, all three task records, the test helpers of tests/work-item-list-filter.test.ts, readSelectionFacts in src/core/work-item-next.ts, the exports of src/core/work-item-request.ts, and the help logging in src/cli/command-runner.ts."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0158/reviewer-suite.json
+      claim: "Every `STATE gates` command at a191e31: yarn typecheck exit 0 (.claude/.scratch/WI-0158/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `npx vitest run --reporter=json` exit 0, success true, 620 tests, 619 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). The five WI-0158 tests and WI-0042-10000000_TC-HELP-USAGE passed (reviewer-suite.json, reviewer-suite.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0158/reviewer-mutations.txt
+      claim: "Mutation spot-check on a scratch copy of the tree at a191e31, deleted afterwards, with the worktree unchanged, running the five WI-0158 tests per mutant. All four mutants were killed: M1 request items always medium (SELECTION, COMBINED), M2 no-priority default nit (SELECTION, COMBINED, JSON-CONTRACT), M3 priority filter after sort and limit (COMBINED), M4 case-insensitive validation (INVALID)."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0158/reviewer-smoke.txt
+      claim: "Read-only smoke runs of the built CLI in the worktree. `work-item list --priority urgent` exit 0 with six lines. `--priority bogus --json` and a bare `--priority` exit 1 with `Unknown --priority value: ...` naming the five values on stderr. `work-item list --help` prints the usage on two lines, with `[--json]` on the second, and the `--priority` option description names the five values. `git status --short` was clean afterwards (.claude/.scratch/WI-0158/reviewer-smoke.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0158/reviewer-validate.json
+      claim: "`work-item trace --work-item WI-0158` exit 0, 14 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0158/reviewer-trace.txt). `work-item validate --work-item WI-0158 --json` exit 0, valid, 4 objects, 4 valid (reviewer-validate.json). `git diff --name-only master...HEAD` and `git diff --numstat master...HEAD -- tests` match TC-SCOPE-AND-GATES. `git log f4798b6..master` on the four changed source and test files and .docs/work-items/WI-0158 is empty."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The branch is behind master (merge base f4798b6, 19 commits), but master changed none of its files; no re-review is expected unless that changes before integration."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0158-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T17:34:00Z
+      finishedAt: 2026-11-29T17:40:42Z
