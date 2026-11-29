@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0101",
+  "round": 1,
+  "commit": "e84f3062abb3f844877de1c6c24d6c7f73f4dcdd",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0101-10000000_TC-QUALIFIED-SUMMARY",
+      "problem": "The order assertion (rows equal the `task list --json` order) only discriminates if the fixture's task list order differs from the other plausible orders. The fixture writes the records 'in an order other than the order task list reports', but write order does not matter: enumerateWorkItemObjects (src/core/discovery.ts:198) sorts directory entries by name, so an implementation that orders rows by title or by taskType could still pass if the fixture's titles and types happen to sort the same way as its file names.",
+      "fix": "Add to the pass criteria: 'the test fails if the rows are ordered by title or by taskType instead of the task list order'. This makes the fixture use records whose task list order differs from both of those sorts. Drop the write-order wording from FIX-SUMMARY-TASKS."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0101_REQ_002_AC_001",
+      "problem": "The criterion pads every column but the last to its widest cell 'heading included'. With realistic fixture values (taskType such as `implementation`, task.status such as `planned`), no heading is the widest cell of its column. An implementation that leaves the heading out of the width computation therefore produces the same exact stdout and passes.",
+      "fix": "In TC-QUALIFIED-SUMMARY's pass criteria, require that in at least one padded column the heading is the widest cell, for example a Status column whose task.status values are all shorter than `Status`. No new case is needed."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0101-10000000_TC-INVALID-RECORD-FIELDS",
+      "problem": "WI-0101_REQ_001_AC_003 rejects a work-item.json without a non-empty string `status`, `objective`, or `stepsPath`. The variants cover an empty `status` but not an empty `objective` or an empty `stepsPath`. A `typeof === 'string'` check without the non-empty test would pass for those two fields.",
+      "fix": "Add the variants `objective: ''` and `stepsPath: ''` to the existing variant list of TC-INVALID-RECORD-FIELDS. No new case is needed."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0101-20000000 (implementation step: read the task records)",
+      "problem": "The step makes the summary read the steps directory itself through the exported enumerateWorkItemObjects. discoverTasks also resolves stepsPath inside the repository (the private containedPath, src/core/discovery.ts:75) and rejects a stepsPath that does not end in `/` (discovery.ts:216). Neither helper is exported, and discovery.ts is a forbidden write. The plan does not say how the summary handles a stepsPath that escapes the repository or lacks the trailing `/`, so the implementer must choose, and the summary could read outside the repository.",
+      "fix": "In the implementation step, state that a stepsPath that does not end in `/` or resolves outside the repository root makes the record invalid (`Invalid work-item record: <path>`), checked in src/core/work-item-summary.ts as discoverTasks does. No new test case is needed."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0101-10000000_TC-JSON-V2-OUTPUT",
+      "problem": "The pass criteria define the expected `tasks` order as 'the order of TC-QUALIFIED-SUMMARY's table'. That is another test's output, which this test cannot observe, so the expected order is defined only indirectly.",
+      "fix": "Replace that phrase with 'in the order `task list --json` reports for the same work item' (WI-0101_REQ_004_AC_001's 'table order' is the task list order)."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2"],
+    "2": ["SR-3"],
+    "3": "pass",
+    "4": ["SR-4"],
+    "5": "pass",
+    "6": ["SR-5"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The planning worktree has no dist/, so `work-item validate --work-item WI-0101 --repository-root <planning worktree> --json` ran with the master checkout's build (/home/michael/src/github/sdlc/bin/cli.js). It reported valid with 0 findings and 6 pending references (.claude/.scratch/WI-0101/strategy-reviewer-validate.json). Item 7's schema validity of type, executionMode, and evidenceTier rests on that run; task-test-strategy/v1 was not read field by field.",
+    "The planner's claim that no live record would break the stricter summary was re-checked with a structural scan of the planning worktree (.claude/.scratch/WI-0101/strategy-reviewer-live-scan.txt): 94 work-item.json records, none missing a non-empty status, objective, or stepsPath; 286 files under the stepsPaths, none unparsable or missing taskType, title, or task.status. The scan did not run the summary itself, which does not exist yet.",
+    "Whether every WI-0044 and WI-0072 test that needs re-pinning is listed was checked by reading tests/work-item-summary.test.ts. No test outside it pins the summary output, the v1 response, or the describe text (searched tests/, src/, scripts/, .claude/agents, .claude/scripts, and .cline). The suite was not run."
+  ]
+}
