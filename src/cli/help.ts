@@ -27,7 +27,7 @@ const GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   ref: 'Validate, resolve, and migrate sdlc references.',
   repository: 'Inspect the Git repository that contains a path.',
   task: 'List, order, select, validate, and read the task records of a work item.',
-  'work-item': 'Create, list, select, start, validate, and read work items.',
+  'work-item': 'Create, list, select, start, summarize, trace, validate, and read work items.',
 };
 
 /** The help and version options every parser registers. */
