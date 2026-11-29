@@ -4,7 +4,7 @@ taskUid: WI-0064-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Skip work items with incomplete dependencies in work-item next
 objective: Add the dependency-gated selection function, emit the v2 response with skipped items and their blockers, add the v2 schema, update SKILL.md and the existing next assertion, and add the tests.
 references:
@@ -75,7 +75,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -188,4 +188,126 @@ task:
       - Update the SKILL.md `work-item next` row and the work-item dependency paragraph.
       - "Add the remaining test cases, each executable test marked with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0064-10000000_TC-* id; confirm tests/cli-parse-failure.test.ts `WI-0058-10000000_TC-READ-ONLY-VALID` still passes unchanged."
       - Run the gates, including the schema-gate comparison against the merge base, and record verification.tests entries for the operational and inspection cases.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item next` now skips a non-complete work item while any work item named in its own dependsOn (read with declaredDependencies) is not discovered as `complete`, selects the first non-complete item whose declared dependencies are all complete, and reports every skipped item with its blockers in a new closed cli-work-item-next/v2 response and in human output. Blockers are not findings and do not change the exit code; request-only and dependency-free items are selected as before."
+      changes:
+        - id: WI-0064-20000000_CHANGE-001
+          type: production-code
+          summary: "Added src/core/work-item-next.ts: the pure selectNextWorkItem(items, dependenciesOf) walks the discovered items in order, skips complete items, deduplicates each candidate's declared dependencies in order, collects every dependency whose discovered status is not exactly `complete` (status null when no record was discovered), skips the item when any remain and otherwise selects it and stops; nextWorkItem(repositoryRoot) runs discoverWorkItems unchanged, reads dependsOn with declaredDependencies only for non-complete items whose path is a work-item.json (request-only items declare none), and returns schema, selection, workItem (the unchanged WorkItemSummary), skipped, and the discovery findings."
+          objectiveRefs: [WI-0064-20000000_OBJ-001, WI-0064-20000000_OBJ-002, WI-0064-20000000_OBJ-003]
+          paths: [src/core/work-item-next.ts]
+        - id: WI-0064-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/next.command.ts emits the v2 report from nextWorkItem; human output prints `Skipped <id>  <status>: waiting on <dep> (<status|missing>), ...` per skipped item before the unchanged `Next work item:` line, prints `No work item is ready: every remaining work item is waiting on dependencies.` when nothing is selected and items were skipped, and keeps `No incomplete work item found.` otherwise; the exit code stays `findings.length === 0 ? 0 : 1`, the usage line is unchanged, and the describe text names the dependency rule."
+          objectiveRefs: [WI-0064-20000000_OBJ-001, WI-0064-20000000_OBJ-002, WI-0064-20000000_OBJ-003]
+          paths: [src/cli/commands/work-item/next.command.ts]
+        - id: WI-0064-20000000_CHANGE-003
+          type: schema
+          summary: "Added schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json: closed at every level, every property and definition described with examples, `skipped` required, SkippedWorkItem with a `blockedBy` array of minItems 1, and a Blocker status that is a non-empty string or null. The v1 file is unchanged."
+          objectiveRefs: [WI-0064-20000000_OBJ-004]
+          paths: [schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json]
+        - id: WI-0064-20000000_CHANGE-004
+          type: test-code
+          summary: "Added tests/work-item-next.test.ts with the FIX-NEXT-REPO builder (fresh committed temporary repository per case, local identity, commit.gpgsign=false, main() run in the fixture with HOME and XDG_CONFIG_HOME set to an empty temporary directory and SDLC_CONFIG unset) and one marked test per executable case; every JSON run also checks that main() prints exactly what nextWorkItem returns. In tests/cli.test.ts only the asserted cli-work-item-next schema id changed from v1 to v2, and that test gained the TC-NEXT-V2-CLI-REGRESSION marker and id in its title; the WI-0038 schema-family test that pins the v1 file is unchanged."
+          objectiveRefs: [WI-0064-20000000_OBJ-001, WI-0064-20000000_OBJ-002, WI-0064-20000000_OBJ-003, WI-0064-20000000_OBJ-004, WI-0064-20000000_OBJ-005, WI-0064-20000000_OBJ-006]
+          paths: [tests/work-item-next.test.ts, tests/cli.test.ts]
+        - id: WI-0064-20000000_CHANGE-005
+          type: documentation
+          summary: "SKILL.md: the `work-item next` table row and the work-item dependency paragraphs now say that next skips an item while any work item in its dependsOn is not complete and reports the blocking dependencies; the sentence that next does not consult dependsOn is removed, and the statements that validation, `work-item start`, merges, and hooks do not enforce dependency completion and that there is no `work-item linearize` command remain (the WI-0055 guard's line break is kept)."
+          objectiveRefs: [WI-0064-20000000_OBJ-005]
+          paths: [SKILL.md]
+        - id: WI-0064-20000000_CHANGE-006
+          type: documentation
+          summary: "Test strategy: added WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION (Added during implementation) to COV-004 and minimumRequiredTestCaseRefs, because the plan modifies the existing tests/cli.test.ts next test and every modified test must carry a strategy marker; moved the strategy from defined to awaiting-review."
+          objectiveRefs: [WI-0064-20000000_OBJ-004]
+          paths: [.docs/work-items/WI-0064/steps/WI-0064-10000000-test-strategy.yaml]
+      testImplementations:
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-SELECT-AFTER-DEPENDENCY
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-SELECT-AFTER-DEPENDENCY selects the dependency first, then the dependent once it is complete"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-SELECT-AFTER-DEPENDENCY"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-NOT-COMPLETE-STATUSES
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-NOT-COMPLETE-STATUSES blocks on every dependency state other than complete"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-NOT-COMPLETE-STATUSES"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-DIRECT-DEPENDENCIES-ONLY
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-DIRECT-DEPENDENCIES-ONLY checks only direct dependencies and never skips complete items"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-DIRECT-DEPENDENCIES-ONLY"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-SELF-AND-CYCLE
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-SELF-AND-CYCLE blocks self dependencies and cycles and still terminates"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-SELF-AND-CYCLE"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-DECLARED-EDGES
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-DECLARED-EDGES uses exactly the edges declaredDependencies returns: $name"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-DECLARED-EDGES"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-SKIPPED-REPORT
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-SKIPPED-REPORT reports skipped items in order with their blockers"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-SKIPPED-REPORT"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-HUMAN-OUTPUT
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-HUMAN-OUTPUT prints skipped items and the right selection message"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-HUMAN-OUTPUT"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-EXIT-CODES
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-EXIT-CODES keeps blockers out of findings and the exit code"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-EXIT-CODES"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-UNCHANGED-SELECTION
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-UNCHANGED-SELECTION selects a $name item as the v1 rule does"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-UNCHANGED-SELECTION"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-READ-ONLY
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-READ-ONLY leaves the repository unchanged"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-READ-ONLY"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-RESPONSE-SCHEMA-V2
+          path: tests/work-item-next.test.ts
+          selector: "WI-0064-10000000_TC-RESPONSE-SCHEMA-V2 conforms to the closed v2 response schema"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-RESPONSE-SCHEMA-V2"
+        - testCaseRef: WI-0064-10000000#test-case/WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION
+          path: tests/cli.test.ts
+          selector: "WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION selects dependency-aware tasks and initial non-complete work items read-only"
+          traceMarker: "SDLC-TEST-CASE: WI-0064-10000000_TC-NEXT-V2-CLI-REGRESSION"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0064-20000000_OBJ-001, WI-0064-20000000_OBJ-002, WI-0064-20000000_OBJ-003, WI-0064-20000000_OBJ-004, WI-0064-20000000_OBJ-005, WI-0064-20000000_OBJ-006]
+      tests:
+        - id: WI-0064-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0064-10000000#test-case/WI-0064-10000000_TC-FAILS-AT-BASELINE
+          target: tests/work-item-next.test.ts with only the main()-level SELECT-AFTER-DEPENDENCY and SKIPPED-REPORT tests, against the unchanged next command at the branch start commit (4acd2f6, 9f7d314 after the rebase)
+          command: npx vitest run tests/work-item-next.test.ts (output in .claude/.scratch/WI-0064/implementer-fails-at-baseline.txt)
+          status: passed
+          result: "The run exited 1 with 2 of 2 tests failing: SELECT-AFTER-DEPENDENCY with `expected 'WI-0001' to be 'WI-0002'` (WI-0001 selected instead of WI-0002), and SKIPPED-REPORT with the schema/skipped pair differing (v1 schema id, no skipped array). Afterwards the complete file was rerun with next.command.ts restored to its baseline and the new core module present: 16 of 17 tests failed (every JSON case, because the response carries the v1 id, lacks skipped, and differs from the core selection; HUMAN-OUTPUT because no skip lines or nothing-ready line are printed), and only READ-ONLY passed, as expected, because the v1 command was already read-only (.claude/.scratch/WI-0064/implementer-without-command-change.txt). With the change all 17 pass."
+        - id: WI-0064-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0064-10000000#test-case/WI-0064-10000000_TC-SCHEMA-GATE-V2
+          target: v2 schema file and the v1 schema file on the WI-0064 context branch
+          command: HOME=<empty directory under .claude/.scratch/WI-0064> schema-validate --root schemas schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json; git diff --exit-code "$(git merge-base HEAD master)" HEAD -- schemas/sdlc-cli-work-item-next/v1/sdlc-cli-work-item-next.schema.json
+          status: passed
+          result: "schema-validate printed `PASS schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json` and exited 0; git diff against merge base 42944f4 (after rebasing onto master) printed nothing and exited 0. The empty HOME was created under the scratch directory instead of the system temporary directory."
+        - id: WI-0064-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0064-10000000#test-case/WI-0064-10000000_TC-SKILL-GUIDANCE
+          target: SKILL.md section 2 command table and the work-item dependency paragraphs of section 5
+          command: Read the `work-item next` row and the dependency paragraphs; tr -s ' \n' ' ' < SKILL.md | grep -o '<phrase>' | wc -l for 'does not consult', 'do not enforce dependency completion', and 'no `work-item linearize` command'
+          status: passed
+          result: "The row and the new paragraph state that work-item next skips an item while any work item in its dependsOn is not complete and reports the blocking dependencies; the normalized searches print 0, 1, and 1."
+        - id: WI-0064-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0064-10000000#test-case/WI-0064-10000000_TC-QUALITY-GATES
+          target: Repository gates in the WI-0064 worktree after the final edit
+          command: yarn typecheck; yarn build; yarn test; npm run test; node ./bin/cli.js work-item validate --work-item WI-0064 --json; HOME=<empty scratch dir> schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort) on the branch and on a git archive export of merge base 42944f4, comparing sorted FAIL lines
+          status: passed
+          result: "Run after rebasing onto master 42944f4 (which fixed tests/claude-entry-dispatch.test.ts; before the rebase those 4 tests failed identically on the old merge base 9c5f084 and on the branch). yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 and npm run test exit 0, each 25 files, 441 passed, 1 skipped, 0 failed, including the 17 new tests and the modified cli.test.ts test. work-item validate --work-item WI-0064 --json exits 0, valid, 0 findings. Schema gate: 19 FAIL lines on the branch and 19 on the merge-base export, none new (.claude/.scratch/WI-0064/implementer-schema-gate-new-fails.txt is empty); the v2 file is PASS; both runs exit 1 because of the pre-existing failures (WI-0071, WI-0075)."
+    limitations:
+      - Termination of the selection walk is shown for the fixture graphs within a timeout; it follows from the walk visiting each discovered item once and never following edges.
+      - If a work-item.json changes between discovery and the dependsOn read so that it can no longer be parsed, nextWorkItem treats it as declaring no dependencies.

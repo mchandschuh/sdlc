@@ -116,7 +116,7 @@ The current command registry exposes these families:
 | --- | --- |
 | `work-item list` | List complete work-item records and request-only intake entries. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
-| `work-item next` | Select the first discovered work item whose status is not `complete`. |
+| `work-item next` | Select the first discovered non-complete work item whose `dependsOn` work items are all `complete`; skip an item while any work item in its `dependsOn` is not `complete` and report the blocking dependencies. |
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
@@ -452,8 +452,18 @@ declaration:
 Any of these findings makes the work item invalid. Validation does not check
 whether dependencies are complete, and `work-item start`, merges, and hooks do
 not enforce dependency completion. The CLI does not yet compute an order across
-work items: there is no `work-item linearize` command, and `work-item next` does
-not consult work-item `dependsOn`.
+work items: there is no `work-item linearize` command.
+
+`work-item next` skips a non-complete work item while any work item in its
+`dependsOn` is not `complete`, and selects the first non-complete work item, in
+discovery order, whose declared dependencies are all `complete`. Only the item's
+own `dependsOn` entries are checked, using the same entries validation resolves;
+a dependency that is missing, request-only (`written`), unreadable, the item
+itself, or part of a cycle is not `complete`, so it blocks. The command reports
+every skipped item with its blocking dependencies and their statuses: in the
+`skipped` array of its `cli-work-item-next/v2` JSON response, and as one line per
+skipped item in human output. Blockers are not findings and do not change the
+exit code.
 
 References must use a form accepted by the local reference schemas and resolve to
 the intended current target. Prefer explicit task-local paths rooted at
