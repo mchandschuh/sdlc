@@ -54,15 +54,21 @@
 //            path with every character other than an ASCII letter or digit replaced by "-">. Read-only.
 //   steward-baseline                      Record this repository's completed work items as already reviewed,
 //                                         only if it has no steward state yet (used by scripts/launch.mjs).
+//            For the sdlc repository, a missing state is carried over from the most recent version of
+//            .docs/process-reviews/state.json committed in the history of the sdlc checkout's HEAD, where
+//            that state was kept before; only when that history has none is it built from the completed
+//            work items.
 //   steward-reviewed --work-item <ID> [--work-item <ID> ...]
 //            Add the work items a process review covered to this repository's steward state, keeping the
-//            entries already there (used by the steward). Every identifier is checked before anything is
+//            entries already there (used by the steward), and set `reviewedAt` in ~/.sdlc/steward/state.json
+//            to the time of the run when that file exists, whichever repository the review covered; it is
+//            never created here for another repository. Every identifier is checked before anything is
 //            written; the state must exist (steward-baseline creates it).
 //            The steward state of the sdlc repository (the repository sharing the Git common directory of
-//            the checkout these scripts run from) is that checkout's committed
-//            .docs/process-reviews/state.json; any other repository's is
-//            <git-common-dir>/sdlc-orchestrator/steward.json, which is in no working tree. Neither holds a
-//            repository path.
+//            the checkout these scripts run from) is ~/.sdlc/steward/state.json in the home directory of
+//            this process, { reviewedAt, covered }; any other repository's is
+//            <git-common-dir>/sdlc-orchestrator/steward.json, { covered }. Both are outside every working
+//            tree, and neither holds a repository path.
 //
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
 // 3 overlap found or scope request refused.
@@ -72,9 +78,9 @@ import { join, resolve } from 'node:path';
 import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
-  acquireLock, claimPath, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner, logEvent,
-  isSdlcRepository, readItemState, readJsonFile, releaseLock, repositoryRoot, stateDirectory, stewardStateFile, updateItemState,
-  withCommonDirectoryMemo, writeJsonFile,
+  acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner,
+  logEvent, isSdlcRepository, readItemState, readJsonFile, releaseLock, repositoryRoot, SDLC_ROOT, sdlcStewardStateFile, stateDirectory,
+  stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -131,6 +137,29 @@ function stdin() {
 function coveredList(file, state) {
   if (!Array.isArray(state?.covered)) throw new Error(`${file} holds no "covered" list of work items; correct or remove it`);
   return state.covered;
+}
+
+/**
+ * The most recent version of the sdlc repository's former steward state file committed in the history of
+ * the sdlc checkout's HEAD, or undefined when that history has none with a `covered` list. The walk lists
+ * every commit that touched the path, newest first, including those on the side of a merge that deleted
+ * it, and takes the first in which the file exists: the deleting commit and the merge that landed it hold
+ * no file, so the version before the deletion is found.
+ */
+function committedStewardState() {
+  const commits = git(SDLC_ROOT, ['log', '--full-history', '--format=%H', 'HEAD', '--', COMMITTED_STEWARD_STATE_PATH])?.split('\n').filter(Boolean) ?? [];
+  for (const commit of commits) {
+    const text = git(SDLC_ROOT, ['show', `${commit}:${COMMITTED_STEWARD_STATE_PATH}`]);
+    if (text === undefined) continue;
+    let state;
+    try {
+      state = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    return typeof state === 'object' && state !== null && Array.isArray(state.covered) ? state : undefined;
+  }
+  return undefined;
 }
 
 function print(value) {
@@ -385,10 +414,13 @@ const commands = {
       print({ created: false, repository: root, covered: coveredList(file, existing).length });
       return;
     }
-    const covered = [...classifyRepository(root).completed].sort();
-    writeJsonFile(file, isSdlcRepository(root) ? { reviewedAt: null, covered } : { covered });
-    logEvent(root, { type: 'steward-baseline', covered: covered.length });
-    print({ created: true, repository: root, covered: covered.length, file });
+    const sdlc = isSdlcRepository(root);
+    const carried = sdlc ? committedStewardState() : undefined;
+    const covered = carried?.covered ?? [...classifyRepository(root).completed].sort();
+    writeJsonFile(file, carried ?? (sdlc ? { reviewedAt: null, covered } : { covered }));
+    const source = carried ? { carriedFrom: COMMITTED_STEWARD_STATE_PATH } : {};
+    logEvent(root, { type: 'steward-baseline', covered: covered.length, ...source });
+    print({ created: true, repository: root, covered: covered.length, file, ...source });
   },
 
   'steward-reviewed'(root, options) {
@@ -401,9 +433,24 @@ const commands = {
     const before = coveredList(file, existing);
     const added = [...new Set(ids)].filter((id) => !before.includes(id));
     const covered = [...before, ...added].sort();
-    writeJsonFile(file, { ...existing, covered });
-    logEvent(root, { type: 'steward-reviewed', workItems: ids, added });
-    print({ repository: root, file, added, covered: covered.length });
+    // The time of this review goes into the sdlc repository's state, which the steward cannot write itself.
+    const now = new Date().toISOString();
+    let recorded = null;
+    if (isSdlcRepository(root)) {
+      writeJsonFile(file, { ...existing, reviewedAt: now, covered });
+      recorded = now;
+    } else {
+      writeJsonFile(file, { ...existing, covered });
+      const home = sdlcStewardStateFile();
+      const homeState = readJsonFile(home);
+      // Only an existing state is updated: steward-baseline creates it, for the sdlc repository.
+      if (typeof homeState === 'object' && homeState !== null && !Array.isArray(homeState)) {
+        writeJsonFile(home, { ...homeState, reviewedAt: now });
+        recorded = now;
+      }
+    }
+    logEvent(root, { type: 'steward-reviewed', workItems: ids, added, reviewedAt: recorded });
+    print({ repository: root, file, added, covered: covered.length, reviewedAt: recorded });
   },
 };
 

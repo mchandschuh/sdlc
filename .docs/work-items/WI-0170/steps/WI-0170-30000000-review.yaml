@@ -4,7 +4,7 @@ taskUid: WI-0170-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0170-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review moving the sdlc steward state to ~/.sdlc/steward/state.json
 objective: Independently review the WI-0170 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -56,7 +56,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -114,4 +114,162 @@ task:
         ref: .docs/work-items/WI-0170/steps/WI-0170-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1, re-reviewed after the rebase onto master a4aa2c6; branch tip reviewed: 95e4c81 (implementation commit 392720c). Re-review: master changed three files this branch also changes. .claude/agents/sdlc-steward.md and tests/agent-definitions.test.ts were changed by WI-0141 (bb90109: file sdlc defects in the sdlc repository), which rewrote the steward's File sdlc improvement requests section and appended eight marked tests after TC-STEWARD-RECORD-DEFINITION. scripts/launch.mjs was changed by WI-0148 (d6cb074: launch preflight checks for the managed hooks and the gates). WI-0170 changes the steward's Evidence and Record sections, appends TC-STEWARD-HOME-DEFINITION, and changes only the comment before the steward-baseline call in launch.mjs. No demand competes: the edits are in different sections and functions, WI-0141's steward text names no steward state file, and the rebased files hold both changes intact. git range-diff 71e7d4a..7cc7d0e a4aa2c6..95e4c81 shows the implementation patch changed only in where TC-STEWARD-HOME-DEFINITION sits (after WI-0141's tests, the resolved conflict); the review commit is identical. Master did not change .docs/process-reviews/state.json since 71e7d4a, so the carry-over still reads the deleted 97-entry version (blob 199f825). The trace gate, the full suite, the gates, validation and a definition mutation spot-check were rerun on 95e4c81 and pass. No new finding; the decision stays accepted. Original round 1 review of branch tip 2d6fa24 (WI-0170-home-steward-state, base 71e7d4a; one implementation commit). Master's tip is 9d37ee9. The decision is accepted: no high finding. For the sdlc repository, stewardStateFile now returns sdlcStewardStateFile(), join(os.homedir(), '.sdlc', 'steward', 'state.json'), resolved at each call. steward-baseline, the classifier (through stewardCovered) and steward-reviewed therefore all use <HOME>/.sdlc/steward/state.json, and a consumer keeps its WI-0147 <git-common-dir>/sdlc-orchestrator/steward.json. When the home file is missing, steward-baseline for the sdlc repository carries over the newest version of .docs/process-reviews/state.json found by `git log --full-history HEAD` in SDLC_ROOT. Only when no such version holds a covered array does it build the state from the completed work items. steward-reviewed stamps reviewedAt in the sdlc state, and for a consumer only when the home file already holds a JSON object. The steward definition's Evidence and Record sections name the home file, let the script record reviewedAt, and commit only the process review. The tracked state.json is removed, and the two dated process reviews stay. Reviewer runs: yarn typecheck 0, yarn build 0; full suite exit 0 (682 tests, 681 passed, 0 failed, 1 pre-existing conditional skip, all 15 WI-0170 and WI-0147 tests passed). A rerun of the two orchestrator test files under a scratch HOME seeded with a distinctive state passed all 95 tests and left the seed byte-identical. work-item validate valid with 0 findings; work-item trace 28 rows, 0 gaps, 0 unresolved; task validate 0 for all three tasks; merge-check is not registered. The fail-without-change proof was reproduced on a copy with the base scripts and definition: all seven WI-0170 tests and the two re-pinned WI-0147 tests fail. Two further mutations are each caught. Four lesser findings, none pursued; the stale WI-0147 selector of FIND-004 is already covered by WI-0155 (planned). The branch is behind master. A trial merge-tree conflicts in tests/agent-definitions.test.ts, where this branch and WI-0141 append tests at the same place. Master's other change to sdlc-steward.md is in a different section and auto-merges. The integrator's rebase will need the re-review that follows it."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Code. sdlc-orchestrator-lib.mjs replaces STEWARD_STATE_FILE with sdlcStewardStateFile(), which calls homedir() at each call, so HOME=<dir> gives <dir>/.sdlc/steward/state.json. stewardStateFile(root) returns it when isSdlcRepository(root), and the consumer branch is unchanged. readStewardState, stewardCovered and the classifier's steward block go through stewardStateFile and are unchanged, so a missing home file yields baseline false and steward-baseline-missing. The classifier never seeds from the checkout's file. steward-baseline and steward-reviewed resolve their file through stewardStateFile. writeJsonFile creates the home directories. A grep finds no other reader or writer of the old path in .claude, scripts, src or tests, apart from COMMITTED_STEWARD_STATE_PATH, which is read only through `git log`/`git show`. scripts/launch.mjs changes only in a comment. Tests. TC-HOME-BASELINE (fresh history: created true, the home file holds reviewedAt null and the sorted completed items, a second run gives created false with byte-identical content), TC-HOME-DISPATCH (no home file: baseline false even with a committed checkout file that covers everything; with the home file, completedSinceReview is exactly WI-0002), TC-HOME-REVIEWED and TC-HOME-REVIEWED-REFUSED (exit 1, nothing created, checkout file byte-identical) pass. Around every steward-baseline and steward-reviewed run, each WI-0170 case compares `git status --porcelain --untracked-files=all --ignored` and `git ls-files --stage` of the disposable sdlc checkout, so REQ_002_AC_001 is asserted. All of them fail on the base scripts (EVID-003)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "steward-reviewed validates as before. For the sdlc repository it writes { ...existing, reviewedAt: now, covered } in one write. For a consumer it writes the consumer's covered list, then reads the home file and sets reviewedAt only when that file is a JSON object; it never creates the file. The run prints and logs the recorded time or null. TC-HOME-REVIEWED checks: covered is the union, each item once; reviewedAt is ISO 8601 and no earlier than the start; the checkout is unchanged. TC-HOME-REVIEWED-CONSUMER checks: reviewedAt is stamped and the home covered list is unchanged; the consumer's steward.json gains the item; with an empty temporary HOME, no <HOME>/.sdlc is created. Mutation m2 (no consumer stamp) fails TC-HOME-REVIEWED-CONSUMER (EVID-003). In the definition, the Evidence sentence names `~/.sdlc/steward/state.json`. The Record section keeps `STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID> [...]`, says that the script records reviewedAt in the home file and that the steward never edits it, and commits only the process review in sdlc and nothing in a consumer repository. No other line of the definition changed. TC-STEWARD-HOME-DEFINITION and the re-pinned TC-STEWARD-RECORD-DEFINITION pass and fail on the base definition (EVID-003). The agent guard is unchanged, and the steward already runs steward-reviewed under WI-0147."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git ls-files .docs/process-reviews/state.json` prints nothing on 2d6fa24, and `git ls-files .docs/process-reviews/` lists 2026-11-28.md and 2026-11-29.md (EVID-004, reproducing EXEC-002). committedStewardState walks `git log --full-history --format=%H HEAD -- <path>` in SDLC_ROOT. It skips commits where `git show` finds no file: the deleting commit and a deleting merge. It returns the first version that is a JSON object with a covered array. In the real history on this branch the walk reaches 2d6fa24 (deleted), then c880349, which holds master's last version (97 covered, reviewedAt 2026-11-29T18:30:56.000Z, keys reviewedAt and covered only). Master has not changed the file since base 71e7d4a (EVID-004). TC-HOME-SEED builds the landing shape: two committed versions, deletion on a branch, a --no-ff merge and a later unrelated commit. It asserts the second version's reviewedAt and covered, created true, then created false with byte-identical content, and an unchanged checkout. Mutation m1 (`--reverse`, oldest version first) fails it (EVID-003). `--full-history` is defensive: plain history simplification would also follow the deleting side of the merge. FIND-003 records the one edge: an unparsable newest version stops the walk."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0170-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists the seven implementation ownedPaths and two records under .docs/work-items/WI-0170/steps/, and no forbiddenFileWrites path: not scripts/install.mjs, .claude/hooks/, scripts/git_hooks.mjs, src/, schemas/, .claude/sdlc-orchestrator.json, the dated process reviews or .env*. No stewardEvery line changed, and the due rule and the consumer branch are untouched. Existing tests change only in the named re-pins: the sdlcState helper always passes a temporary HOME. TC-SDLC-OWN-STATE arranges and reads the home file, classifies inside withHome, and now expects reviewedAt to change. Its title still holds the id and its marker is kept. TC-STEWARD-RECORD-DEFINITION drops the two state.json expectations and pins the new commit sentence. The section comment and the homedir import change too. No existing test or marker is removed, and the six WI-0147 consumer cases are byte-identical and pass. Trace: each of the seven executable WI-0170 cases has one testImplementations entry and one marker directly above an `it` whose title holds the id (claude-entry-dispatch.test.ts and agent-definitions.test.ts). work-item trace reports 28 rows with 0 gaps. No test case was added during implementation. TC-STATE-FILE-REMOVED and TC-SCOPE-AND-GATES have verification entries (EXEC-002, EXEC-003), which the reviewer reproduced. Isolation: every script run passes HOME=<mkdtemp base>/home or another mkdtemp directory. In-process classifications run inside withHome, which asserts that os.homedir() follows HOME and restores it in finally. The real ~/.sdlc held only config.json before and after the full suite, and a seeded scratch HOME was left byte-identical with unchanged results (EVID-002). Gates: `STATE gates` (yarn typecheck, yarn build, yarn test) all exit 0. `work-item validate --work-item WI-0170 --json` is valid with 0 findings and 0 pending. Re-review on 95e4c81: the name-only diff against master still lists the seven ownedPaths and four records under .docs/work-items/WI-0170/, with no forbidden path; 0 stewardEvery lines change; test numstat is unchanged (14/2 and 220/16). The seven WI-0170 markers are each directly above an `it` whose title holds the id and equals the recorded selector, and all seven tests passed with WI-0141's eight and WI-0148's twelve (EVID-006, EVID-007)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-005
+          - EVID-006
+          - EVID-007
+        findingRefs:
+          - "#finding/WI-0170-30000000_FIND-001"
+          - "#finding/WI-0170-30000000_FIND-002"
+          - "#finding/WI-0170-30000000_FIND-004"
+    findings:
+      - id: WI-0170-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. .docs/work-item-statuses/current-statuses.md line 132 (from WI-0081) still says the steward stage counts work items not yet covered in `.docs/process-reviews/state.json`. That file no longer exists on this branch. WI-0147's review recorded the same line as WI-0147-30000000_FIND-003 and waived it. The document is outside the ownedPaths and the comment scope of this work item. The authoritative descriptions are correct: the lib header, the state-script usage comment, the launch.mjs comment and the steward definition. Dispatch reads the classifier, not this document. A separate work item for one sentence adds little; the next work item that edits that document should name both locations."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-item-statuses/current-statuses.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0170-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The implementer's smoke run of the worktree's steward-baseline, run for the real sdlc repository with HOME set to a scratch directory, appended one steward-baseline event to the live event log in the sdlc repository's Git common directory. The implementation result records this as a limitation. No test does this: the suite's script runs all target disposable repositories. One appended informational event changes no state that dispatch reads. The scratch-directory rule already covers temporary files, and the live event log is outside it by design."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0170-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. committedStewardState returns undefined as soon as the newest committed version of state.json is unparsable or has no covered array. It does not continue to older versions, so steward-baseline then builds the state from the completed work items. The implementation records this limitation. In the real history the newest version is valid: reviewedAt plus a 97-entry covered array (EVID-004). The file is removed here and the updated steward no longer commits it. The case can only arise from a future hand-made commit, and its outcome is safe: a fresh baseline with nothing lost from the checkout."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0170-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued, duplicate of WI-0155. The planned re-pin of WI-0147's TC-SDLC-OWN-STATE also changed that test's title, from 'keeps the sdlc repository's own steward state in its committed state.json, without a path' to '... in ~/.sdlc/steward/state.json, without a path'. The id and marker are kept. WI-0147's completed implementation record still holds the old full title as the selector (.docs/work-items/WI-0147/steps/WI-0147-20000000-implementation.yaml line 274), so that selector now selects no test. `work-item trace --work-item WI-0147` still reports 28 rows and 0 gaps, because the current trace does not check selectors (.claude/.scratch/WI-0170/reviewer-trace-wi0147.json). This work item's own trace is complete. The new title is the true one: the old title would now describe behavior the test refutes. WI-0147's records are outside this work item's ownedPaths. The tooling gap is already filed as WI-0155 ('Report trace gaps for a marker that is not directly above its test or a selector that matches no test', planned), which will report this selector when it lands. Reviewer's ruling: not high. The re-pin was planned and reviewed in the strategy (TC-SCOPE-AND-GATES), every WI-0170 and WI-0147 test case keeps exactly one marker above a test whose title holds its id, and the only stale datum is a historical record of a completed work item."
+        requestedChange: None in this work item; WI-0155 reports the stale selector, and the record can be refreshed then.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0147/steps/WI-0147-20000000-implementation.yaml
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-005
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0170-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 2d6fa24: 9 files, the three task records and the work-item record. It read the changed functions in full (sdlcStewardStateFile, stewardStateFile, committedStewardState, steward-baseline, steward-reviewed), the git helper (stderr ignored, undefined on failure) and the classifier's steward comment. It also read the launch.mjs comment, the full steward definition diff, the new and re-pinned tests with their helpers (disposableSdlc, sdlcState, sdlcHome, homeStewardFile, withHome, checkoutSnapshot) and the strategy's nine cases. A grep for STEWARD_STATE_FILE, process-reviews/state and stewardStateFile over the repository outside .docs finds only the changed files and the test constant naming the checkout path."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Gate runs by the reviewer at 2d6fa24 under a load average of about 20 to 27. yarn typecheck 0 and yarn build 0 (.claude/.scratch/WI-0170/reviewer-typecheck.txt, reviewer-build.txt). `vitest run --reporter=json` exit 0, success true: 682 tests, 681 passed, 0 failed, 1 skipped (.claude/.scratch/WI-0170/reviewer-suite.json). The skipped test is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, a pre-existing conditional case that runs only in a worktree without live work items, unrelated to this diff. All seven WI-0170 tests and all eight WI-0147 tests passed. `ls -la ~/.sdlc` before and after lists only config.json (reviewer-home-before.txt, reviewer-home-after.txt). Seeded-HOME run: HOME=.claude/.scratch/WI-0170/reviewer-home held a .sdlc/steward/state.json with reviewedAt 1999-09-09T09:09:09.000Z and covered [ZZ-9999]. vitest of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts (the only test files that load or spawn the orchestrator scripts) exited 0 with 95 of 95 passed. The seed's sha256 was unchanged and no other file appeared under that HOME (reviewer-seeded-home-suite.json, reviewer-home-seed.sha)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Fail-without-change and mutations, run on a copy of tests/, src/, .claude/scripts, .claude/agents and .claude/hooks in the session scratchpad, outside the worktree. With the base 71e7d4a versions of sdlc-orchestrator-state.mjs, sdlc-orchestrator-lib.mjs and sdlc-steward.md, these fail: TC-HOME-BASELINE, TC-HOME-SEED, TC-HOME-DISPATCH, TC-HOME-REVIEWED, TC-HOME-REVIEWED-CONSUMER, TC-HOME-REVIEWED-REFUSED and the re-pinned TC-SDLC-OWN-STATE (7 failed, 6 WI-0147 consumer cases passed). TC-STEWARD-HOME-DEFINITION and the re-pinned TC-STEWARD-RECORD-DEFINITION also fail. This matches the implementer's .claude/.scratch/WI-0170/implementer-fail-before.txt (9 failed, 6 passed). Mutations on the branch's state script: m1 (`--reverse` in the carry-over walk, oldest version first) fails TC-HOME-SEED; m2 (no reviewedAt stamp for a consumer) fails TC-HOME-REVIEWED-CONSUMER. The other four WI-0170 tests pass under both mutations. The per-run output stayed in the session scratchpad; this record holds the results."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/process-reviews/state.json
+        claim: "TC-STATE-FILE-REMOVED and the diff scope of TC-SCOPE-AND-GATES reproduced (.claude/.scratch/WI-0170/reviewer-scope.txt): `git ls-files .docs/process-reviews/state.json` prints nothing; `git ls-files .docs/process-reviews/` lists 2026-11-28.md and 2026-11-29.md; the name-only diff lists the nine paths above; 0 stewardEvery lines change in the lib diff. `git log --full-history HEAD -- .docs/process-reviews/state.json` lists 2d6fa24 (deletion), c880349, 35bded4 and 500e509. `git log 71e7d4a..master -- <path>` is empty, so master's last version, 97 covered, reviewedAt 2026-11-29T18:30:56.000Z and keys [reviewedAt, covered], is what the carry-over reads. The implementer's smoke run created a home file equal to it (implementer-smoke-baseline.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0170/steps/WI-0170-20000000-implementation.yaml
+        claim: "`STATE gates` prints yarn typecheck, yarn build and yarn test, and all exit 0 (EVID-002). `work-item validate --work-item WI-0170 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json). `work-item trace --work-item WI-0170 --json` exit 0, valid, 28 rows, 0 gaps, 0 unresolved (reviewer-trace.json). `task validate` exit 0 for WI-0170-10000000, -20000000 and -30000000 (reviewer-task-validate-*.json). `work-item merge-check` is not registered in this build. `git merge-tree --write-tree HEAD master` reports one content conflict, in tests/agent-definitions.test.ts. There TC-STEWARD-HOME-DEFINITION and WI-0141's new tests are both appended after TC-STEWARD-RECORD-DEFINITION. The master side has no state.json or STEWARD-RECORD line. Master's sdlc-steward.md change (WI-0141, the File sdlc improvement requests section) auto-merges and adds no mention of .docs/process-reviews/state.json. `work-item trace --work-item WI-0147 --json` on this branch exits 0 with 28 rows and 0 gaps, but WI-0147's recorded selector for TC-SDLC-OWN-STATE is the old title (FIND-004)."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Re-review run by the reviewer in the worktree at the rebased tip 95e4c81 (merge base a4aa2c6). yarn typecheck 0 and yarn build 0 (.claude/.scratch/WI-0170/reviewer-rr-typecheck.txt, reviewer-rr-build.txt). `yarn test --reporter=json` exit 0, success true: 38 files, 715 tests, 714 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, the pre-existing conditional case); all 7 WI-0170, 8 WI-0147, 8 WI-0141 and 12 WI-0148 tests passed (.claude/.scratch/WI-0170/reviewer-rr-suite.json). ~/.sdlc held only config.json, unchanged, before and after (reviewer-rr-home-before.txt, reviewer-rr-home-after.txt; only the mtime of HOME itself differs). `STATE gates` prints yarn typecheck, yarn build and yarn test, all exit 0. work-item validate exit 0, valid, 0 findings, 0 pending (reviewer-rr-validate.json); work-item trace exit 0, valid, 28 rows, 0 gaps, 0 unresolved (reviewer-rr-trace.json); task validate exit 0 for all three tasks (reviewer-rr-task-validate-*.json). merge-check is not registered. Operational cases reproduced (reviewer-rr-scope.txt): `git ls-files .docs/process-reviews/state.json` prints nothing, and .docs/process-reviews/ holds the two dated reviews. Mutation spot-check on a copy outside the worktree: restoring `.docs/process-reviews/state.json` in the steward's Evidence sentence fails TC-STEWARD-HOME-DEFINITION, while WI-0141's FILING-ROLES-COMMANDS, REQUEST-SECTIONS and NO-BARE-SDLC-FILING and the re-pinned TC-STEWARD-RECORD-DEFINITION pass."
+        tier: integration
+        source: host
+      - id: EVID-007
+        kind: diff
+        ref: .claude/agents/sdlc-steward.md
+        claim: "Shared files. `git log 71e7d4a..a4aa2c6` touches .claude/agents/sdlc-steward.md and tests/agent-definitions.test.ts only in bb90109 (WI-0141: the steward's File sdlc improvement requests section gains the SDLC_REPO cd form and request citation; eight WI-0141 tests and helpers follow TC-STEWARD-RECORD-DEFINITION), and scripts/launch.mjs only in d6cb074 (WI-0148: checkManagedHooks and checkGates in preflight). The rebased steward definition holds WI-0141's section unchanged and WI-0170's Evidence and Record text; git diff master...HEAD on it is the WI-0170 hunks only. launch.mjs differs from master only in the steward-baseline comment, and the baseline call is unchanged. Master changed no file under .claude/scripts/, tests/claude-entry-dispatch.test.ts or .docs/process-reviews/ since 71e7d4a; `git log --full-history HEAD -- .docs/process-reviews/state.json` now lists planning merges before 500e509, and every listed commit checked holds the same blob 199f825 as the parent of the deletion, so the carry-over result is unchanged. Master later moved to ca045a5 with planning records and one request only, none in this work item's paths."
+        tier: inspection
+        source: agent
+    limitations:
+      - "scripts/launch.mjs was not run end to end (it starts Claude Code). The review relies on the steward-baseline command it calls, and the launch.mjs diff is a comment only."
+      - "No live steward run was observed. The definition is verified as text, and steward-reviewed through its tests."
+      - "The real ~/.sdlc/steward/state.json does not exist yet. The first launch of the sdlc repository with the landed scripts creates it from the last committed state.json. Until then the classifier reports steward-baseline-missing for sdlc, and consumer reviews record no reviewedAt, as the implementation states."
+      - "The branch is behind master (base 71e7d4a, master 9d37ee9) and conflicts with it in tests/agent-definitions.test.ts. The rebase is the integrator's step, and a re-review must follow it. If master changes .docs/process-reviews/state.json again before then, the deletion must be repeated, and the carry-over must be checked against the newer version."
+      - "Mutation and fail-before outputs stayed in the session scratchpad outside the worktree; only their results are recorded here."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "Re-review: the branch is rebased onto a4aa2c6; master has since moved to ca045a5 with planning records and a request only (no shared path). The rebased-branch limitation above is resolved by this re-review."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0170-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:48:00Z
+      finishedAt: 2026-11-29T19:05:00Z

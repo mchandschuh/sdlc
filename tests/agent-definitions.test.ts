@@ -382,8 +382,7 @@ describe('sdlc agent definitions', () => {
     const record = markdownSection(body, '## Record');
     expect(record, 'runs steward-reviewed for the repository in the prompt').toContain('`STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID>');
     expect(record, 'with the work items in the prompt').toContain('with every work item named in your prompt');
-    expect(record, 'sets reviewedAt in state.json').toMatch(/Set `reviewedAt` in `\.docs\/process-reviews\/state\.json`/u);
-    expect(record, 'commits in the sdlc repository').toContain(flat('Commit the process review and `.docs/process-reviews/state.json` in the sdlc repository.'));
+    expect(record, 'commits in the sdlc repository').toContain(flat('Commit the process review in the sdlc repository.'));
     expect(record, 'commits nothing in a consumer repository').toContain('Commit nothing in a consumer repository (the repository in your prompt, when it is not sdlc)');
     expect(record, 'no list keyed by an absolute root').not.toContain('<absolute repository root>');
   });
@@ -509,6 +508,19 @@ describe('sdlc agent definitions', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0170-10000000_TC-STEWARD-HOME-DEFINITION
+  it('WI-0170-10000000_TC-STEWARD-HOME-DEFINITION tells the steward that its review state is in ~/.sdlc/steward/state.json, written only by steward-reviewed, and that only the process review is committed', async () => {
+    const body = await agentBody('sdlc-steward.md');
+    const evidence = markdownSection(body, '## Evidence (read it; never assume)');
+    expect(evidence, 'evidence since the last review recorded in the home file').toContain(flat('Gather evidence since the last review recorded in `~/.sdlc/steward/state.json`'));
+    const record = markdownSection(body, '## Record');
+    expect(record, 'runs steward-reviewed for the repository in the prompt').toContain('`STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID>');
+    expect(record, 'the script records reviewedAt in the home file').toContain(flat('The script also records `reviewedAt`, the time of this review, in `~/.sdlc/steward/state.json`.'));
+    expect(record, 'the steward never edits the home file').toContain(flat('You never edit that file:'));
+    expect(record, 'commits the process review in the sdlc repository').toContain(flat('Commit the process review in the sdlc repository.'));
+    expect(body, 'no reference to the removed state.json').not.toContain('.docs/process-reviews/state.json');
   });
 });
 
