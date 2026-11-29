@@ -43,7 +43,15 @@ interface StrategyDefinitions {
   readonly minimumRequired: ReadonlySet<string>;
   /** Test-case ids whose procedure.executionMode is executable, so a source marker is expected. */
   readonly executable: ReadonlySet<string>;
+  /**
+   * Test-case ids whose procedure.executionMode is operational, inspection, manual, or provider, so the case is
+   * proven without a source test and its marker may be deleted.
+   */
+  readonly nonExecutable: ReadonlySet<string>;
 }
+
+/** The procedure.executionMode values of test cases that are proven without a source test. */
+const NON_EXECUTABLE_MODES: ReadonlySet<unknown> = new Set(['operational', 'inspection', 'manual', 'provider']);
 
 interface MarkerLocation {
   readonly path: string;
@@ -83,15 +91,17 @@ function strategyDefinitions(content: string): { readonly taskUid: string; reado
   if (!envelope || typeof envelope.taskUid !== 'string' || envelope.taskType !== 'test-strategy') return undefined;
   const testCases = new Map<string, number>();
   const executable = new Set<string>();
+  const nonExecutable = new Set<string>();
   const cases = Array.isArray(envelope.task?.result?.testCases) ? envelope.task.result.testCases : [];
   for (const testCase of cases as Array<{ id?: unknown; procedure?: { executionMode?: unknown } }>) {
     if (typeof testCase?.id !== 'string') continue;
     testCases.set(testCase.id, (testCases.get(testCase.id) ?? 0) + 1);
     if (testCase.procedure?.executionMode === 'executable') executable.add(testCase.id);
+    if (NON_EXECUTABLE_MODES.has(testCase.procedure?.executionMode)) nonExecutable.add(testCase.id);
   }
   const required = Array.isArray(envelope.task?.result?.minimumRequiredTestCaseRefs) ? envelope.task.result.minimumRequiredTestCaseRefs : [];
   const minimumRequired = new Set(required.map(lastSegment).filter((value): value is string => value !== undefined));
-  return { taskUid: envelope.taskUid, definitions: { testCases, minimumRequired, executable } };
+  return { taskUid: envelope.taskUid, definitions: { testCases, minimumRequired, executable, nonExecutable } };
 }
 
 /** Load the test-strategy definitions of one work item from the index (`:<path>`) or from HEAD. */
@@ -356,13 +366,15 @@ export async function correlateStagedTestCaseMarkers(report: StagedTestCaseMarke
     const taskUid = taskUidOf(entry.testCaseId)!;
     const definitions = indexStrategies.get(taskUid);
     if (!definitions?.testCases.has(entry.testCaseId) || !definitions.minimumRequired.has(entry.testCaseId)) continue;
+    // The staged definition decides: a case proven without a source test needs no marker (as REQUIRED_MARKER_MISSING).
+    if (definitions.nonExecutable.has(entry.testCaseId)) continue;
     findings.push({
       code: 'REQUIRED_MARKER_REMOVED',
       testCaseId: entry.testCaseId,
       path: entry.path,
       line: entry.line,
       message: `The only marker of required test case ${entry.testCaseId} (test-strategy task ${taskUid}) was removed.`,
-      remediation: `Restore a marker for ${entry.testCaseId} on its test, or remove the test case from ${taskUid} in the same commit.`,
+      remediation: `Restore a marker for ${entry.testCaseId} on its test. If the case is no longer proven by a source test, reclassify it in the same commit by setting its procedure.executionMode in ${taskUid} to operational, inspection, manual, or provider, or remove the test case from ${taskUid} in the same commit.`,
     });
   }
 
