@@ -656,7 +656,54 @@ describe('sdlc agent definitions', () => {
       /\bThe report of the first cycle also names, in one line, the claims `release-ended` released at the start, each with its work item, stage and agent\b/u,
     );
   });
+
+  // SDLC-TEST-CASE: WI-0163-10000000_TC-PLANNER-REVIEWS-UNDECLARED
+  it('WI-0163-10000000_TC-PLANNER-REVIEWS-UNDECLARED has the planner review request-only and recent work items for dependencies the request does not name', async () => {
+    const step = plannerDependencyStep(await agentBody('sdlc-planner.md'));
+    expect(step, 'planner step 2').not.toBe('');
+    // The rule is a sentence of its own: the comparison sentence itself does not count.
+    const rule = stepSentences(step)
+      .filter((sentence) => !sentence.startsWith('Compare the request with every other work item that is not complete'))
+      .find((sentence) => sentence.includes('request-only work items')) ?? '';
+    expect(rule, 'review sentence').not.toBe('');
+    expect(rule, 'the comparison').toMatch(/\bThis comparison includes\b/u);
+    expect(rule, 'request-only work items').toMatch(/\bthe request-only work items\b/u);
+    expect(rule, 'the most recently added work items').toMatch(/\bthe most recently added work items\b/u);
+    expect(rule, 'needed work items the request does not name').toMatch(/\bthe work items this item needs whether or not its request names them\b/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY
+  it('WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY has the planner declare nothing, commit no plan and flag the item when a needed work item has no work-item.json', async () => {
+    const step = plannerDependencyStep(await agentBody('sdlc-planner.md'));
+    expect(step, 'planner step 2').not.toBe('');
+    // The condition is matched up to `primary branch`, so the sentence may go on to name the dependency's repository.
+    const rule = stepSentences(step).find((sentence) => /\bhas no work-item\.json on the primary branch\b/u.test(sentence)) ?? '';
+    expect(rule, 'rule for a needed work item without work-item.json').toMatch(/^A work item this item needs that has no work-item\.json on the primary branch\b/u);
+    expect(rule, 'not declared').toMatch(/\bdo not declare it in `dependsOn`/u);
+    expect(rule, 'no plan written or committed').toMatch(/\bwrite and commit no plan\b/u);
+    expect(rule, 'flag naming the dependency').toMatch(/`STATE flag --work-item <ID> --by sdlc-planner --reason "<[^>"]*\bdependency\b[^>"]*>"`/u);
+    expect(rule, 'report').toMatch(/\breport it\b/u);
+    expect(rule, 'stop').toMatch(/\band stop\.$/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0163-10000000_TC-PLANNER-DEPENDENCY-RULES-KEPT
+  it('WI-0163-10000000_TC-PLANNER-DEPENDENCY-RULES-KEPT keeps the planner\'s existing dependency rules beside the new ones', async () => {
+    const step = plannerDependencyStep(await agentBody('sdlc-planner.md'));
+    expect(step, 'planner step 2').not.toBe('');
+    // The comparison is matched up to `not complete`, so it may go on to name a repository.
+    expect(step, 'compares with every non-complete work item').toMatch(/\bCompare the request with every other work item that is not complete\b/u);
+    expect(step, 'declares only needed dependencies').toContain("Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist first.");
+    expect(step, 'shared files are ordering notes').toContain('Files shared with another item are ordering notes, not dependencies.');
+    expect(step, 'never derived').toContain('Never derive a dependency from identifiers, order, or prose alone.');
+    expect(step, 'always written').toContain('Always write `dependsOn` in work-item.json, as `[]` when you checked and found none');
+    expect(step, 'reasons recorded').toContain("Record the reason for each dependency, and each candidate you considered and rejected, in the commit's Decisions section.");
+  });
 });
+
+/** The sentences of a one-line step: split after a period that a capital letter or backtick follows. */
+function stepSentences(step: string): string[] {
+  return step.split(/(?<=\.)\s+(?=[A-Z`])/u).map((sentence) => sentence.trim());
+}
 
 /** Step 2 (Dependencies) of the planner's `3. Plan` section, on one line; '' when there is none. */
 function plannerDependencyStep(body: string): string {
