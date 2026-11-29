@@ -4,7 +4,7 @@ taskUid: WI-0140-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: processing_in_progress
+processingStatus: processing_completed
 title: Commit the .claude/.scratch/ ignore rule from install.mjs
 objective: Give scripts/install.mjs a step that appends the `.claude/.scratch/` rule to the repository's `.gitignore` and commits only that file on `main` or `master` when the committed `.gitignore` lacks it, writes nothing when it is present, refuses without changing anything otherwise, and reports which happened in a `gitignore` entry; keep the existing install tests' fixtures working; and add the marked tests.
 references:
@@ -77,7 +77,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -160,9 +160,9 @@ task:
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0140-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for WI-0140-10000000_TC-SCOPE-AND-GATES.
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: "scripts/install.mjs gains a `.gitignore` step, run on every installation after the binding step inside its own try/catch, and reported as a new `gitignore` entry (`{ path, status: 'committed', commit }`, `{ path, status: 'present' }` or `{ path, status: 'refused', reason }`) after `binding` in the JSON report. Seven marked tests in the new tests/install-gitignore.test.ts prove it. Of the existing test files that run install.mjs, the six owned ones pass unchanged; tests/install-binding.test.ts, which is not in ownedPaths, fails in three tests because its consumer fixtures have no `.gitignore` and the new step now commits one there. A scope request for that file is open; the fixture change is not made yet."
+      summary: "scripts/install.mjs gains a `.gitignore` step, run on every installation after the binding step inside its own try/catch, and reported as a new `gitignore` entry (`{ path, status: 'committed', commit }`, `{ path, status: 'present' }` or `{ path, status: 'refused', reason }`) after `binding` in the JSON report. Seven marked tests in the new tests/install-gitignore.test.ts prove it. Of the existing test files that run install.mjs, the six listed in WI-0140_REQ_004_AC_001 pass unchanged; tests/install-binding.test.ts (WI-0169, which landed after WI-0140 was planned) commits no `.gitignore` in its fixtures, so the new step moved the tips its tests compare. Its ownedPaths extension was approved, and its two fixture helpers now write a `.gitignore` holding the rule; no test or assertion changed."
       changes:
         - id: WI-0140-20000000_CHANGE-001
           type: production-code
@@ -184,11 +184,19 @@ task:
             - tests/install-gitignore.test.ts
         - id: WI-0140-20000000_CHANGE-003
           type: documentation
-          summary: "Records: this task planned to active with processingStatus processing_in_progress and this partial result. work-item.json was already `active` from the start commit and is unchanged."
+          summary: "Records: this task planned, then active with a partial result (commit 1e8c3b1a), then implemented with processingStatus processing_completed and this result; the test strategy WI-0140-10000000 defined to awaiting-review. work-item.json was already `active` from the start commit and is unchanged."
           objectiveRefs:
             - WI-0140-20000000_OBJ-004
           paths:
             - .docs/work-items/WI-0140/steps/WI-0140-20000000-implementation.yaml
+            - .docs/work-items/WI-0140/steps/WI-0140-10000000-test-strategy.yaml
+        - id: WI-0140-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/install-binding.test.ts (fixture setup only, after the approved scope extension in e5852548): createLayout writes `<sdlc>/.gitignore` holding `.claude/.scratch/`, and createConsumer writes the same file and adds it to the baseline commit, so the installer's new step reports `present` there and makes no commit beside the binding commit those tests compare. No test is added or removed and no assertion changes; without this change WI-0169-10000000_TC-BIND-COMMIT, TC-SELF and TC-REFUSE-CANNOT-COMMIT fail (.claude/.scratch/WI-0140/implementer-suite-run-1.log)."
+          objectiveRefs:
+            - WI-0140-20000000_OBJ-004
+          paths:
+            - tests/install-binding.test.ts
       testImplementations:
         - testCaseRef: WI-0140-10000000#test-case/WI-0140-10000000_TC-COMMIT-EXISTING
           path: tests/install-gitignore.test.ts
@@ -219,7 +227,7 @@ task:
           selector: WI-0140-10000000_TC-REFUSE-COMMIT-FAILS refuses and changes nothing when the commit cannot be made
           traceMarker: "SDLC-TEST-CASE: WI-0140-10000000_TC-REFUSE-COMMIT-FAILS"
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
         - WI-0140-20000000_OBJ-001
         - WI-0140-20000000_OBJ-002
@@ -245,9 +253,9 @@ task:
           testCaseRefs:
             - WI-0140-10000000#test-case/WI-0140-10000000_TC-SCOPE-AND-GATES
           target: the WI-0140 context branch worktree
-          command: yarn typecheck; yarn test
-          status: failed
-          result: "Interim run, before the final edit: yarn typecheck exit 0; yarn test exit 1 (42 files, 776 tests: 772 passed, 3 failed, 1 skipped; .claude/.scratch/WI-0140/implementer-suite-run-1.log). The three failures are all in tests/install-binding.test.ts (WI-0169-10000000_TC-BIND-COMMIT, TC-SELF and TC-REFUSE-CANNOT-COMMIT): its createConsumer baseline and its createLayout sdlc checkout have no `.gitignore`, so the new step adds a `.gitignore` commit on main/master and moves the tip or the snapshot those tests compare. tests/install-agents.test.ts, tests/install-skill.test.ts, tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts, tests/repository-option.test.ts, tests/launch-preflight.test.ts and tests/work-item-dependencies.test.ts pass unchanged. A scratch copy of tests/install-binding.test.ts with a `.gitignore` holding `.claude/.scratch/` added to the createConsumer baseline commit and to the createLayout checkout passes all 8 of its tests with the change (.claude/.scratch/WI-0140/implementer-install-binding-check.test.ts, .claude/.scratch/WI-0140/implementer-binding-check.log). The fixture change waits for the scope request for tests/install-binding.test.ts."
+          command: git diff --name-only master...HEAD (with the working tree); yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0140 --json
+          status: passed
+          result: "Run after the final edit of code and tests: yarn typecheck exit 0 (.claude/.scratch/WI-0140/implementer-typecheck-2.log); yarn build exit 0 (implementer-build-2.log); yarn test exit 0, 43 files, 784 tests: 783 passed, 1 skipped, 0 failed (implementer-suite-run-2.log); work-item validate exit 0, valid true (implementer-validate-2.json, run after this record was written). Diff scope against master: scripts/install.mjs, tests/install-gitignore.test.ts, tests/install-binding.test.ts, and .docs/work-items/WI-0140/steps/ (the implementation and test-strategy records); not scripts/launch.mjs, .claude/scripts/ or .gitignore. tests/install-binding.test.ts is not in WI-0140_REQ_004_AC_001's literal file list because WI-0169 created it after WI-0140 was planned; its diff adds two `.gitignore` writes and one `git add` argument in the createLayout and createConsumer fixture helpers, removes no test and changes no assertion, and was added to ownedPaths by the approved scope request (e5852548). The six existing test files listed in the criterion are unchanged."
     limitations:
-      - "tests/install-binding.test.ts is outside ownedPaths and WI-0140_REQ_004_AC_001's file list; its three failing tests need a fixture-only change (a baseline `.gitignore` with the rule). A scope request is open for it."
+      - "WI-0140_REQ_004_AC_001 lists the existing test files the diff may touch; tests/install-binding.test.ts is not among them because WI-0169 created it after WI-0140 was planned. Its fixture-only change was approved as a scope extension (e5852548); the criterion's literal list is stale, which the reviewer should weigh."
       - SKILL.md section 7, which documents every installer step, does not describe the new `.gitignore` step; SKILL.md is outside ownedPaths and the work item's scope, so the documentation gap is a finding for a follow-up.
