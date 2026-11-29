@@ -4,7 +4,7 @@ taskUid: WI-0095-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0095-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the dispatch tests independent of the live round limits
 objective: Independently review the WI-0095 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,142 @@ task:
       ref: .docs/work-items/WI-0095/steps/WI-0095-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review (round 1) after the integrator rebased the branch onto master f9e0fed: branch tip reviewed 867df22 (WI-0095-dispatch-test-round-limits, merge base f9e0fed). Since the old base 69cfddf the primary branch changed tests/claude-entry-dispatch.test.ts in two complete work items. WI-0091 (1f4e8ca; WI-0091_REQ_002 and REQ_003: every classification and state-command result stays the same, and no member test is weakened) appended the 'WI-0091 unchanged dispatch results' block of seven characterization tests and its helpers; WI-0073 (c23362d; WI-0073_REQ_003: the start list orders by priority, then stage, then id) appended the 'start order by priority (WI-0073)' block of three tests and dispatchWithCaps. Both only add lines after the WI-0086 block, and both build on fixture(), which now pins reviewRounds 3 and strategyRounds 3 in the fixture's Git common directory. There is no competing demand: every WI-0073 and WI-0091 classification passes an explicit configuration built in the test from DEFAULT_CONFIG (dispatchWithCaps, wi0091Config, and the fresh-process child run), so it never reads the live .claude/sdlc-orchestrator.json and meets WI-0095_REQ_002; their state-script runs read the fixture's pinned configuration instead of the live file, and their recorded WI0091_EXPECTED values still match, so WI-0091's unchanged-results requirement holds with the pin. `git range-diff 69cfddf..ae70ff4 f9e0fed..HEAD` shows both WI-0095 commits identical, and `git diff master...HEAD` of the test file is exactly WI-0095's hunks (the only removed lines are the dispatch() doc comment and configuration line). On 867df22: yarn typecheck 0, yarn build 0, `yarn test --reporter=json` 0 (100 files, 608 tests, 607 passed, 0 failed, 1 opt-in skip), all 40 tests of the dispatch file passing, including the six WI-0095, three WI-0073, and seven WI-0091 tests; `work-item trace` 0 with 15 rows, 0 gaps, 0 unresolved, markers now at lines 134, 156, 433, 449, 466, and 474; work-item validate valid with 0 findings; task validate 0 for all three tasks. A no-pin mutant of the rebased file against the live 2/2 limits fails exactly the same three WI-0095 cases as before, while all ten WI-0073 and WI-0091 tests pass, which confirms they are independent of the live limits and of the pin. `work-item merge-check` is not registered (exit 2). No high finding; decision accepted, unchanged. No new finding. Original round 1 summary follows. Round 1 review of branch tip b6dadd2 (WI-0095-dispatch-test-round-limits, one commit on merge base 69cfddf; master is at 9f130b1 and, since the merge base, changed neither tests/claude-entry-dispatch.test.ts, .claude/scripts/, nor .claude/sdlc-orchestrator.json). The test file now writes { reviewRounds: 3, strategyRounds: 3 } into each fixture repository's own <git-common-dir>/sdlc-orchestrator/config.json from fixture(), which every fixture builds on, so loadConfig (used by classifyRepository without a configuration and by the state-script subprocess) never reaches the live .claude/sdlc-orchestrator.json; dispatch() spreads the same limits into the configuration it passes. The four tests 42944f4 deleted are back with bodies byte-identical to 42944f4^, and two boundary tests pin a limit of 1 through the same helper. The six executable cases are marked once each and pass; trace has 15 rows and 0 gaps; typecheck, build, and validate pass; a plain `yarn test` run exited 0 (588 tests, 587 passed, 1 opt-in skip) after five plain runs that each failed one or two unrelated tests on the 5000 ms timeout or a shared-tmpdir collision under host load average 28 to 58, failures that the master version of the dispatch file reproduces under the same load and that WI-0104, WI-0105, WI-0106, and WI-0137 already cover. A no-pin mutant fails three WI-0095 cases, matching the recorded proof. No high finding; two lesser findings are recorded and not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "The four tests the request names are in tests/claude-entry-dispatch.test.ts: the review-rounds test in the dispatch preview group and the three planning tests at the start of the planning proportion group. Removing the WI-0095 id prefixes and marker lines from the branch file and diffing it against 42944f4^:tests/claude-entry-dispatch.test.ts (.claude/.scratch/WI-0095/reviewer-orig-test.ts.txt, reviewer-branch-stripped.ts.txt) leaves only the pin helper and its call, the two new boundary tests, the WI-0086 block added after 42944f4, and the dispatch() configuration line: the restored bodies and assertions are byte-identical. Each title is the original title prefixed with its test-case id; the reviewer's decision is that this satisfies 'titles as of 42944f4^', because the trace gate requires the id in the title and the original title text follows it verbatim, so the request's group > title names are substrings of the new titles. The four pass in every reviewer run with reviewRounds and strategyRounds pinned to 3 from the fixture configuration (EVID-002). REQ_001_AC_001 (review round 2, rework round 3, needs-user round 3) and REQ_001_AC_002 (plan-revise round 2 with Findings round: 1, Tier: routine in the plan-revise and round-2 strategy-review prompts, plan-integrate round 1 with commit and reason after a round-1 decline, plan-revise after drafting) are asserted in those bodies and met by the unchanged dispatch scripts. Re-review at 867df22: range-diff shows the implementation commit unchanged by the rebase, so the four restored bodies are still byte-identical to 42944f4^; they sit at markers 134, 433, 449, and 466 and passed in the rebased suite run (EVID-006)."
+      evidenceRefs:
+      - WI-0095-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-006
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Inspection (reproducing TC-NO-LIVE-LIMITS, EXEC-003): the file's only mkdtemp is in fixture(), and scopeFixture, planningFixture, and rereviewFixture all start from fixture(), which calls pinRoundLimits(root) right after git init. Every classification reads a test-supplied configuration: classify(), planningItem(), and the inline classifyRepository(root) calls (held integrator lock, scope requests, approved and rejected requests, both boundary tests) go through loadConfig, which reads the fixture's .git/sdlc-orchestrator/config.json and merges it over DEFAULT_CONFIG without touching the live file (sdlc-orchestrator-lib.mjs loadConfig, lines 136-138); the state() subprocess runs with --repository <fixture> and reads the same file; dispatch() passes { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps }; the existing re-review test passes { ...DEFAULT_CONFIG, caps } built in the test, whose limits are DEFAULT_CONFIG's 3/3, not the live file's. No test reads or writes .claude/sdlc-orchestrator.json. The .git location keeps the file out of the `git stash --include-untracked` the fixtures use. Boundary cases: TC-REVIEW-LIMIT-FROM-FIXTURE makes the base fixture's WI-0006 needs-user round 1 with no start entry, and TC-STRATEGY-LIMIT-FROM-FIXTURE makes the planning fixture's WI-0001 needs-user round 1 with no start entry, as REQ_002_AC_001 requires. Reviewer mutant (EVID-003): with pinRoundLimits a no-op and ROUND_LIMITS dropped from dispatch(), against the live 2/2, TC-REVIEW-ROUNDS-PINNED and both boundary tests fail, matching the recorded fail-without-pin proof EXEC-002; the three planning cases pass with any strategy limit of 2 or more, which is why the strategy pairs them with TC-STRATEGY-LIMIT-FROM-FIXTURE. Re-review at 867df22 (TC-NO-LIVE-LIMITS reproduced on the rebased file, EVID-008): the file now has a second mkdtemp, for the non-repository directory of WI-0091 TC-STATE-RECORDS, which is never classified; every other repository still comes from fixture() and so carries the pin. The classifications master added all pass a test-built configuration: dispatchWithCaps (WI-0073) and wi0091Classify (WI-0091) pass DEFAULT_CONFIG copies whose round limits are DEFAULT_CONFIG's 3/3 or an explicit reviewRounds 2, and WI-0091 TC-FRESH-RESULTS passes the same configuration to its child process. None reads .claude/sdlc-orchestrator.json, and the no-pin mutant (EVID-007) confirms it: against the live 2/2 limits only the three WI-0095 cases that depend on the pin fail, and all WI-0073 and WI-0091 tests pass."
+      evidenceRefs:
+      - WI-0095-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-007
+      - EVID-008
+      findingRefs:
+      - "#finding/WI-0095-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "`git diff --name-only master...HEAD` (.claude/.scratch/WI-0095/reviewer-changed-paths.txt) lists only tests/claude-entry-dispatch.test.ts and the WI-0095 strategy and implementation records, each inside an ownedPaths list of a WI-0095 task (the strategy status change follows the implementer process, as in WI-0086); .claude/sdlc-orchestrator.json, .claude/scripts/, src/, and tests/work-item-dispatch.test.ts are unchanged, so no forbiddenFileWrites path is written. The test-file diff is 98 insertions and 2 deletions; the two deleted lines are the dispatch() helper's doc comment and configuration line, so no existing test is removed and no existing assertion changes (the helper change adds the round limits, which equal DEFAULT_CONFIG's, to the WI-0086 tests' configuration). Trace (`work-item trace --work-item WI-0095`, .claude/.scratch/WI-0095/reviewer-trace.txt): exit 0, 15 rows, 0 gaps, 0 unresolved; each of the six executable cases has exactly one testImplementations entry and exactly one marker at HEAD (lines 132, 154, 431, 447, 464, 472), each directly above an `it(` whose title equals the recorded selector; the inspection and operational cases have verification.tests entries (EXEC-003, EXEC-004), which the reviewer reproduced. No test case was added during implementation. Gates: EVID-002. Re-review at 867df22: `git diff --name-only master...HEAD` (.claude/.scratch/WI-0095/reviewer-rereview-changed-paths.txt) lists the same five paths, tests/claude-entry-dispatch.test.ts and four WI-0095 records; .claude/, src/, and tests/work-item-dispatch.test.ts have no diff against master. The rebased test-file diff still removes only the two dispatch() helper lines, so no WI-0073, WI-0091, WI-0086, or older test is removed or has an assertion changed. Each WI-0095 id occurs in exactly one marker (lines 134, 156, 433, 449, 466, 474), directly above the `it(` whose title equals the recorded selector; trace exits 0 with 15 rows and 0 gaps. Gates, validate, and task validate pass (EVID-006)."
+      evidenceRefs:
+      - WI-0095-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-004
+      - EVID-006
+      - EVID-008
+      findingRefs:
+      - "#finding/WI-0095-30000000_FIND-001"
+    findings:
+    - id: WI-0095-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; predates this work item; not pursued. Five of six plain `yarn test` runs at host load average 28 to 58 (other agents' suites running concurrently) exited 1, each with one or two failures in tests this branch does not change: the existing claude-entry-dispatch test `refuses the whole request when any path fails a deterministic check, and records nothing` (5000 ms timeout, runs 1, 2, 4), its neighbour `returns an approved request to the implementer and sends a rejected one to the user` (timeout, paired run), tests/planning-branch-commits.test.ts `still keeps task-record revisions off other branches` (timeout, run 3), WI-0068-10000000_TC-HOSTILE-GUARD (its child vitest run of five guarded files, none of them changed here, exited 1 under load, run 2), and tests/git.test.ts `cleans the temporary index when isolated client setup fails` (another process's git-index-* in the shared tmpdir, run 6). The master version of tests/claude-entry-dispatch.test.ts, run side by side with the branch version under the same load, timed out on the same test (EVID-005), so this is not a regression; the dispatch file alone passes 30 of 30 with that test at 1.7 s, the suite with --testTimeout=60000 passes 587 of 587, and a further plain run exited 0. WI-0106 (claude-entry-dispatch and cli timeouts), WI-0104 (git-hooks timeouts), WI-0105 (the git.test tmpdir collision), and WI-0137 (making the suite safe to run concurrently, by groups of offenders) already cover these, so no work item is filed."
+      requestedChange: "None in this work item."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      - tests/planning-branch-commits.test.ts
+      - tests/git-config-isolation.test.ts
+      - tests/git.test.ts
+      evidenceRefs:
+      - EVID-002
+      - EVID-005
+    - id: WI-0095-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The non-goal other-tests-and-commands says not to pin configuration keys other than the round limits. The fixture configuration holds only reviewRounds and strategyRounds, but because loadConfig merges it over DEFAULT_CONFIG instead of over the live file, every other key in the fixtures (for example the caps) now takes its DEFAULT_CONFIG value rather than the live one. This is the mechanism the work item's scope pin-round-limits names, the strategy review recorded it as advisory SR-1, the implementation result states it as a limitation, and no assertion depends on those keys (the suite passes); it also removes the remaining live-file dependency. Only the non-goal's wording is loose, and the work item ends with this review, so a follow-up would change nothing."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      - .docs/work-items/WI-0095/work-item.json
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0095-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at b6dadd2 (one commit on merge base 69cfddf), the whole of tests/claude-entry-dispatch.test.ts, loadConfig, loadFileConfig, DEFAULT_CONFIG and commonDirectory in .claude/scripts/sdlc-orchestrator-lib.mjs, the live .claude/sdlc-orchestrator.json (reviewRounds 2, strategyRounds 2 on the branch and on master), the work item, the request, all three task records, and strategy review round 1. The restored tests were compared with 42944f4^ (.claude/.scratch/WI-0095/reviewer-orig-test.ts.txt against reviewer-branch-stripped.ts.txt). `git diff --stat 69cfddf master` over the test file, .claude/scripts/, and .claude/sdlc-orchestrator.json is empty."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0095/reviewer-suite-run-7.json
+      claim: "Every `STATE gates` command at b6dadd2: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), and `yarn test --reporter=json` exit 0 in run 7 with 96 files, 588 tests, 587 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); all six WI-0095 tests and the 24 other tests of tests/claude-entry-dispatch.test.ts passed. Runs 1 to 4 and 6 (reviewer-suite-run.json, -2, -3, -4, -6) exited 1 on the unrelated failures of FIND-001, with all six WI-0095 tests passing in each; run 5 with --testTimeout=60000 exited 0 (587 passed). `node ./bin/cli.js work-item validate --work-item WI-0095 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json). This reproduces EXEC-001 and EXEC-004 (TC-SCOPE-AND-GATES)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0095/reviewer-mutant-no-pin-run.txt
+      claim: "Mutant of the test file in the scratch directory (scripts path made absolute, pinRoundLimits made a no-op, ROUND_LIMITS removed from dispatch()), run with vitest against the unchanged scripts and the live 2/2 configuration, then deleted: 3 failed, 27 passed. TC-REVIEW-ROUNDS-PINNED failed with needs-user round 2 instead of rework round 3 (the failure the request reports), TC-REVIEW-LIMIT-FROM-FIXTURE with rework round 2, and TC-STRATEGY-LIMIT-FROM-FIXTURE with plan-revise instead of needs-user round 1. This matches the recorded fail-without-pin proof EXEC-002."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0095/reviewer-trace.txt
+      claim: "`node ./bin/cli.js work-item trace --work-item WI-0095` exit 0: 15 rows, 0 gaps, 0 unresolved references; six executable cases with one implementation and one marker each, the inspection case TC-NO-LIVE-LIMITS with EXEC-003, and the operational case TC-SCOPE-AND-GATES with EXEC-004."
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: test
+      ref: .claude/.scratch/WI-0095/reviewer-cmp-master-1.json
+      claim: "The master and branch versions of tests/claude-entry-dispatch.test.ts (copies in the scratch directory with an absolute scripts path, deleted afterwards) were run side by side twice at load average about 47 to 58: `refuses the whole request when any path fails a deterministic check, and records nothing` timed out in both versions in both runs (master 5057 and 5052 ms; branch 5113 and 5040 ms; reviewer-cmp-master-1/2.json, reviewer-cmp-branch-1/2.json), and the branch's first run also timed out the neighbouring approved-and-rejected test. The branch file alone at load about 32 passed 30 of 30, that test in 1722 ms (reviewer-dispatch-file-run.json)."
+      tier: unit
+      source: host
+    - id: EVID-006
+      kind: command
+      ref: .claude/.scratch/WI-0095/reviewer-rereview-suite.json
+      claim: "Re-review runs on the rebased tip 867df22 (merge base f9e0fed): yarn typecheck exit 0 (reviewer-rereview-typecheck.txt), yarn build exit 0 (reviewer-rereview-build.txt), `yarn test --reporter=json` exit 0 with 100 files, 608 tests, 607 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); all 40 tests of tests/claude-entry-dispatch.test.ts passed. `work-item trace --work-item WI-0095 --json` exit 0, 15 rows, 0 gaps, 0 unresolved (reviewer-rereview-trace.json); `work-item validate --work-item WI-0095 --json` exit 0, valid, 0 findings, 0 pending (reviewer-rereview-validate.json); `task validate` exit 0 for WI-0095-10000000, -20000000, and -30000000; task linearize exit 0. `work-item merge-check` exit 2, unknown arguments (reviewer-rereview-merge-check.txt). `STATE gates` prints yarn typecheck, yarn build, and yarn test."
+      tier: cli-audit
+      source: host
+    - id: EVID-007
+      kind: test
+      ref: .claude/.scratch/WI-0095/reviewer-rereview-mutant-no-pin.json
+      claim: "No-pin mutant of the rebased test file (copy in the scratch directory with an absolute scripts path, pinRoundLimits made a no-op, ROUND_LIMITS removed from dispatch(); deleted after the run so no other suite run picks it up), run with vitest against the unchanged scripts and the live 2/2 configuration: 40 tests, 37 passed, 3 failed. TC-REVIEW-ROUNDS-PINNED failed with needs-user round 2 instead of rework round 3, TC-REVIEW-LIMIT-FROM-FIXTURE with rework round 2, and TC-STRATEGY-LIMIT-FROM-FIXTURE with a stage other than needs-user round 1, the same three as EVID-003 and EXEC-002; the three WI-0073 and seven WI-0091 tests passed (reviewer-rereview-mutant-no-pin.txt)."
+      tier: unit
+      source: host
+    - id: EVID-008
+      kind: diff
+      ref: tests/claude-entry-dispatch.test.ts
+      claim: "Overlap analysis for the re-review. The branch reflog gives the old base 69cfddf and old tip ae70ff4; `git log 69cfddf..f9e0fed -- tests/claude-entry-dispatch.test.ts` lists 1f4e8ca (WI-0091) and c23362d (WI-0073), whose requirements were read from their work-item.json records, and their diff to the file adds lines only (two imports and the WI-0073 and WI-0091 blocks after the WI-0086 block). `git range-diff 69cfddf..ae70ff4 f9e0fed..HEAD` reports both WI-0095 commits as identical (=). The reviewer read every classification call of the rebased file and the configuration it receives (classify, planningItem, the inline classifyRepository calls, dispatch, the re-review test's explicit configuration, dispatchWithCaps, wi0091Classify, and the TC-FRESH-RESULTS child process) and every repository a test creates (fixture and its derivatives, and the unclassified outside directory of TC-STATE-RECORDS)."
+      tier: inspection
+      source: repository
+    limitations:
+    - "`work-item merge-check` is not registered in this build (`work-item --help` lists data, dispatch, list, new, next, start, summary, trace, validate), so no merge-check result exists."
+    - "Only one of six plain `yarn test` runs exited 0; the host was shared with other agents' suites at load average 28 to 58. The failures are attributed to pre-existing load- and concurrency-sensitive tests by the evidence in FIND-001 and EVID-005, not by a clean run on an idle host."
+    - "The three restored planning tests pass with any strategy-round limit of 2 or more; that they are supplied exactly 3 is established by inspection, and the pin's effect on strategyRounds by TC-STRATEGY-LIMIT-FROM-FIXTURE."
+    - "The tests classify temporary repositories in process and run the state script against them; they do not run the dispatcher, agents, or a live orchestrator session."
+    - "The reproducibility digests are placeholders; no host computed them."
+    - "Re-review: `work-item merge-check` is still not registered on 867df22 (exit 2), so no merge-check result exists."
+    - "Re-review: the suite ran on tip 867df22, whose merge base is master f9e0fed; one plain full-suite run exited 0, and the load-sensitive failures of FIND-001 did not recur in it."
+    - "Re-review: the WI-0073 and WI-0091 tests take their round limits from DEFAULT_CONFIG rather than from ROUND_LIMITS. Both are configurations the tests supply, independent of the live file, so WI-0095_REQ_002 holds; the values coincide (3/3) but are not tied together in the file."
+    nonClaims:
+    - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0095-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T15:58:00Z
+      finishedAt: 2026-11-29T16:20:00Z

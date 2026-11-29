@@ -4,7 +4,7 @@ taskUid: WI-0095-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Pin the round limits of the dispatch tests and restore the four named tests
 objective: Make every test in tests/claude-entry-dispatch.test.ts that classifies a fixture repository take reviewRounds and strategyRounds from a configuration the test supplies, restore the four tests the request names with the limits they assert on pinned to 3, and add the two boundary tests that pin a limit of 1.
 references:
@@ -63,7 +63,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -127,4 +127,113 @@ task:
     - 'Precede each of the six tests with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0095-10000000_TC-* id: the four restored tests take TC-REVIEW-ROUNDS-PINNED, TC-TIER-PROMPTS, TC-DECLINE-INTEGRATE, and TC-DECLINE-ROUND-PROMPT, and the two new tests take TC-REVIEW-LIMIT-FROM-FIXTURE and TC-STRATEGY-LIMIT-FROM-FIXTURE.'
     - 'Record fail-without-pin evidence that does not depend on the live values: with the supplied round limits removed, at least one test of each pair fails, whatever .claude/sdlc-orchestrator.json holds; record which. The pairs are TC-REVIEW-ROUNDS-PINNED with TC-REVIEW-LIMIT-FROM-FIXTURE, and the three planning cases with TC-STRATEGY-LIMIT-FROM-FIXTURE. Then run the file with the limits supplied and record that it passes.'
     - Record the TC-NO-LIVE-LIMITS inspection, and run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0095).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "tests/claude-entry-dispatch.test.ts now pins reviewRounds 3 and strategyRounds 3 for every classification: fixture(), which every fixture builds on, writes them through a new helper pinRoundLimits into the temporary repository's own <git-common-dir>/sdlc-orchestrator/config.json, which loadConfig (used by classifyRepository without a configuration, and by the state script subprocess) reads before the live .claude/sdlc-orchestrator.json. The dispatch() helper, which passes a configuration, spreads the same ROUND_LIMITS into it. The four tests that 42944f4 deleted are restored with their bodies and assertions byte for byte as of 42944f4^, and two boundary tests pin a limit of 1 through the same helper. No script, configuration, or other test file changed, and no existing test body or assertion changed."
+      changes:
+        - id: WI-0095-20000000_CHANGE-001
+          type: test-code
+          summary: "Added ROUND_LIMITS ({ reviewRounds: 3, strategyRounds: 3 }) and pinRoundLimits(root, overrides), which writes ROUND_LIMITS merged with the overrides as .git/sdlc-orchestrator/config.json of a fixture repository (only these two keys; every other key takes its DEFAULT_CONFIG value, as loadConfig merges the file over DEFAULT_CONFIG). fixture() calls it right after git init, so fixture(), scopeFixture(), planningFixture() and rereviewFixture() repositories, every bare classifyRepository(root) call (classify, planningItem and the inline calls) and every state() subprocess use the pinned limits; the file is inside .git, so the fixtures that set aside the WI-0001 draft with an untracked-including stash do not touch it. dispatch() now builds its configuration as { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps: { ...DEFAULT_CONFIG.caps, integrator: 1 } } (its doc comment says so). The re-review test's inline { ...DEFAULT_CONFIG, caps } configuration is left as it is: it is an existing test body, and its limits come from DEFAULT_CONFIG (3/3), never from the live file."
+          objectiveRefs:
+            - WI-0095-20000000_OBJ-002
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0095-20000000_CHANGE-002
+          type: test-code
+          summary: "Restored the four tests the request names from 42944f4^:tests/claude-entry-dispatch.test.ts into their groups (the review-rounds test after the first dispatch preview test, the three planning tests at the start of the planning proportion group, in their original order), each preceded by one SDLC-TEST-CASE marker. Their bodies and assertions are byte-identical to 42944f4^ (checked by comparing each block with the id prefix removed); each title is the original title prefixed with its test case id, as the marker rule requires and the WI-0086 tests of the file do."
+          objectiveRefs:
+            - WI-0095-20000000_OBJ-001
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0095-20000000_CHANGE-003
+          type: test-code
+          summary: "Added TC-REVIEW-LIMIT-FROM-FIXTURE (base fixture, pinRoundLimits(root, { reviewRounds: 1 }): WI-0006 is needs-user round 1 with no start entry) and TC-STRATEGY-LIMIT-FROM-FIXTURE (planning fixture, pinRoundLimits(root, { strategyRounds: 1 }): WI-0001 is needs-user round 1 with no start entry), each with one marker."
+          objectiveRefs:
+            - WI-0095-20000000_OBJ-002
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0095-20000000_CHANGE-004
+          type: documentation
+          summary: "Recorded this result, set the implementation task to implemented, and set the test strategy WI-0095-10000000 to awaiting-review."
+          objectiveRefs:
+            - WI-0095-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0095/steps/WI-0095-20000000-implementation.yaml
+            - .docs/work-items/WI-0095/steps/WI-0095-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0095-10000000#test-case/WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED returns to review after rework, and asks the user after three review rounds
+          traceMarker: "SDLC-TEST-CASE: WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED"
+        - testCaseRef: WI-0095-10000000#test-case/WI-0095-10000000_TC-TIER-PROMPTS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0095-10000000_TC-TIER-PROMPTS passes the recorded tier to the strategy reviewer and the revising planner
+          traceMarker: "SDLC-TEST-CASE: WI-0095-10000000_TC-TIER-PROMPTS"
+        - testCaseRef: WI-0095-10000000#test-case/WI-0095-10000000_TC-DECLINE-INTEGRATE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0095-10000000_TC-DECLINE-INTEGRATE sends a plan whose current round the planner declined to plan-integrate, with the reason
+          traceMarker: "SDLC-TEST-CASE: WI-0095-10000000_TC-DECLINE-INTEGRATE"
+        - testCaseRef: WI-0095-10000000#test-case/WI-0095-10000000_TC-DECLINE-ROUND-PROMPT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0095-10000000_TC-DECLINE-ROUND-PROMPT tells the revising planner which round to decline
+          traceMarker: "SDLC-TEST-CASE: WI-0095-10000000_TC-DECLINE-ROUND-PROMPT"
+        - testCaseRef: WI-0095-10000000#test-case/WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE a review-round limit of 1 in the fixture configuration sends WI-0006 to the user
+          traceMarker: "SDLC-TEST-CASE: WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE"
+        - testCaseRef: WI-0095-10000000#test-case/WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE a strategy-round limit of 1 in the fixture configuration sends the planning item to the user
+          traceMarker: "SDLC-TEST-CASE: WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0095-20000000_OBJ-001
+        - WI-0095-20000000_OBJ-002
+        - WI-0095-20000000_OBJ-003
+      tests:
+        - id: WI-0095-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-TIER-PROMPTS
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-DECLINE-INTEGRATE
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-DECLINE-ROUND-PROMPT
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE
+          command: yarn test (the full suite, which includes tests/claude-entry-dispatch.test.ts), run after the final edit
+          status: passed
+          result: "tests/claude-entry-dispatch.test.ts: 30 passed (the 24 existing tests and the 6 WI-0095 tests), with the live .claude/sdlc-orchestrator.json at reviewRounds 2 and strategyRounds 2."
+        - id: WI-0095-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-TIER-PROMPTS
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-DECLINE-INTEGRATE
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-DECLINE-ROUND-PROMPT
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE
+          command: "Fail-without-pin: npx vitest run tests/claude-entry-dispatch.test.ts with pinRoundLimits made a no-op and ROUND_LIMITS removed from dispatch(), so every classification falls back to the live limits (2/2), then the file restored; and the same no-pin file run against scratch copies of .claude/scripts whose sibling sdlc-orchestrator.json held the limits 1/1 and 3/3 (the live file was never edited)."
+          status: passed
+          result: "Live 2/2: 3 failed, 27 passed; TC-REVIEW-ROUNDS-PINNED failed (needs-user round 2 instead of rework round 3, as the request reports), TC-REVIEW-LIMIT-FROM-FIXTURE and TC-STRATEGY-LIMIT-FROM-FIXTURE failed (rework round 2 and plan-revise instead of needs-user round 1); TC-TIER-PROMPTS, TC-DECLINE-INTEGRATE and TC-DECLINE-ROUND-PROMPT passed, because they pass with any strategy-round limit of 2 or more. Simulated live 1/1: 7 failed; the four restored tests failed, and so did three existing tests (classifies each work item into the stage..., holds rework while the work item has an incomplete dependency, returns an approved rework item to an implementer...), which the pin now also protects; the two limit-1 tests passed. Simulated live 3/3: 2 failed, the two limit-1 tests; the four restored tests passed. So without the pin at least one test of each pair (TC-REVIEW-ROUNDS-PINNED with TC-REVIEW-LIMIT-FROM-FIXTURE; the three planning cases with TC-STRATEGY-LIMIT-FROM-FIXTURE) fails whatever the live file holds: a limit-1 test fails unless the live limit is 1, and the limit-3 tests fail when it is 1. Evidence: .claude/.scratch/WI-0095/implementer-no-pin-run.txt, implementer-no-pin-sim-live-1-run.txt, implementer-no-pin-sim-live-3-run.txt (scratch, not committed)."
+        - id: WI-0095-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-NO-LIVE-LIMITS
+          target: tests/claude-entry-dispatch.test.ts on the context branch
+          command: "Read every classification in the file: classify(), planningItem(), the inline classifyRepository(root) calls (held integrator lock; records every requested path; approved and rejected requests; both limit-1 tests), dispatch() and the re-review test's inline classifyRepository(root, { config }), and every state() subprocess; and how each fixture repository is built."
+          status: passed
+          result: "Every fixture repository is built by fixture() (directly or through scopeFixture, planningFixture and rereviewFixture), which calls pinRoundLimits(root) right after git init, so every classifyRepository(root) call without a configuration, in the test process or in the state script subprocess (which reads only primaryBranch and completed from it), reads reviewRounds 3 and strategyRounds 3 from the fixture's own sdlc-orchestrator/config.json before the live file; the boundary tests overwrite that file with one limit at 1. The two classifications that pass a configuration take their limits from the object passed: dispatch() spreads ROUND_LIMITS; the re-review test's existing inline configuration spreads DEFAULT_CONFIG (3/3), left unchanged because it is an existing test body. No classification can fall back to the live file, and no test reads or writes .claude/sdlc-orchestrator.json. The four restored tests are supplied reviewRounds 3 and strategyRounds 3."
+        - id: WI-0095-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0095-10000000#test-case/WI-0095-10000000_TC-SCOPE-AND-GATES
+          command: git diff --name-only master...HEAD; git diff master -- tests/claude-entry-dispatch.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0095 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "After the final edit, in one run: git diff --name-only master...HEAD lists only tests/claude-entry-dispatch.test.ts and .docs/work-items/WI-0095/steps/ records (the start commit is on master, so .claude/sdlc-orchestrator.json and .claude/scripts/ are unchanged); the test-file diff removes only two lines of the dispatch() helper (its doc comment and its configuration line, both replaced), so no existing test is removed and no existing assertion changes; yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 files, 587 passed, 1 skipped (the opt-in WI-0056 live-data case), including all 30 tests of tests/claude-entry-dispatch.test.ts; node ./bin/cli.js work-item validate --work-item WI-0095 --json exit 0 (valid, 0 findings); node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings."
+    limitations:
+      - "With the pin, every key other than reviewRounds and strategyRounds takes its DEFAULT_CONFIG value in the fixture repositories (for example caps reviewer 1 and planner 2 instead of the live 10 and 5), because loadConfig merges the fixture's config.json over DEFAULT_CONFIG. No assertion depends on those keys; the strategy review (SR-1) expected this."
+      - "The titles of the four restored tests are prefixed with their test case ids, as the marker rule requires; the original title text follows verbatim, so the request's `group > title` names are substrings of the new titles."
+      - "The fail-without-pin runs for live limits 1/1 and 3/3 used scratch copies of .claude/scripts with a modified sibling sdlc-orchestrator.json; they are scratch evidence, not committed."
+      - "The tests classify temporary repositories in process; they do not run the dispatcher, agents, or a live orchestrator session. Local tests do not establish remote publication or production readiness."
