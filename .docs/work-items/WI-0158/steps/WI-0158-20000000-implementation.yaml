@@ -4,7 +4,7 @@ taskUid: WI-0158-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add the --priority filter to work-item list
 objective: Add a repeatable `--priority` filter to `sdlc work-item list` that selects work items by the priority `work-item next` uses, rejects invalid values like `--status` does, and leaves the output unchanged, with the marked tests of the test strategy.
 references:
@@ -69,7 +69,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -134,4 +134,103 @@ task:
       - "In src/cli/commands/work-item/list.command.ts, declare the `priority` option with a description that names the five values, pass it to parseWorkItemListOptions, and change USAGE to `Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]`; update the same line in tests/cli.test.ts, keeping its WI-0042 marker and adding none."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0158-10000000_TC-* id, with the id in the test title. The updated usage line in tests/cli.test.ts gets no WI-0158 marker."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item list` accepts a repeatable `--priority <priority>` option with the values urgent, high, medium, low, and nit. parseWorkItemListOptions validates it like `--status`, before discovery, with the message `Unknown --priority value: <value or (empty)>. Accepted values: urgent, high, medium, low, nit.`; applyWorkItemListOptions keeps only the items whose priority is one of the given values, after the `--work-item` and `--status` filters and before `--search`, `--sort`, and `--limit`. An item's priority is read as `work-item next` reads it: the `priority` of its work-item.json, or the front-matter `priority` of a request-only item's work-item-request.md, and `medium` when it states none (a work-item.json without `priority`, a `# Title` request, an invalid value, or an unreadable file). Files are read only when `--priority` is given. The plain lines, the JSON items, and the cli-work-item-list/v1 response are unchanged. The help declares the option and its values, and the usage line names `[--priority <priority>]...`. Five marked tests in a new WI-0158 describe block of tests/work-item-list-filter.test.ts prove it; the WI-0042 usage pin in tests/cli.test.ts follows the new usage line, which yargs wraps at 160 columns onto two help lines."
+      changes:
+        - id: WI-0158-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-list-filter.ts: imports DEFAULT_REQUEST_PRIORITY, isRequestPriority, parseRequestDocument, REQUEST_PRIORITIES, and RequestPriority from src/core/work-item-request.ts (unchanged). WorkItemListOptions gains `priorities?: readonly RequestPriority[]`; parseWorkItemListOptions accepts `priority`, a string or an array of strings, rejects a non-string with `--priority requires a value.` and any value outside REQUEST_PRIORITIES (case-sensitive, empty shown as `(empty)`) with `Unknown --priority value: <value>. Accepted values: urgent, high, medium, low, nit.`. A private workItemPriority(repositoryRoot, item) mirrors readSelectionFacts of src/core/work-item-next.ts (not exported, and a forbidden write): a path ending in `/work-item.json` gives its JSON `priority` when isRequestPriority accepts it, any other path gives parseRequestDocument(source)?.priority, and every other case, including a read or parse error, gives DEFAULT_REQUEST_PRIORITY. applyWorkItemListOptions filters by it after the `--status` filter and before `--search`, sort, and limit. No other parsing, filtering, sorting, limiting, or formatting changed."
+          objectiveRefs:
+            - WI-0158-20000000_OBJ-001
+            - WI-0158-20000000_OBJ-002
+            - WI-0158-20000000_OBJ-003
+          paths:
+            - src/core/work-item-list-filter.ts
+        - id: WI-0158-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/list.command.ts: USAGE becomes `Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>] [--sort <asc|desc>] [--limit <number>] [--json]`, as the task step states; the builder declares `priority` (type string) with the description `Include only items with this priority (repeatable; urgent, high, medium, low, or nit; an item that states none is medium)`; the handler passes argv.priority to parseWorkItemListOptions. The JSON and plain output branches and exit codes are unchanged."
+          objectiveRefs:
+            - WI-0158-20000000_OBJ-001
+            - WI-0158-20000000_OBJ-003
+          paths:
+            - src/cli/commands/work-item/list.command.ts
+        - id: WI-0158-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/work-item-list-filter.test.ts: appended only (0 lines removed). A WI-0158 describe block with its own FIX-PRIORITY-REPO built by createWorkItemFixtureRepository and committed: WI-0001 work-item.json planned urgent, WI-0002 work-item.json active medium, WI-0003 work-item.json planned low with content token combo-token, WI-0004 work-item.json planned without priority, WI-0005 front-matter request urgent with combo-token in its body, WI-0006 front-matter request nit, WI-0007 `# Title` request; no item states high. Five tests reuse the file's run, report, ids, and expectRejected helpers, each preceded by exactly one SDLC-TEST-CASE marker naming its WI-0158-10000000_TC-* id, which its title contains."
+          objectiveRefs:
+            - WI-0158-20000000_OBJ-001
+            - WI-0158-20000000_OBJ-002
+            - WI-0158-20000000_OBJ-003
+          paths:
+            - tests/work-item-list-filter.test.ts
+        - id: WI-0158-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/cli.test.ts, WI-0042-10000000_TC-HELP-USAGE: the pinned work-item list usage line is replaced by the two lines the help prints for the new usage line, `Usage: sdlc work-item list [--work-item <work-item>] [--status <status>]... [--priority <priority>]... [--search <text>] [--sort <asc|desc>] [--limit <number>]` and `[--json]`, as two toContain assertions (1 line changed, 1 line added). The planned usage line is 168 characters, and the help, which src/cli/command-runner.ts wraps at 160 columns (`.wrap(160)`), prints `[--json]` on a second line, so the single-line pin the plan gave could not pass. The WI-0042 marker and title are unchanged and no WI-0158 marker was added."
+          objectiveRefs:
+            - WI-0158-20000000_OBJ-001
+            - WI-0158-20000000_OBJ-003
+          paths:
+            - tests/cli.test.ts
+        - id: WI-0158-20000000_CHANGE-005
+          type: documentation
+          summary: "Records: test strategy WI-0158-10000000 task.status defined to awaiting-review; this task planned to active to implemented, with processingStatus processing_completed and this result. work-item.json was already active from the start commit and is unchanged."
+          objectiveRefs:
+            - WI-0158-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0158/steps/WI-0158-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0158/steps/WI-0158-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-SELECTION
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0158-10000000_TC-PRIORITY-SELECTION selects work items by one or more --priority values, counting items that state none as medium
+          traceMarker: "SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-SELECTION"
+        - testCaseRef: WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-COMBINED
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0158-10000000_TC-PRIORITY-COMBINED combines --priority with the other filters, sort, and limit, and lists nothing for an unused priority
+          traceMarker: "SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-COMBINED"
+        - testCaseRef: WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-HELP
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0158-10000000_TC-PRIORITY-HELP names --priority and its values in the work-item list help
+          traceMarker: "SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-HELP"
+        - testCaseRef: WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-INVALID
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0158-10000000_TC-PRIORITY-INVALID rejects unknown, wrongly cased, empty, and mixed --priority values before any output
+          traceMarker: "SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-INVALID"
+        - testCaseRef: WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-JSON-CONTRACT
+          path: tests/work-item-list-filter.test.ts
+          selector: WI-0158-10000000_TC-PRIORITY-JSON-CONTRACT keeps the cli-work-item-list/v1 response and its four item keys with --priority
+          traceMarker: "SDLC-TEST-CASE: WI-0158-10000000_TC-PRIORITY-JSON-CONTRACT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0158-20000000_OBJ-001
+        - WI-0158-20000000_OBJ-002
+        - WI-0158-20000000_OBJ-003
+      tests:
+        - id: WI-0158-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-SELECTION
+            - WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-COMBINED
+            - WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-HELP
+            - WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-INVALID
+            - WI-0158-10000000#test-case/WI-0158-10000000_TC-PRIORITY-JSON-CONTRACT
+          target: tests/work-item-list-filter.test.ts in the WI-0158 worktree
+          command: npx vitest run tests/work-item-list-filter.test.ts
+          status: passed
+          result: "With the change: 1 file, 25 tests passed (15 WI-0042, 5 WI-0078, 5 WI-0158); output .claude/.scratch/WI-0158/implementer-with-change.txt. Fail-without-change proof: with the WI-0158 tests appended and src/ unchanged, the same command exited 1 with 5 failed and 20 passed (.claude/.scratch/WI-0158/implementer-fail-without-change.txt). All five WI-0158 tests failed because the unchanged command rejects the option with `Unknown option: --priority` and exit 1: TC-PRIORITY-SELECTION, TC-PRIORITY-COMBINED, and TC-PRIORITY-JSON-CONTRACT on the exit code, TC-PRIORITY-HELP because the help does not contain `--priority`, and TC-PRIORITY-INVALID because stderr did not contain the rejected value `critical` (nor the accepted values). The 20 WI-0042 and WI-0078 tests passed either way: they are unchanged and do not use `--priority`. No WI-0158 test passes without the change."
+        - id: WI-0158-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0158-10000000#test-case/WI-0158-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0158 context branch worktree after the final edit
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0158 --json; node ./bin/cli.js hook precommit testCase; git diff --numstat master...HEAD -- tests/work-item-list-filter.test.ts tests/cli.test.ts; git diff --name-only master...HEAD"
+          status: passed
+          result: "After the final source edit, in one run (.claude/.scratch/WI-0158/implementer-gates-run-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (34 files, 619 passed, 1 skipped: the pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts). Run 1 (.claude/.scratch/WI-0158/implementer-gates-run-1.txt) failed only WI-0042-10000000_TC-HELP-USAGE, because the help wraps the 168-character usage line at 160 columns; the pin was then split into its two printed lines. After the records were final: node ./bin/cli.js work-item validate --work-item WI-0158 --json exit 0 (valid, 4 objects, 4 valid, 0 invalid, 0 pending references; .claude/.scratch/WI-0158/implementer-validate.json); node ./bin/cli.js hook precommit testCase on the staged index exit 0 with no findings (it lists the 5 added WI-0158 markers); node ./bin/cli.js work-item trace --work-item WI-0158 exit 0 (14 rows, 0 gaps, 0 unresolved references; each WI-0158 executable case has exactly one marker). Committed diff: git diff --numstat master...HEAD gives tests/work-item-list-filter.test.ts 112 added, 0 removed, and tests/cli.test.ts 2 added, 1 removed, the removed line being the usage line WI-0042-10000000_TC-HELP-USAGE pins and the added lines its two wrapped replacements; git diff --name-only master...HEAD lists exactly .docs/work-items/WI-0158/steps/WI-0158-10000000-test-strategy.yaml, .docs/work-items/WI-0158/steps/WI-0158-20000000-implementation.yaml, src/cli/commands/work-item/list.command.ts, src/core/work-item-list-filter.ts, tests/cli.test.ts, and tests/work-item-list-filter.test.ts."
+    limitations:
+      - "The usage line the task step gave is 168 characters; the help, wrapped at 160 columns by src/cli/command-runner.ts (outside this task's ownedPaths), prints `[--json]` on a second line. The usage text is as planned, and the WI-0042 pin asserts the two printed lines. Shortening the usage line or widening the wrap is left to review or a follow-up."
+      - "workItemPriority duplicates the small priority read of readSelectionFacts in src/core/work-item-next.ts, which is not exported and is a forbidden write for this work item; the two must be kept in step."
+      - "With `--priority`, each item that passes the earlier filters has its record read a second time after discovery; a file that changes or disappears in between is counted as `medium`, as `work-item next` does."
+      - Local checks do not establish remote publication, deployment, or production readiness.
