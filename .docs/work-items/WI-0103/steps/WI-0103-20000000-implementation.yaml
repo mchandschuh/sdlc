@@ -1,0 +1,129 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0103
+taskUid: WI-0103-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Roll back the work-item new request commit when staging fails
+objective: Make `createWorkItemNew` handle `CommittedButNotStagedError` by rolling the request commit back with a compare-and-swap and removing the generated request, or, when master moved past the commit, by keeping the request and naming the commit and `git reset -- <request path>`, and add the two marked index-lock tests.
+references:
+  required:
+  - .docs/work-items/WI-0103/work-item.json
+  - .docs/work-items/WI-0103/steps/WI-0103-10000000-test-strategy.yaml
+  - src/core/work-item-new.ts
+  - src/git/git.ts
+  - tests/work-item-new.test.ts
+  informational:
+  - src/core/work-item-start.ts
+  - tests/work-item-start.test.ts
+  - tests/git-config-isolation.test.ts
+  - .docs/work-items/WI-0125/work-item-request.md
+dependsOn:
+- WI-0103-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0103/steps/WI-0103-20000000-implementation.yaml
+  - src/core/work-item-new.ts
+  - tests/work-item-new.test.ts
+  commitSubject: 'WI-0103: fix(work-item): roll back the request commit when staging fails'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0103
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Handle `CommittedButNotStagedError` in createWorkItemNew of src/core/work-item-new.ts with a compare-and-swap rollback, keep the request when the rollback cannot apply, and add the two marked index-lock tests to tests/work-item-new.test.ts; change nothing else.
+    changeTypes:
+    - production-code
+    - test-code
+    changeIntent: bugfix
+    inputs:
+    - id: WI-0103-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0103#work-item.json#requirement/WI-0103_REQ_001
+      purpose: Roll the request commit back and report that nothing changed.
+      required: true
+    - id: WI-0103-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0103#work-item.json#requirement/WI-0103_REQ_002
+      purpose: Keep the committed request when the rollback cannot apply, and name the fix.
+      required: true
+    - id: WI-0103-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0103#work-item.json#requirement/WI-0103_REQ_003
+      purpose: Existing behavior otherwise unchanged; the gates pass.
+      required: true
+    objectives:
+    - id: WI-0103-20000000_OBJ-001
+      statement: A staging failure after the request commit moves master back to the commit's parent with a compare-and-swap, removes the generated request, and fails with one line saying the commit was rolled back; a retry reuses the identifier.
+      inputRefs:
+      - WI-0103-20000000_INPUT-REQ-001
+      testCaseRefs:
+      - WI-0103-10000000#test-case/WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK
+    - id: WI-0103-20000000_OBJ-002
+      statement: When the compare-and-swap fails because master moved, the request file and master stay as they are and the one-line failure says the request is committed on master and names the work item, the request commit, and `git reset -- <request path>`.
+      inputRefs:
+      - WI-0103-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0103-10000000#test-case/WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED
+    - id: WI-0103-20000000_OBJ-003
+      statement: The diff stays within the owned paths and .docs/work-items/WI-0103/, the existing tests of tests/work-item-new.test.ts pass as written, and the gates pass.
+      inputRefs:
+      - WI-0103-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0103-10000000#test-case/WI-0103-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+    - src/core/work-item-new.ts
+    - tests/work-item-new.test.ts
+    nonGoals:
+    - Do not change src/git/git.ts (`Git.commitToBranch`, `CommittedButNotStagedError`), src/core/work-item-start.ts, or the request edit of WI-0051.
+    - Do not change the success report, schemas/sdlc-cli-work-item-new/, the request document format, or the messages of failures that happen before master moves.
+    - Do not remove, rename, or change the assertions of any existing test in tests/work-item-new.test.ts; add tests only.
+    - Do not read the repository's .docs data, the real HOME configuration, or the network in tests.
+    steps:
+    - Rebase the context branch onto master first if master has moved (never merge master into it). WI-0051 (planned; its branch exists) also changes src/core/work-item-new.ts to share its helpers with the request edit, and WI-0060 (planned) changes help assertions in tests/work-item-new.test.ts; if either has landed, keep both changes.
+    - In createWorkItemNew of src/core/work-item-new.ts, handle `CommittedButNotStagedError` (exported by src/git/git.ts) apart from the other commitToBranch errors. Move master from the error's commit back to that commit's parent with a compare-and-swap (`git update-ref refs/heads/master <parent> <commit>`). When it applies, remove the generated request and the directories this run created, as the other failures do today, and throw one line that starts with `Unable to commit the WI-#### request to master`, names the cause, and says the request commit was rolled back. When it does not apply, do not remove the request file and do not move master; throw one line that says the request is committed on master, names the work item, the request commit, and `git reset -- <request path>`, and does not start with the `Unable to commit` prefix, so a caller does not retry and file a duplicate. The index of the checkout never received the request, so the rollback needs no index lock. Keep every other error path and message as it is.
+    - Add the two tests of TC-INDEX-LOCK-ROLLBACK and TC-INDEX-LOCK-MASTER-MOVED to the `work-item new` describe block of tests/work-item-new.test.ts, using createWorkItemFixture and main() as the existing tests do and the index-lock pattern of WI-0061-10000000_TC-INDEX-LOCK-ROLLBACK in tests/work-item-start.test.ts. Remove the lock in a finally block. For the moved-master case the implementer chooses how master moves between the request commit and the rollback, within the owned paths. tests/git-config-isolation.test.ts (WI-0068) runs tests/work-item-new.test.ts again in a child vitest run under a hostile global Git configuration (commit signing, global hooks) and expects every test to pass, so the new tests start Git only through the file's existing helpers and the code under test, as the existing tests do.
+    - 'Precede each of the two tests with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0103-10000000_TC-* id, and put that id in the test title.'
+    - Record fail-before evidence for both tests against the code before the fix, and record that they pass after it.
+    - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, the removed lines of tests/work-item-new.test.ts, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0103).
+  result: null
