@@ -264,7 +264,7 @@ The request, in Markdown.
   migrated.
 
 Planning copies the priority into the optional `priority` of `work-item.json`
-(work-item/v3), `medium` when the request states none, and copies the body below
+(work-item/v4), `medium` when the request states none, and copies the body below
 the front matter, or below the `# Title` line, into `request.text`.
 
 `work-item new edit` rewrites the request of a work item that has not been
@@ -329,17 +329,18 @@ to revert and the `git reset -- <request path>` the checkout needs.
 
 ### 3.2 Qualify `work-item.json`
 
-A complete current work item normally uses:
+A new work item uses:
 
 ```text
-https://schemas.handschuh.dev/sdlc/work-item/v3
+https://schemas.handschuh.dev/sdlc/work-item/v4
 ```
 
-The v3 record is a closed JSON object with, at minimum, an ID, lifecycle status,
+The v4 record is a closed JSON object with, at minimum, an ID, lifecycle status,
 title, objective, repository root/authority, merge target/context branch,
 request and SHA-256 digest, scope, non-goals, requirements with acceptance
-criteria, `stepsPath`, and `versionSuggestion`. Historical v2 records remain a
-separate contract; do not silently rewrite them as v3.
+criteria, `stepsPath`, and `versionSuggestion`. It is the work-item/v3 contract
+without the `baseline` field. Existing v2 and v3 records are historical contracts
+that `work-item validate` still checks; do not silently rewrite them as v4.
 
 Qualification must:
 
@@ -366,7 +367,7 @@ Run direct schema validation and the repository validator using the actual paths
 ```bash
 schema-validate \
   --root schemas \
-  --schema schemas/work-item/v3/work-item.schema.json \
+  --schema schemas/work-item/v4/work-item.schema.json \
   --document .docs/work-items/<id>/work-item.json
 
 yarn build
@@ -410,8 +411,10 @@ completed work item; test cases state what is asserted, not how fixtures are
 built. A `routine` plan has at most 3 requirements and 8 test cases, a
 `moderate` plan at most 6 and 15, unless the excess is justified. Planning does
 not run the test suite, because it changes only `.docs/work-items/<id>/`.
-Base commits are not tracked: do not write or check `baseline` or similar
-fields (WI-0085 removes them), and ignore values in existing records.
+Base commits are not tracked: work-item/v4 has no `baseline` field, and v2 and
+v3 records keep theirs under their own contracts, which nothing reads. Do not
+write or check `baseline` or similar fields, and ignore values in existing
+records.
 
 The strategy reviewer marks a finding `required` only for a real defect: a
 criterion from the request that could pass while violated, a plan that is

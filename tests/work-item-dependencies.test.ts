@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import { validateWorkItem, type WorkItemValidationReport } from '../src/core/work-item-validation.js';
+import { validateAgainstSchema, validateWorkItem, type WorkItemValidationReport } from '../src/core/work-item-validation.js';
 import { storedWorkItemFixtures } from './support/work-item-fixture-repository.js';
 
 const execFileAsync = promisify(execFile);
@@ -327,5 +327,113 @@ describe('work-item priority validation', { timeout: 60_000 }, () => {
       // Before this change, any priority was rejected only as an additional property.
       expect(schemaFindings.some((finding) => /additional/iu.test(finding) && finding.includes('priority')), label).toBe(false);
     }
+  });
+});
+
+const WORK_ITEM_V3 = 'https://schemas.handschuh.dev/sdlc/work-item/v3';
+const WORK_ITEM_V4 = 'https://schemas.handschuh.dev/sdlc/work-item/v4';
+const FIXTURE_BASELINE = 'e6abe3263142785c1a0417f8216ff1fbb6dadeb9';
+
+/** Set a fixture work-item record's schema, and set or remove its root `baseline` (the stored fixture carries one). */
+async function setSchemaAndBaseline(root: string, workItemId: string, schema: string, baseline: string | undefined): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  record.schema = schema;
+  if (baseline === undefined) delete record.baseline;
+  else record.baseline = baseline;
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+function branchPolicyFindings(report: WorkItemValidationReport): string[] {
+  return workItemObject(report).findings.filter((finding) => finding.startsWith('Branch policy:'));
+}
+
+/** Collapse runs of whitespace, so assertions on SKILL.md prose do not depend on line wrapping. */
+function flat(text: string): string {
+  return text.replace(/\s+/gu, ' ');
+}
+
+describe('work-item v4 schema', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0085-10000000_TC-V4-REJECTS-BASELINE
+  it('WI-0085-10000000_TC-V4-REJECTS-BASELINE rejects a work-item v4 record with baseline and accepts the same record without it', async () => {
+    const root = await createDependencyRepository();
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, undefined);
+    let report = await validate(root);
+    expect(report.findings).toEqual([]);
+    expect(report.valid).toBe(true);
+    expect(workItemObject(report).schemaFindings ?? []).toEqual([]);
+
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, FIXTURE_BASELINE);
+    report = await validate(root);
+    const object = workItemObject(report);
+    const schemaFindings = object.schemaFindings ?? [];
+    const label = object.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    expect(object.valid, label).toBe(false);
+    // The only work-item.json finding is the schema finding; no reference, branch, version, or dependency finding.
+    expect(object.findings, label).toHaveLength(1);
+    expect(schemaFindings, label).toHaveLength(1);
+    expect(object.findings[0]!.startsWith(schemaFindings[0]!), label).toBe(true);
+    expect(report.findings).toEqual(object.findings);
+    // The schema finding holds exactly one validator error, the root additional-property error.
+    const errors = schemaFindings[0]!.split('\n').filter((line) => /^\s+\S*\s+\[[A-Za-z]+\]/u.test(line));
+    expect(errors, label).toHaveLength(1);
+    expect(errors[0], label).toMatch(/^\s+\$\s+\[additionalProperties\]/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0085-10000000_TC-V4-CONTRACT
+  it('WI-0085-10000000_TC-V4-CONTRACT keeps every work-item v3 property except baseline in the work-item v4 schema', async () => {
+    type Schema = { $id: string; additionalProperties: unknown; required: string[]; properties: Record<string, any>; examples?: Array<Record<string, unknown>> };
+    const v3 = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Schema;
+    const v4 = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v4', 'work-item.schema.json'), 'utf8')) as Schema;
+    expect(v4.$id).toBe(WORK_ITEM_V4);
+    expect(v4.properties.schema.const).toBe(WORK_ITEM_V4);
+    expect(Object.hasOwn(v3.properties, 'baseline')).toBe(true);
+    expect(Object.hasOwn(v4.properties, 'baseline')).toBe(false);
+    // Compared from v3 to v4 only: a property added to v4 alone later does not fail this test.
+    for (const [name, definition] of Object.entries(v3.properties)) {
+      if (name === 'schema' || name === 'baseline') continue;
+      expect(v4.properties[name], name).toEqual(definition);
+    }
+    for (const name of v3.required) expect(v4.required, name).toContain(name);
+    expect(v4.additionalProperties).toBe(false);
+    expect(v4.examples?.length ?? 0).toBeGreaterThan(0);
+    for (const example of v4.examples ?? []) {
+      expect(Object.hasOwn(example, 'baseline')).toBe(false);
+      expect(await validateAgainstSchema('work-item/v4/work-item.schema.json', example, packageRoot)).toEqual([]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0085-10000000_TC-V4-BRANCH-POLICY
+  it('WI-0085-10000000_TC-V4-BRANCH-POLICY reports a work-item v4 record on a foreign branch with the work-item v3 branch findings', async () => {
+    const root = await createDependencyRepository();
+    await git(root, ['switch', '--quiet', '--create', 'unrelated-branch']);
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, undefined);
+    const v4Report = await validate(root);
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V3, undefined);
+    const v3Report = await validate(root);
+
+    const v3Findings = branchPolicyFindings(v3Report);
+    expect(v3Findings.length).toBeGreaterThan(0);
+    expect(v3Report.valid).toBe(false);
+    expect(v4Report.valid, workItemObject(v4Report).findings.join('\n')).toBe(false);
+    expect(workItemObject(v4Report).valid).toBe(false);
+    expect(branchPolicyFindings(v4Report)).toEqual(v3Findings);
+    expect(workItemObject(v4Report).schemaFindings ?? []).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0085-10000000_TC-SKILL-GUIDANCE
+  it('WI-0085-10000000_TC-SKILL-GUIDANCE names work-item v4 in SKILL.md and says where baseline remains', async () => {
+    const skill = await readFile(join(packageRoot, 'SKILL.md'), 'utf8');
+    const section32 = flat(skill.slice(skill.indexOf('### 3.2 Qualify'), skill.indexOf('### 3.3 Validate')));
+    const section33 = skill.slice(skill.indexOf('### 3.3 Validate'), skill.indexOf('## 4. Branch-safe'));
+    const planning = flat(section33.slice(section33.indexOf('Planning is proportional to the request.')).split(/\n\s*\n/u)[0]!);
+    expect(section32).toMatch(/A new work item uses: ```text https:\/\/schemas\.handschuh\.dev\/sdlc\/work-item\/v4 ```/u);
+    expect(section32).toMatch(/v2 and v3 records are historical contracts/u);
+    expect(section33).toMatch(/--schema schemas\/work-item\/v4\/work-item\.schema\.json/u);
+    expect(section33).not.toContain('schemas/work-item/v3/work-item.schema.json');
+    expect(planning).toContain('work-item/v4 has no `baseline` field');
+    expect(planning).toMatch(/v2 and v3 records keep theirs/u);
+    expect(skill).not.toContain('WI-0085 removes');
   });
 });
