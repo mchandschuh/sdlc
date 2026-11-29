@@ -4,7 +4,7 @@ taskUid: WI-0067-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0067-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the implementer active-status rule
 objective: Independently review the WI-0067 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,124 @@ task:
         ref: .docs/work-items/WI-0067/steps/WI-0067-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 2 review of branch tip 271d69f (WI-0067-implementer-marks-active, merge base b431d4e; master is at 93cacd8, changed none of this branch's files since the merge base, and git merge-tree reports a clean merge). Round 1 (5b0b476, tip 2af17d1) requested changes for FIND-001. Round 2 narrows the rule in the Lifecycle bullet of .claude/agents/sdlc-implementer.md: the first commit on the context branch, in every stage (`implement`, `resume`, or `rework`), sets work-item.json `status` to `active` unless it is already `active` or `complete`; only a `planned` work item changes, and a `complete` one, such as a branch the integrator handed back, stays `complete`. That keeps a handoff rework on the dispatcher's re-review path (sdlc-dispatch-preview.mjs classifyBranch: the handoff check precedes the `complete` check, so after `STATE clear --key handoff` a still-`complete` work item reaches the re-review branch) and meets INV-001. FIND-001 is resolved. The new negative case TC-IMPLEMENTER-KEEPS-COMPLETE is justified, in scope, covered by COV-003, marked once, and fails on the round-1 definition. Every gate passes, the trace is complete, and the diff stays inside the declared paths. No high finding remains; FIND-002, FIND-003, and FIND-004 are lesser and not pursued (FIND-004 is already filed as WI-0106)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code, not the result summary. .claude/agents/sdlc-implementer.md lines 136-143: the Lifecycle bullet begins `work item planned, then active`; the rule says the first commit you make on the context branch, in every stage (`implement`, `resume`, or `rework`), sets work-item.json `status` to `active` unless it is already `active` or `complete`, that only a `planned` work item changes, that in stage `implement` it is the first commit after the start commit, and that work-item.json is staged in that commit without a scope request. `You never set a task or the work item to `complete`; the reviewer does.` is kept word for word, as are the task and strategy lifecycles and the ban on `blocked` and `deferred`. Nothing in the Rework, Resume, Start, or Scope-request sections contradicts the rule: the handoff section's `STATE rereview` then `STATE clear --key handoff` sequence still relies on the work item staying `complete`, which the rule now guarantees. The rule only changes a branch's own work-item.json; the dispatcher routes from the primary branch's record (planned or active both enter the lifecycle, line 441), so `active` on a branch changes no routing. AC_001's wording `when it is not already active` is met for every status an implementer can find in stages implement, resume, and a review rework (planned or active); the `complete` exemption follows INV-001 and REQ_002 (FIND-003, lesser)."
+        evidenceRefs:
+          - WI-0067-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0067-30000000_FIND-001"
+          - "#finding/WI-0067-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "This build registers neither `work-item trace` nor `work-item merge-check`; the trace was joined by hand from `task test-case list` and `task coverage list` (WI-0067-10000000), `task test-implementation list` (WI-0067-20000000), `work-item acceptance-criterion list --requirement` for both requirements (.claude/.scratch/WI-0067/reviewer-r2-trace-collections.json, reviewer-r2-acceptance-criteria.json), `git grep` of the committed tree, and the reviewer's JSON test results. AC_001 (REQ_001) is covered by COV-001 (TC-IMPLEMENTER-MARKS-ACTIVE) and COV-003 (TC-IMPLEMENTER-KEEPS-COMPLETE); AC_002 (REQ_002) by COV-002 (TC-IMPLEMENTER-NEVER-COMPLETE, TC-SCOPE-AND-GATES). Each of the three executable cases has exactly one testImplementations entry and exactly one marker, directly above an `it(` whose title starts with the id and equals the recorded selector (tests/agent-definitions.test.ts lines 206/207, 221/222, 228/229); all three passed. No other WI-0067 marker exists in the tree; none is orphaned, duplicated, or undefined; every test the diff adds is marked and no existing test was modified. TC-SCOPE-AND-GATES (operational) has verification entry EXEC-002, which the reviewer reproduced: `git diff --name-only master...HEAD` lists only .claude/agents/sdlc-implementer.md, tests/agent-definitions.test.ts, and four .docs/work-items/WI-0067/ paths; no forbiddenFileWrites path is touched; every changed path is inside an ownedPaths list or is a WI-0067 record. The fail-without-change proof was reproduced (EVID-004). TC-IMPLEMENTER-KEEPS-COMPLETE, added during implementation, is justified by FIND-001 and INV-001, stays within REQ_001, and has its own coverage entry and minimumRequiredTestCaseRefs entry; no existing test case was deleted, renamed, or weakened."
+        evidenceRefs:
+          - WI-0067-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0067-30000000_FIND-002"
+          - "#finding/WI-0067-30000000_FIND-004"
+    findings:
+      - id: WI-0067-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: "Round 1, priority high: the rule's only exception was `already active`, so a handoff rework, which starts from a `complete` work item, would have moved it back to `active`, against INV-001, and taken the branch off the dispatcher's re-review path. Resolved in 271d69f: the rule now reads `unless it is already `active` or `complete`: only a `planned` work item changes`, and TC-IMPLEMENTER-KEEPS-COMPLETE fails on the round-1 definition (reviewer mutation check: r1 fails exemptsComplete and onlyPlanned)."
+        requestedChange: "None; resolved."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-implementer.md
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-004
+      - id: WI-0067-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. WI-0067's own work-item.json was `planned` on the branch until this review. The implementer runs followed master's definition, which had no such rule, and the result records it as a limitation. This review sets the work item to `complete`, so the missed `active` step has no lasting effect, and nothing needs filing."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0067/work-item.json
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0067-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. AC_001 and REQ_001 literally say the status is set to `active` when it is not already `active`; the rule also exempts `complete`. The reviewer judges this meets AC_001 read with the strategy's required invariant INV-001 (planned to active only; complete stays the reviewer's), which COV-001 pairs with AC_001, and with REQ_002 (existing lifecycle rules otherwise unchanged: a handed-back work item already stayed `complete`). The only status for which the wording differs is `complete`, reached by an implementer only through a handoff rework, where moving it to `active` would be the FIND-001 regression. The rule text still contains AC_001's wording. Correcting the plan's wording after merge would add no behavior, so nothing is filed."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0067/work-item.json
+          - .claude/agents/sdlc-implementer.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0067-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued here because it is already filed as WI-0106. A third `yarn test` run, after the record edits, failed one test: tests/cli.test.ts `reports pending references in work-item validation without failing it` timed out at 5000 ms (.claude/.scratch/WI-0067/reviewer-r2-yarn-test-after-record.txt). This branch does not change that file or anything it exercises. The test alone passed at once, and the next full `yarn test` exited 0 with 427 passed, 1 skipped (reviewer-r2-yarn-test-after-record-2.txt). WI-0106 on master names this exact test and the concurrent-agent-load timeout."
+        requestedChange: "None in this work item; WI-0106 owns it."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/cli.test.ts
+        evidenceRefs:
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0067-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 271d69f (commits d3e9cb6, 2af17d1, 5b0b476, 271d69f): 6 files. It read the whole implementer definition, the three test bodies, every task record, and classifyBranch and the dispatch loop in .claude/scripts/sdlc-dispatch-preview.mjs. `git diff --name-only b431d4e master` lists none of this branch's files, and `git merge-tree --write-tree master HEAD` exits 0."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "`npx vitest run --reporter=json` at 271d69f exited 0: 428 tests, 427 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). The three WI-0067 tests passed. Output: .claude/.scratch/WI-0067/reviewer-r2-suite.json and reviewer-r2-suite.txt."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0067/steps/WI-0067-20000000-implementation.yaml
+        claim: "Every `STATE gates` command passed at 271d69f: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (24 files, 427 passed, 1 skipped). `node ./bin/cli.js work-item validate --work-item WI-0067 --json` exit 0 (valid, 0 findings, 0 pending). `node ./bin/cli.js hook precommit testCase` exit 0. Outputs: .claude/.scratch/WI-0067/reviewer-r2-typecheck.txt, reviewer-r2-build.txt, reviewer-r2-yarn-test.txt, reviewer-r2-validate.json. After the record edits: `work-item validate` exit 0 (valid, 0 findings, 0 pending; reviewer-r2-validate-final.json), `task validate` exit 0 for all three tasks, and `yarn test` exit 0 on the second run (427 passed, 1 skipped) after a first run hit the WI-0106 timeout (FIND-004)."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Independent spot-check, .claude/.scratch/WI-0067/reviewer-r2-mutation-check.mjs with output reviewer-r2-mutation-check.txt, re-applying the three tests' assertions. Branch tip: all pass. Round-1 definition 2af17d1: fails exemptsComplete and onlyPlanned. Master: fails every MARKS-ACTIVE and KEEPS-COMPLETE assertion; NEVER-COMPLETE passes by design (regression guard). Dropping ` or `complete``: fails only exemptsComplete. Dropping `only a `planned` work item changes`: fails only onlyPlanned. Moving the exemption after the clause's `;`: fails both KEEPS-COMPLETE content assertions. Limiting the rule to stage `implement`: fails resume and rework."
+        tier: unit
+        source: host
+    limitations:
+      - "`work-item trace` and `work-item merge-check` are not registered in this build. The trace was joined by hand, and no merge-check result exists."
+      - "The tests prove what the definition says, not that an implementer run follows it; the handoff routing is established by reading the dispatcher and agent definitions, not by running a handoff end to end."
+      - "The branch was reviewed on its merge base b431d4e; master (93cacd8) changed none of its files, and bringing it current is the integrator's job."
+      - "The advisor was not consulted on FIND-003 (it was rate-limited); the lesser classification is the reviewer's own decision."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0067-30000000_EXEC-REVIEW-R2
+      status: succeeded
+      startedAt: 2026-11-29T01:15:00Z
+      finishedAt: 2026-11-29T01:35:00Z
