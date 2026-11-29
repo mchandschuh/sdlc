@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0090
+taskUid: WI-0090-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0090-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review caching repository identity lookups
+objective: Independently review the WI-0090 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0090/work-item.json
+    - .docs/work-items/WI-0090/steps/WI-0090-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0090/steps/WI-0090-20000000-implementation.yaml
+    - src/core/repository-root.ts
+    - src/core/global-reference.ts
+    - tests/cli.test.ts
+  informational:
+    - .docs/work-items/WI-0062/test-performance-report.md
+dependsOn:
+  - WI-0090-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0090/steps/WI-0090-30000000-review.yaml
+  commitSubject: "WI-0090: review(work-item): inspect cached repository identity lookups"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0090
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the identity-lookup change, the unchanged roots, Git directories, and global resource identifiers, the kept member tests, the performance report, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0090-20000000
+      result:
+        ref: WI-0090-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Repeated in-process ref validate, ref resolve, and stat calls on one repository start fewer identity-lookup git processes than today, and the tests count git processes by any route, with a control that registers a direct lookup.
+        purpose: Verify the root cause is removed or reduced.
+        required: true
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+      - id: CRIT-002
+        statement: Roots, Git directories, and global resource identifiers stay those of the repository each call ran in, for several repositories in one process and across an origin change between separate CLI processes; nothing is cached outside the process; paths that do not exist or are outside any repository fail as today; expected values in the tests come from the fixtures, not from sdlc code.
+        purpose: Verify reported identities are unchanged.
+        required: true
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+      - id: CRIT-003
+        statement: The five member test files lose no line, the new tests do not change how existing tests in tests/cli.test.ts run, every member test passes, and the performance report follows the request's procedure, reports every member beside its baseline, and gives the identity-lookup count before (178) and after, the latter lower.
+        purpose: Verify the member tests and the measurement.
+        required: true
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff is limited to src/core/repository-root.ts, src/core/global-reference.ts, tests/cli.test.ts, and WI-0090 records; each executable test case has exactly one marker, the operational cases have verification entries, tests use only temporary directories, and the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0090-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0090-20000000#result/implementation
+        purpose: Inspect the identity-lookup change, the tests, and the performance report.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0090/steps/WI-0090-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
