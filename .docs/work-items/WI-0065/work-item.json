@@ -1,0 +1,277 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0065",
+  "status": "planned",
+  "title": "Add sdlc work-item trace acceptance-criterion to test matrix",
+  "type": "feature",
+  "objective": "Add a read-only `sdlc work-item trace --work-item <id> [--repository-root <path>] [--json]` command that joins, for one work item, its acceptance criteria, the test-strategy inputs, requirements, coverage, and test cases, the implementation results' testImplementations and verification.tests, and the `SDLC-TEST-CASE` markers in the committed tree (HEAD) into one matrix row per acceptance-criterion/test-case pair, plus a row for each uncovered acceptance criterion and each test case that covers no acceptance criterion. Every reference is resolved through the existing strict definition-only resolver (`resolveReference` in src/core/reference-resolution.ts). Each row lists its gaps with remediation; the command exits 0 only when no row has a gap and every reference resolves, and 1 otherwise. The --json output conforms to a new cli-work-item-trace/v1 response schema. Nothing is written, no hook is wired, no record schema changes, and no tests are run.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0065-work-item-trace",
+      "created": false,
+      "rationale": "Isolates the new trace module, command, response schema, and tests from master until the suite passes and review accepts them."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nProving that every acceptance criterion is covered by a test case, implemented, marked in source, and\npassing requires joining four commands and a grep by hand: acceptance criteria, the strategy's test cases\nand coverage, the implementation result's testImplementations, and `SDLC-TEST-CASE` markers. Reviews in\nthis repository repeatedly performed that join manually (WI-0013, WI-0053, WI-0055), and gaps were found\nlate. The orphaned branch WI-0052-traceability-test-failures prototyped a trace graph\n(src/core/work-item-traceability.ts) but resolved references with regex heuristics, read live .docs data\nin its tests, and produced no per-test matrix.\n\n## Required behavior\n\nAdd read-only `sdlc work-item trace --work-item <id> [--json]`: one row per acceptance criterion and test\ncase, showing the covering test case, its testImplementations entry (path, selector, traceMarker), whether\nexactly one matching marker exists in the committed tree, and the recorded execution result. References\nresolve through the existing strict definition-only resolver. The command exits 1 when any row has a gap\nand prints each gap with remediation. JSON output has a response schema.\n\n## Scope limits\n\nRead-only. No git hook wiring, no schema changes to task or work-item records, no status transitions, no\ntest execution, and no detection of unmarked tests (a later work item). Tests use temporary repositories,\nnever the repository's own .docs/work-items data.\n",
+    "sha256": "1796b350636404240f4112748cb401e63bd35cb2f8e12e53c610c33bae1fa530"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "trace-core",
+      "description": "Add src/core/work-item-trace.ts (new) exporting a function that builds the trace report for one work item of a repository and a function that formats it as text. It reads work-item.json, the work item's task records through the existing discovery, and the committed tree through Git; it never writes.",
+      "reason": "The request asks for the joined matrix; a core module keeps the join testable without the CLI and leaves src/core/test-case-correlation.ts (the pre-commit check, targeted by WI-0069) and src/core/collection-list.ts (removed by WI-0050) untouched."
+    },
+    {
+      "name": "trace-join",
+      "description": "Join an acceptance criterion to test cases through this chain: (1) a test-strategy task's `intent.inputs[]` entry of kind `acceptanceCriterion` whose `ref` resolves through `resolveReference` to the acceptance-criterion definition with that id in this work item's work-item.json; (2) the strategy's `intent.requirements[]` entries whose `inputRefs` contain that input id (exact id match in the same document); (3) the strategy's `result.coverage[]` entries whose `requirementRefs` contain one of those requirement ids (exact id match); (4) each `testCaseRefs` id of those coverage entries, resolved through `resolveReference` as `<strategy task uid>#test-case/<id>`. testImplementations and verification.tests entries are matched to a test case only by resolving their `testCaseRef`/`testCaseRefs` through `resolveReference` (qualified forms directly, task-local `#test-case/<id>` with the implementation task as current-task context). No hop uses regular-expression or suffix matching on reference text.",
+      "reason": "The request requires references to resolve through the existing strict definition-only resolver; the orphaned prototype resolved them with regex heuristics. Coverage, requirement, and input identifiers are task-local ids, not sdlc references, so they are matched exactly inside the strategy document."
+    },
+    {
+      "name": "trace-rows",
+      "description": "Emit one row per distinct (acceptance criterion, test case) pair, in work-item.json acceptance-criterion order and then strategy task order and testCases order; one row with a null test case for each acceptance criterion no test case covers; and one row with a null acceptance criterion for each defined test case that covers no acceptance criterion. Each row shows the test case (id, strategy task, executionMode, requirementLevel), every matched testImplementations entry (implementation task uid, testCaseRef, path, selector, traceMarker, verbatim), the count and locations of matching markers in the committed tree, every matched execution (implementation task uid, execution id, type, status), and its gaps.",
+      "reason": "Planner interpretation of \"one row per acceptance criterion and test case\": coverage is many-to-many, so the plain reading is one row per pair, with rows for the unpaired sides so that no criterion or test case is silently dropped."
+    },
+    {
+      "name": "gap-rules",
+      "description": "Gap codes, each with a message and a remediation: ACCEPTANCE_CRITERION_UNCOVERED (no test case covers the criterion), TEST_CASE_UNTRACED (a defined test case covers no acceptance criterion), TEST_CASE_UNDEFINED (a coverage entry names a test case that does not resolve), TEST_IMPLEMENTATION_MISSING and TEST_IMPLEMENTATION_DUPLICATE (an `executable` test case has zero or more than one matched testImplementations entry), MARKER_MISSING and MARKER_DUPLICATE (an `executable` test case has zero or more than one matching marker in the committed tree), EXECUTION_MISSING (no matched verification.tests entry) and EXECUTION_NOT_PASSED (a matched entry whose status is not `passed`). Test cases whose executionMode is not `executable` (operational, inspection, manual, provider) never get implementation or marker gaps; their counts are still reported. A test case's requirementLevel (`required` or `recommended`) does not change these rules. A test case's gaps appear on each of its rows, and the report's gap count is the number of gaps over all rows. References that do not resolve (acceptance-criterion inputs, testImplementations, verification.tests) are reported in a separate unresolved-reference list and also fail the command.",
+      "reason": "The request asks the command to exit 1 when any row has a gap and to print each gap with remediation; the rules follow the reviewer trace gate (.claude/agents/sdlc-reviewer.md) and SKILL.md section 6, where non-executable cases are proven by a recorded run and need no marker."
+    },
+    {
+      "name": "committed-tree-markers",
+      "description": "A matching marker is a well-formed `// SDLC-TEST-CASE: <id>` line naming the test case id, found in the HEAD commit's tree with `git grep` on HEAD and parsed with the exported `scanMarkers` of src/core/staged-test-case-markers.ts (fenced Markdown blocks and malformed markers are not markers). Worktree-only and staged-only changes are not counted. An unborn HEAD has no markers. The recorded `traceMarker` string, path, and selector are shown but not used for matching and not checked.",
+      "reason": "The request says \"exactly one matching marker exists in the committed tree\"; path, selector, and title checks are a later work item (T3), and detecting unmarked tests is excluded."
+    },
+    {
+      "name": "record-source",
+      "description": "Work-item and task records are read from the working tree, as `work-item validate` and `resolveReference` read them; only markers are read from the committed tree.",
+      "reason": "Planner interpretation: the request names the committed tree only for markers and requires the existing resolver, which reads the working tree."
+    },
+    {
+      "name": "trace-command",
+      "description": "Add src/cli/commands/work-item/trace.command.ts (new) with `--work-item`, `--repository-root`, and `--json`, following src/cli/commands/work-item/validate.command.ts. Missing, empty, duplicated, or malformed `--work-item` is a usage error; a missing work item, a request-only work item, and a directory without work-item.json end with exit 1 and one stderr line, as `work-item validate` does, naming `work-item trace`.",
+      "reason": "The request names the command and its options; mirroring validate keeps the command family consistent."
+    },
+    {
+      "name": "response-schema",
+      "description": "Add schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json (new), `$id` `https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1`, closed at every object level, with an enum of the gap codes, and a description and example on every named field so that `schema-validate` passes for the file.",
+      "reason": "The request says JSON output has a response schema; the description and example rule keeps the new file out of the existing schema-validate failures (WI-0071, WI-0075)."
+    },
+    {
+      "name": "registration-and-guidance",
+      "description": "Add `cli/commands/work-item/trace.command.ts` to the pinned command list in tests/command-discovery.test.ts, remove `sdlc work-item trace` from PLANNED_COMMANDS in tests/agent-definitions.test.ts (its own test requires removal once the command registers), and add a `work-item trace` row and a read-only example to SKILL.md section 2.",
+      "reason": "Implementation steps, not requirements: the existing tests in tests/command-discovery.test.ts and tests/agent-definitions.test.ts fail without these edits once the command registers, and the guide lists every command family."
+    },
+    {
+      "name": "trace-tests",
+      "description": "Add tests/work-item-trace.test.ts (new) with positive, negative, and boundary tests over temporary Git repositories built in the test, never the repository's own .docs/work-items data, the user's HOME or sdlc configuration, or global or system Git configuration.",
+      "reason": "The request requires temporary repositories."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-hook-wiring",
+      "description": "Do not call the trace from any Git hook, the hook dispatcher, or `sdlc hook` commands; hook wiring is a separate later work item after a soak period.",
+      "reason": "The request excludes git hook wiring.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "src/cli/commands/hook.command.ts",
+        "src/cli/commands/hook/",
+        "src/core/test-case-correlation.ts",
+        "src/core/staged-test-case-markers.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-record-schema-changes",
+      "description": "Do not change the work-item, task-envelope, task-implementation, or task-test-strategy schemas, or any other existing schema; only the new response schema is added.",
+      "reason": "The request excludes schema changes to task or work-item records.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/sdlc-task-envelope/",
+        "schemas/sdlc-task-implementation/",
+        "schemas/sdlc-task-test-strategy/",
+        "schemas/sdlc-work-item-validation/",
+        "schemas/sdlc-ref/",
+        "schemas/README.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-mutation-or-status-transitions",
+      "description": "The command writes no file, index entry, ref, or record, and changes no task or work-item status; it does not run tests or any other command besides read-only Git queries.",
+      "reason": "The request requires a read-only command with no status transitions and no test execution.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-unmarked-test-or-path-checks",
+      "description": "Do not detect tests without markers, and do not check that a recorded path exists, that a selector or test title matches, or that the marker sits at the recorded path or above the test; those are later work items.",
+      "reason": "The request excludes detection of unmarked tests; path, selector, and title checks are the separate T3 follow-up.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "shared-modules-untouched",
+      "description": "Use the resolver, discovery, and marker scanner as they are; do not edit src/core/reference-resolution.ts, src/core/discovery.ts, src/core/work-item-validation.ts, src/core/collection-list.ts, or src/cli/command-runner.ts.",
+      "reason": "The request requires the existing resolver; these modules are owned or changed by other open work items (WI-0050, WI-0051, WI-0060).",
+      "forbiddenFileWrites": [
+        "src/core/reference-resolution.ts",
+        "src/core/discovery.ts",
+        "src/core/work-item-validation.ts",
+        "src/core/collection-list.ts",
+        "src/cli/command-runner.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-and-process",
+      "description": "Do not edit agent definitions, agent hooks, or orchestrator scripts; they already cite `sdlc work-item trace` conditionally, and making the trace part of the process is a later step.",
+      "reason": "Gates roll out as a CLI command first.",
+      "forbiddenFileWrites": [
+        ".claude/",
+        ".cline/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "tests-isolation",
+      "description": "Tests never read the repository's own .docs/work-items data, HOME, global or system Git configuration, the network, or real providers.",
+      "reason": "The request requires temporary repositories.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0065_REQ_001",
+        "name": "acceptance-criterion-join",
+        "description": "The trace must join each acceptance criterion of the work item to the test cases covering it through the strategy inputs, requirements, and coverage, resolving references only through the existing strict definition-only resolver, and must emit one row per pair plus rows for unpaired criteria and test cases.",
+        "reason": "The request asks for one row per acceptance criterion and test case with references resolved through the existing resolver.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0065_REQ_001_AC_001",
+            "description": "For a fixture work item whose strategy covers three acceptance criteria with many-to-many coverage (one coverage entry naming two criteria and two test cases, another naming one of each), the report has exactly one row per distinct (acceptance criterion, test case) pair, no duplicate rows, in work-item.json criterion order then strategy testCases order, and each row names the criterion id with its requirement id and the test case id with its strategy task uid, executionMode, and requirementLevel."
+          },
+          {
+            "id": "WI-0065_REQ_001_AC_002",
+            "description": "An acceptance criterion is covered only through a strategy input of kind `acceptanceCriterion` whose ref resolves through `resolveReference` to that criterion's definition in this work item's work-item.json: an input whose ref names another work item's criterion with the same numbering, an id that does not exist, or a truncated id does not cover it; an input of kind `requirement` does not cover the requirement's criteria; and every acceptance-criterion input whose ref does not resolve is listed as an unresolved reference with its task uid and ref."
+          },
+          {
+            "id": "WI-0065_REQ_001_AC_003",
+            "description": "An acceptance criterion that no test case covers yields one row with a null test case and gap ACCEPTANCE_CRITERION_UNCOVERED; a defined test case that covers no acceptance criterion (for example one covering only an invariant or a requirement-kind entry) yields one row with a null acceptance criterion and gap TEST_CASE_UNTRACED; a coverage test-case id that does not resolve yields its row with gap TEST_CASE_UNDEFINED; and a work item with no test-strategy task yields one ACCEPTANCE_CRITERION_UNCOVERED row per criterion and no error."
+          }
+        ]
+      },
+      {
+        "id": "WI-0065_REQ_002",
+        "name": "implementation-and-marker-columns",
+        "description": "Each test-case row must show its matched testImplementations entries and the matching markers in the committed tree, and flag executable test cases that do not have exactly one of each.",
+        "reason": "The request asks for the testImplementations entry (path, selector, traceMarker) and whether exactly one matching marker exists in the committed tree.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0065_REQ_002_AC_001",
+            "description": "testImplementations entries of the work item's implementation tasks are matched to a test case by resolving their testCaseRef (qualified `<task>#test-case/<id>` and task-local `#test-case/<id>` forms) and are shown with their implementation task uid, testCaseRef, path, selector, and traceMarker verbatim; an executable test case with no matched entry, including when the implementation result is null, has gap TEST_IMPLEMENTATION_MISSING, one with two or more has TEST_IMPLEMENTATION_DUPLICATE, and an entry whose testCaseRef does not resolve is listed as an unresolved reference."
+          },
+          {
+            "id": "WI-0065_REQ_002_AC_002",
+            "description": "The marker count of a test case is the number of well-formed `SDLC-TEST-CASE` markers naming its id in the HEAD commit's tree, with each location (path and line) listed: exactly one gives no marker gap; none gives MARKER_MISSING; two or more, in one file or several, give MARKER_DUPLICATE listing every location. A marker only in the working tree or only in the index is not counted, a committed marker deleted only in the working tree is still counted, markers inside fenced Markdown code blocks and malformed markers are not counted, matching ignores the recorded traceMarker text, and an unborn HEAD counts no markers without an error."
+          },
+          {
+            "id": "WI-0065_REQ_002_AC_003",
+            "description": "A test case whose procedure.executionMode is `operational`, `inspection`, `manual`, or `provider` gets no TEST_IMPLEMENTATION_* or MARKER_* gap, whether it has zero or some entries and markers, and its counts are still reported; requirementLevel does not change the rules, so a `recommended` executable test case without an entry or marker gets the same gaps as a `required` one."
+          }
+        ]
+      },
+      {
+        "id": "WI-0065_REQ_003",
+        "name": "execution-column",
+        "description": "Each test-case row must show the recorded execution results and flag a test case without a passing record.",
+        "reason": "The request asks for the recorded execution result of each test case.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0065_REQ_003_AC_001",
+            "description": "verification.tests entries of the work item's implementation tasks are matched to every test case their testCaseRefs resolve to, and are shown with implementation task uid, execution id, type, and status; a test case with no matched entry has gap EXECUTION_MISSING; one with any matched entry whose status is `failed`, `blocked`, or `inconclusive` has gap EXECUTION_NOT_PASSED, even when another entry passed; one whose matched entries all passed (one or several, including one grouped entry covering several test cases) has no execution gap; and a testCaseRefs entry that does not resolve is listed as an unresolved reference."
+          }
+        ]
+      },
+      {
+        "id": "WI-0065_REQ_004",
+        "name": "command-output-and-exit",
+        "description": "`sdlc work-item trace --work-item <id> [--repository-root <path>] [--json]` must print the matrix and every gap with remediation, exit 1 when any row has a gap or a reference is unresolved, emit a schema-conforming JSON response, and reject unusable invocations without a report.",
+        "reason": "The request defines the command, its exit status, gap printing with remediation, and a JSON response schema.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0065_REQ_004_AC_001",
+            "description": "Without --json the command prints a summary line naming the work item with its row and gap counts, one line per row, and one line per gap naming its code, the acceptance-criterion and test-case ids (or `-`), the message, and `Remediation:` followed by the remediation; a test case's gap is printed and counted once per row it appears on, so a gapped test case covering two criteria contributes two gaps; it exits 0 when no row has a gap and no reference is unresolved, and 1 otherwise; a clean report prints no gap line."
+          },
+          {
+            "id": "WI-0065_REQ_004_AC_002",
+            "description": "With --json the command prints exactly one JSON document whose `schema` is `https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1`, which validates against schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json and carries the same rows, gaps, unresolved references, and exit status as text mode; the schema rejects a report with an unknown property at the top level, in a row, or in a gap, and a gap with an unknown code."
+          },
+          {
+            "id": "WI-0065_REQ_004_AC_003",
+            "description": "A missing, empty, or duplicated --work-item ends with exit 1 and a usage error and no report; a work item without a directory, a request-only work item, and a work-item directory without work-item.json each end with exit 1, nothing on stdout, and exactly one stderr line, in text and --json mode: `Work item not found: <id>`; `Work item <id> is request-only: .docs/work-items/<id>/work-item-request.md exists but work-item.json does not. Qualify the work item before running work-item trace.`; and `Work item record not found: .docs/work-items/<id>/work-item.json`. A --work-item value that is not a well-formed work-item id (for example `wi-1` or `WI-0001/../WI-0002`) ends with exit 1 and the single stderr line `Invalid work-item ID: <value>` before any file is read, as in `work-item validate`; a --repository-root that does not exist or is not inside a Git repository ends with exit 1 and the single stderr line the shared command context reports (`Path not found: <path>` or `No Git repository found from path: <path>`); a work-item.json or task record that cannot be parsed ends with exit 1, nothing on stdout, and one stderr line naming the record's repository-relative path and the parse cause. No error path writes anything."
+          },
+          {
+            "id": "WI-0065_REQ_004_AC_004",
+            "description": "`schema-validate --root schemas schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json` prints PASS for the file and exits 0."
+          }
+        ]
+      },
+      {
+        "id": "WI-0065_REQ_005",
+        "name": "read-only",
+        "description": "The trace must not change the repository.",
+        "reason": "The request says read-only.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0065_REQ_005_AC_001",
+            "description": "Running the command in text and --json mode, on a work item with gaps and on one without, leaves every working-tree file's bytes, the index entries (`git ls-files --stage`), `git status --porcelain`, HEAD, and every ref unchanged, and creates no file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0065_REQ_007",
+        "name": "scope-limits",
+        "description": "The change must stay within the new module, command, response schema, tests, the two pinned-list tests, and SKILL.md.",
+        "reason": "The request excludes hook wiring, record schema changes, status transitions, test execution, and unmarked-test detection, and requires temporary repositories in tests.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0065_REQ_007_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only src/core/work-item-trace.ts, src/cli/commands/work-item/trace.command.ts, schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json, tests/work-item-trace.test.ts, tests/command-discovery.test.ts, tests/agent-definitions.test.ts, SKILL.md, and paths under .docs/work-items/WI-0065/; no hook, record schema, or shared module listed in the non-goals changes; and tests/work-item-trace.test.ts builds every repository it traces in a temporary directory."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0065/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a new read-only CLI command and a new response schema; no existing command, schema, or record contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters an existing command, schema, workflow, or compatibility contract."
+  }
+}
