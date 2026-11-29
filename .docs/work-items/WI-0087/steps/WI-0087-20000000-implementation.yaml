@@ -4,7 +4,7 @@ taskUid: WI-0087-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Validate schemas without one schema-validate process per document
 objective: Change how src/core/work-item-validation.ts runs the schema validator so validateWorkItem and validateAgainstSchema start fewer schema-validate processes than the documents they validate, with every finding unchanged; add the marked tests to tests/work-item-request-text.test.ts; measure the suite against the request's baseline and write the performance report.
 references:
@@ -68,7 +68,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -120,6 +120,7 @@ task:
         testCaseRefs:
           - WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
           - WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
+          - WI-0087-10000000#test-case/WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
       - id: WI-0087-20000000_OBJ-003
         statement: The member tests keep every line and pass, and the suite is measured against the request's baseline medians and process count.
         inputRefs:
@@ -150,4 +151,134 @@ task:
       - "Add the four executable tests in a new describe block of tests/work-item-request-text.test.ts, using its existing helpers; add lines only, and put new imports on new lines. Count validator processes so that a validator started by any route is counted, and keep the counting pass-through so the file's existing tests run as before. Mark each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0087-10000000_TC-* id and put the id in the test title."
       - "Measure after the final source edit with the request's procedure and write .docs/work-items/WI-0087/performance-report.md. Rebuild the X-TRACE preload from the description in the Diagnostic experiments section of .docs/work-items/WI-0062/test-performance-report.md; keep the preload, the reporters, and raw output in .claude/.scratch/WI-0087/. Name the validator processes that remain, expected to be the direct spawns in tests/work-item-dependencies.test.ts and tests/test-strategy-schema-guidance.test.ts and the new WI-0087 tests' own CLI starts (controls and oracles), with the count of each."
       - Run the gates and record verification.tests entries for TC-MEMBER-TESTS-KEPT, TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "validateDocument in src/core/work-item-validation.ts validates each document in the calling process with the schema-validate package that the selected validator executable belongs to, and starts the validator process only when that cannot reproduce the CLI exactly. validateWorkItem (record, task envelopes and payloads, including the relaxed registry of validateTaskPayload) and validateAgainstSchema therefore start no schema-validate process on this machine. Findings stay the CLI's text: the parity check of every work item in the repository gave byte-identical work-item validate --json output and exit codes on both routes. Five marked tests were added to tests/work-item-request-text.test.ts (additions only), one test case was added to the strategy during implementation, and the measurement is in .docs/work-items/WI-0087/performance-report.md: 177 schema-validate processes before, 36 after, none of them started by the code under test."
+      changes:
+        - id: WI-0087-20000000_CHANGE-001
+          type: production-code
+          summary: "validateDocument first calls validateDocumentInProcess. That resolves validatorExecutable() as execFile would (a path relative to cwd, a bare name on the PATH of the child environment), follows it to its real path, and uses the package only when the file is the schema-validate bin of a package named schema-validate; the package is loaded once per executable through its declared exports '.' (SchemaInstanceValidator, CachedRegistrySchemaResolver) and './registry' (SchemaRegistryConfiguration). Per document it reproduces one CLI process: a SchemaRegistryConfiguration with the child's cwd, HOME beside the document (.schema-validate-home), and the environment without SDLC_CONFIG; the registered roots after --root; a fresh resolver and validator, so no schema cache is shared between documents or schema roots; and the CLI's 'FAIL <document>' and '  <instancePath> [<keyword>] <message>' lines, trimmed. Anything else (a wrapper or stub executable, a load failure, a relative path, a non-.json document, an unreadable or invalid schema or document, a registry configuration error, any exception) returns undefined and the unchanged execFile path runs, which keeps 'Schema validation failed: <schemaPath>' for a validator that cannot run."
+          objectiveRefs:
+            - WI-0087-20000000_OBJ-001
+            - WI-0087-20000000_OBJ-002
+          paths:
+            - src/core/work-item-validation.ts
+        - id: WI-0087-20000000_CHANGE-002
+          type: production-code
+          summary: "Console output that the package writes during an in-process validation (Ajv's 'unknown format \"date-time\" ignored ...' warnings for the review, state, and assessment schemas) is captured per validation through an AsyncLocalStorage context and placed before the FAIL report, standard-output methods (log, info, debug) before standard-error methods (warn, error), as the CLI's stdout plus stderr; a conforming document still yields []. captureValidatorConsoleOutput wraps the current console's five output methods once (marked with a symbol); outside a validation context each wrapper calls the method it wraps unchanged. Without it the first in-process version printed the warnings on the sdlc CLI's standard error and left them out of failing findings."
+          objectiveRefs:
+            - WI-0087-20000000_OBJ-002
+          paths:
+            - src/core/work-item-validation.ts
+        - id: WI-0087-20000000_CHANGE-003
+          type: test-code
+          summary: "A new describe block 'WI-0087 schema validation without one schema-validate process per document' in tests/work-item-request-text.test.ts with five marked tests and their helpers, added after the existing tests; new imports are on new lines and no existing line changed (numstat 235 added, 0 deleted). countValidatorProcesses appends a NODE_OPTIONS --require preload that logs every Node process whose script (or its real path) is named schema-validate*, so a validator started through SDLC_SCHEMA_VALIDATE, the fixed path, PATH, or by the test itself is counted; NODE_OPTIONS is restored afterwards. schemaValidateCli runs the CLI as the oracle with HOME beside the document and without SDLC_CONFIG; normalizeFailLine replaces only the FAIL line's document path. writeSchemaRoot builds FIX-SCHEMA-ROOTS roots in which the root schema and the schema it references have the same identifiers in every root."
+          objectiveRefs:
+            - WI-0087-20000000_OBJ-001
+            - WI-0087-20000000_OBJ-002
+          paths:
+            - tests/work-item-request-text.test.ts
+        - id: WI-0087-20000000_CHANGE-004
+          type: documentation
+          summary: "Added test case WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED to the strategy (testCases, COV-002, minimumRequiredTestCaseRefs) because implementation showed that the CLI's findings can begin with validator warnings, a behavior of WI-0087_REQ_002_AC_001 the strategy did not cover; set the strategy to awaiting-review. Added its reference to OBJ-002 of this task."
+          objectiveRefs:
+            - WI-0087-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0087/steps/WI-0087-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0087/steps/WI-0087-20000000-implementation.yaml
+        - id: WI-0087-20000000_CHANGE-005
+          type: documentation
+          summary: "Wrote .docs/work-items/WI-0087/performance-report.md with the request's measurement procedure: three used runs, the process checks of each, the 24 member tests and 10 member files beside their baseline medians with ratios to tests/data-path.test.ts, and the X-TRACE count before (177) and after (36) with the processes that remain."
+          objectiveRefs:
+            - WI-0087-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0087/performance-report.md
+      testImplementations:
+        - testCaseRef: WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES validates a work item with two tasks with fewer schema-validate processes than documents
+          traceMarker: "SDLC-TEST-CASE: WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES"
+        - testCaseRef: WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES checks three documents with validateAgainstSchema with fewer schema-validate processes than calls
+          traceMarker: "SDLC-TEST-CASE: WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES"
+        - testCaseRef: WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL returns the schema-validate CLI text from validateAgainstSchema, across two schema roots and for a missing validator
+          traceMarker: "SDLC-TEST-CASE: WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL"
+        - testCaseRef: WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL keeps the schema findings of validateWorkItem equal to the schema-validate CLI output
+          traceMarker: "SDLC-TEST-CASE: WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL"
+        - testCaseRef: WI-0087-10000000#test-case/WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
+          path: tests/work-item-request-text.test.ts
+          selector: WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED keeps the validator console output inside the finding and off the console
+          traceMarker: "SDLC-TEST-CASE: WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0087-20000000_OBJ-001
+        - WI-0087-20000000_OBJ-002
+        - WI-0087-20000000_OBJ-003
+        - WI-0087-20000000_OBJ-004
+      tests:
+        - id: WI-0087-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
+          command: yarn test (the five tests run in tests/work-item-request-text.test.ts; also npx vitest run tests/work-item-request-text.test.ts)
+          status: passed
+          result: "All five pass in the final yarn test and in each of the three measurement runs; the file passes 15 of 15. The counting controls register exactly one process each; validateWorkItem on a record with two tasks and three validateAgainstSchema calls register 0 processes (probe in a vitest worker: five validateAgainstSchema calls, 0 processes)."
+        - id: WI-0087-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
+          command: "Fail-without-change: npx vitest run tests/work-item-request-text.test.ts with src/core/work-item-validation.ts replaced by the master version (git show master:src/core/work-item-validation.ts), then with the final version and only its captureValidatorConsoleOutput() call disabled; the final file was restored after each (same sha256)."
+          status: passed
+          result: "With the master version: TC-WORK-ITEM-FEWER-PROCESSES fails ('expected 5 to be less than 5') and TC-AGAINST-SCHEMA-FEWER-PROCESSES fails ('expected 3 to be less than 3'); TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL, TC-WORK-ITEM-FINDINGS-IDENTICAL, and TC-VALIDATOR-OUTPUT-CAPTURED pass either way by design, because unchanged code is the CLI they compare with. Without the console capture TC-VALIDATOR-OUTPUT-CAPTURED fails (console methods called with the four unknown-format warnings) and the other four pass."
+        - id: WI-0087-20000000_EXEC-003
+          type: cli-audit
+          testCaseRefs:
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
+          command: "Parity check after yarn build: for every work item with a work-item.json in the worktree, node ./bin/cli.js work-item validate --work-item <id> --json (stdout and stderr) on the in-process route, and again with SDLC_SCHEMA_VALIDATE naming a shell wrapper that execs ~/.local/bin/schema-validate, which forces the process route; outputs compared after replacing the temporary document directory on FAIL lines."
+          status: passed
+          result: "85 of 85 work items identical, exit codes included (27 of them invalid). The same check on the first in-process version, without the console capture, differed for 27 work items, only by the Ajv unknown-format warning lines on standard error; that is how the capture and TC-VALIDATOR-OUTPUT-CAPTURED came about."
+        - id: WI-0087-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-MEMBER-TESTS-KEPT
+          command: "git diff --numstat master...HEAD -- <the ten member test files> after the commit; each of the 24 member tests looked up by file and full name in the vitest JSON report of measurement runs 1, 2, and 3"
+          status: passed
+          result: "Only tests/work-item-request-text.test.ts appears in the numstat (235 added, 0 deleted); the other nine member files are unchanged. All 24 member tests are present with status passed in all three used runs."
+        - id: WI-0087-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-MEASUREMENT
+          command: "npm run test -- --reporter=default --reporter=json --outputFile.json=<scratch>/implementer-run-<n>/vitest.json --reporter=<scratch>/implementer-file-duration-reporter.mjs, three runs one at a time with ps -eo pid,ppid,args= before, every second during, and after each run; X-TRACE: every test file alone with NODE_OPTIONS=--require <scratch>/implementer-trace-preload.cjs"
+          status: passed
+          result: "Three used runs, none discarded: no other vitest process before, during (23 to 24 samples), or after any run. Wall time 24336.1, 24421.5, 23307.7 ms; each run 496 passed, 1 failed (the repository-origin test, not a member), 1 skipped of 498. 22 of the 24 member tests and 8 of the 10 member files have lower medians than their baselines (for example the git-hooks member test 6944.4 to 4796.4, data-command WI-0045-10000000_TC-JSON-LOSSLESS 1890.1 to 576.0, tests/cli.test.ts 17237.7 to 13273.2); the exceptions are explained in the report. X-TRACE: 36 schema-validate processes after the fix against 177 before, none started by the code under test (no traced process has a --document in the sdlc-work-item-validation-* or sdlc-schema-document-* directories that validateWorkItem and validateAgainstSchema write; 27 are in the WI-0087 tests' sdlc-validator-oracle-* directories); the 36 are the WI-0087 tests' own controls and oracles (10, repeated 17 times by WI-0068's child runs in tests/git-config-isolation.test.ts) and the direct spawns of tests/work-item-dependencies.test.ts (3, repeated 3 times there) and tests/test-strategy-schema-guidance.test.ts (3). Full table: .docs/work-items/WI-0087/performance-report.md."
+        - id: WI-0087-20000000_EXEC-006
+          type: operational
+          testCaseRefs:
+            - WI-0087-10000000#test-case/WI-0087-10000000_TC-SCOPE-AND-GATES
+          command: "git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0087 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "The diff lists only src/core/work-item-validation.ts, tests/work-item-request-text.test.ts, and paths under .docs/work-items/WI-0087/; nothing under node_modules, package.json, yarn.lock, schemas/, scripts/, src/cli/, or bin/ changed. After the final code edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 29 files passed and 498 tests: 497 passed, 1 skipped (opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). An earlier gate run, made while this repository's .git/config had remote.origin.fetch but no remote.origin.url, failed only tests/cli.test.ts 'CLI interface discovers repository information from nested files and directories' (expected null to be truthy for report.origin), as did the three measurement runs; it failed the same way with the master version of src/core/work-item-validation.ts and passed once the origin URL was configured again. The first commit attempt was blocked by the pre-commit work-item validation with 'Branch policy: Merge target master is not available on any configured remote (origin)' while the origin URL pointed at https://github.com/mchandschuh/sdlc/.git; with the URL changed outside this work item to git@github.com:mchandschuh/sdlc.git, node ./bin/cli.js work-item validate --work-item WI-0087 --json exits 0 (valid, 0 findings) and node ./bin/cli.js hook precommit testCase on the staged commit exits 0 with no findings."
+    limitations:
+      - "The repository's origin remote was rewritten outside this work item during the measurement (no remote.origin.url, then other URLs, and no origin/* tracking refs since); the three measurement runs therefore each failed one non-member test that reads the origin URL. The gates were rerun after the URL was set again."
+      - "The in-process route is used only when the selected executable is the bin script of a package named schema-validate that exports '.' and './registry' with SchemaInstanceValidator, CachedRegistrySchemaResolver, and SchemaRegistryConfiguration; it depends on those public exports. Any other validator (a wrapper, a stub, an older package) keeps one process per document, as before."
+      - "The console capture wraps the five console output methods once for the life of the process. Outside a validation they pass through, but a spy or replacement installed on console afterwards wraps the wrapper; a test that asserts on console output while an in-process validation runs in the same async context would not see the validator's output."
+      - "Each document still gets a fresh resolver and Ajv compilation, as one process per document did; schemas are not cached across documents, which keeps the findings exact when roots share identifiers but leaves that compile time in place."
+      - "The new tests start the schema-validate CLI ten times as controls and oracles; tests/git-config-isolation.test.ts (WI-0068) repeats them in its child runs. The performance report counts them."
+      - Timings and the parity check are local evidence on one machine and do not prove the same speed-up elsewhere.

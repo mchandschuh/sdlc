@@ -8,6 +8,9 @@ import YAML from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateAgainstSchema, validateWorkItem, type WorkItemObjectValidation, type WorkItemValidationReport } from '../src/core/work-item-validation.js';
 import { fixtureTaskEnvelope, fixtureTaskPath } from './support/work-item-fixture-repository.js';
+import { existsSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { vi } from 'vitest';
 
 const execFileAsync = promisify(execFile);
 const packageRoot = process.cwd();
@@ -277,5 +280,237 @@ describe('work-item validation skips reference discovery in request text', { tim
     for (const [name, report] of reports) {
       await expect(validateAgainstSchema(WORK_ITEM_VALIDATION_RESPONSE_SCHEMA, report), name).resolves.toEqual([]);
     }
+  });
+});
+
+/** The schema-validate executable that src/core/work-item-validation.ts selects, used to run the CLI as the oracle. */
+function schemaValidateExecutable(): string {
+  if (process.env.SDLC_SCHEMA_VALIDATE) return process.env.SDLC_SCHEMA_VALIDATE;
+  const local = '/home/michael/.cline/skills/sdlc/node_modules/.bin/schema-validate';
+  return existsSync(local) ? local : 'schema-validate';
+}
+
+async function temporaryDirectory(prefix: string): Promise<string> {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), prefix)));
+  temporaryDirectories.push(directory);
+  return directory;
+}
+
+/**
+ * Run the schema-validate CLI on one document as validateDocument runs it (HOME beside the document, no
+ * SDLC_CONFIG) and return its exit code and trimmed standard output plus standard error.
+ */
+async function schemaValidateCli(schemasDirectory: string, schemaPath: string, documentPath: string, cwd: string): Promise<{ readonly exitCode: number; readonly output: string }> {
+  const environment: NodeJS.ProcessEnv = { ...process.env, HOME: join(dirname(documentPath), '.schema-validate-home') };
+  delete environment.SDLC_CONFIG;
+  try {
+    const result = await execFileAsync(schemaValidateExecutable(), ['--root', schemasDirectory, '--schema', join(schemasDirectory, schemaPath), '--document', documentPath], { cwd, env: environment, encoding: 'utf8' });
+    return { exitCode: 0, output: `${result.stdout}${result.stderr}`.trim() };
+  } catch (error) {
+    const result = error as { code?: number; stdout?: string; stderr?: string };
+    return { exitCode: typeof result.code === 'number' ? result.code : -1, output: `${result.stdout ?? ''}${result.stderr ?? ''}`.trim() };
+  }
+}
+
+/** Write a value as a JSON document in a new temporary directory, as the validator writes its documents. */
+async function writeJsonDocument(name: string, value: unknown): Promise<string> {
+  const path = join(await temporaryDirectory('sdlc-validator-oracle-'), name);
+  await writeFile(path, JSON.stringify(value, null, 2));
+  return path;
+}
+
+/** Replace the document path on the FAIL line, the only text allowed to differ between two validator runs. */
+function normalizeFailLine(text: string): string {
+  return text.replace(/^FAIL .*$/mu, 'FAIL <document>');
+}
+
+/**
+ * Count every schema-validate process started while `action` runs, however the validator is located: a
+ * NODE_OPTIONS preload logs each Node process whose script is named schema-validate*, so a process started
+ * through SDLC_SCHEMA_VALIDATE, the fixed path, PATH, or by a test itself is counted.
+ */
+async function countValidatorProcesses<T>(action: () => Promise<T>): Promise<{ readonly result: T; readonly count: number }> {
+  const directory = await temporaryDirectory('sdlc-validator-count-');
+  const log = join(directory, 'validator-processes.log');
+  const preload = join(directory, 'count-validator.cjs');
+  await writeFile(log, '');
+  await writeFile(preload, [
+    "const { appendFileSync, realpathSync } = require('node:fs');",
+    "const { basename } = require('node:path');",
+    'const script = process.argv[1];',
+    'let real = script;',
+    'try { real = script ? realpathSync(script) : script; } catch {}',
+    "if (script && [script, real].some((path) => basename(path).startsWith('schema-validate'))) {",
+    `  appendFileSync(${JSON.stringify(log)}, String(process.pid) + '\\n');`,
+    '}',
+    '',
+  ].join('\n'));
+  const previous = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `${previous ?? ''} --require ${preload}`.trim();
+  try {
+    const result = await action();
+    const count = (await readFile(log, 'utf8')).split('\n').filter((line) => line.length > 0).length;
+    return { result, count };
+  } finally {
+    if (previous === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = previous;
+  }
+}
+
+/** FIX-SCHEMA-ROOTS: a temporary package-like root whose schemas/ holds a fixture schema and the item schema it references. */
+async function writeSchemaRoot(itemSchema: Record<string, unknown>): Promise<string> {
+  const root = await temporaryDirectory('sdlc-schema-root-');
+  const directory = join(root, 'schemas', 'wi-0087', 'v1');
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'fixture.schema.json'), JSON.stringify({
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://schemas.example.invalid/wi-0087/fixture/v1',
+    type: 'object',
+    required: ['item'],
+    properties: { item: { $ref: 'https://schemas.example.invalid/wi-0087/item/v1' } },
+  }, null, 2));
+  await writeFile(join(directory, 'item.schema.json'), JSON.stringify({
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://schemas.example.invalid/wi-0087/item/v1',
+    ...itemSchema,
+  }, null, 2));
+  return root;
+}
+
+const WORK_ITEM_V3_SCHEMA = 'work-item/v3/work-item.schema.json';
+const TASK_ENVELOPE_SCHEMA = 'sdlc-task-envelope/v1/sdlc-task-envelope.schema.json';
+const FIXTURE_SCHEMA = 'wi-0087/v1/fixture.schema.json';
+
+describe('WI-0087 schema validation without one schema-validate process per document', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES
+  it('WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES validates a work item with two tasks with fewer schema-validate processes than documents', async () => {
+    const root = await createRequestTextRepository();
+    await writeCandidate(root, PLAIN_REQUEST_TEXT);
+    for (const task of [{ orderKey: '10000000', taskType: 'test-strategy' }, { orderKey: '20000000', taskType: 'implementation' }] as const) {
+      await writeFile(join(root, fixtureTaskPath('WI-0003', task)), YAML.stringify(fixtureTaskEnvelope('WI-0003', task)));
+    }
+    const controlDocument = await writeJsonDocument('work-item.json', workItemRecord(root, 'WI-0003'));
+    const control = await countValidatorProcesses(() => schemaValidateCli(join(packageRoot, 'schemas'), WORK_ITEM_V3_SCHEMA, controlDocument, root));
+    expect(control.result).toEqual({ exitCode: 0, output: `PASS ${controlDocument}` });
+    expect(control.count).toBe(1);
+    // Five documents: the record, and each task's envelope and payload. Unchanged code starts one process for each.
+    const { result: report, count } = await countValidatorProcesses(() => validate(root));
+    expect(count).toBeLessThan(5);
+    expect(report.objects.map((object) => object.objectType).sort()).toEqual(['task', 'task', 'work-item']);
+    expect(report.objects.filter((object) => object.objectType === 'task').map((object) => object.taskUid).sort()).toEqual(['WI-0003-10000000', 'WI-0003-20000000']);
+  });
+
+  // SDLC-TEST-CASE: WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES
+  it('WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES checks three documents with validateAgainstSchema with fewer schema-validate processes than calls', async () => {
+    const root = await temporaryDirectory('sdlc-against-schema-');
+    const controlDocument = await writeJsonDocument('work-item.json', workItemRecord(root, 'WI-0001'));
+    const control = await countValidatorProcesses(() => schemaValidateCli(join(packageRoot, 'schemas'), WORK_ITEM_V3_SCHEMA, controlDocument, root));
+    expect(control.result.exitCode).toBe(0);
+    expect(control.count).toBe(1);
+    const { result, count } = await countValidatorProcesses(async () => {
+      const results: string[][] = [];
+      for (const workItemId of ['WI-0001', 'WI-0002', 'WI-0003']) results.push(await validateAgainstSchema(WORK_ITEM_V3_SCHEMA, workItemRecord(root, workItemId)));
+      return results;
+    });
+    expect(result).toEqual([[], [], []]);
+    expect(count).toBeLessThan(3);
+  });
+
+  // SDLC-TEST-CASE: WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL
+  it('WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL returns the schema-validate CLI text from validateAgainstSchema, across two schema roots and for a missing validator', async () => {
+    const scratch = await temporaryDirectory('sdlc-against-schema-cwd-');
+    const conforming = workItemRecord(scratch, 'WI-0001');
+    const nonconforming = { ...workItemRecord(scratch, 'WI-0002'), status: 'bogus-status', bogusProperty: true } as Record<string, unknown>;
+    delete nonconforming.title;
+    const packageSchemas = join(packageRoot, 'schemas');
+    const conformingCli = await schemaValidateCli(packageSchemas, WORK_ITEM_V3_SCHEMA, await writeJsonDocument('document.json', conforming), scratch);
+    const nonconformingCli = await schemaValidateCli(packageSchemas, WORK_ITEM_V3_SCHEMA, await writeJsonDocument('document.json', nonconforming), scratch);
+    expect(conformingCli.exitCode).toBe(0);
+    expect(nonconformingCli.exitCode).toBe(1);
+    expect(nonconformingCli.output).toMatch(/^FAIL /u);
+    await expect(validateAgainstSchema(WORK_ITEM_V3_SCHEMA, conforming)).resolves.toEqual([]);
+    const nonconformingResult = await validateAgainstSchema(WORK_ITEM_V3_SCHEMA, nonconforming);
+    expect(nonconformingResult.map(normalizeFailLine)).toEqual([normalizeFailLine(nonconformingCli.output)]);
+
+    // Two roots hold different schemas with the same identifiers at the same path.
+    const rootA = await writeSchemaRoot({ type: 'object', required: ['name'], properties: { name: { type: 'string' } } });
+    const rootB = await writeSchemaRoot({ type: 'object', required: ['count'], properties: { count: { type: 'integer' } }, additionalProperties: false });
+    const document = { item: { name: 5 } };
+    const cliA = await schemaValidateCli(join(rootA, 'schemas'), FIXTURE_SCHEMA, await writeJsonDocument('document.json', document), scratch);
+    const cliB = await schemaValidateCli(join(rootB, 'schemas'), FIXTURE_SCHEMA, await writeJsonDocument('document.json', document), scratch);
+    expect([cliA.exitCode, cliB.exitCode]).toEqual([1, 1]);
+    expect(normalizeFailLine(cliA.output)).not.toEqual(normalizeFailLine(cliB.output));
+    const results: Array<readonly [string, string[]]> = [];
+    for (const root of [rootA, rootB, rootB, rootA]) results.push([root, await validateAgainstSchema(FIXTURE_SCHEMA, document, root)]);
+    for (const [root, result] of results) {
+      expect(result.map(normalizeFailLine), root).toEqual([normalizeFailLine(root === rootA ? cliA.output : cliB.output)]);
+    }
+
+    // A validator that does not exist yields the unchanged generic finding.
+    const previous = process.env.SDLC_SCHEMA_VALIDATE;
+    process.env.SDLC_SCHEMA_VALIDATE = join(scratch, 'missing', 'schema-validate');
+    try {
+      await expect(validateAgainstSchema(FIXTURE_SCHEMA, document, rootA)).resolves.toEqual([`Schema validation failed: ${FIXTURE_SCHEMA}`]);
+    } finally {
+      if (previous === undefined) delete process.env.SDLC_SCHEMA_VALIDATE;
+      else process.env.SDLC_SCHEMA_VALIDATE = previous;
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL
+  it('WI-0087-10000000_TC-WORK-ITEM-FINDINGS-IDENTICAL keeps the schema findings of validateWorkItem equal to the schema-validate CLI output', async () => {
+    const root = await createRequestTextRepository();
+    await writeCandidate(root, PLAIN_REQUEST_TEXT, (record) => {
+      record.status = 'bogus-status';
+      record.bogusRecordProperty = true;
+    });
+    const task = { orderKey: '10000000', taskType: 'test-strategy' } as const;
+    const taskPath = fixtureTaskPath('WI-0003', task);
+    const envelope = fixtureTaskEnvelope('WI-0003', task) as Record<string, any>;
+    envelope.bogusEnvelopeProperty = true;
+    delete envelope.title;
+    await writeFile(join(root, taskPath), YAML.stringify(envelope));
+    const report = await validate(root);
+
+    const packageSchemas = join(packageRoot, 'schemas');
+    const recordPath = '.docs/work-items/WI-0003/work-item.json';
+    const record = JSON.parse(await readFile(join(root, recordPath), 'utf8')) as unknown;
+    const recordCli = await schemaValidateCli(packageSchemas, WORK_ITEM_V3_SCHEMA, await writeJsonDocument('work-item.json', record), root);
+    const envelopeCli = await schemaValidateCli(packageSchemas, TASK_ENVELOPE_SCHEMA, await writeJsonDocument('WI-0003-10000000.envelope.json', YAML.parse(await readFile(join(root, taskPath), 'utf8'))), root);
+    expect([recordCli.exitCode, envelopeCli.exitCode]).toEqual([1, 1]);
+
+    const recordObject = workItemObject(report);
+    const taskObject0 = taskObject(report);
+    expect(recordObject.valid).toBe(false);
+    expect(taskObject0.valid).toBe(false);
+    expect(recordObject.findings.map(normalizeFailLine)).toContain(
+      `${normalizeFailLine(recordCli.output)}\nRemediation: Fix the object at ${recordPath} so it conforms to schemas/${WORK_ITEM_V3_SCHEMA}, then rerun validation.`,
+    );
+    expect(taskObject0.findings.map(normalizeFailLine)).toContain(
+      `${normalizeFailLine(envelopeCli.output)}\nRemediation: Fix the object at ${taskPath} so it conforms to sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json, then rerun validation.`,
+    );
+  });
+
+  // SDLC-TEST-CASE: WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED
+  it('WI-0087-10000000_TC-VALIDATOR-OUTPUT-CAPTURED keeps the validator console output inside the finding and off the console', async () => {
+    const scratch = await temporaryDirectory('sdlc-validator-output-');
+    const root = await writeSchemaRoot({ type: 'object', required: ['name'], properties: { name: { type: 'string' }, startedAt: { type: 'string', format: 'date-time' } } });
+    const conforming = { item: { name: 'fixture', startedAt: '2026-01-01T00:00:00Z' } };
+    const nonconforming = { item: { name: 5 } };
+    const conformingCli = await schemaValidateCli(join(root, 'schemas'), FIXTURE_SCHEMA, await writeJsonDocument('document.json', conforming), scratch);
+    const nonconformingCli = await schemaValidateCli(join(root, 'schemas'), FIXTURE_SCHEMA, await writeJsonDocument('document.json', nonconforming), scratch);
+    expect(conformingCli.exitCode).toBe(0);
+    expect(nonconformingCli.exitCode).toBe(1);
+    expect(nonconformingCli.output).toMatch(/^unknown format "date-time" ignored/u);
+    const spies = (['log', 'info', 'debug', 'warn', 'error'] as const).map((method) => vi.spyOn(console, method));
+    let results: string[][];
+    try {
+      results = [await validateAgainstSchema(FIXTURE_SCHEMA, conforming, root), await validateAgainstSchema(FIXTURE_SCHEMA, nonconforming, root)];
+      expect(spies.flatMap((spy) => spy.mock.calls)).toEqual([]);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(results[0]).toEqual([]);
+    expect(results[1].map(normalizeFailLine)).toEqual([normalizeFailLine(nonconformingCli.output)]);
   });
 });
