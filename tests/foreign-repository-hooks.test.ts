@@ -94,6 +94,8 @@ async function createLayout(): Promise<Layout> {
   await mkdir(join(sdlc, `.docs/work-items/${WORK_ITEM_ID}`), { recursive: true });
   await writeFile(join(sdlc, WORK_ITEM_PATH), `${JSON.stringify({ status: 'complete', context: { branch: { name: 'sdlc-fixture-branch' } }, versionSuggestion: { impact: 'major' } })}\n`);
   await writeStubCli(sdlc);
+  // WI-0148: `install.mjs --hooks` requires a built sdlc checkout; an empty dist/ stands in for the build.
+  await mkdir(join(sdlc, 'dist'));
 
   await mkdir(consumer, { recursive: true });
   await git(consumer, ['init', '--quiet']);
@@ -472,5 +474,125 @@ describe('WI-0138 installer repository registry', () => {
     expect(lines, result.stderr).toHaveLength(1);
     expect(lines[0]).toContain(configPath);
     expect(await readFile(configPath, 'utf8')).toBe(invalid);
+  });
+});
+
+// WI-0148: the installer checks its arguments and the hook prerequisites before it changes anything.
+interface InstallerRun {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+async function runInstaller(layout: Layout, args: readonly string[]): Promise<InstallerRun> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [join(layout.sdlc, 'scripts/install.mjs'), ...args], {
+      cwd: layout.consumer,
+      env: { ...process.env, HOME: layout.home },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+// FIX-INSTALL-LAYOUT: the createLayout layout plus `.claude/agents` in the sdlc fixture, so a full install would link it.
+async function createInstallLayout(): Promise<Layout> {
+  const layout = await createLayout();
+  await mkdir(join(layout.sdlc, '.claude/agents'), { recursive: true });
+  await writeFile(join(layout.sdlc, '.claude/agents/fixture-agent.md'), '---\nname: fixture-agent\ndescription: fixture\n---\nfixture\n');
+  return layout;
+}
+
+function stderrLines(run: InstallerRun): string[] {
+  return run.stderr.split('\n').filter((line) => line.length > 0);
+}
+
+/** Nothing changed: no ~/.sdlc/config.json, no ~/.claude/agents, and no consumer hook with an sdlc managed block. */
+async function expectNothingChanged(layout: Layout): Promise<void> {
+  await expect(stat(join(layout.home, '.sdlc/config.json'))).rejects.toThrow();
+  await expect(stat(join(layout.home, '.claude/agents'))).rejects.toThrow();
+  for (const name of ALL_GIT_HOOKS) {
+    const content = await readFile(hookPath(layout, name), 'utf8').catch(() => '');
+    expect(content, name).not.toContain(START);
+  }
+}
+
+describe('WI-0148 installer help, argument checks, and hook prerequisites', () => {
+  // SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-HELP
+  it('WI-0148-10000000_TC-INSTALL-HELP prints usage for -h and --help and changes nothing', async () => {
+    const layout = await createInstallLayout();
+    for (const flag of ['-h', '--help']) {
+      const run = await runInstaller(layout, [flag]);
+      expect(run.code, `${flag}: ${run.stderr}`).toBe(0);
+      for (const text of ['-h', '--help', '--hooks', '--skill <dir>', '--no-agents', 'Git hooks', '~/.sdlc/config.json', 'SKILL.md', '~/.claude/agents']) {
+        expect(run.stdout, `${flag} names ${text}`).toContain(text);
+      }
+      await expectNothingChanged(layout);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-UNKNOWN-OPTION
+  it('WI-0148-10000000_TC-INSTALL-UNKNOWN-OPTION rejects --hook with one line before changing anything', async () => {
+    const layout = await createInstallLayout();
+    const run = await runInstaller(layout, ['--hook']);
+    expect(run.code).not.toBe(0);
+    expect(stderrLines(run)).toHaveLength(1);
+    expect(stderrLines(run)[0]).toContain('--hook');
+    await expectNothingChanged(layout);
+  });
+
+  // SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-STRAY-ARGUMENT
+  it('WI-0148-10000000_TC-INSTALL-STRAY-ARGUMENT rejects a stray argument with one line before changing anything', async () => {
+    const layout = await createInstallLayout();
+    const run = await runInstaller(layout, ['--hooks', 'extra']);
+    expect(run.code).not.toBe(0);
+    expect(stderrLines(run)).toHaveLength(1);
+    expect(stderrLines(run)[0]).toContain('extra');
+    await expectNothingChanged(layout);
+  });
+
+  // SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-DIST-MISSING
+  it('WI-0148-10000000_TC-INSTALL-DIST-MISSING fails before changing anything when dist/ is not built', async () => {
+    const layout = await createInstallLayout();
+    await rm(join(layout.sdlc, 'dist'), { recursive: true });
+    const run = await runInstaller(layout, ['--hooks']);
+    expect(run.code).not.toBe(0);
+    expect(stderrLines(run)).toHaveLength(1);
+    expect(stderrLines(run)[0]).toContain(join(layout.sdlc, 'dist'));
+    expect(stderrLines(run)[0]).toContain('yarn build');
+    await expectNothingChanged(layout);
+  });
+
+  // SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-CLI-NOT-RUNNABLE
+  it('WI-0148-10000000_TC-INSTALL-CLI-NOT-RUNNABLE fails before changing anything when the sdlc CLI cannot run', async () => {
+    const layout = await createInstallLayout();
+    // A CLI that always fails and writes to stderr: its output must not reach the installer's one line.
+    await writeFile(join(layout.sdlc, 'bin/cli.js'), "process.stderr.write('broken cli\\nsecond line\\n');\nprocess.exit(1);\n");
+    const run = await runInstaller(layout, ['--hooks']);
+    expect(run.code).not.toBe(0);
+    expect(stderrLines(run)).toHaveLength(1);
+    expect(stderrLines(run)[0]).toContain(join(layout.sdlc, 'bin/cli.js'));
+    expect(stderrLines(run)[0]).toContain('yarn install');
+    expect(stderrLines(run)[0]).toContain('yarn build');
+    await expectNothingChanged(layout);
+  });
+
+  // SDLC-TEST-CASE: WI-0148-10000000_TC-INSTALL-PREREQUISITES-PRESENT
+  it('WI-0148-10000000_TC-INSTALL-PREREQUISITES-PRESENT installs the hooks when dist/ exists and the CLI runs', async () => {
+    const layout = await createInstallLayout();
+    const run = await runInstaller(layout, ['--hooks']);
+    expect(run.code, run.stderr).toBe(0);
+    const report = JSON.parse(run.stdout) as { hooks: string[] };
+    expect(report.hooks).toEqual(ALL_GIT_HOOKS.map((name) => hookPath(layout, name)));
+    for (const name of DISPATCHING_HOOKS) {
+      const blocks = managedBlocks(await readFile(hookPath(layout, name), 'utf8'));
+      expect(blocks, name).toHaveLength(1);
+      expect(blocks[0]!.split('\n')[1], name).toBe(expectedCommand(layout.sdlc, name));
+    }
   });
 });

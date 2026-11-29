@@ -43,6 +43,8 @@ async function planningRepository(): Promise<string> {
   await put(root, 'scripts/git_hooks.mjs', await readFile(join(process.cwd(), 'scripts/git_hooks.mjs'), 'utf8'));
   await put(root, 'bin/cli.js', '#!/usr/bin/env node\nprocess.stdout.write("{}\\n");\n');
   await chmod(join(root, 'bin/cli.js'), 0o755);
+  // WI-0148: `install.mjs --hooks` requires a built sdlc checkout; an empty dist/ stands in for the build.
+  await mkdir(join(root, 'dist'));
   await git(root, ['init', '--quiet', '--initial-branch=master']);
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
