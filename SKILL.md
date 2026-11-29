@@ -118,6 +118,7 @@ The current command registry exposes these families:
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item next` | Select the first discovered non-complete work item whose `dependsOn` work items are all `complete`; skip an item while any work item in its `dependsOn` is not `complete` and report the blocking dependencies. |
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
+| `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Commit `status: active` and `context.branch.created: true` to the merge target, create the context branch at that commit, and add a dedicated worktree for it; the current checkout stays put. |
 | `work-item trace` | Read-only matrix of one work item's acceptance criteria against its test cases, testImplementations entries, `SDLC-TEST-CASE` markers in the committed tree (HEAD), and recorded executions; prints each gap with remediation and exits 1 when any gap or unresolved reference remains. |
@@ -126,6 +127,7 @@ The current command registry exposes these families:
 | `task linearize` | Validate and topologically order explicit `dependsOn` relationships. |
 | `task next` | Select the first non-complete task whose explicit dependencies are complete. |
 | `task validate` | Validate one canonical task identifier and its selected payload. |
+| `task data` | Read-only: print the value at an exact `--path` below one task's `intent` or `result`. |
 | `task <collection> list` | Read a registered task collection with optional kind/phase filters. |
 | `ref validate` | Check one reference against the recursively discovered reference schemas. |
 | `ref resolve` | Resolve any sdlc reference to its definition, the object it points to; `--depth` expands discovered references. Not a search tool. |
@@ -148,6 +150,8 @@ node ./bin/cli.js task list --work-item <id> --json
 node ./bin/cli.js task linearize --work-item <id> --json
 node ./bin/cli.js task next --work-item <id> --json
 node ./bin/cli.js task validate --task <task-id> --json
+node ./bin/cli.js work-item data --work-item <id> --path <json-path> --json
+node ./bin/cli.js task data --task <task-id> --path <json-path> --json
 node ./bin/cli.js ref validate --ref '<reference>'
 node ./bin/cli.js ref resolve --ref '<reference>' --depth 1
 ```
@@ -155,6 +159,38 @@ node ./bin/cli.js ref resolve --ref '<reference>' --depth 1
 The examples use placeholders; replace them with identifiers and references that
 exist in the selected repository. `ref migrate-*` commands are not read-only:
 review their JSON reports, inspect the diff, and commit only the intended paths.
+
+### Reading record data
+
+`work-item data` and `task data` read one value from one record and change
+nothing. The `--path` of both commands is an absolute JSON Pointer (RFC 6901)
+that selects object properties only:
+
+- The path starts with `/`, and each segment is a literal property name. Within
+  a segment, `~1` decodes to `/` and `~0` decodes to `~`; a `~` followed by any
+  other character is rejected. `/` alone and empty segments are rejected, so the
+  whole document cannot be selected.
+- Array indexing is not supported. A path may end at an array and select the
+  whole array, but an array, like a string, number, boolean, or `null`, cannot be
+  traversed: `/requirements/items/0` is reported as a boundary finding.
+- JSONPath syntax is not supported. A path that does not start with `/` (such as
+  `$.title`), a segment that is `*`, `**`, `.`, or `..`, and a segment containing
+  any of `[ ] ? ( ) $ @ *` are rejected, as are the segments `__proto__`,
+  `constructor`, and `prototype`.
+- `work-item data` evaluates the path against the selected `work-item.json`,
+  for example `--path /requirements/items`.
+- `task data` evaluates the path against the envelope's `task` object, and the
+  path must start with `/intent` or `/result`, for example
+  `--path /result/testCases`. Envelope fields such as `taskUid` and
+  `governance`, and the task's own `status`, cannot be selected.
+
+By default both commands print the selected value as JSON; a `null` value is
+printed as `null`. With `--json` they print the `sdlc-cli-data/v1` response
+(`https://schemas.handschuh.dev/sdlc/cli-data/v1`): when `valid` is `true` the
+value is in `data`; otherwise there is no `data` property and `findings` names
+the problem. An invalid path, a missing property, an array or scalar boundary,
+or a missing record exits 1; without `--json` its findings are printed to
+stderr.
 
 ## 3. Work-item intake and qualification
 
