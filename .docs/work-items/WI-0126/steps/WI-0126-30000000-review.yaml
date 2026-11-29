@@ -4,7 +4,7 @@ taskUid: WI-0126-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0126-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent guard's shared Git configuration rule
 objective: Independently review the WI-0126 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,91 @@ task:
         ref: .docs/work-items/WI-0126/steps/WI-0126-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip bce9284 (merge base 53490ae). No high finding; three lesser findings, one filed as WI-0199. The guard gains a rule that holds for every role and for calls from another agent: `git config` in a writing form and `git remote` with add, remove, rm, rename, set-url, set-branches or set-head are blocked when the repository Git would use for the call (from cd and -C, where an empty value or one with `$` or a backquote leaves the directory unchanged, from --git-dir and from a GIT_DIR prefix) has the Git common directory of the hook's working directory. The rule runs after every existing rule, reuses the existing stderr and event-log path, and leaves `directory`, the `-c` handling and the core.hooksPath rule as they were. The reviewer read the full diff, ran the full suite (723 tests, 722 passed, 0 failed, 1 env-gated skip, all eight WI-0126 tests passed), typecheck, build, work-item validate, task validate and trace (20 rows, 0 gaps), and probed 35 further command lines against the branch guard and the merge-base guard. Two quoted values starting with `<` or `>` are read as redirections and allowed (FIND-001, filed as WI-0199); a hook working directory inside a self-made repository and an unevaluable GIT_DIR are planned limitations (FIND-002); the every-role test asserts the status, not the reason (FIND-003)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Code: checkSharedConfig is called at the end of checkBash (after the role loop, whose every exit is a block, so no earlier allow bypasses it) and in decide's other-agent branch as `checkUniversal(calls) ?? checkSharedConfig(calls, cwd)`, so it holds for every role and for calls from another agent (WI-0126_REQ_001_AC_003). isConfigWrite treats the set, unset, rename-section, remove-section and edit subcommands and the --add, --unset, --unset-all, --replace-all, --rename-section, --remove-section, -e and --edit actions as writes, get, list and the --get*/-l/--list actions as reads, excludes --global, --system, -f/--file and --blob, and counts legacy positionals after skipping option values and redirection words; isRemoteWrite takes the first non-option argument. commonDirectory asks Git (`rev-parse --path-format=absolute --git-common-dir`, with --git-dir when evaluable) and the comparison is by canonical common directory, so a worktree, its scratch directory, the main checkout and `--git-dir=<main>/.git/worktrees/<name>` all count as shared while a repository with its own Git directory does not (REQ_002, REQ_003). `directory` is computed exactly as before; `configDirectory` and `gitDir` are new fields, and the fourth toolCalls parameter defaults to cwd; toolCalls has no other consumer outside the guard and its tests. The `-c` handling, the core.hooksPath rule, logBlock and the other rules are unchanged, and the reason text contains `Git configuration` and `shared repository` (REQ_005). Tests: the eight marked tests cover each criterion's listed commands and pass; the reviewer's probes (EVID-003) confirm the rule on further forms (--local, --bool, --type=, `-C .`, `env GIT_DIR=`, `bash -c`, `$(...)`, `git remote -v add`, `--fixed-value`, `set --append`, /usr/bin/git, --unset core.hooksPath) and that --global, -f, --file=, --show-origin, --null --get-all, --get-urlmatch, --list --show-origin, `git remote show`, and writes in a self-made repository stay allowed; the merge-base guard allows every one of the block cases. Gaps found by probing are recorded as lesser findings FIND-001 and FIND-002."
+        evidenceRefs:
+          - WI-0126-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0126-30000000_FIND-001"
+          - "#finding/WI-0126-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`sdlc work-item trace --work-item WI-0126 --json` (branch build) exits 0 with 20 rows, 0 gaps and 0 unresolved references. Each of the eight executable cases has one testImplementations entry and one committed marker (tests/agent-definitions.test.ts lines 833, 869, 887, 906, 923, 939, 961, 978), directly above an `it` in the `sdlc agent guard` block whose title starts with the id and equals the recorded selector; no WI-0126 marker is orphaned or duplicated, and the YAML traceMarker strings are not `//` markers. The operational TC-SCOPE-AND-GATES has the passed EXEC-002, which the reviewer reproduced: `git diff --numstat master...HEAD` gives 175 insertions and 0 deletions in the test file (the eight tests appended at the end of the describe block plus a constant and a helper after it), so every existing guard test and assertion is unchanged; the branch diff lists only the guard, the test file and two WI-0126 task records; the gates pass (EVID-002). The added case TC-READS-WITH-REDIRECTION-ALLOWED is justified by a probe of the first implementation, in scope (REQ_004), covered by COV-006 and in minimumRequiredTestCaseRefs. Fail-without-change: the recorded run (.claude/.scratch/WI-0126/implementer-fail-before.txt) shows 5 of the 7 planned tests failing on the unchanged guard, the two allow-only tests passing by design, and the mutation runs (implementer-mutations.txt) kill path-only resolution, path containment, positional counting, dropped read subcommands and redirection counting; the reviewer confirmed by probing the merge-base guard that it allows every blocked case, and by reasoning that removing checkSharedConfig from decide's other-agent branch fails TC-EVERY-ROLE-BLOCKED's toBeDefined and changing the reason text fails expectSharedConfigReason. The tests use mkdtemp fixtures removed in afterEach, the HOME isolation of tests/support/git-config-isolation.ts, a .invalid URL that is never contacted, and the fixture's own event log; no live .docs data, network or ordering dependence. The every-role test checks status only (FIND-003, lesser)."
+        evidenceRefs:
+          - WI-0126-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0126-30000000_FIND-003"
+    findings:
+      - id: WI-0126-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser, filed as WI-0199 (priority low). isConfigWrite skips words that look like redirections, and simpleCommands drops quoting, so a quoted value starting with `<` or `>` is skipped too: with the hook in the linked worktree, `git config user.email \"<me@example.invalid>\"` and `git config user.name \">x\"` are allowed although they set a value in the shared configuration. Not high: every command the acceptance criteria name is blocked, the miss needs a value whose first character is `<` or `>`, which the accidental-write incident this request answers does not involve, and the fix needs the splitter to keep quoting information, which WI-0102 is also changing. Value of a fix: closes a narrow bypass of WI-0126_REQ_001; risk of leaving it: low."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0126-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. Two planned limitations leave deliberate writes open: (a) the shared repository is the one of the hook's working directory, so with that directory inside a repository an agent created, `git -C <main checkout> config user.name x` is allowed (strategy non-goal 2); (b) a --git-dir or GIT_DIR value with a shell expansion is ignored, so `GIT_DIR=$X git -C <own> config user.name x` resolves to `own` and is allowed whatever $X holds (strategy non-goal 4, implementation limitation 2). Both need an explicit path or variable aimed at the shared repository; the accidental empty-value case of the request is blocked, and the plan, approved by the strategy reviewer, excludes both. Changing them needs a design decision on which repository is shared when the hook runs elsewhere, beyond this request; value low, risk of leaving low."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0126-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. TC-EVERY-ROLE-BLOCKED asserts status 2 for each role and `toBeDefined()` for the other-agent call, not the shared-configuration reason. Today no other rule blocks `git config --unset remote.origin.url` or `git remote set-url` for any role (the merge-base guard allows both for every role, implementer-fail-before.txt), so the test fails if the rule breaks; it would only mask a regression if a later rule blocked the same commands. TC-WRITING-FORMS-BLOCKED and TC-BLOCK-LOGGED check the reason. Value of tightening low."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0126-20000000#result/implementation
+        claim: "Reviewer read `git diff master...HEAD` at bce9284 in full (guard, test file, both task records) and the whole guard file, checked that `git diff --name-only master...HEAD` lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and two .docs/work-items/WI-0126/steps records, all inside the implementation's ownedPaths or the WI-0126 directory, that no forbiddenFileWrites path (.claude/settings*.json, .claude/agents/, .claude/scripts/, SKILL.md, src/, schemas/, scripts/, bin/, .env*) changed, and that toolCalls and simpleCommands have no consumer outside the guard and its tests."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0126-20000000#result/implementation
+        claim: "At bce9284, files under .claude/.scratch/WI-0126/: yarn typecheck exit 0 (reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `npx vitest run --reporter=json` (the `yarn test` script is `vitest run`) exit 0, 723 tests, 722 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, gated by SDLC_TEST_WITHOUT_LIVE_DATA), all eight WI-0126 tests passed (reviewer-suite-run-1.json). `STATE gates` prints yarn typecheck, yarn build and yarn test, all passing. work-item validate --work-item WI-0126 --json exit 0, valid, 0 findings, 0 pending before this record (reviewer-validate.json); task validate valid for the three WI-0126 tasks; work-item trace exit 0, 20 rows, 0 gaps, 0 unresolved (reviewer-trace.json). `sdlc work-item merge-check` is not registered in this build. With this record and the completion statuses written: `sdlc work-item validate --work-item WI-0126 --json` (the main checkout's CLI, whose schemas include WI-0109) exit 0, valid, 0 findings (reviewer-validate-after-master-cli.json), and `sdlc task validate` valid for all three tasks; the branch build's validate exits 1 only because its pre-WI-0109 review schema requires /result/reproducibility (reviewer-validate-after.json)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0126-20000000#result/implementation
+        claim: "reviewer-probe.mjs decides 32 command lines with the guard's exported decide in a fixture built under the scratch directory (main checkout, linked worktree, self-made repository under the worktree's .claude/.scratch/WI-0001/) and removes it afterwards. Branch guard (reviewer-probe.txt): 27 as expected; the mismatches are the two quoted `<`/`>` values (FIND-001) and three cases with the hook's working directory inside the self-made repository (FIND-002a, a planned non-goal). Merge-base guard 53490ae (reviewer-probe-master-guard.txt): every one of the 18 block cases is allowed. reviewer-probe-2.mjs (reviewer-probe-2.txt): `--git-dir=<main>/.git/worktrees/worktree` from the linked worktree is blocked, `--git-dir <own>/.git` is allowed, and `GIT_DIR=$X git -C <own> config` is allowed (FIND-002b)."
+        tier: unit
+        source: host
+    limitations:
+      - "Reviewed tip bce9284 with merge base 53490ae. Master has since moved to 3bf666b and beyond (WI-0109 merged, requests WI-0196, WI-0198 and WI-0199 filed); the branch was not rebased by the reviewer and the gates were not run on master's tip. The integrator's rebase and gate run cover that; WI-0102, WI-0114 and WI-0110 also change the guard and its test file."
+      - "This record omits `reproducibility`, as the reviewer definition directs. The branch's own task-review/v1 schema predates WI-0109 and still requires it in a complete review result, so the branch build's work-item validate reports that until the branch is rebased onto master, whose schema (WI-0109) no longer requires it; the pre-commit hook runs the main checkout's hook dispatcher."
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "Mutation spot-checks were done by reasoning and by probing the merge-base guard, not by rerunning the suite against mutated guard copies; the implementer's mutation runs are recorded in implementer-mutations.txt."
+      - "The tests and probes prove the guard's decision for the command lines named; the guard is a best-effort backstop that parses command lines without a shell (see also WI-0196, WI-0198 and WI-0199)."
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+    nonClaims:
+      - This review is not an approval for deployment or remote publication.
+    executionReceipt:
+      executionId: WI-0126-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T19:40:00Z
+      finishedAt: 2026-11-29T20:00:00Z
