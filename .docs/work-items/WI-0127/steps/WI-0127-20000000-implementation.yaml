@@ -1,0 +1,183 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0127
+taskUid: WI-0127-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Release an orchestrator lock only for its holder
+objective: Change the `unlock` command of .claude/scripts/sdlc-orchestrator-state.mjs and `releaseLock` of .claude/scripts/sdlc-orchestrator-lib.mjs so that a lock is released only for the caller named by `--owner` and, where the lock records one, `--work-item`; refuse any other caller with exit 2, `heldBy` and an `unlock-refused` event; record the caller and `released` in every `unlock` event; add the `--override <reason>` release for the user's answer about a stale lock; make the implementer, integrator, steward and dispatcher definitions use these forms; and add the tests of the WI-0127 strategy.
+references:
+  required:
+  - .docs/work-items/WI-0127/work-item.json
+  - .docs/work-items/WI-0127/steps/WI-0127-10000000-test-strategy.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/agents/sdlc-implementer.md
+  - .claude/agents/sdlc-integrator.md
+  - .claude/agents/sdlc-steward.md
+  - .claude/agents/sdlc-claude-entry.md
+  - tests/claude-entry-dispatch.test.ts
+  - tests/agent-definitions.test.ts
+  informational:
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+dependsOn:
+- WI-0127-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0127/steps/WI-0127-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/agents/sdlc-implementer.md
+  - .claude/agents/sdlc-integrator.md
+  - .claude/agents/sdlc-steward.md
+  - .claude/agents/sdlc-claude-entry.md
+  - tests/claude-entry-dispatch.test.ts
+  - tests/agent-definitions.test.ts
+  commitSubject: 'WI-0127: fix(orchestrator): release a lock only for its holder'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0127
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Make `unlock` compare the caller with the lock's owner record before it removes the lock, add the recorded `--override` release, log the caller and the outcome, update the four agent definitions, add five executable tests to tests/claude-entry-dispatch.test.ts and one to tests/agent-definitions.test.ts, and re-pin the existing assertions that pin the old unlock command line.
+    changeTypes:
+    - production-code
+    - test-code
+    - documentation
+    changeIntent: bugfix
+    inputs:
+    - id: WI-0127-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0127#work-item.json#requirement/WI-0127_REQ_001
+      purpose: Release a lock only for its holder, identified by owner and, where the lock records one, work item.
+      required: true
+    - id: WI-0127-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0127#work-item.json#requirement/WI-0127_REQ_002
+      purpose: Refuse another caller with exit 2, the holder named, and an `unlock-refused` event.
+      required: true
+    - id: WI-0127-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0127#work-item.json#requirement/WI-0127_REQ_003
+      purpose: Record the caller and `released` in every `unlock` event; a free lock is not an error.
+      required: true
+    - id: WI-0127-20000000_INPUT-REQ-004
+      kind: requirement
+      ref: WI-0127#work-item.json#requirement/WI-0127_REQ_004
+      purpose: The releasing agent definitions pass their identity.
+      required: true
+    - id: WI-0127-20000000_INPUT-REQ-005
+      kind: requirement
+      ref: WI-0127#work-item.json#requirement/WI-0127_REQ_005
+      purpose: The stale-lock handling and the user's release keep working through the recorded override.
+      required: true
+    - id: WI-0127-20000000_INPUT-REQ-006
+      kind: requirement
+      ref: WI-0127#work-item.json#requirement/WI-0127_REQ_006
+      purpose: Taking a lock, the stale-lock rules and claims are unchanged; the gates pass.
+      required: true
+    objectives:
+    - id: WI-0127-20000000_OBJ-001
+      statement: '`unlock --name <lock> --owner <agent> [--work-item <ID>]` releases a lock only for its holder, requires `--owner`, and logs the caller and `released: true` for the holder''s release.'
+      inputRefs:
+      - WI-0127-20000000_INPUT-REQ-001
+      - WI-0127-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0127-10000000#test-case/WI-0127-10000000_TC-HOLDER-RELEASE
+    - id: WI-0127-20000000_OBJ-002
+      statement: 'A caller that is not the holder, including the same agent type for another work item or without a work item, is refused with exit 2, `released: false`, `heldBy`, an unchanged lock, and an `unlock-refused` event.'
+      inputRefs:
+      - WI-0127-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0127-10000000#test-case/WI-0127-10000000_TC-REFUSED-OTHER-OWNER
+      - WI-0127-10000000#test-case/WI-0127-10000000_TC-REFUSED-OTHER-WORK-ITEM
+    - id: WI-0127-20000000_OBJ-003
+      statement: 'Unlocking a free lock exits 0 with `released: false` and is logged with the caller.'
+      inputRefs:
+      - WI-0127-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0127-10000000#test-case/WI-0127-10000000_TC-FREE-LOCK
+    - id: WI-0127-20000000_OBJ-004
+      statement: '`--override <reason>` releases a lock whoever holds it, prints and logs the former holder, and its event also records the reason; a lock reported as stale is released this way.'
+      inputRefs:
+      - WI-0127-20000000_INPUT-REQ-005
+      testCaseRefs:
+      - WI-0127-10000000#test-case/WI-0127-10000000_TC-STALE-OVERRIDE
+    - id: WI-0127-20000000_OBJ-005
+      statement: The implementer, integrator and steward definitions release with their own owner and work item, and the dispatcher's stale-lock bullet uses the override.
+      inputRefs:
+      - WI-0127-20000000_INPUT-REQ-004
+      - WI-0127-20000000_INPUT-REQ-005
+      testCaseRefs:
+      - WI-0127-10000000#test-case/WI-0127-10000000_TC-DEFINITIONS-IDENTITY
+    - id: WI-0127-20000000_OBJ-006
+      statement: Taking a lock, the stale-lock rules and claims are unchanged, existing assertions change only for the named re-pins, and the gates pass.
+      inputRefs:
+      - WI-0127-20000000_INPUT-REQ-006
+      testCaseRefs:
+      - WI-0127-10000000#test-case/WI-0127-10000000_TC-GATES
+    ownedPaths:
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-integrator.md
+    - .claude/agents/sdlc-steward.md
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+    nonGoals:
+    - Do not change the `lock` command, `acquireLock`, `lockOwner`, `isStale`, the `claim` and `release` commands, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/hooks/sdlc-agent-guard.mjs, .claude/sdlc-orchestrator.json, or scripts/launch.mjs.
+    - Do not change what an agent does after a refused `lock`.
+    - Do not take or release the steward lock in a test; it is the live lock of every repository.
+    - Do not read the repository's .docs data, its live orchestrator state, locks or event log, the real HOME configuration, or the network in tests.
+    steps:
+    - Rebase the context branch onto master first if master has moved (never merge master into it). WI-0091, WI-0096, WI-0097, WI-0099, WI-0108, WI-0110 and WI-0124 also own the state script or its library, and WI-0099, WI-0108, WI-0110, WI-0121 and WI-0124 own agent definitions this task changes; if any has landed, keep both changes. If WI-0091 has landed, its WI-0091-10000000_TC-STATE-RECORDS calls `unlock --name integrator` without an owner; give that call the holder's `--owner sdlc-integrator --work-item WI-0007` and leave its expected values as they are.
+    - 'In `releaseLock` and the `unlock` command, read the lock''s owner record and remove the lock only when the caller is its holder: same `owner` and, when the record holds a `workItemId`, the same `--work-item`. Make `--owner` required as `lock` does. A holder''s release prints `{ released: true }` and a free lock `{ released: false }`, as today. Any other caller gets `released: false` and `heldBy` (the owner record), exit 2, and an `unlock-refused` event with the lock, the caller''s `owner`, its `workItemId` when given, and `heldBy`. Every `unlock` event records the lock, the caller''s `owner`, its `workItemId` when given, and `released`. Update the usage comment at the top of the state script.'
+    - 'Add `--override <reason>` to `unlock`: it releases the lock whoever holds it, prints `released` and, when a lock was held, `heldBy`, and its `unlock` event also records `heldBy` and the reason. Document it in the usage comment as the user''s release of a stale lock.'
+    - 'Change the unlock lines of .claude/agents/sdlc-implementer.md to `STATE unlock --name main-checkout --owner sdlc-implementer --work-item <ID>`, of .claude/agents/sdlc-integrator.md to `STATE unlock --name integrator --owner sdlc-integrator --work-item <ID>`, and of .claude/agents/sdlc-steward.md to `STATE unlock --name steward --owner sdlc-steward`; change the stale-lock bullet of the "Ask the user" section of .claude/agents/sdlc-claude-entry.md to `unlock --name <integrator|main-checkout|steward> --owner sdlc-claude-entry --override "<the user''s answer>"`. Change nothing else in those definitions.'
+    - Re-pin the integrator unlock sentence asserted by WI-0076-10000000_TC-NON-FORCING-CLEANUP in tests/agent-definitions.test.ts to the new sentence. A re-pin adds, removes and moves no marker and renames no test.
+    - 'Add a describe block to tests/claude-entry-dispatch.test.ts built on the file''s helpers and its `state()` helper, with one test per executable case and exactly one `// SDLC-TEST-CASE: <canonical id>` line before each: TC-HOLDER-RELEASE, TC-REFUSED-OTHER-OWNER, TC-REFUSED-OTHER-WORK-ITEM, TC-FREE-LOCK and TC-STALE-OVERRIDE, each as WI-0127-10000000_TC-<NAME>. Read the events from the temporary repository''s own event log. Use only the integrator and main-checkout locks.'
+    - 'Add one test to tests/agent-definitions.test.ts for TC-DEFINITIONS-IDENTITY, with exactly one `// SDLC-TEST-CASE: WI-0127-10000000_TC-DEFINITIONS-IDENTITY` line before it, using the file''s `agentBody`, `definitionSection`, `sectionBullets` and `flat` helpers as they fit.'
+    - Record fail-before evidence that TC-HOLDER-RELEASE, TC-REFUSED-OTHER-OWNER, TC-REFUSED-OTHER-WORK-ITEM and TC-DEFINITIONS-IDENTITY fail against the unchanged script and definitions, then pass after the change.
+    - Run the gates after the final edit and record a verification.tests entry for TC-GATES (the diff leaves `lock`, `claim`, `release`, `acquireLock`, `lockOwner`, `isStale` and every forbidden path unchanged; the only changed existing assertions are the named re-pins; yarn typecheck, yarn build, yarn test, and work-item validate for WI-0127 exit 0).
+  result: null
