@@ -1,0 +1,117 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0127
+taskUid: WI-0127-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0127-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review releasing an orchestrator lock only for its holder
+objective: Independently review the WI-0127 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0127/work-item.json
+  - .docs/work-items/WI-0127/steps/WI-0127-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0127/steps/WI-0127-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - tests/claude-entry-dispatch.test.ts
+  - tests/agent-definitions.test.ts
+  informational:
+  - .claude/agents/sdlc-implementer.md
+  - .claude/agents/sdlc-integrator.md
+  - .claude/agents/sdlc-steward.md
+  - .claude/agents/sdlc-claude-entry.md
+dependsOn:
+- WI-0127-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0127/steps/WI-0127-30000000-review.yaml
+  commitSubject: 'WI-0127: review(orchestrator): inspect releasing a lock only for its holder'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0127
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the holder check, the refusal, the events, the free-lock result, the override, the definition changes, the re-pins, the unchanged lock, stale-lock and claim code, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0127-20000000
+      result:
+        ref: WI-0127-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`unlock` releases a lock only when `--owner` and, where the lock records one, `--work-item` match its owner record; `--owner` is required; any other caller, including the same agent type for another work item or with no work item, gets exit 2, `released: false`, `heldBy`, an unchanged lock, and an `unlock-refused` event with the caller and `heldBy`.'
+      purpose: Verify WI-0127_REQ_001 and WI-0127_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0127-20000000#result/implementation
+    - id: CRIT-002
+      statement: 'Every `unlock` event records the lock, the caller''s `owner`, its `workItemId` when given, and `released`; a free lock exits 0 with `released: false`.'
+      purpose: Verify WI-0127_REQ_003.
+      required: true
+      evidenceRefs:
+      - WI-0127-20000000#result/implementation
+    - id: CRIT-003
+      statement: The implementer, integrator and steward definitions release with their own lock identity, the dispatcher's stale-lock bullet uses `--override` with `--owner sdlc-claude-entry`, no other definition uses `--override`, and the override releases a lock reported as stale and records the caller, the former holder and the reason.
+      purpose: Verify WI-0127_REQ_004 and WI-0127_REQ_005.
+      required: true
+      evidenceRefs:
+      - WI-0127-20000000#result/implementation
+    - id: CRIT-004
+      statement: The diff leaves `lock`, `claim`, `release`, `acquireLock`, `lockOwner`, `isStale` and every forbidden path unchanged; the only changed existing assertions are the named re-pins, which add, remove and move no marker; no test takes or releases the steward lock; the test files have exactly one marker per executable WI-0127 test case; the gates pass.
+      purpose: Verify WI-0127_REQ_006, the non-goals, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0127-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0127-20000000#result/implementation
+      purpose: Inspect the script, library, definition and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0127/steps/WI-0127-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
