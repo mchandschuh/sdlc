@@ -4,7 +4,7 @@ taskUid: WI-0070-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Implement sdlc work-item dispatch
 objective: Add the work-item dispatch command, its committed-state classification module, the cli-work-item-dispatch/v1 response schema, and every WI-0070 test, and keep the dispatcher on the interim script.
 references:
@@ -79,7 +79,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -197,4 +197,135 @@ task:
       - Add the new command module to the pinned list in tests/command-discovery.test.ts. Remove `sdlc work-item dispatch` from PLANNED_COMMANDS in tests/agent-definitions.test.ts. In .claude/agents/sdlc-claude-entry.md, replace the instruction to use the command once it is registered with an instruction to run `node SCRIPTS/sdlc-dispatch-preview.mjs`, and keep the rest of the definition.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it, for its WI-0070-10000000_TC-* id, with the id in the test title."
       - Run the gates, the single-file schema-validate with HOME set to an empty directory, and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Adds read-only `sdlc work-item dispatch [--json]`. It classifies every work-item directory of the primary branch that is not complete into plan, implement, review, rework, integrate, needs-user, blocked, in-progress, or other. It reads work-item.json and task records only with Git object reads at refs/heads/<primary> and refs/heads/<context branch>, reports the planner and integrator locks of the Git common directory, and prints the closed cli-work-item-dispatch/v1 response, or one line per item without --json. The stage rules are a port of classifyRepository and classifyBranch of .claude/scripts/sdlc-dispatch-preview.mjs with empty orchestrator state and the four exclusions the work item names. The dispatcher definition keeps running the interim script, and PLANNED_COMMANDS no longer lists the command."
+      changes:
+        - id: WI-0070-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-dispatch.ts (new): classifyWorkItems(root) and formatDispatchReport(report). The primary branch is master when refs/heads/master exists, else main. Work-item ids come from `git ls-tree --name-only refs/heads/<primary>:.docs/work-items`, filtered to ^[A-Z]{1,10}-[0-9]+$. Each item is read with `git show <ref>:<path>`: undefined when missing, null when not valid JSON, as in the script. A missing work-item.json with work-item-request.md is plan; without either it is not listed; invalid JSON is needs-user; complete is not listed; a status other than planned or active is other. Dependencies are read at the item's merge target (context.mergeTarget.branch when it is a non-empty string, else the primary branch), and every one that is not complete is listed. A context branch with commits beyond the merge target (`rev-list --count` not 0) is classified by classifyBranch, a port of the script's: rounds, reviewedAfterImplementation and the last review come from the same reviewHistory over `rev-list --reverse` and `git log -- <paths>`; implementation status is taken over implementation and rework records; the decision is normalized as the script does; rework (changes_requested after the last implementation commit) comes before integrate; the review limit is fixed at REVIEW_ROUND_LIMIT = 3. A rework item with incomplete dependencies is blocked. Without branch commits, active is in-progress, planned is blocked or implement. Excluded, as the work item's scope says: classifyPlanning (every request-only item is plan), the mergedOverlap and re-review requests (a complete branch is integrate), the configured reviewRounds, resume and every other orchestrator-state input (claims, handoffs, scope requests, needs-user flags, caps, start list, steward). Locks: `git rev-parse --git-common-dir`, then sdlc-planner.lock and sdlc-integrator.lock; null when absent, else the owner.json object, or {} when it is missing, not JSON, or not an object. Git runs with -C <root> and GIT_OPTIONAL_LOCKS=0 and only read commands (rev-parse, ls-tree, show, rev-list, log); the module never reads the working tree or the index and writes nothing. Items are classified with at most 8 in flight and kept in id order."
+          objectiveRefs:
+            - WI-0070-20000000_OBJ-002
+            - WI-0070-20000000_OBJ-003
+            - WI-0070-20000000_OBJ-004
+          paths:
+            - src/core/work-item-dispatch.ts
+        - id: WI-0070-20000000_CHANGE-002
+          type: production-code
+          summary: "src/cli/commands/work-item/dispatch.command.ts (new): registers `work-item dispatch` with `--json` as its only option (usage `Usage: sdlc work-item dispatch [--json]`), following next.command.ts. It resolves the repository with resolveCommandContext, prints the report as JSON or one line per item (`<id>  <stage>  [round <n>  ]<reason>`, or `No open work items.`), and returns 0 whenever classification ran. Where no repository resolves, resolveCommandContext throws and the runner prints the error on stderr and returns 1 with nothing on stdout."
+          objectiveRefs:
+            - WI-0070-20000000_OBJ-001
+          paths:
+            - src/cli/commands/work-item/dispatch.command.ts
+        - id: WI-0070-20000000_CHANGE-003
+          type: schema
+          summary: "schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json (new), id https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1: closed at the top level (schema, repository, primaryBranch, locks, items, all required), on locks (planner and integrator, both required) and on items (workItemId, stage, reason required; title, branch, round >= 1, record, dependsOn with minItems 1 optional). stage is an enum of the nine stages. A lock is null or an open object, since owner.json is written by the orchestrator. Every field has a description and an example, and the schema has a full example. No other schema changed."
+          objectiveRefs:
+            - WI-0070-20000000_OBJ-005
+          paths:
+            - schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json
+        - id: WI-0070-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/work-item-dispatch.test.ts (new): nine marked tests, one per executable WI-0070 test case that targets the command, run through `main` in temporary repositories. fixture() has the committed layout of fixture() in tests/claude-entry-dispatch.test.ts plus the untracked WI-0001 draft. Later commits stage exact paths, so the draft is never committed. HOME is an empty temporary directory, SDLC_CONFIG and XDG_CONFIG_HOME are unset, and fixture Git runs without global or system configuration. run() and expectFailure() follow tests/work-item-summary.test.ts (SR-3). Strategy-review advisories applied without new cases: SR-1 (TC-COMMITTED-ONLY-NO-WRITES also stages WI-0002 as complete in the main checkout and asserts WI-0002 implement and WI-0003 blocked), SR-2 (TC-COMMAND-OUTPUT-AND-ERRORS compares the sorted id list, not a set), and SR-4 (TC-BRANCH-INTEGRATE-AND-IN-PROGRESS case (a) adds a rework record committed as implemented next to the active implementation record). TC-COMMITTED-ONLY-NO-WRITES also runs the command from the linked worktree and gets the same stages. tests/command-discovery.test.ts: the pinned command-file list gains cli/commands/work-item/dispatch.command.ts. tests/agent-definitions.test.ts: `sdlc work-item dispatch` removed from PLANNED_COMMANDS, and the TC-DISPATCHER-STAYS-ON-SCRIPT test added to the `sdlc agent definitions` block."
+          objectiveRefs:
+            - WI-0070-20000000_OBJ-001
+            - WI-0070-20000000_OBJ-002
+            - WI-0070-20000000_OBJ-003
+            - WI-0070-20000000_OBJ-004
+            - WI-0070-20000000_OBJ-005
+            - WI-0070-20000000_OBJ-006
+          paths:
+            - tests/work-item-dispatch.test.ts
+            - tests/command-discovery.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0070-20000000_CHANGE-005
+          type: documentation
+          summary: ".claude/agents/sdlc-claude-entry.md, section `The classification`: the instruction to use `sdlc work-item dispatch --json` if the build registers it is replaced by `Run node SCRIPTS/sdlc-dispatch-preview.mjs. It is the only classification you use: no CLI command replaces it until this definition names one.` The rest of the definition is unchanged."
+          objectiveRefs:
+            - WI-0070-20000000_OBJ-006
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+      testImplementations:
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-INTERIM-FIXTURE-PARITY
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-INTERIM-FIXTURE-PARITY reports the stages the interim script reports for its own test fixture
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-INTERIM-FIXTURE-PARITY"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-STAGES-WITHOUT-BRANCH-WORK
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-STAGES-WITHOUT-BRANCH-WORK classifies planned, active, and out-of-lifecycle work items without context-branch commits
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-STAGES-WITHOUT-BRANCH-WORK"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-UNREADABLE-RECORD
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-UNREADABLE-RECORD sends a work item with an unreadable record to the user and classifies the rest
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-UNREADABLE-RECORD"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-REVIEW-ROUNDS
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-REVIEW-ROUNDS numbers review and rework rounds and stops after the third round
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-REVIEW-ROUNDS"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-BRANCH-INTEGRATE-AND-IN-PROGRESS
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-BRANCH-INTEGRATE-AND-IN-PROGRESS classifies integrate and in-progress from the context branch, with rework taking precedence
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-BRANCH-INTEGRATE-AND-IN-PROGRESS"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-COMMITTED-ONLY-NO-WRITES
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-COMMITTED-ONLY-NO-WRITES ignores uncommitted changes and changes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-COMMITTED-ONLY-NO-WRITES"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-LOCKS
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-LOCKS reports the planner and integrator locks
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-LOCKS"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-COMMAND-OUTPUT-AND-ERRORS
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-COMMAND-OUTPUT-AND-ERRORS lists every open work item in JSON and human form, and fails outside a repository
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-COMMAND-OUTPUT-AND-ERRORS"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-RESPONSE-SCHEMA
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0070-10000000_TC-RESPONSE-SCHEMA conforms to the closed cli-work-item-dispatch/v1 schema
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-RESPONSE-SCHEMA"
+        - testCaseRef: WI-0070-10000000#test-case/WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT
+          path: tests/agent-definitions.test.ts
+          selector: WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT keeps the dispatcher on the interim classification script
+          traceMarker: "SDLC-TEST-CASE: WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0070-20000000_OBJ-001
+        - WI-0070-20000000_OBJ-002
+        - WI-0070-20000000_OBJ-003
+        - WI-0070-20000000_OBJ-004
+        - WI-0070-20000000_OBJ-005
+        - WI-0070-20000000_OBJ-006
+      tests:
+        - id: WI-0070-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-INTERIM-FIXTURE-PARITY
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-STAGES-WITHOUT-BRANCH-WORK
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-UNREADABLE-RECORD
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-REVIEW-ROUNDS
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-BRANCH-INTEGRATE-AND-IN-PROGRESS
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-COMMITTED-ONLY-NO-WRITES
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-LOCKS
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-COMMAND-OUTPUT-AND-ERRORS
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-RESPONSE-SCHEMA
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-DISPATCHER-STAYS-ON-SCRIPT
+          target: tests/work-item-dispatch.test.ts, tests/agent-definitions.test.ts, and tests/command-discovery.test.ts in the WI-0070 worktree
+          command: npx vitest run tests/work-item-dispatch.test.ts tests/agent-definitions.test.ts tests/command-discovery.test.ts
+          status: passed
+          result: "3 files, 33 tests passed, including the 10 new WI-0070 tests. Fail-without-change proof: with the tests, the pinned-list change and the PLANNED_COMMANDS removal in place, but without the core module, the command, the schema and the definition edit, the same run failed 13 tests and passed 20. All nine work-item-dispatch tests failed: the command was not registered, so main returned 2 with `Unknown arguments: json, dispatch`. TC-DISPATCHER-STAYS-ON-SCRIPT failed on the master definition: its classification section begins `Use sdlc work-item dispatch --json if this sdlc build registers it`. The two pinned-list tests WI-0044/WI-0045 TC-COMMAND-DISCOVERY failed because dispatch.command.ts did not exist, and `cites only sdlc commands that this build registers or that are listed as planned` failed because the master definition cited the unregistered, no longer planned command. The 20 that passed either way are the unchanged agent-definition and guard tests and the third command-discovery test, which do not involve the command. The PLANNED_COMMANDS clause of WI-0070_REQ_008_AC_001 is proven by the existing `keeps the planned-command list free of commands that have since been registered`. With the command registered and `sdlc work-item dispatch` put back into PLANNED_COMMANDS, it failed with `expected [ 'sdlc work-item dispatch' ] to deeply equal []`; the list was then restored. Evidence: .claude/.scratch/WI-0070/implementer-fail-without-change.txt and implementer-planned-commands-proof.txt (worktree scratch, not committed)."
+        - id: WI-0070-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0070-10000000#test-case/WI-0070-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0070 context-branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; HOME=<empty directory> schema-validate --root schemas schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0070 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "Final run on the rebased tip. The branch was first committed as fed4e52 on 2945f57 (its start commit) and passed every gate there: 28 files, 479 passed, 1 skipped. Master had since landed WI-0067, which added tests at the end of the `sdlc agent definitions` block of tests/agent-definitions.test.ts, where TC-DISPATCHER-STAYS-ON-SCRIPT had been added too. Following the plan's ordering step, the branch was rebased onto master 64e131f. The first attempt stopped on that conflict and could not be resolved: the agent guard refuses Edit and Write while HEAD is detached (filed as WI-0114). So the rebase was aborted, the test moved before `keeps planning proportional` in the same block, the commit amended, and the rebase repeated without a conflict. Both WI-0067's tests and this test are kept. After the rebase, `git diff --name-only master...HEAD` (merge base 64e131f) lists exactly .claude/agents/sdlc-claude-entry.md, .docs/work-items/WI-0070/steps/WI-0070-10000000-test-strategy.yaml, .docs/work-items/WI-0070/steps/WI-0070-20000000-implementation.yaml, schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json, src/cli/commands/work-item/dispatch.command.ts, src/core/work-item-dispatch.ts, tests/agent-definitions.test.ts, tests/command-discovery.test.ts, and tests/work-item-dispatch.test.ts. The only path under schemas/ is the new schema. schema-validate on the new schema alone, with HOME set to an empty directory, exits 0 (PASS). yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (28 files, 482 passed, 1 skipped: a pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts). Three earlier post-rebase yarn test runs failed only in files this work item does not change: two at load average 60 to 70, on 5000 ms timeouts (WI-0106) and the cwd left behind by a timed-out cli.test.ts test, and one when /tmp ran out of inodes (ENOSPC). Every WI-0070 test passed in the two load runs. In the ENOSPC run, most files could not set up their fixtures, these included, so that run proves nothing either way. work-item validate WI-0070 exits 0 (valid, 4 objects, 0 invalid, 0 pending references). hook precommit testCase on the staged record exits 0 with no findings. Logs: .claude/.scratch/WI-0070/implementer-gates-final-3.txt, implementer-diff-scope-2.txt, implementer-schema-validate-2.txt, implementer-validate.json, implementer-hook.txt; pre-rebase: implementer-gates-final.txt."
+    limitations:
+      - "The stage rules match the interim script for committed state only. On this repository's live state (.claude/.scratch/WI-0070/implementer-live-dispatch.json against implementer-live-preview.json), every item whose stage differs falls under one of the four exclusions: WI-0050 and WI-0064 are integrate where the script requests a re-review, WI-0051 is rework round 3 where the script's configured limit of 2 rounds makes it needs-user, WI-0073 and WI-0075 are plan where orchestrator needs-user flags apply, and WI-0078, WI-0079 and WI-0081 are plan where the script reports planning-branch stages."
+      - "The header comment of .claude/scripts/sdlc-dispatch-preview.mjs still says the script is replaced by `sdlc work-item dispatch --json` once that command is registered. That comment is now out of date, but .claude/scripts/ is forbidden by the interim-script-retirement non-goal, so it is left for the follow-up that retires the script."
+      - "Kept from the script: when a work item declares a merge target branch that does not exist, `rev-list --count` fails and the item is treated as having context-branch commits, and its dependencies, read at that missing branch, all count as incomplete."
+      - "In the reason of an in-progress item, a non-string implementation status is printed with String(), so a missing status reads `undefined` where the script prints an empty string. Stages and rounds are unaffected."
+      - "Running schema-validate on every schema still reports FAIL for 19 existing schemas that this work item does not change (for example FIELD_MISSING_EXAMPLE in sdlc-cli-work-item-next/v1). The new schema passes on its own."
+      - "These are local tests in temporary repositories. They do not show that the dispatcher can be switched to the command, which lacks start, attention and counts."

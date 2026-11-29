@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1",
+  "title": "SDLC CLI Work-Item Dispatch v1",
+  "description": "Closed JSON response envelope for the read-only work-item dispatch command: every work item of the primary branch that is not complete, classified into the stage that needs an agent next from committed Git objects of the primary branch and each context branch, and the planner and integrator locks of the repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repository", "primaryBranch", "locks", "items"],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1",
+      "description": "The versioned response contract used by the work-item dispatch command.",
+      "examples": ["https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1"]
+    },
+    "repository": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The absolute path of the repository root the command classified.",
+      "examples": ["/home/user/src/project"]
+    },
+    "primaryBranch": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The primary branch whose work-item directories are classified: master when refs/heads/master exists, else main. A work item that declares context.mergeTarget.branch is compared against that branch instead.",
+      "examples": ["master", "main"]
+    },
+    "locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["planner", "integrator"],
+      "description": "The planner and integrator locks, read from the sdlc-planner.lock and sdlc-integrator.lock directories of the repository's Git common directory. No other lock is reported.",
+      "properties": {
+        "planner": {
+          "$ref": "#/$defs/Lock",
+          "description": "The sdlc-planner.lock directory: null when it does not exist, else its owner record.",
+          "examples": [null]
+        },
+        "integrator": {
+          "$ref": "#/$defs/Lock",
+          "description": "The sdlc-integrator.lock directory: null when it does not exist, else its owner record.",
+          "examples": [{"owner": "sdlc-integrator", "workItemId": "WI-0042"}]
+        }
+      },
+      "examples": [{"planner": null, "integrator": null}, {"planner": {}, "integrator": {"owner": "sdlc-integrator", "workItemId": "WI-0042"}}]
+    },
+    "items": {
+      "type": "array",
+      "description": "One entry for each work-item directory on the primary branch that holds a work-item-request.md or a work-item.json and is not complete there, in work-item identifier order.",
+      "items": {"$ref": "#/$defs/Item"},
+      "examples": [[{"workItemId": "WI-0041", "stage": "plan", "reason": "work item is written (request only)"}]]
+    }
+  },
+  "$defs": {
+    "Lock": {
+      "description": "Null when the lock directory does not exist. When it exists, the JSON object in its owner.json, or an empty object when that file is missing or does not hold a JSON object. The owner record's properties are written by the orchestrator and are not constrained here.",
+      "anyOf": [
+        {"type": "null"},
+        {"type": "object"}
+      ],
+      "examples": [null, {}, {"owner": "sdlc-integrator", "workItemId": "WI-0044", "at": "2026-01-01T00:00:00.000Z"}]
+    },
+    "Item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workItemId", "stage", "reason"],
+      "description": "One classified work item.",
+      "examples": [{"workItemId": "WI-0045", "title": "Fix a defect", "branch": "WI-0045-fix-a-defect", "stage": "review", "round": 1, "reason": "implementation is implemented and not yet reviewed"}],
+      "properties": {
+        "workItemId": {
+          "type": "string",
+          "pattern": "^[A-Z]{1,10}-[0-9]+$",
+          "description": "The work-item identifier, which is its directory name under .docs/work-items/.",
+          "examples": ["WI-0044"]
+        },
+        "title": {
+          "type": "string",
+          "description": "The title from the work item's work-item.json on the primary branch, when it is a string. Request-only and unreadable work items have none.",
+          "examples": ["Add sdlc work-item summary --work-item <id>"]
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The context branch the stage was read from. Present only when the branch has commits beyond the primary branch.",
+          "examples": ["WI-0044-work-item-summary"]
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["plan", "implement", "review", "rework", "integrate", "needs-user", "blocked", "in-progress", "other"],
+          "description": "The stage that needs an agent next. plan: request only. implement: planned, every dependency complete, no context-branch commits. review: every implementation and rework task record is implemented on the context branch and not reviewed since. rework: the latest review, committed after the last implementation commit, requested changes. integrate: the work item is complete on its context branch. needs-user: the third review round still requests changes, or work-item.json is not valid JSON on the primary branch. blocked: a dependency is not complete, including for rework. in-progress: work is under way and no rule above applies. other: a status outside planned, active, and complete.",
+          "examples": ["review"]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The review round: for review and rework, the number of review rounds so far plus one; for needs-user after reviews, the last review round.",
+          "examples": [1]
+        },
+        "record": {
+          "type": "string",
+          "minLength": 1,
+          "description": "For a rework item, the repository-relative path of the review task record that requested the changes.",
+          "examples": [".docs/work-items/WI-0044/steps/WI-0044-30000000-review.yaml"]
+        },
+        "dependsOn": {
+          "type": "array",
+          "minItems": 1,
+          "description": "For a blocked item, the work items in its dependsOn that are not complete on the primary branch, in declaration order.",
+          "items": {"type": "string"},
+          "examples": [["WI-0043"]]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the work item is in its stage.",
+          "examples": ["implementation is implemented and not yet reviewed"]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema": "https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1",
+      "repository": "/home/user/src/project",
+      "primaryBranch": "master",
+      "locks": {"planner": null, "integrator": {"owner": "sdlc-integrator", "workItemId": "WI-0042"}},
+      "items": [
+        {"workItemId": "WI-0041", "stage": "plan", "reason": "work item is written (request only)"},
+        {"workItemId": "WI-0043", "title": "Add a feature", "stage": "implement", "reason": "planned; no dependencies"},
+        {"workItemId": "WI-0044", "title": "Add another feature", "stage": "blocked", "dependsOn": ["WI-0043"], "reason": "dependencies not complete: WI-0043"},
+        {"workItemId": "WI-0045", "title": "Fix a defect", "branch": "WI-0045-fix-a-defect", "stage": "review", "round": 1, "reason": "implementation is implemented and not yet reviewed"},
+        {"workItemId": "WI-0046", "title": "Change a command", "branch": "WI-0046-change-a-command", "stage": "rework", "round": 2, "record": ".docs/work-items/WI-0046/steps/WI-0046-30000000-review.yaml", "reason": "review round 1 requested changes"}
+      ]
+    }
+  ]
+}
