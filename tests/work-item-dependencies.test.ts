@@ -461,6 +461,31 @@ describe('work-item v4 schema', { timeout: 60_000 }, () => {
       expect(await validateAgainstSchema('work-item/v4/work-item.schema.json', v4Record, packageRoot), `v4 ${status}`).toEqual([]);
     }
   });
+
+  // SDLC-TEST-CASE: WI-0135-10000000_TC-STATUS-SCHEMA
+  it('WI-0135-10000000_TC-STATUS-SCHEMA accepts abandoned in the work-item v3 and v4 schemas with one shared status definition', async () => {
+    type StatusDefinition = { enum: string[]; examples: string[]; oneOf: Array<{ const: string; description?: string }> };
+    const readSchema = async (version: string) => JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', version, 'work-item.schema.json'), 'utf8')) as {
+      properties: { status: StatusDefinition };
+    };
+    const v3Status = (await readSchema('v3')).properties.status;
+    const v4Status = (await readSchema('v4')).properties.status;
+    expect(v4Status).toEqual(v3Status);
+    expect(v3Status.enum).toContain('abandoned');
+    expect(v3Status.examples).toContain('abandoned');
+    const entry = v3Status.oneOf.find((candidate) => candidate.const === 'abandoned');
+    expect(entry?.description?.trim().length ?? 0).toBeGreaterThan(0);
+
+    const v3Record = JSON.parse(await readFile(join(storedWorkItemFixtures, 'WI-0055', 'work-item.json'), 'utf8')) as Record<string, unknown>;
+    const v4Record = structuredClone(v3Record);
+    v4Record.schema = WORK_ITEM_V4;
+    delete v4Record.baseline;
+    for (const [schemaPath, record] of [['work-item/v3/work-item.schema.json', v3Record], ['work-item/v4/work-item.schema.json', v4Record]] as const) {
+      await expect(validateAgainstSchema(schemaPath, { ...record, status: 'active' }, packageRoot), schemaPath).resolves.toEqual([]);
+      await expect(validateAgainstSchema(schemaPath, { ...record, status: 'abandoned' }, packageRoot), schemaPath).resolves.toEqual([]);
+      expect((await validateAgainstSchema(schemaPath, { ...record, status: 'abandon' }, packageRoot)).length, schemaPath).toBeGreaterThan(0);
+    }
+  });
 });
 
 /** A repository ID that is never the fixture repository's own. */

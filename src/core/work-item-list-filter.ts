@@ -21,6 +21,7 @@ export const WORK_ITEM_LIST_STATUSES = [
   'complete',
   'deferred',
   'withdrawn',
+  'abandoned',
   'written',
 ] as const;
 
