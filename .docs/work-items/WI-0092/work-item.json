@@ -1,0 +1,155 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0092",
+  "status": "planned",
+  "title": "Check agent-guard cases without one guard process per case",
+  "type": "maintenance",
+  "objective": "Stop the agent-guard tests of tests/agent-definitions.test.ts from starting one guard Node process per checked (role, command) case (WI-0062 grouping G-06): the cases they check through their `runGuard` helper are decided by the guard's own exported decision function in the test process, with the same expected allow or block result, while every guard test keeps all of its assertions and the tests that exercise the guard's command-line contract still run it as a process. The guard itself is not changed. The fix is verified by the request's measurement procedure against its baseline medians and its count of 138 guard processes with 551 git children.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0092-in-process-guard-checks",
+      "created": false,
+      "rationale": "Isolates the change to how the agent-guard tests run the guard, and the performance report, from master until the gates pass."
+    }
+  },
+  "scope": [
+    {
+      "name": "guard-test-invocation",
+      "description": "Change how tests/agent-definitions.test.ts checks its (role, hook input) guard cases so that a case no longer costs one guard Node process: the `runGuard` helper decides each case with the `decide` function that .claude/hooks/sdlc-agent-guard.mjs already exports, in the test process, and reports the status the guard process would exit with. The tests that check the guard's command-line contract (the symlinked hook command of every agent definition, the `--agent` rule, malformed input) keep running the guard as a process.",
+      "reason": "The request's required behavior: remove or reduce the root cause that the agent-guard tests start one guard Node process per checked command. tests/agent-definitions.test.ts is the member test file and holds `runGuard`, the responsible code named in the request."
+    },
+    {
+      "name": "performance-report",
+      "description": "Measure the complete `npm run test` with the request's procedure after the change and report every member's median beside its baseline, and the guard-process and git-child counts before and after, in .docs/work-items/WI-0092/performance-report.md.",
+      "reason": "The request: verify the fix against the baseline medians and report them with the count before and after the fix."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "guard-unchanged",
+      "description": "Do not change .claude/hooks/sdlc-agent-guard.mjs or the agent definitions: the guard's decisions, its process behavior, and its repository lookups stay as they are. The guard already exports `decide` and runs its command-line entry only when it is the started script, so the tests can call it without a change to the guard. Do not address the other WI-0062 groupings.",
+      "reason": "The request's scope limits: fix only this root cause and do not change unrelated behavior. The request lists the guard as in scope but requires no change to it; leaving it unchanged keeps the hook every agent runs exactly as it is.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        ".claude/agents/",
+        "src/",
+        "scripts/",
+        "schemas/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-configuration",
+      "description": "Do not edit anything under node_modules, package.json, yarn.lock, vitest.config.ts, or tsconfig.json.",
+      "reason": "The request's scope limits: do not edit dependencies under node_modules; the files in scope are only the guard and the member test file.",
+      "forbiddenFileWrites": [
+        "node_modules/",
+        "package.json",
+        "yarn.lock",
+        "vitest.config.ts",
+        "tsconfig.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "member-tests",
+      "description": "Do not delete, skip, or weaken any test of tests/agent-definitions.test.ts, and do not remove or change any assertion it makes or the cases it checks.",
+      "reason": "The request: no member test may be deleted, skipped, or weakened, each must still make every assertion it makes today, and every (role, command) case must still be checked with the same expected result; and do not remove or weaken tests.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-item-records",
+      "description": "Do not edit other work items' records, including WI-0062 and the work items named in the request's Scope limits.",
+      "reason": "The request's scope limits: coordinate with the overlapping work items and do not edit their records.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0062/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-in-tests",
+      "description": "Tests use temporary repositories; they never read the repository's own .docs/work-items data, the user's HOME or configuration, or the network.",
+      "reason": "Test isolation required by the repository's planning rules.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0092_REQ_001",
+        "name": "no-guard-process-per-case",
+        "description": "The agent-guard tests must no longer start one guard Node process per checked (role, command) case.",
+        "reason": "The request: \"Remove or reduce this root cause: the agent-guard tests start one guard Node process per checked command, and each process resolves the repository with four git processes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0092_REQ_001_AC_001",
+            "description": "Run alone under a process trace, the member tests `blocks pushing, hook bypass, stash, and tag creation for every role`, `lets agents rebase their own branch onto master, but never with the stash, -i, or --exec`, and `limits the scope-request reviewer to committing its work item's task records on the context branch` start no guard Node process (35, 27, and 17 in the G-06 member table of .docs/work-items/WI-0062/test-performance-report.md); the member `runs through a symlinked ~/.claude/agents directory using each definition's exact hook command` still starts its guard through each definition's hook command, two per agent definition; and tests/agent-definitions.test.ts starts fewer than 138 guard processes in total."
+          }
+        ]
+      },
+      {
+        "id": "WI-0092_REQ_002",
+        "name": "cases-and-assertions-kept",
+        "description": "Every member test must keep its assertions and coverage, and every (role, command) case the guard tests check today must still be checked against the guard's real decision logic with the same expected allow or block result.",
+        "reason": "The request: \"Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. Every (role, command) case the guard tests check today must still be checked against the guard's real decision logic, with the same expected allow or block result.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0092_REQ_002_AC_001",
+            "description": "Compared with master, every test of the `sdlc agent guard` describe block of tests/agent-definitions.test.ts keeps its name and is neither deleted nor skipped, and the file has as many tests as on master; each test makes every `expect` it makes today, with the same expected status and message, for the same (role, hook input) cases; each case's status comes from .claude/hooks/sdlc-agent-guard.mjs itself, through its exported `decide` or a run of the guard, never from a copy, mock, or stub of its logic, and is 2 when the guard blocks the input and 0 when it allows it, as the guard process exits; the symlinked hook-command test, the `--agent` rule test, and the malformed-input check still run the guard as a process."
+          },
+          {
+            "id": "WI-0092_REQ_002_AC_002",
+            "description": "Existing behavior is otherwise unchanged: on the context branch, `git diff --name-only master...HEAD` lists only tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0092/, so .claude/hooks/sdlc-agent-guard.mjs is unchanged; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0092 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0092_REQ_003",
+        "name": "measured-against-baseline",
+        "description": "The fix must be verified against the request's baseline medians with the request's measurement procedure, reporting every member's median beside its baseline and the count the request's evidence names before and after the fix.",
+        "reason": "The request: \"Verify the fix against these baseline medians.\" and the measurement procedure that follows it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0092_REQ_003_AC_001",
+            "description": ".docs/work-items/WI-0092/performance-report.md reports at least three used complete `npm run test` runs made one at a time, with the `node (vitest)` process checks before, during, and after each run and any discarded overlapped run; per-test medians from the vitest JSON reporter and per-file medians of `setupDuration + collectDuration + result.duration`; a row for each of the 4 member tests and the member file with its baseline median and its median after the fix (and, when measured on another machine than the baseline, each as a ratio to tests/data-path.test.ts); and the guard-process and git-child counts of tests/agent-definitions.test.ts and of each member test before the fix (from the request's evidence: 138 guard processes with 551 git children for the file, 35 guard processes for the first member) and after it, counted with the WI-0062 X-TRACE method. The guard-process count after the fix is lower than 138."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0092/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A test-only performance change; no command, option, schema, hook, or guard behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by WI-0062 (review of `npm run test` performance), root-cause grouping G-06. The grouping is documented in section \"G-06\" under \"Root-cause groupings\" of .docs/work-items/WI-0062/test-performance-report.md, with its evidence, member list, and estimates; the per-run timings are in .docs/work-items/WI-0062/test-timings.json (both on branch WI-0062-test-suite-performance-review until it is merged into master). The labels X-TRACE, X-UNIT, X-FIXTURE, X-CLI-STARTUP, and E1 to E3 below name the diagnostic experiments described in the report's \"Diagnostic experiments\" section. The suite was measured at master commit b59eac93104cd4e800e94a04074a919aabd0c4d6 with Node.js 24.21.0 and vitest 2.1.9 on 18 logical CPUs; the medians below are over three runs with no other vitest process running.\n\nRoot cause: The agent-guard tests start one guard Node process per checked command, and each process resolves the repository with four git processes.\n\nResponsible code: tests/agent-definitions.test.ts `runGuard` (and the shell-driven symlink case) runs `node .claude/hooks/sdlc-agent-guard.mjs <role>` once per (role, command) case; in .claude/hooks/sdlc-agent-guard.mjs, `repository()` runs `git rev-parse --show-toplevel`, `--git-dir`, `--git-common-dir`, and `git symbolic-ref` for each invocation.\n\nHow the members reach it: The members are the guard tests of tests/agent-definitions.test.ts.\n\nEvidence:\n\n- Process trace (X-TRACE) of tests/agent-definitions.test.ts: 138 guard processes with 551 git children (35 guard processes in `blocks pushing, hook bypass, stash, and tag creation for every role`).\n- Unit costs (X-UNIT, X-FIXTURE): one Node start 13.2 ms; one git process 1.4 ms.\n\nEstimated attributable time: 1784.4 ms over the 4 member tests and 2593.0 ms over the 1 member files (guard processes x 13.2 ms + their git children x 1.4 ms; estimates from isolated runs, the suite medians also include parallel load).\n\nMembers (kind, baseline median ms, estimate for G-06 in ms, file, full test name). A test or file is a member when this cause accounts for at least 100 ms of it, or is its largest identified cause:\n\n```text\ntest\t1740.5\t618.8\ttests/agent-definitions.test.ts\tsdlc agent guard blocks pushing, hook bypass, stash, and tag creation for every role\ntest\t924.6\t513.2\ttests/agent-definitions.test.ts\tsdlc agent guard lets agents rebase their own branch onto master, but never with the stash, -i, or --exec\ntest\t729.1\t288.0\ttests/agent-definitions.test.ts\tsdlc agent guard runs through a symlinked ~/.claude/agents directory using each definition's exact hook command\ntest\t727.7\t364.4\ttests/agent-definitions.test.ts\tsdlc agent guard limits the scope-request reviewer to committing its work item's task records on the context branch\nfile\t6720.8\t2593.0\ttests/agent-definitions.test.ts\t-\n```\n\n## Required behavior\n\nRemove or reduce this root cause: the agent-guard tests start one guard Node process per checked command, and each process resolves the repository with four git processes. Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. Every (role, command) case the guard tests check today must still be checked against the guard's real decision logic, with the same expected allow or block result.\n\nBaseline medians in ms at b59eac93104cd4e800e94a04074a919aabd0c4d6 (kind, median, file, full test name):\n\n```text\ntest\t1740.5\ttests/agent-definitions.test.ts\tsdlc agent guard blocks pushing, hook bypass, stash, and tag creation for every role\ntest\t924.6\ttests/agent-definitions.test.ts\tsdlc agent guard lets agents rebase their own branch onto master, but never with the stash, -i, or --exec\ntest\t729.1\ttests/agent-definitions.test.ts\tsdlc agent guard runs through a symlinked ~/.claude/agents directory using each definition's exact hook command\ntest\t727.7\ttests/agent-definitions.test.ts\tsdlc agent guard limits the scope-request reviewer to committing its work item's task records on the context branch\nfile\t6720.8\ttests/agent-definitions.test.ts\t-\n```\n\nVerify the fix against these baseline medians. Measurement procedure, as in WI-0062: run the complete `npm run test` at least three times, one at a time, with no other vitest process running on the machine (check `ps -eo args=` for `node (vitest)` processes before, during, and after each run, and discard overlapped runs), with the vitest JSON reporter for per-test durations and a reporter that records each file's `setupDuration + collectDuration + result.duration` for per-file durations. Take the median per test and per file over the used runs and report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix. Timings from another machine are compared by their ratio to an unchanged file such as tests/data-path.test.ts, not by absolute value.\n\n## Scope limits\n\nFiles in scope (every member test file, the responsible file, and the helper files named above): .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts.\n\nOther work items that were non-complete on master when this request was filed and whose task ownedPaths include one of these files (a directory ownedPath includes every file below it; coordinate with them and do not edit their records):\n\n- WI-0001 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0002 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0003 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0004 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0005 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0006 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0007 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0008 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0009 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0010 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0011 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0012 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0014 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0015 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0016 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0017 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0018 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0019 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0020 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0021 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0022 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0023 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n- WI-0025 (implemented), ownedPaths `tests/`: tests/agent-definitions.test.ts\n\nFix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules, and do not address the other WI-0062 groupings here; each has its own work item.",
+    "sha256": "73f10ea4f4b14ff937087e23021d0164723c41a5dcfa146494480357320797c0"
+  }
+}
