@@ -4,7 +4,7 @@ taskUid: WI-0125-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0125-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the proof of the request-edit rollback
 objective: Independently review the WI-0125 recorded runs and inspections against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,124 @@ task:
       ref: .docs/work-items/WI-0125/steps/WI-0125-10000000-test-strategy.yaml
       purpose: Check each test case against its recorded evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip e46a5f2 (WI-0125-edit-staging-rollback, merge base 080eb71, one commit). The branch changes only two WI-0125 task records: the implementation result and the test strategy's status. Every required behavior already exists on master from WI-0051, and the reviewer reproduced each one independently. With `.git/index.lock` held on a master checkout, the compiled CLI exits 1 with one line that names the index lock and says nothing was committed. Master, the request bytes, `git ls-files -s`, and `git status --porcelain` are unchanged, the reflog shows the edit commit rolled back by a compare-and-swap, and a retry after the lock is gone commits. The code takes the rollback only on `CommittedButNotStagedError`, runs `update-ref refs/heads/master <parent> <edit commit>`, and when that fails puts neither the pre-edit bytes nor the pre-edit index entry back. The marked test WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK makes every listed assertion, passes, and fails on its master assertion (line 605) with the 99a89a1 request-edit code (blob b28a61e). The full suite, typecheck, build, trace, and validate pass. No high finding. Two lesser findings: FIND-001 (no test guards WI-0125_REQ_002_AC_002) was filed as WI-0192; FIND-002 (strategy status changed outside the implementation task's ownedPaths, as the implementer lifecycle prescribes) was not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "WI-0125_REQ_001_AC_001: the reviewer's compiled-CLI run in a temporary master-checkout repository with a front-matter request and `.git/index.lock` held (EVID-003) exited 1, with 0 stdout lines and exactly 1 stderr line. The line starts with `Unable to commit the WI-0001 request edit to master: `, contains `index.lock` and `nothing was committed`, and states that another Git process holds the index lock. master ab1932b, the request sha256, `git ls-files -s`, and the empty `git status --porcelain` were identical before and after. The reflog shows `WI-0001: request(edit): New title` (0bcc44a) followed by `WI-0001: roll back request edit` back to ab1932b, and a retry without the lock committed with a clean status. The marked test TC-STAGING-FAILURE-ROLLBACK passed in the reviewer's full suite (EVID-001). WI-0125_REQ_001_AC_002 (EVID-005): `parent` is read once from refs/heads/master (src/core/work-item-new-edit.ts:228), and the request is read from it and committed with expectedParent: parent (254). The catch block calls rollBackEdit only when `error instanceof CommittedButNotStagedError` (257); every other error restores the file and throws commitFailure (260-261). rollBackEdit runs `update-ref -m '<id>: roll back request edit' refs/heads/master <parent> <error.commit>` (185), so the edit commit is the expected old value. src/git/git.ts:252-258 raises the error only after its own `update-ref` moved the branch and only when staging in the checked-out worktree fails."
+        evidenceRefs:
+          - WI-0125-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "WI-0125_REQ_002_AC_001: TC-STAGING-FAILURE-MASTER-MOVED (tests/work-item-new-edit.test.ts:615-649) holds the lock and wraps Git.commitToBranch so that a `concurrent` commit lands on top of the edit commit before the error reaches rollBackEdit. It asserts exit 1, exactly one stderr line without CR/LF, master at the later commit, the edit commit identified as the later commit's parent holding `# New title`, and the line containing the edit commit, `revert`, and `git reset -- .docs/work-items/WI-0001/work-item-request.md`. It passed in the reviewer's suite (EVID-001) and fails on the 99a89a1 code (EVID-004). WI-0125_REQ_002_AC_002 holds by inspection (EVID-005): when the update-ref at 185 fails, lines 186-189 return the error without calling restore() and without stageAt(..., parent, ...). The only index change, stageAt(repositoryRoot, 'HEAD', requestPath), targets the moved master, and the file keeps the edited bytes written at 253. No test guards this half: the reviewer's mutation adding restore() and stageAt(parent) to that branch left all 27 tests passing (EVID-006, FIND-001). The accepted strategy assigns this criterion to the inspection TC-ROLLBACK-CODE, so the criterion is met."
+        evidenceRefs:
+          - WI-0125-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0125-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "The only `// SDLC-TEST-CASE: WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK` line outside .docs is tests/work-item-new-edit.test.ts:587. It directly precedes the `it(` whose title contains the id, and the id is defined in the WI-0051 test strategy. `work-item trace --work-item WI-0051` exits 0 with 201 rows and 0 gaps, and every row of this case reports 1 marker at line 587 (EVID-002). The test builds a master-checkout fixture and records master, the request bytes, `git ls-files -s`, and `git status --porcelain`. It creates `.git/index.lock`, runs the edit, removes the lock, and asserts all four unchanged, then exit 1, exactly one stderr line, the prefix, `index.lock`, and `nothing was committed`. It passed on the branch (EVID-001). The reviewer's own copy of HEAD (src, tests, bin, schemas, and config only, no .docs) used src/core/work-item-new-edit.ts from 99a89a1 (blob b28a61e43d1dbd1674bd05be34d37a8e4a536b18) and the branch test file (bf4a9e5). There the test failed with an AssertionError at line 605, `expect(await masterSha(repositoryRoot)).toBe(master)`, because master was left at the edit commit; it was not a load or fixture error (EVID-004)."
+        evidenceRefs:
+          - WI-0125-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only .docs/work-items/WI-0125/steps/WI-0125-10000000-test-strategy.yaml and WI-0125-20000000-implementation.yaml. No source, test, schema, or marker changed, so no non-goal's forbiddenFileWrites is touched. The strategy file is outside the implementation task's ownedPaths (FIND-002), but it stays inside REQ_004_AC_001's .docs/work-items/WI-0125/. The reviewer's gates passed (EVID-001): yarn typecheck 0; yarn build 0; yarn test 0, 715 tests, 714 passed, 0 failed, 1 skipped (the env-gated WI-0056 guard). work-item validate WI-0125 was valid with 0 findings, and task validate passed for all three tasks. `work-item trace --work-item WI-0125` exits 0 with 13 rows and 0 gaps (EVID-002): every acceptance criterion has a defined operational or inspection test case with a passed execution entry, and none needs a marker or testImplementations entry. All six test cases are minimum required and have a verification.tests entry. No test case was added during implementation."
+        evidenceRefs:
+          - WI-0125-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0125-30000000_FIND-002"
+    findings:
+      - id: WI-0125-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Lesser. WI-0125_REQ_002_AC_002 (no pre-edit bytes or pre-edit index entry are put back when the rollback's compare-and-swap fails) is proven by inspection only. The code meets it, but no test fails if it regresses. With restore() and stageAt(repositoryRoot, parent, requestPath) added to the failed-CAS branch of rollBackEdit, all 27 tests of tests/work-item-new-edit.test.ts passed (EVID-006). TC-STAGING-FAILURE-MASTER-MOVED does not assert the request file or index after the run, and the held lock masks the index half anyway. Not high: the criterion is worded as a property of the source, the accepted strategy assigns it to the inspection TC-ROLLBACK-CODE, and adding the assertion would change tests/work-item-new-edit.test.ts, which this work item's non-goal forbids. Filed as WI-0192 (467c325), low priority; it is related to WI-0190 because the natural fix changes a test that carries WI-0051's marker."
+        requestedChange: "None in this work item; WI-0192 adds the assertion."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/work-item-new-edit.test.ts
+          - src/core/work-item-new-edit.ts
+        evidenceRefs:
+          - .claude/.scratch/WI-0125/reviewer-mutation-restore-on-cas-failure.txt
+      - id: WI-0125-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser. The implementation commit changed task.status of the test strategy WI-0125-10000000 from defined to awaiting-review. That file is outside the implementation task's ownedPaths, and the change goes against its step text \"leave the test strategy `defined`\". The implementer agent definition prescribes exactly this lifecycle (strategy defined, then awaiting-review). The change is one status line with no test case, coverage, or result field touched, and it stays inside REQ_004_AC_001's .docs/work-items/WI-0125/. The implementer recorded the reason (CHANGE-002) and cited the WI-0083 precedent. Not pursued: the contradiction is in this work item's own planning step text, a one-off that has no effect once this review completes the strategy."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0125/steps/WI-0125-10000000-test-strategy.yaml
+          - .docs/work-items/WI-0125/steps/WI-0125-20000000-implementation.yaml
+        evidenceRefs:
+          - WI-0125-20000000#result/implementation
+    evidence:
+      - id: EVID-001
+        kind: validation
+        ref: .claude/.scratch/WI-0125/reviewer-suite.json
+        claim: "Reviewer run at e46a5f2: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), and `yarn test --reporter=json` exit 0 with 124 suites and 715 tests: 714 passed, 0 failed, 1 skipped. The skip is live-work-items-guard WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1. WI-0051-10000000_TC-STAGING-FAILURE-ROLLBACK and TC-STAGING-FAILURE-MASTER-MOVED passed."
+        tier: unit
+        source: agent
+      - id: EVID-002
+        kind: command
+        ref: .claude/.scratch/WI-0125/reviewer-trace.json
+        claim: "`work-item trace --work-item WI-0125 --json` exit 0, valid, 13 rows, 0 gaps. `work-item trace --work-item WI-0051 --json` (reviewer-trace-wi0051.json) exit 0, 201 rows, 0 gaps; TC-STAGING-FAILURE-ROLLBACK has 1 marker at line 587 and TC-STAGING-FAILURE-MASTER-MOVED 1 at line 615 in every row. `work-item validate --work-item WI-0125 --json` (reviewer-validate.json) is valid with 0 findings, and `task validate` is valid for WI-0125-10000000, -20000000, and -30000000."
+        tier: static
+        source: agent
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0125/reviewer-cli-lock-run.txt
+        claim: "The compiled bin/cli.js ran in a temporary repository with master checked out, GIT_CONFIG_GLOBAL=/dev/null, and a front-matter request WI-0001 while `.git/index.lock` existed (script reviewer-cli-lock-run.sh). It exited 1 with 0 stdout lines and 1 stderr line naming the index lock and `nothing was committed`. master, the request sha256, `git ls-files -s`, and `git status --porcelain` were identical before and after. The reflog shows the edit commit and then `WI-0001: roll back request edit`, the lock was left in place, and a retry without the lock committed `WI-0001: request(edit): New title` with a clean status."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: .claude/.scratch/WI-0125/reviewer-fails-on-99a89a1.txt
+        claim: "A throwaway copy of HEAD (src, tests, bin, schemas, and root config; no .docs) used src/core/work-item-new-edit.ts from 99a89a1 (blob b28a61e43d1dbd1674bd05be34d37a8e4a536b18) and the branch test file (blob bf4a9e5). `vitest run -t WI-0051-10000000_TC-STAGING-FAILURE` exited 1 with 2 failed and 25 skipped. TC-STAGING-FAILURE-ROLLBACK failed on the AssertionError at line 605 (master differs from its pre-run commit), and TC-STAGING-FAILURE-MASTER-MOVED failed at line 646 (the line does not contain the edit commit). The copy was removed afterwards, and the worktree's `git status --porcelain` was empty."
+        tier: unit
+        source: agent
+      - id: EVID-005
+        kind: diff
+        ref: src/core/work-item-new-edit.ts
+        claim: "Inspection of editWorkItemRequest and rollBackEdit (blob 36ecd48) and Git.commitToBranch and CommittedButNotStagedError in src/git/git.ts at e46a5f2 confirms the line references given in CRIT-001 and CRIT-002."
+        tier: static
+        source: agent
+      - id: EVID-006
+        kind: test
+        ref: .claude/.scratch/WI-0125/reviewer-mutation-restore-on-cas-failure.txt
+        claim: "Mutation in a throwaway copy of HEAD: in rollBackEdit's failed compare-and-swap branch, `await restore(); await stageAt(repositoryRoot, parent, requestPath);` was inserted before the error is built. `vitest run tests/work-item-new-edit.test.ts` then reported 27 passed, so no test guards WI-0125_REQ_002_AC_002. The copy was removed and the worktree status stayed empty."
+        tier: unit
+        source: agent
+      - id: EVID-007
+        kind: target-result
+        ref: WI-0125-20000000#result/implementation
+        claim: "The implementer's recorded EXEC-001 to EXEC-006 agree with the reviewer's independent runs and inspections; the reviewer did not rely on them."
+        tier: inspection
+        source: target-result
+    limitations:
+      - "work-item merge-check is not registered in this sdlc build, so no merge-check result exists."
+      - "The held lock is a file the run creates, not a live Git process. The moved-master race is simulated in process by wrapping Git.commitToBranch; no cross-process race was run, and staging failures other than a held index lock were not exercised."
+      - "The reviewer's compiled-CLI lock repository was created under the system temporary directory, as the FIX-LOCK-REPO fixture allows, and removed afterwards. The 99a89a1 and mutation copies lived in .claude/.scratch/WI-0125/ and were removed after the full-suite run, so that run could not collect them."
+      - "The one skipped test is the env-gated WI-0056 guard, which predates this work item and is not one of its tests."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+      - "It does not claim that `work-item new` (WI-0103) has the same rollback."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0125-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T19:25:00Z
+      finishedAt: 2026-11-29T19:40:00Z
