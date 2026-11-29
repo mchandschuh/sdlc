@@ -4,7 +4,7 @@ taskUid: WI-0093-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Run the Git class's git commands without the simple-git wait after silent commands
 objective: Change how the Git class in src/git/git.ts runs its git commands so that a command that writes nothing to stdout or stderr resolves without simple-git's 50 ms completion wait, keep every command's arguments, environment, result, and error, add the two marked commitToBranch tests, and measure the suite and the idle gaps against the request's baselines.
 references:
@@ -70,7 +70,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -136,4 +136,88 @@ task:
       - "Change src/git/git.ts so that the git commands of the Git class no longer go through that wait, while each command keeps its arguments, working directory, environment (including the isolated index and the identity variables of commitToBranch), result text, and rejection with git's error output on failure. The implementer chooses how. Keep the constructor's injected `client` and `clientFactory`: the fake-client tests of tests/git.test.ts pass them and assert the exact `raw` call sequence of commitToBranch and commitScopedAdditions, and they must pass unchanged."
       - "Add TC-COMMIT-UNCHANGED and TC-FAILURE-REPORTED as new tests in the `standalone Git library` describe block of tests/git.test.ts, using its temporaryRepository, temporaryHome, withEnvironment, and gitCommand helpers. Mark each with exactly one `// SDLC-TEST-CASE: <canonical id>` line and put the id in its title. Add lines only; change no existing line of the file."
       - "Run the gates, then make the trace of TC-SILENT-GAP-TRACE and the suite runs of TC-MEASUREMENT and write .docs/work-items/WI-0093/measurement-report.md. Record verification.tests entries for TC-TESTS-KEPT (inspection) and for TC-SILENT-GAP-TRACE, TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational)."
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The Git class keeps running every git command through simple-git, so arguments, working directory, environment filtering, the isolated index, results, and errors are produced by the same code as before. Its default clients (the constructor's default `client`, the default `clientFactory` used for the isolated index of commitToBranch, and the client of createRepository) now come from simpleGitWithoutSilentCommandWait, which registers an output handler that emits one zero-length `data` event on the child's stdout on the next tick. simple-git's completion plugin skips its fixed 50 ms wait once it has seen any `data` event; the empty chunk adds no bytes to the collected stdout and nothing to stderr. Injected clients and factories are used unchanged. Two marked tests in tests/git.test.ts pin the commit fields and the failure report of commitToBranch; tests/git.test.ts only gains lines, and no other test file changed. The measurement report is .docs/work-items/WI-0093/measurement-report.md."
+      changes:
+        - id: WI-0093-20000000_CHANGE-001
+          type: production-code
+          summary: "src/git/git.ts: added withoutSilentCommandWait(client), which calls client.outputHandler with a handler that runs process.nextTick(() => stdout.emit('data', NO_OUTPUT)) (NO_OUTPUT = Buffer.alloc(0)), and simpleGitWithoutSilentCommandWait, a SimpleGitFactory that calls simpleGit with the same arguments and wraps the client. The constructor defaults of `client` and `clientFactory` and the client of createRepository use it. The doc comment names simple-git 4.1.0 and the two internals the change relies on: the executor calls the output handler before the completion plugin subscribes to the streams, and the plugin waits 50 ms only when it saw no `data` event. Nothing else in the file changed: the same raw argument lists, the same allowEnvironment list and isolatedIndexEnvironment, and the same error handling."
+          objectiveRefs:
+            - WI-0093-20000000_OBJ-001
+            - WI-0093-20000000_OBJ-002
+          paths:
+            - src/git/git.ts
+        - id: WI-0093-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/git.test.ts: added WI-0093-10000000_TC-COMMIT-UNCHANGED and WI-0093-10000000_TC-FAILURE-REPORTED at the end of the commitToBranch tests in the `standalone Git library` block, using temporaryRepository, temporaryHome, withEnvironment, gitCommand, and commitIdentities. 64 lines added, 0 removed or changed."
+          objectiveRefs:
+            - WI-0093-20000000_OBJ-002
+            - WI-0093-20000000_OBJ-003
+          paths:
+            - tests/git.test.ts
+        - id: WI-0093-20000000_CHANGE-003
+          type: documentation
+          summary: "Added .docs/work-items/WI-0093/measurement-report.md with the process-trace gap counts before and after the change, the suite runs and their vitest process checks, and the member medians beside the request's baselines."
+          objectiveRefs:
+            - WI-0093-20000000_OBJ-001
+          paths:
+            - .docs/work-items/WI-0093/measurement-report.md
+      testImplementations:
+        - testCaseRef: WI-0093-10000000#test-case/WI-0093-10000000_TC-COMMIT-UNCHANGED
+          path: tests/git.test.ts
+          selector: WI-0093-10000000_TC-COMMIT-UNCHANGED creates the same commit fields on a checked-out and a not checked-out branch
+          traceMarker: "SDLC-TEST-CASE: WI-0093-10000000_TC-COMMIT-UNCHANGED"
+        - testCaseRef: WI-0093-10000000#test-case/WI-0093-10000000_TC-FAILURE-REPORTED
+          path: tests/git.test.ts
+          selector: WI-0093-10000000_TC-FAILURE-REPORTED reports a failing git command of commitToBranch and leaves the branch unchanged
+          traceMarker: "SDLC-TEST-CASE: WI-0093-10000000_TC-FAILURE-REPORTED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0093-20000000_OBJ-001
+        - WI-0093-20000000_OBJ-002
+        - WI-0093-20000000_OBJ-003
+      tests:
+        - id: WI-0093-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0093-10000000#test-case/WI-0093-10000000_TC-COMMIT-UNCHANGED
+            - WI-0093-10000000#test-case/WI-0093-10000000_TC-FAILURE-REPORTED
+          command: "node node_modules/vitest/vitest.mjs run tests/git.test.ts -t WI-0093, before the production change and after it; both also run in every yarn test below"
+          status: passed
+          result: "Both tests pass before and after the change of src/git/git.ts (before: 2 passed, 43 skipped; TC-COMMIT-UNCHANGED 547 ms). They pass either way by design: they pin behavior that must not change (tree, parent, message, identity, staging in the checked-out branch's index, and the rejection with git's stderr and an unmoved branch), so they fail only if the change alters a command's index, environment, arguments, or error. The fail-without-change proof for the removed wait is the before trace of TC-SILENT-GAP-TRACE (EXEC-002) and the direct timing in the measurement report."
+        - id: WI-0093-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0093-10000000#test-case/WI-0093-10000000_TC-SILENT-GAP-TRACE
+          command: "Each file run alone (node node_modules/vitest/vitest.mjs run <file>) with NODE_OPTIONS=--require <scratch>/implementer-trace-preload.cjs (logs every Node process's pid, ppid, argv, start and end) and a bash git shim first on PATH that logs every git process's pid, ppid, start, end, exit code, argv, and whether GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS is set (simple-git sets it on every command it spawns); a gap is the time from a git process's end to the next logged process start; counted when 45 to 70 ms. Run on the unchanged tree (before) and after the change; the procedure is described in full in the measurement report."
+          status: passed
+          result: "Gaps of 45 to 70 ms directly after a git command started by simple-git (the Git class), before -> after: tests/git.test.ts 38 -> 0 (request: 32), tests/work-item-new.test.ts 47 -> 0 (request: 23), tests/cli-parse-failure.test.ts 8 -> 0 (request: 4). The before gaps follow read-tree, --literal-pathspecs add, update-ref, and one empty ls-tree. After the change two gaps of that size remain in tests/cli-parse-failure.test.ts (57.8 ms after `git -C <repo> rev-parse --absolute-git-dir` and 52.1 ms after `git -C <repo> status --porcelain --ignored`); both git processes were started directly by the test worker with -C and without simple-git's marker, so they are not Git class commands, and the same two gaps exist before the change. All three files pass under tracing (45, 19, and 26 tests)."
+        - id: WI-0093-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0093-10000000#test-case/WI-0093-10000000_TC-MEASUREMENT
+          command: "Three complete runs, one at a time: npm run test -- --reporter=default --reporter=json --outputFile.json=<run>.json --reporter=<scratch>/implementer-file-timing-reporter.mjs (WI0093_FILE_TIMING_OUT=<run>-files.json), each started only when ps -eo args= showed no `node (vitest)` process, with ps -eo pid=,ppid=,args= sampled before, about every 2 s during, and after each run, excluding the run's own process tree"
+          status: passed
+          result: "Runs 1 to 3 (2026-11-29T04:08:59Z to 04:10:16Z) each exited 0 with 556 passed, 1 skipped; 14, 14, and 15 ps samples showed no foreign vitest process before, during, or after; none was discarded. Medians (ms) beside the baseline: work-item-new member test 246.9 (949.2); cli-parse-failure member test 938.4 (761.7); git member test 328.0 (501.3); tests/cli-parse-failure.test.ts 3950.0 (4312.1); tests/work-item-new.test.ts 2647.9 (3446.3); tests/git.test.ts 2130.6 (3121.3). Same environment as the baseline (Node v24.21.0, vitest 2.1.9, 18 CPUs), but the unchanged tests/data-path.test.ts doubled (63.3 ms against 31.0 ms), so ratios to it are reported too: all six members are lower than their baseline ratio. The cli-parse-failure member test is higher in absolute time; its G-07 share was 217 ms, the trace shows no remaining wait in its file, and the file changed since the baseline; the remaining time is not attributed. Details and per-run values are in .docs/work-items/WI-0093/measurement-report.md."
+        - id: WI-0093-20000000_EXEC-004
+          type: inspection
+          testCaseRefs:
+            - WI-0093-10000000#test-case/WI-0093-10000000_TC-TESTS-KEPT
+          target: "git diff --numstat master...HEAD and git diff master...HEAD of tests/git.test.ts, tests/work-item-new.test.ts, and tests/cli-parse-failure.test.ts"
+          status: passed
+          result: "tests/git.test.ts: 64 lines added, 0 removed; tests/work-item-new.test.ts and tests/cli-parse-failure.test.ts unchanged. No removed or changed line, so every existing `it(` title, assertion, and marker is present unchanged; the added lines contain no `.skip`, `.todo`, or `.only`. The three member tests keep their full names: 'work-item new creates a titled inline request from the master allocation while preserving the active worktree', 'mutating commands WI-0058-10000000_TC-MUTATING-POSITIVE-CONTROL mutates with the same invocations minus the invalid token', and 'standalone Git library commits with the identity defined only in the global Git configuration'."
+        - id: WI-0093-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0093-10000000#test-case/WI-0093-10000000_TC-SCOPE-AND-GATES
+          command: "git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0093 --json; node ./bin/cli.js hook precommit testCase on the staged commit"
+          status: passed
+          result: "After the final code, test, and report edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 33 files, 556 passed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), including every test of tests/git.test.ts (45), tests/work-item-new.test.ts (19), and tests/cli-parse-failure.test.ts (26). node ./bin/cli.js work-item validate --work-item WI-0093 --json exit 0 after the record edit; node ./bin/cli.js hook precommit testCase exit 0 with no findings. The name-only diff against master lists only src/git/git.ts, tests/git.test.ts, .docs/work-items/WI-0093/measurement-report.md, and the two WI-0093 task records; nothing under node_modules/, package.json, or yarn.lock."
+    limitations:
+      - "The change relies on two simple-git 4.1.0 internals: the executor passes the child's streams to the output handler before the completion plugin subscribes to them, and the plugin skips its 50 ms wait once it has seen a `data` event. A simple-git upgrade that changes either would bring the wait back (the commands would still be correct); the doc comment in src/git/git.ts names both, and TC-SILENT-GAP-TRACE would show the gaps again."
+      - "An output handler registered on a default client is replaced if a caller registers its own with outputHandler; the Git class never does, and its clients are private."
+      - "Injected clients and factories (the fake-client tests, or a caller passing simpleGit) keep simple-git's wait; only the default clients change."
+      - "The trace and the suite timings are local measurements on a shared host; they do not prove the same savings on another machine or Git version."

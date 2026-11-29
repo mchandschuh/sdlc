@@ -1,7 +1,7 @@
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { simpleGit, type SimpleGit, type SimpleGitFactory } from 'simple-git';
+import { simpleGit, type SimpleGit, type SimpleGitFactory, type SimpleGitOptions } from 'simple-git';
 
 export interface ListDirectoriesOptions {
   readonly ref: string;
@@ -82,6 +82,34 @@ const SIMPLE_GIT_UNSAFE_ENVIRONMENT_VARIABLES = new Set(['editor', 'pager', 'pre
 
 const ISOLATED_INDEX_ALLOWED_ENVIRONMENT = ['GIT_INDEX_FILE', ...GIT_IDENTITY_ENVIRONMENT_VARIABLES];
 
+const NO_OUTPUT = Buffer.alloc(0);
+
+/**
+ * Stop `client` from waiting an extra 50 ms after a Git command that writes nothing.
+ *
+ * simple-git (4.1.0) resolves a command only after its completion plugin has seen the
+ * process exit, and when the process emitted no `data` event on stdout or stderr the plugin
+ * also waits a fixed 50 ms first; no option turns that wait off. The executor passes the
+ * child's output streams to the output handler just before the plugin subscribes to them,
+ * so the handler emits one zero-length `data` event on stdout on the next tick. The executor
+ * appends that empty chunk to the collected stdout, which leaves the result unchanged, and
+ * nothing is added to stderr, which decides whether a non-zero exit rejects. Arguments,
+ * environment, results, and errors therefore stay exactly as simple-git produces them.
+ */
+function withoutSilentCommandWait(client: SimpleGit): SimpleGit {
+  return client.outputHandler((_command, stdout) => {
+    process.nextTick(() => stdout.emit('data', NO_OUTPUT));
+  });
+}
+
+/** `simpleGit`, with clients that do not wait after a Git command that writes nothing. */
+const simpleGitWithoutSilentCommandWait: SimpleGitFactory = (
+  baseDirOrOptions?: string | Partial<SimpleGitOptions>,
+  options?: Partial<SimpleGitOptions>,
+): SimpleGit => withoutSilentCommandWait(
+  typeof baseDirOrOptions === 'object' ? simpleGit(baseDirOrOptions) : simpleGit(baseDirOrOptions, options),
+);
+
 export class Git {
   readonly #repositoryPath: string;
   readonly #client: SimpleGit;
@@ -89,8 +117,8 @@ export class Git {
 
   constructor(
     repositoryPath: string,
-    client: SimpleGit = simpleGit(repositoryPath),
-    clientFactory: SimpleGitFactory = simpleGit,
+    client: SimpleGit = simpleGitWithoutSilentCommandWait(repositoryPath),
+    clientFactory: SimpleGitFactory = simpleGitWithoutSilentCommandWait,
   ) {
     if (!repositoryPath) throw new Error('Repository path is required');
     this.#repositoryPath = repositoryPath;
@@ -110,7 +138,7 @@ export class Git {
     }
 
     const initOptions = initialBranch === undefined ? [] : [`--initial-branch=${initialBranch}`];
-    await simpleGit(path).init(bare, initOptions);
+    await simpleGitWithoutSilentCommandWait(path).init(bare, initOptions);
     return new Git(path);
   }
 
