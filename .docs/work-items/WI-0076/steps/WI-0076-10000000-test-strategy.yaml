@@ -1,0 +1,332 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0076
+taskUid: WI-0076-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the integrator branch-cleanup test strategy
+objective: Define the tests that prove the sdlc-integrator definition cleans up the worktree and branch after every merge it lands, keeps unmerged branches, confirms and reports the cleanup, stays non-forcing, and changes nothing else.
+references:
+  required:
+    - .docs/work-items/WI-0076/work-item.json
+    - schemas/sdlc-task-envelope/v1/sdlc-task-envelope.schema.json
+    - schemas/sdlc-task-test-strategy/v1/sdlc-task-test-strategy.schema.json
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+    - .docs/work-items/WI-0076/steps/WI-0076-10000000-test-strategy.yaml
+  informational:
+    - .claude/hooks/sdlc-agent-guard.mjs
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0076/steps/WI-0076-10000000-test-strategy.yaml
+  commitSubject: "WI-0076: docs(planning): define the integrator branch-cleanup rule"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0076
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Four marked tests in the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts read the integrator definition through the existing loadAgents helper and assert the cleanup-after-every-merge rule, the kept unmerged branches, the confirmed and reported cleanup, and the non-forcing deletion; the diff scope and the quality gates are proven by a recorded command run.
+    inputs:
+      - id: WI-0076-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0076#work-item.json#requirement/WI-0076_REQ_001
+        purpose: The request asks that the integrator clean up branches after merge.
+        required: true
+      - id: WI-0076-10000000_INPUT-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0076#work-item.json#acceptance-criterion/WI-0076_REQ_001_AC_001
+        purpose: Trace WI-0076_REQ_001_AC_001.
+        required: true
+      - id: WI-0076-10000000_INPUT-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0076#work-item.json#acceptance-criterion/WI-0076_REQ_001_AC_002
+        purpose: Trace WI-0076_REQ_001_AC_002.
+        required: true
+      - id: WI-0076-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0076#work-item.json#requirement/WI-0076_REQ_002
+        purpose: The request's goal of no forever growing list of unused branches.
+        required: true
+      - id: WI-0076-10000000_INPUT-AC-003
+        kind: acceptanceCriterion
+        ref: WI-0076#work-item.json#acceptance-criterion/WI-0076_REQ_002_AC_001
+        purpose: Trace WI-0076_REQ_002_AC_001.
+        required: true
+      - id: WI-0076-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0076#work-item.json#requirement/WI-0076_REQ_003
+        purpose: Existing behavior is otherwise unchanged.
+        required: true
+      - id: WI-0076-10000000_INPUT-AC-004
+        kind: acceptanceCriterion
+        ref: WI-0076#work-item.json#acceptance-criterion/WI-0076_REQ_003_AC_001
+        purpose: Trace WI-0076_REQ_003_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: After every merge the integrator lands on the primary branch, in stage plan-integrate and in stage integrate, it must remove the work item's worktree and delete the merged branch, also when a step after the merge fails and it flags the item or stops; a branch that was not merged keeps its branch and worktree.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: .claude/agents/sdlc-integrator.md says that, in both stages, once the merge commit is on the primary branch the integrator removes the worktree and deletes the branch with `git branch -d`, and that this cleanup also runs when a later step fails (the post-merge test suite in stage integrate, the post-merge `sdlc work-item validate` in stage plan-integrate) before it flags the item, releases the lock, and reports.
+        inputRefs:
+          - WI-0076-10000000_INPUT-AC-001
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: .claude/agents/sdlc-integrator.md says that when no merge landed (the merge was aborted, the branch was handed off, a re-review is required, or the item was flagged before merging) the integrator keeps the branch and its worktree.
+        inputRefs:
+          - WI-0076-10000000_INPUT-AC-002
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: The integrator must confirm that the merged branch no longer exists and that its worktree is no longer listed, and its report must name each branch or worktree it could not remove, with the Git error, so a failed cleanup does not go unnoticed.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: .claude/agents/sdlc-integrator.md tells the integrator, after cleanup in both stages, to check that the branch ref no longer exists and that `git worktree list` no longer lists the worktree, and its Report section asks for each branch or worktree left behind with the Git error rather than only 'cleanup done'.
+        inputRefs:
+          - WI-0076-10000000_INPUT-AC-003
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: Cleanup must stay non-forcing, the integrator's merge, gate, lock, and flag rules must otherwise stay as they are, and the gates must pass.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: sdlc-integrator.md deletes branches only with `git branch -d` and never tells the integrator to run `git branch -D` or `git worktree remove --force`; it still lands every branch with `git merge --no-ff` and still releases the lock on every path out; `git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0076/; and `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0076 --json` exit 0 after the final edit.
+        inputRefs:
+          - WI-0076-10000000_INPUT-AC-004
+        required: true
+    invariants:
+      - id: WI-0076-10000000_INV-001
+        statement: The integrator deletes only branches whose merge commit is on the primary branch, and only with `git branch -d`; an unmerged branch is never deleted.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-001
+          - WI-0076-10000000_INPUT-REQ-003
+        required: true
+      - id: WI-0076-10000000_INV-002
+        statement: A cleanup the integrator could not complete is reported with the branch or worktree left behind, never reported as done.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-002
+        required: true
+    objectives:
+      - id: WI-0076-10000000_OBJ-001
+        statement: The integrator definition cleans up after every merge in both stages, including after a post-merge failure, and keeps branches that were not merged.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-001
+          - WI-0076-10000000_INPUT-AC-001
+          - WI-0076-10000000_INPUT-AC-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0076-10000000_INV-001
+      - id: WI-0076-10000000_OBJ-002
+        statement: The integrator definition confirms the cleanup and reports anything left behind.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-002
+          - WI-0076-10000000_INPUT-AC-003
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0076-10000000_INV-002
+      - id: WI-0076-10000000_OBJ-003
+        statement: Deletion stays non-forcing, the merge and lock rules stay, nothing outside the integrator definition and its test changes, and the gates pass.
+        inputRefs:
+          - WI-0076-10000000_INPUT-REQ-003
+          - WI-0076-10000000_INPUT-AC-004
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0076-10000000_INV-001
+    nonGoals:
+      - Do not test or claim the behavior of the agent guard, the dispatcher, hooks, or the CLI.
+      - Do not test or claim that an agent run actually follows the rule, or touch any existing branch or worktree; the tests prove the definition text only.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE
+        title: The integrator definition cleans up after every merge, also after a post-merge failure
+        type: unit
+        requirementLevel: required
+        purpose: "Positive case: covers WI-0076_REQ_001_AC_001."
+        procedure:
+          executionMode: executable
+          target: the body of .claude/agents/sdlc-integrator.md as returned by loadAgents in tests/agent-definitions.test.ts
+          steps:
+            - Read the integrator definition body and check the cleanup rule of each stage and of the post-merge failure paths.
+        expectedOutcome: The body says that, in stage plan-integrate and in stage integrate, once the merge commit is on the primary branch the worktree is removed and the branch deleted with `git branch -d`, and that this also happens when the post-merge test suite (integrate) or the post-merge validation (plan-integrate) fails, before the item is flagged and the lock released.
+        passCriteria: The test passes on the changed definition and fails on the master definition, whose integrate failure path ('flag the item (below), release the lock, and report at once') removes nothing and whose plan-integrate stage names no cleanup for a failed post-merge validation; the fail-without-change run is recorded in the implementation result. It also fails if the failure-path cleanup is stated for only one of the two stages.
+        evidenceTier: static
+        fixtureRefs:
+          - FIX-AGENT-DEFINITIONS
+        limitations:
+          - Proves the definition text, not that an agent run follows it.
+      - id: WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
+        title: The integrator definition keeps a branch that was not merged
+        type: unit
+        requirementLevel: required
+        purpose: "Negative case: covers WI-0076_REQ_001_AC_002, so the cleanup rule cannot widen into deleting a branch whose merge did not land."
+        procedure:
+          executionMode: executable
+          target: the body of .claude/agents/sdlc-integrator.md as returned by loadAgents in tests/agent-definitions.test.ts
+          steps:
+            - Read the integrator definition body and check the rule for runs that end without a merge.
+        expectedOutcome: The body says that when no merge landed (merge aborted, branch handed off, re-review required, or flagged before merging) the branch and its worktree are kept.
+        passCriteria: The test passes when the body states that rule and names those four cases, and fails on the master definition, which states no such rule, or when the rule is removed or no longer names one of the cases.
+        evidenceTier: static
+        fixtureRefs:
+          - FIX-AGENT-DEFINITIONS
+        limitations:
+          - Proves the definition text, not that an agent run follows it.
+      - id: WI-0076-10000000_TC-CLEANUP-CONFIRMED
+        title: The integrator definition confirms the cleanup and reports what is left
+        type: unit
+        requirementLevel: required
+        purpose: "Positive and negative case: covers WI-0076_REQ_002_AC_001, the check that the cleanup worked and the report of a cleanup that failed."
+        procedure:
+          executionMode: executable
+          target: the body of .claude/agents/sdlc-integrator.md as returned by loadAgents in tests/agent-definitions.test.ts
+          steps:
+            - Read the integrator definition body and check the confirmation step of both stages and the Report section.
+        expectedOutcome: The body tells the integrator, in both stages, to check that the branch ref no longer exists and that `git worktree list` no longer lists the worktree, and the Report section asks for each branch or worktree left behind with the Git error.
+        passCriteria: The test passes on the changed definition and fails on the master definition, which has no confirmation step and whose Report section asks only for 'cleanup done'; it also fails if the confirmation is stated for only one stage. The fail-without-change run is recorded in the implementation result.
+        evidenceTier: static
+        fixtureRefs:
+          - FIX-AGENT-DEFINITIONS
+        limitations:
+          - Proves the definition text, not that an agent run follows it.
+      - id: WI-0076-10000000_TC-NON-FORCING-CLEANUP
+        title: The integrator definition never forces a branch or worktree removal
+        type: unit
+        requirementLevel: required
+        purpose: "Negative case: covers the non-forcing and kept-merge-and-lock clauses of WI-0076_REQ_003_AC_001."
+        procedure:
+          executionMode: executable
+          target: the body of .claude/agents/sdlc-integrator.md as returned by loadAgents in tests/agent-definitions.test.ts
+          steps:
+            - Read the integrator definition body and check how it deletes branches, how it lands them, and that it releases the lock.
+        expectedOutcome: The body deletes branches with `git branch -d`, contains neither `git branch -D` nor `git worktree remove --force`, lands branches with `git merge --no-ff`, and still says the lock is released on every path out.
+        passCriteria: The test passes when all four hold and fails when `git branch -D` or `git worktree remove --force` is added, or when `git branch -d`, `git merge --no-ff`, or the release-the-lock-on-every-path rule is removed. It is a regression guard that passes on the master definition by design.
+        evidenceTier: static
+        fixtureRefs:
+          - FIX-AGENT-DEFINITIONS
+        limitations: []
+      - id: WI-0076-10000000_TC-SCOPE-AND-GATES
+        title: Change only the integrator definition and its test, and pass the gates
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case: covers the diff-scope and gate clauses of WI-0076_REQ_003_AC_001."
+        procedure:
+          executionMode: operational
+          target: the WI-0076 context branch
+          steps:
+            - Run `git diff --name-only master...HEAD`.
+            - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0076 --json` after the final edit.
+        expectedOutcome: The diff lists only the integrator definition, the definition test, and WI-0076 records, and every command exits 0.
+        passCriteria: The diff lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0076/; all four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry.
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations: []
+    fixtures:
+      - id: FIX-AGENT-DEFINITIONS
+        name: agent-definition-bodies
+        purpose: The agent definitions under .claude/agents/, read with the existing loadAgents helper of tests/agent-definitions.test.ts; no work-item data, Git branch, HOME, or network is read.
+        setup: None beyond the helper.
+        teardown: None.
+        sourceRefs:
+          - WI-0076#work-item.json#requirement/WI-0076_REQ_001
+          - WI-0076#work-item.json#requirement/WI-0076_REQ_002
+          - WI-0076#work-item.json#requirement/WI-0076_REQ_003
+      - id: FIX-QUALITY-GATES
+        name: quality-gate-worktree
+        purpose: The clean WI-0076 context-branch worktree.
+        setup: Clean working tree on the WI-0076 context branch.
+        teardown: Remove temporary output only.
+        sourceRefs:
+          - WI-0076#work-item.json#requirement/WI-0076_REQ_003
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs:
+          - WI-0076-10000000_INV-001
+        objectiveRefs:
+          - WI-0076-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE
+          - WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
+        rationale: The cleanup rule for both stages and both outcomes after a merge is asserted, the kept unmerged branch is asserted, and both assertions are shown to fail on the master definition.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0076-10000000_INV-002
+        objectiveRefs:
+          - WI-0076-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0076-10000000_TC-CLEANUP-CONFIRMED
+        rationale: The confirmation step and the report of leftovers are asserted and shown to fail on the master definition.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0076-10000000_INV-001
+        objectiveRefs:
+          - WI-0076-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0076-10000000_TC-NON-FORCING-CLEANUP
+          - WI-0076-10000000_TC-SCOPE-AND-GATES
+        rationale: The non-forcing deletion and kept merge and lock rules are asserted; diff scope and gates are a recorded run.
+    minimumRequiredTestCaseRefs:
+      - WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE
+      - WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
+      - WI-0076-10000000_TC-CLEANUP-CONFIRMED
+      - WI-0076-10000000_TC-NON-FORCING-CLEANUP
+      - WI-0076-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - Text assertions on an agent definition prove what the definition says, not what an agent run does.

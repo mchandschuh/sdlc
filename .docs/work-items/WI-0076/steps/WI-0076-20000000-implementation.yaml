@@ -1,0 +1,125 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0076
+taskUid: WI-0076-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Make the integrator clean up after every merge
+objective: Add the cleanup-after-every-merge rule, the confirmation step, and the leftover report to the sdlc-integrator definition, and add the marked definition tests.
+references:
+  required:
+    - .docs/work-items/WI-0076/work-item.json
+    - .docs/work-items/WI-0076/steps/WI-0076-10000000-test-strategy.yaml
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/hooks/sdlc-agent-guard.mjs
+dependsOn:
+  - WI-0076-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0076/steps/WI-0076-20000000-implementation.yaml
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0076: feat(agents): have the integrator clean up after every merge"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0076
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The cleanup rule, its confirmation, and the leftover report in the integrator definition, and four marked tests in the existing `sdlc agent definitions` describe block.
+    changeTypes:
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0076-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0076#work-item.json#requirement/WI-0076_REQ_001
+        purpose: Cleanup after every merge; unmerged branches kept.
+        required: true
+      - id: WI-0076-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0076#work-item.json#requirement/WI-0076_REQ_002
+        purpose: Confirmed cleanup and reported leftovers.
+        required: true
+      - id: WI-0076-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0076#work-item.json#requirement/WI-0076_REQ_003
+        purpose: Non-forcing cleanup; existing behavior otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0076-20000000_OBJ-001
+        statement: The integrator definition says that, in both stages, once the merge commit is on the primary branch the worktree is removed and the branch deleted with `git branch -d`, also when the post-merge test suite or validation fails, and that a branch whose merge did not land keeps its branch and worktree.
+        inputRefs:
+          - WI-0076-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0076-10000000#test-case/WI-0076-10000000_TC-CLEANUP-AFTER-EVERY-MERGE
+          - WI-0076-10000000#test-case/WI-0076-10000000_TC-UNMERGED-BRANCH-KEPT
+      - id: WI-0076-20000000_OBJ-002
+        statement: The integrator definition checks in both stages that the branch ref is gone and the worktree is no longer listed, and its report names each branch or worktree left behind with the Git error.
+        inputRefs:
+          - WI-0076-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0076-10000000#test-case/WI-0076-10000000_TC-CLEANUP-CONFIRMED
+      - id: WI-0076-20000000_OBJ-003
+        statement: Deletion stays `git branch -d` without forced removal, the merge and lock rules stay, only the integrator definition and its test change, and the gates pass.
+        inputRefs:
+          - WI-0076-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0076-10000000#test-case/WI-0076-10000000_TC-NON-FORCING-CLEANUP
+          - WI-0076-10000000#test-case/WI-0076-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/agents/sdlc-integrator.md
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change any other agent definition, the agent guard, hooks, orchestrator or dispatch scripts, the CLI, or schemas.
+      - Do not delete, prune, or inspect any existing branch or worktree of this repository; WI-0077 owns those.
+      - Do not edit other work items' records.
+    steps:
+      - "Ordering: WI-0065, WI-0067, and WI-0070 also own tests/agent-definitions.test.ts, and the requests WI-0086 and WI-0097 concern the integrator. If any of these has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes."
+      - Add the four marked tests to the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, using loadAgents, run them against the unchanged definition, and record which fail.
+      - Edit .claude/agents/sdlc-integrator.md so that the plan-integrate cleanup step and the integrate Clean up section apply once the merge commit is on the primary branch, also on a post-merge failure path, add the check that the branch ref and the worktree are gone, say that a branch whose merge did not land is kept, and change the Report section to name what was left behind and why.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0076-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
+  result: null
