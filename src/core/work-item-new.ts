@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { CommittedButNotStagedError } from '../git/git.js';
 import { Git } from '../git/index.js';
 import { DiscoveryError } from './discovery.js';
 import {
@@ -16,6 +19,7 @@ const WORK_ITEM_DIRECTORY = /^WI-(\d{4})$/u;
 const REQUEST_PATH = 'work-item-request.md';
 const MAX_WORK_ITEM_NUMBER = 9999;
 const GIT_IDENTITY_FAILURE = /identity unknown|empty ident name|unable to auto-detect email address|auto-detection is disabled/iu;
+const execFileAsync = promisify(execFile);
 
 export const WORK_ITEM_NEW_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-new/v1';
 
@@ -124,6 +128,56 @@ export function commitFailure(workItemId: string, error: unknown, subject = 'req
   return new DiscoveryError(`${prefix}: ${detail}`);
 }
 
+/** Run Git in `repositoryRoot`; the trimmed standard output, or null when Git fails. */
+async function gitOptional(repositoryRoot: string, args: readonly string[]): Promise<string | null> {
+  try {
+    return (await execFileAsync('git', ['-C', repositoryRoot, ...args], { encoding: 'utf8' })).stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+/** The first meaningful line of the staging failure, without Git's `fatal:` or `error:` prefix. */
+function stagingCause(error: CommittedButNotStagedError): string {
+  const cause = error.cause instanceof Error ? error.cause.message : String(error.cause);
+  const line = cause.split(/\r?\n/u).map((part) => part.trim()).find(Boolean) ?? 'unknown Git error';
+  const detail = line.replace(/^(?:fatal|error):\s*/u, '').replace(/[.\s]+$/u, '');
+  return /index\.lock/u.test(detail) ? `${detail}; another Git process holds the index lock of this checkout` : detail;
+}
+
+/**
+ * Undo a request commit that reached master but could not be staged in this master checkout:
+ * move master back to the commit's parent with a compare-and-swap and remove the generated
+ * request. The checkout's index never received the request, so it needs no repair. When the
+ * compare-and-swap fails because master moved past the request commit, master and the
+ * generated request stay, and the error names the commit and the index entry to fix. Every
+ * outcome is one line.
+ */
+async function rollBackRequest(
+  repositoryRoot: string,
+  workItemId: string,
+  requestPath: string,
+  error: CommittedButNotStagedError,
+  remove: () => Promise<void>,
+): Promise<DiscoveryError> {
+  const cause = `staging the request in this checkout failed (${stagingCause(error)})`;
+  const parent = await gitOptional(repositoryRoot, ['rev-parse', '--verify', '--quiet', `${error.commit}^`]);
+  const rolledBack = parent !== null && parent.length > 0
+    && await gitOptional(repositoryRoot, ['update-ref', '-m', `${workItemId}: roll back request`, MASTER_REF, parent, error.commit]) !== null;
+  if (!rolledBack) {
+    const tip = await gitOptional(repositoryRoot, ['rev-parse', '--verify', '--quiet', MASTER_REF]);
+    const reason = tip !== null && tip !== error.commit ? `${TARGET_BRANCH} moved to ${tip} after that commit` : `moving ${TARGET_BRANCH} back from it failed`;
+    return new DiscoveryError(`The ${workItemId} request is committed on ${TARGET_BRANCH} as ${error.commit}, but ${cause}, and ${reason}, so it could not be rolled back; the request stays at ${requestPath}. Run \`git reset -- ${requestPath}\` in this checkout to fix its index entry, and do not run work-item new again for this request.`);
+  }
+  const prefix = `Unable to commit the ${workItemId} request to ${TARGET_BRANCH}: ${cause}; request commit ${error.commit} was rolled back`;
+  try {
+    await remove();
+  } catch {
+    return new DiscoveryError(`${prefix} and nothing was committed, but the generated request remains; delete ${requestPath} before running work-item new again.`);
+  }
+  return new DiscoveryError(`${prefix}, and nothing was changed: ${TARGET_BRANCH}, the working tree, and the index are as they were. Run work-item new again once the cause is resolved.`);
+}
+
 export async function createWorkItemNew(
   repositoryRoot: string,
   title: string,
@@ -150,6 +204,10 @@ export async function createWorkItemNew(
   try {
     commit = await git.commitToBranch({ branch: TARGET_BRANCH, files: [requestPath], message });
   } catch (error) {
+    // Master already holds the request commit; only staging it in this master checkout failed.
+    if (error instanceof CommittedButNotStagedError) {
+      throw await rollBackRequest(repositoryRoot, workItemId, requestPath, error, () => removeGeneratedRequest(fullRequestPath, workItemDirectory, createdDirectory));
+    }
     await removeGeneratedRequest(fullRequestPath, workItemDirectory, createdDirectory);
     throw commitFailure(workItemId, error);
   }

@@ -66,7 +66,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -126,4 +126,58 @@ task:
     - 'Precede each of the two tests with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0103-10000000_TC-* id, and put that id in the test title.'
     - Record fail-before evidence for both tests against the code before the fix, and record that they pass after it.
     - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES (diff scope, the removed lines of tests/work-item-new.test.ts, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0103).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`createWorkItemNew` in src/core/work-item-new.ts now handles `CommittedButNotStagedError` from Git.commitToBranch apart from its other errors. It reads the request commit's parent and moves master back from the request commit with the compare-and-swap `git update-ref -m '<id>: roll back request' refs/heads/master <parent> <request commit>`. When that applies, it removes the generated request and the directories this run created, and fails with one line that starts `Unable to commit the WI-#### request to master`, names the staging cause, and says the request commit was rolled back and nothing was changed. When it does not apply (master moved past the request commit), master and the generated request stay, and the one line says the request is committed on master, names the work item, the request commit, the request path, and `git reset -- <request path>`, does not contain `Unable to commit`, and says not to run work-item new again for the request. Every other error path, message, and the success report are unchanged."
+      changes:
+        - id: WI-0103-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-new.ts: imports CommittedButNotStagedError from ../git/git.js (as work-item start and the request edit do) and adds three private helpers. gitOptional runs Git through execFile with the inherited environment and returns null on failure. stagingCause takes the first non-empty line of the error's cause, strips Git's `fatal:`/`error:` prefix and trailing period, and adds that another Git process holds the index lock when the line names index.lock (the shared commitFailure keeps the last line, which for a held lock is `remove the file manually to continue.`, so it is not used on this path). rollBackRequest resolves `<commit>^`, runs the compare-and-swap update-ref, and builds the rolled-back or kept-request line; if removing the generated request fails after a successful rollback, the line says the commit was rolled back and names the file to delete. The kept-request line says `master moved to <tip> after that commit` when master no longer points at the request commit, otherwise `moving master back from it failed`. The checkout's index never received the request (the `git add` failed), so neither outcome resets the index; the kept-request line always names `git reset -- <request path>`. The catch in createWorkItemNew calls rollBackRequest for CommittedButNotStagedError and otherwise keeps its existing removeGeneratedRequest and commitFailure calls."
+          objectiveRefs: [WI-0103-20000000_OBJ-001, WI-0103-20000000_OBJ-002]
+          paths: [src/core/work-item-new.ts]
+        - id: WI-0103-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/work-item-new.test.ts: added the import of CommittedButNotStagedError and two marked tests in the `work-item new` describe block, before the existing `refuses to overwrite` test, using createWorkItemFixture(['WI-0001']) with master checked out and main(). TC-INDEX-LOCK-ROLLBACK writes `.git/index.lock`, runs `work-item new`, removes the lock in a finally block, asserts exit 1, one stderr line without a newline that starts `Unable to commit the WI-0002 request to master` and contains `rolled back` and `nothing was changed`, master and `git status --porcelain` as before, no WI-0002 directory, then retries with --json and asserts exit 0 and workItemId WI-0002. TC-INDEX-LOCK-MASTER-MOVED spies on Git.prototype.commitToBranch with a wrapper that calls the original and, when it throws CommittedButNotStagedError, creates `commit-tree <commit>^{tree} -p <commit>` and moves master to it with `update-ref` before rethrowing (no timer or concurrent process, per strategy review SR-1); it asserts exit 1, that master~1 is the request commit with subject `WI-0002: request: Master moved` and master is the later commit, one stderr line without a newline containing WI-0002, the request commit, `git reset -- .docs/work-items/WI-0002/work-item-request.md`, and `committed on master` (SR-2), and not `Unable to commit`, that the request file's bytes equal `git show master:<path>`, and that after the lock is removed and the named `git reset` is run, `git status --porcelain` has no entry for the path. No existing test was removed or changed."
+          objectiveRefs: [WI-0103-20000000_OBJ-001, WI-0103-20000000_OBJ-002]
+          paths: [tests/work-item-new.test.ts]
+        - id: WI-0103-20000000_CHANGE-003
+          type: documentation
+          summary: "Lifecycle: the implementation task moved planned to implemented (with this result), and the test-strategy task moved from defined to awaiting-review. work-item.json was already `active` from the start commit 49a73fe on master, so it is not changed. No strategy test case, coverage entry, or requirement was added, removed, or changed."
+          objectiveRefs: [WI-0103-20000000_OBJ-003]
+          paths: [.docs/work-items/WI-0103/steps/WI-0103-20000000-implementation.yaml, .docs/work-items/WI-0103/steps/WI-0103-10000000-test-strategy.yaml]
+      testImplementations:
+        - testCaseRef: WI-0103-10000000#test-case/WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK
+          path: tests/work-item-new.test.ts
+          selector: "WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK rolls its request commit back when the index lock blocks staging"
+          traceMarker: "SDLC-TEST-CASE: WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK"
+        - testCaseRef: WI-0103-10000000#test-case/WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED
+          path: tests/work-item-new.test.ts
+          selector: "WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED keeps a request commit it cannot roll back and names the index entry to fix"
+          traceMarker: "SDLC-TEST-CASE: WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0103-20000000_OBJ-001, WI-0103-20000000_OBJ-002, WI-0103-20000000_OBJ-003]
+      tests:
+        - id: WI-0103-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0103-10000000#test-case/WI-0103-10000000_TC-INDEX-LOCK-ROLLBACK
+            - WI-0103-10000000#test-case/WI-0103-10000000_TC-INDEX-LOCK-MASTER-MOVED
+          target: The two marked WI-0103 tests, first with src/core/work-item-new.ts unchanged from the start commit 49a73fe, then after the change
+          command: npx vitest run tests/work-item-new.test.ts -t WI-0103 (fail before), npx vitest run tests/work-item-new.test.ts (after)
+          status: passed
+          result: "Fail before: with only tests/work-item-new.test.ts changed, the run exited 1 with 2 failed and 19 skipped. TC-INDEX-LOCK-ROLLBACK failed at `expected 'Unable to commit the WI-0002 request …' to contain 'rolled back'` (received `Unable to commit the WI-0002 request to master: remove the file manually to continue.`); the planner's reproduction on master code also showed master keeping the request commit, a staged deletion in the checkout, and a retry allocating WI-0003, which this test's later assertions check. TC-INDEX-LOCK-MASTER-MOVED failed at the assertion that the line contains the request commit, receiving the same old message (the old code had also deleted the request file). No other test passes or fails differently: the 19 existing tests were filtered out of that run and pass either way, because the change only adds a branch for CommittedButNotStagedError. After the change, the whole file exited 0 with 21 passed. Output: .claude/.scratch/WI-0103/implementer-fail-before.txt and implementer-pass-after.txt (worktree scratch, not committed). A scratch tsx run (implementer-message-demo.txt) printed the rolled-back line in full: `Unable to commit the WI-0001 request to master: staging the request in this checkout failed (Unable to create '<repo>/.git/index.lock': File exists; another Git process holds the index lock of this checkout); request commit <sha> was rolled back, and nothing was changed: master, the working tree, and the index are as they were. Run work-item new again once the cause is resolved.`, with master at the initial commit and an empty porcelain status afterwards. tests/git-config-isolation.test.ts, which reruns tests/work-item-new.test.ts under a hostile global Git configuration (signing, failing reference-transaction hook), exited 0 with 3 passed (implementer-git-config-isolation.txt), so the new update-ref is isolated like the other Git calls."
+        - id: WI-0103-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0103-10000000#test-case/WI-0103-10000000_TC-SCOPE-AND-GATES
+          target: Repository quality commands, diff scope, and WI-0103 self-validation in the WI-0103 worktree after the final edit (dependencies installed with yarn install --frozen-lockfile --offline)
+          command: "git diff --cached --name-only $(git merge-base master HEAD) with the commit's paths staged, which is what git diff --name-only master...HEAD lists after the commit; git diff $(git merge-base master HEAD) -- tests/work-item-new.test.ts, removed lines; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0103 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "The staged diff against the merge base 49a73fe (the start commit; master has since gained other work items' commits, none touching src/core/work-item-new.ts or tests/work-item-new.test.ts) lists exactly src/core/work-item-new.ts, tests/work-item-new.test.ts, .docs/work-items/WI-0103/steps/WI-0103-10000000-test-strategy.yaml, and .docs/work-items/WI-0103/steps/WI-0103-20000000-implementation.yaml. The test-file diff removes no line (it adds one import and the two tests), so no existing test is removed or has an assertion changed. Gates, run after the final code edit and again after the record edits (run 2, same results): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 files, 592 passed and 1 skipped (593; the skip is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1), including all 21 tests of tests/work-item-new.test.ts and tests/git-config-isolation.test.ts; node ./bin/cli.js work-item validate --work-item WI-0103 --json exit 0, valid true; node ./bin/cli.js hook precommit testCase exit 0 with no findings (it lists the two added WI-0103 markers and the existing markers of the file as moved lines). Output: .claude/.scratch/WI-0103/implementer-suite-run-2.txt, implementer-typecheck-2.txt, implementer-build-2.txt, implementer-validate.json (worktree scratch, not committed)."
+    limitations:
+      - "How master moves between the request commit and the rollback is a test arrangement (a spy on Git.prototype.commitToBranch that advances master after the original throws); the test proves the handling of a failed compare-and-swap, not that a concurrent process reaches that window."
+      - "If a concurrent process moves master to a commit that does not contain the request commit (for example it rolls the request back itself), the compare-and-swap fails and the request file is kept although master no longer holds it; the line names the tip master moved to. This case is outside the requirements and is not tested."
+      - "The removal-failure branch after a successful rollback (the generated request could not be deleted) and the `moving master back from it failed` wording (update-ref refused while master still points at the request commit) are not covered by a test; both are defensive and keep the one-line rule."
+      - "Evidence is integration tier in temporary repositories with master checked out; no shared main checkout with several agents was exercised."
