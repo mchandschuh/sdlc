@@ -169,7 +169,7 @@ task:
   result:
     status: partially-implemented
     implementation:
-      summary: "In progress. Step 1 of the task: the seven executable WI-0091 characterization tests are added to tests/claude-entry-dispatch.test.ts and pass against the unchanged scripts. The scripts are not changed yet."
+      summary: "In progress. The seven executable WI-0091 characterization tests are added to tests/claude-entry-dispatch.test.ts and passed against the unchanged scripts; the three scripts now read Git with fewer processes and the tests pass against them. The process traces and the suite measurement are not made yet."
       changes:
         - id: WI-0091-20000000_CHANGE-001
           type: test-code
@@ -179,6 +179,33 @@ task:
             - WI-0091-20000000_OBJ-003
           paths:
             - tests/claude-entry-dispatch.test.ts
+        - id: WI-0091-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: new export withCommonDirectoryMemo(operation) runs operation with every common directory commonDirectory finds remembered by root, and forgets them when operation returns or throws; nested calls share the outer memo. commonDirectory uses the memo when one is active and never remembers a failed lookup. Every existing export keeps its name and parameters; outside withCommonDirectoryMemo commonDirectory runs git as before."
+          objectiveRefs:
+            - WI-0091-20000000_OBJ-001
+            - WI-0091-20000000_OBJ-002
+            - WI-0091-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0091-20000000_CHANGE-003
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: a CommittedObjects reader is created inside each exported call (classifyRepository, scopeRequestCheck, planningOverlap, and the new fallbackPrimaryBranch) and dropped when it returns. prefetch(names) reads many `<rev>:<path>` and `<ref>^{commit}` names with one `git cat-file --batch` process, parsing its output as bytes; show, listNames, refExists, and exists answer from it with exactly what `git show`, `git ls-tree --name-only`, `git rev-parse --verify --quiet`, and `git cat-file -e` give, and run that single command whenever the batch could not answer (a name that is not one line or starts with `-`, an object of another type, an ambiguous name, a tree entry name ls-tree may quote, or a failed batch). run(args) runs every other git command (rev-list, log -- <paths>, merge-base, diff) once per argument list within the call, so the per-review-record log repeats no query; path-limited history queries are kept as they were, so history simplification is unchanged. classifyRepository reads the records with three prefetch batches (records on the primary branch; dependencies, context and planning branches they name; task files and the newest strategy-review findings), decides whether a branch is ahead from the `rev-list --reverse` list classifyBranch reads anyway instead of a separate `rev-list --count`, and runs inside withCommonDirectoryMemo. scopeRequestCheck and planningOverlap batch their record and task reads the same way; planningOverlap computes another work item's ownedPaths once instead of once per own path. Classification rules, stages, reasons, prompts, start order, caps, claims and locks are unchanged."
+          objectiveRefs:
+            - WI-0091-20000000_OBJ-001
+            - WI-0091-20000000_OBJ-002
+            - WI-0091-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0091-20000000_CHANGE-004
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: overlap, scope-request, and scope-check no longer classify the whole repository to learn the primary branch: without --primary they load the configuration (as classifyRepository did first, so a configuration file that is not valid JSON still fails the command) and take fallbackPrimaryBranch(root), the value classifyRepository(root).primaryBranch had. Every command runs inside withCommonDirectoryMemo. steward-baseline still records the sorted `completed` list of classifyRepository(root), unchanged. No option, output, exit status, or state record changed."
+          objectiveRefs:
+            - WI-0091-20000000_OBJ-001
+            - WI-0091-20000000_OBJ-002
+            - WI-0091-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
       testImplementations:
         - testCaseRef: WI-0091-10000000#test-case/WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES
           path: tests/claude-entry-dispatch.test.ts
@@ -227,5 +254,19 @@ task:
           command: node node_modules/vitest/vitest.mjs run tests/claude-entry-dispatch.test.ts --reporter=verbose
           status: passed
           result: "Before evidence: two runs against the unchanged scripts, each exit 0 with 21 passed (14 existing, 7 WI-0091). Output: .claude/.scratch/WI-0091/implementer-before-tests-run-1.txt and -2.txt."
+        - id: WI-0091-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-REPORT-CONTEXT-BRANCHES
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-REPORT-REREVIEW
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-REPORT-PLANNING
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-REPORT-UNREADABLE
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-STATE-COMMITTED-READS
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-STATE-RECORDS
+            - WI-0091-10000000#test-case/WI-0091-10000000_TC-FRESH-RESULTS
+          target: tests/claude-entry-dispatch.test.ts against the changed scripts
+          command: node node_modules/vitest/vitest.mjs run tests/claude-entry-dispatch.test.ts
+          status: passed
+          result: "After the script change: exit 0, 21 passed. Output: .claude/.scratch/WI-0091/implementer-after-tests-run-1.txt."
     limitations:
-      - "In progress: the scripts are not changed yet; the measurement and the gates are not run yet."
+      - "In progress: the process traces, the suite measurement, and the final gates are not recorded yet."

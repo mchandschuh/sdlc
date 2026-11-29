@@ -5,7 +5,8 @@
 // its command-line overrides and writes the effective result into the target repository's Git common
 // directory, where every script and agent reads it.
 //
-// Runtime state lives in the target repository's Git common directory, never in a working tree:
+// Runtime state lives in the target repository's Git common directory, never in a working tree
+// (found with `commonDirectory`, remembered for the length of one operation by `withCommonDirectoryMemo`):
 //   sdlc-orchestrator/config.json       effective configuration for this repository
 //   sdlc-orchestrator/entry.lock/       held by launch.mjs for the life of the session (real pid)
 //   sdlc-orchestrator/claims/<ID>.json  one running agent per work item
@@ -53,9 +54,30 @@ export function repositoryRoot(start) {
   return git(start, ['rev-parse', '--show-toplevel'])?.trim();
 }
 
+// Common directories found while `withCommonDirectoryMemo` runs, by root; undefined outside it.
+let commonDirectoryMemo;
+
+/**
+ * Runs `operation` with every common directory it looks up remembered by root, so one classification or
+ * one state command asks Git once per repository instead of once per state, claim and lock read. The
+ * memo ends with the operation: a later call looks the directory up again. Failed lookups are not kept.
+ */
+export function withCommonDirectoryMemo(operation) {
+  if (commonDirectoryMemo !== undefined) return operation();
+  commonDirectoryMemo = new Map();
+  try {
+    return operation();
+  } finally {
+    commonDirectoryMemo = undefined;
+  }
+}
+
 export function commonDirectory(root) {
+  if (commonDirectoryMemo?.has(root)) return commonDirectoryMemo.get(root);
   const value = git(root, ['rev-parse', '--git-common-dir'])?.trim();
-  return value ? resolve(root, value) : undefined;
+  const directory = value ? resolve(root, value) : undefined;
+  if (directory !== undefined) commonDirectoryMemo?.set(root, directory);
+  return directory;
 }
 
 export function stateDirectory(root) {
