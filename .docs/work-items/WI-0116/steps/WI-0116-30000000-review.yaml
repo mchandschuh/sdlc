@@ -4,7 +4,7 @@ taskUid: WI-0116-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0116-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the agent resumability research
 objective: Independently review the WI-0116 research document against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,4 +99,140 @@ task:
         ref: .docs/work-items/WI-0116/steps/WI-0116-10000000-test-strategy.yaml
         purpose: Check each test case against the document and the recorded evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 2 review of branch tip 10ea014 (WI-0116-agent-resumability-research, merge base fdaf69e; master ab66751 at the time of review). Round 1 (tip 6089de4) requested changes for three statements in Part 1 that contradicted the agent definitions or the classification (FIND-001 to FIND-003). The rework commit 10ea014 changes only .docs/agent-resumability.md (sections 1.4, 1.5, 1.6 introduction, the steward row, O1) and the implementation record (CHANGE-001, EXEC-001, EXEC-005). Each correction was checked against the code on the context branch and now agrees with it. FIND-001: section 1.5 names both transcript readers, the usage command and the steward (sdlc-steward.md lines 55 and 59), and says no definition tells a later agent to read its predecessor's transcript; `grep -n -i transcript .claude/agents/*.md` finds transcripts only in sdlc-steward.md. FIND-002: the two scratch quotes occur in exactly the six definitions named (planner, strategy reviewer, implementer, reviewer, scope-request reviewer, integrator), the steward has none, and the integrator's 'The main checkout has no scratch directory' (sdlc-integrator.md line 42) supports the new sentence about the integrator. FIND-003: in classify, the active-without-branch-commits item is pushed as in-progress, and push replaces the stage with needs-user when claim?.stale, so the new wording of section 1.4 and O1 is what the code does. The rest of the document was grepped for the three corrected claims, and no leftover contradiction was found; Part 3 B's scratch-directory steps are marked as proposals. Scope, trace and gates pass: only .docs/agent-resumability.md and WI-0116 records changed, trace 6 rows and 0 gaps, validate valid. The reviewer's first full yarn test run failed one unrelated pre-existing test under a load average of about 50 (FIND-005, lesser, not pursued); the file passed alone and a second full run passed (682 passed, 0 failed, 1 conditional skip). No high finding remains, so the review accepts and completes the work item."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Round 2 rechecked every line the rework changed against the context branch, and grepped the whole document for the three corrected claims (never asked, whatever its claim, every definition, scratch, transcript, stranded). Section 1.4 now says an active item with no branch commits is in-progress with or without a live claim, needs-user with a stale claim, and in-progress with no claim, never started and never asked about again, after the release; this matches push and the no-branch-commits branch of classify in sdlc-dispatch-preview.mjs (lines 691 to 701 and 753 to 755). O1 says the same and still cites E4 for the live-claim state. The implement row's 'Stage after the release' column (in-progress, never dispatched) is correct after the release. Section 1.5 names the six definitions with the scratch section; `grep -c -F 'Other agents working on the same worktree can read it'` gives 1 for each of them and 0 for sdlc-steward.md, and the second quote, 'never change or delete another agent's files', is wrapped across lines 40-47 of each of the six. The steward sentence agrees with sdlc-steward.md, which has no scratch section and writes only in the sdlc repository. The section 1.5 transcript sentence agrees with sdlc-steward.md (Evidence, Privacy) and with section 3 D, so Part 1 and Part 3 no longer contradict each other. The section 1.6 introduction's integrator sentence quotes sdlc-integrator.md line 42 in substance. Text the rework did not change (sections 1.1 to 1.3, the other ten table rows, 1.7 to 1.9 except O1, Parts 2 to 4) was checked in round 1 against the same code and is unchanged at 10ea014 (git show 10ea014 touches only the hunks above); this round relies on that check for it. The round 1 record, with the full list of checked statements, is commit 7a7b19a."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0116-30000000_FIND-001"
+          - "#finding/WI-0116-30000000_FIND-002"
+          - "#finding/WI-0116-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` at 10ea014 lists .docs/agent-resumability.md and three WI-0116 task records (the test strategy, status only; the implementation; this review). No forbiddenFileWrites path of any non-goal is touched, and no other work item changed. The strategy has only inspection and operational cases, so testImplementations is empty and no marker is required; the test-case marker grep for WI-0116 over HEAD finds the prefix only inside quoted command text of this review record, not in any source or test file, and the trace reports 0 markers, 0 gaps and 0 unresolved references for all six rows. Each inspection case has a verification entry (TC-CURRENT-RESUMPTION: EXEC-001 and EXEC-004; TC-CONVERSATION-REHYDRATION: EXEC-002 and EXEC-004; TC-APPROACH-COMPARISON: EXEC-003), and EXEC-001's result now records the three corrections. TC-SCOPE-AND-GATES (EXEC-005) was reproduced by the reviewer (EVID-002). No test case was added during implementation or rework. The diff changes no test or source, so no fail-without-change proof applies."
+        evidenceRefs:
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0116-30000000_FIND-004"
+          - "#finding/WI-0116-30000000_FIND-005"
+    findings:
+      - id: WI-0116-30000000_FIND-001
+        severity: required
+        status: resolved
+        message: "Round 1, priority high: section 1.5 said only the usage command reads transcripts, though the steward definition reads them too (sdlc-steward.md lines 55 and 59) and section 3 D said so. Resolved at 10ea014: section 1.5 now names the usage command and the steward as the two transcript readers, with the steward's privacy restriction, and says no definition tells a later agent of the same work item to read its predecessor's transcript. `grep -n -i transcript .claude/agents/*.md` confirms only sdlc-steward.md mentions transcripts. EXEC-001's result was updated."
+        requestedChange: None; resolved.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/agent-resumability.md
+          - .claude/agents/sdlc-steward.md
+          - .docs/work-items/WI-0116/steps/WI-0116-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0116-30000000_FIND-002
+        severity: required
+        status: resolved
+        message: "Round 1, priority high: section 1.5 attributed the scratch rules to every definition, and the section 1.6 introduction gave every row a scratch directory, though the steward definition has no scratch section and no work-item worktree. Resolved at 10ea014: section 1.5 and the section 1.6 introduction name the six definitions that have the section, the steward row and both paragraphs say the steward has no scratch directory and no work-item worktree, and the introduction notes that the integrator uses the planning or context worktree's directory because the main checkout has none (sdlc-integrator.md line 42). Both quoted phrases occur in exactly those six definitions."
+        requestedChange: None; resolved.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/agent-resumability.md
+          - .claude/agents/sdlc-steward.md
+          - .claude/agents/sdlc-integrator.md
+          - .docs/work-items/WI-0116/steps/WI-0116-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0116-30000000_FIND-003
+        severity: required
+        status: resolved
+        message: "Round 1, priority high: O1 and section 1.4 said an active item without branch commits is in-progress whatever its claim and never asked about, though push turns a stale claim into needs-user. Resolved at 10ea014: section 1.4 and O1 now say it is in-progress with a live claim, needs-user once with a stale claim, and in-progress with no claim after the release, never restarted and never asked about again. This matches push (sdlc-dispatch-preview.mjs lines 691 to 701) and the no-branch-commits branch of classify (lines 753 to 755). O1's conclusion, that the item is stranded, is kept, and E4 is cited for the live-claim state only."
+        requestedChange: None; resolved.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/agent-resumability.md
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+          - .docs/work-items/WI-0116/steps/WI-0116-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0116-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Round 1, priority lesser; predates this work item; not pursued. EXEC-005 recorded an earlier full run in which WI-0068-10000000_TC-HOSTILE-GUARD (tests/git-config-isolation.test.ts) failed under a load average of about 20 and passed on rerun. The round 2 rework records further load-related failures of tests/cli.test.ts, tests/git-hooks.test.ts and tests/git.test.ts at load averages of about 40 to 65, each passing on rerun. This work item changes no test or source. These are covered by WI-0104, WI-0105, WI-0106, WI-0108 and WI-0115; filing again would duplicate them."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0116-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Round 2, priority lesser; predates this work item; not pursued. The reviewer's first full `yarn test --reporter=json` at 10ea014 exited 1: 683 tests, 681 passed, 1 failed, 1 skipped. The failure was WI-0068-10000000_TC-HOSTILE-GUARD (tests/git-config-isolation.test.ts line 149: the child run under a hostile global Git configuration exited 1) at a load average of about 50 from concurrent agents (.claude/.scratch/WI-0116/reviewer-r2-vitest.json). The file then passed alone (3 passed, reviewer-r2-isolation-rerun.txt), and a second full run passed with 682 passed, 0 failed, 1 skipped (reviewer-r2-vitest-run-2.json). The diff changes only Markdown and WI-0116 records, which the test does not read, so the work item cannot cause it. It is the same flake as FIND-004; WI-0115 (name the failing child tests when the guard fails) and WI-0108 (limit concurrent gate runs) already cover it, so it is not filed again."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0116-20000000#result/implementation
+        claim: "Round 2: the reviewer read `git diff master...HEAD` at 10ea014 (4 files), `git show 10ea014` in full (the rework of the document and of the implementation record), work-item.json, and all three task records. It reread sections 1.3 to 1.9 of .docs/agent-resumability.md (lines 60 to 259) and Part 3 A and B and Part 4's reasons, and grepped the whole document for the three corrected claims. It checked the rework against sdlc-steward.md (frontmatter, scope paragraph, Evidence, Privacy), sdlc-integrator.md (Scratch directory, line 42), `grep -n -i transcript .claude/agents/*.md`, `grep -c -i scratch .claude/agents/*.md` (0 for steward, entry and advisor), `grep -c -F` of the first scratch quote and `grep -n -A1 'never change or'` for the second over the seven claimable definitions, and push and classify in sdlc-dispatch-preview.mjs (lines 677 to 785). Master drift since fdaf69e (`git diff --stat fdaf69e master -- .claude/ scripts/launch.mjs`) is still WI-0148 and WI-0170 only, which change no claim, staleness or release behavior; the document states it describes fdaf69e and does not name the moved steward state file."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0116/steps/WI-0116-20000000-implementation.yaml
+        claim: "Reviewer runs in the worktree at 10ea014 (.claude/.scratch/WI-0116/reviewer-r2-gates.txt). `STATE gates` prints yarn typecheck, yarn build and yarn test. yarn typecheck exit 0; yarn build exit 0. First `yarn test --reporter=json` exit 1, 681 passed, 1 failed (FIND-005), 1 skipped (reviewer-r2-vitest.json); the failing file alone exit 0, 3 passed (reviewer-r2-isolation-rerun.txt); second full `yarn test --reporter=json` exit 0, success true, 683 tests, 682 passed, 0 failed, 1 skipped (reviewer-r2-vitest-run-2.json). The skip is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1. `node ./bin/cli.js work-item validate --work-item WI-0116 --json` exit 0, valid true, 0 findings (reviewer-r2-validate.json). `node ./bin/cli.js work-item trace --work-item WI-0116 --json` exit 0, valid, 6 rows, 0 gaps, 0 unresolved (reviewer-r2-trace.json). `git diff --check master...HEAD` is clean, and no line of the document outside a table exceeds 120 characters. `sdlc work-item merge-check` is not registered in this build (`work-item --help`). Validate and trace were run again after this record's status changes."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/agent-resumability.md
+        claim: "Round 1 checked the Claude Code and caching sources (19 quoted phrases in the implementer's saved docs, two docs fetched again, the E3 strings in the 2.1.332 binary, the HELP lines, E1 totals and the arithmetic). The rework changes none of the Part 2 to Part 4 text, so round 2 relies on that check for it."
+        tier: inspection
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0116/steps/WI-0116-10000000-test-strategy.yaml
+        claim: "`git diff --name-only master...HEAD` at 10ea014 lists exactly .docs/agent-resumability.md and three paths under .docs/work-items/WI-0116/steps/. The strategy-record diff before this commit is the single line `status: defined` to `status: awaiting-review`. The four strategy cases are inspection or operational, so no marker or testImplementations entry is required, and the trace reports none."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "No kill-and-resume of a live agent was observed by either reviewer. The Part 2 evaluation is checked against the documentation and the recorded experiments, not against behavior."
+      - "E1 and E2 were not rerun: they read live transcripts and the live event log."
+      - "Round 2 verified the reworked text itself and relies on round 1's check for the text the rework did not change."
+      - "The document describes the code at fdaf69e, as it states. Since then master changed scripts/launch.mjs, the state script, the lib and sdlc-steward.md (WI-0148, WI-0170); none of these changes claims, staleness or release, and the document does not name the moved steward state file."
+      - "The child report of the failed hostile-guard run (FIND-005) had already been deleted with its temporary directory, so the failing child tests are unknown."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - This review does not adopt any approach or approve any agent, script, schema, or command change.
+      - Completing the work item does not merge it; integration is a separate stage.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0116-30000000_EXEC-REVIEW-R2
+      status: succeeded
+      startedAt: 2026-11-29T19:44:00Z
+      finishedAt: 2026-11-29T20:00:00Z
