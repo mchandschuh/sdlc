@@ -719,6 +719,21 @@ describe('sdlc agent guard', () => {
     expect((await runGuard('read-only', { tool_name: 'Bash', tool_input: { command: 'git show HEAD:README.md' }, cwd: main })).status).toBe(0);
   });
 
+  // SDLC-TEST-CASE: WI-0165-10000000_TC-GUARD
+  it('WI-0165-10000000_TC-GUARD keeps read-only roles from running work-item update-priority', async () => {
+    const { main } = await fixtureRepository();
+    const bash = (role: string, command: string) => runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
+    for (const role of ['read-only', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer']) {
+      for (const command of [
+        'sdlc work-item update-priority --work-item WI-0001 --priority high',
+        'node ./bin/cli.js work-item update-priority --work-item WI-0001 --priority high',
+      ]) {
+        expect((await bash(role, command)).status, `${role}: ${command}`).toBe(2);
+      }
+      expect((await bash(role, 'sdlc work-item list')).status, `${role}: sdlc work-item list`).toBe(0);
+    }
+  });
+
   it('limits the implementer and reviewer to the linked worktree and keeps them from merging into master', async () => {
     const { main, worktree } = await fixtureRepository();
     const write = (role: string, path: string) => runGuard(role, { tool_name: 'Edit', tool_input: { file_path: path }, cwd: worktree });
