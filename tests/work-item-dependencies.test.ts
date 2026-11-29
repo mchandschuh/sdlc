@@ -942,3 +942,126 @@ describe('work-item dependsOn entries of other repositories', { timeout: 60_000 
     expect(section).toContain('`ref resolve` does not resolve other repositories');
   });
 });
+
+const COMPLEXITY_RATINGS = ['planning', 'implementation', 'testing'] as const;
+const COMPLEXITY_VALUES = ['routine', 'moderate', 'high'] as const;
+
+/** Set or remove `complexity`, and optionally set `status`, on a fixture work-item record. */
+async function setComplexity(root: string, workItemId: string, complexity: unknown, status?: string): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  if (complexity === undefined) delete record.complexity;
+  else record.complexity = complexity;
+  if (status !== undefined) record.status = status;
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** A schema finding line that rejects a property of the record root as an additional property. */
+const ROOT_ADDITIONAL_PROPERTY = /^\s*\$ \[additionalProperties\]/mu;
+
+describe('work-item complexity validation', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-COMPLEXITY-ACCEPTED
+  it('WI-0098-10000000_TC-COMPLEXITY-ACCEPTED accepts a record without complexity and every rating value, also on a complete record', async () => {
+    const root = await createDependencyRepository();
+    // Rotating the values gives each rating each of the three values across the three rated variants.
+    const rated = COMPLEXITY_VALUES.map((_, shift) => Object.fromEntries(
+      COMPLEXITY_RATINGS.map((rating, index) => [rating, COMPLEXITY_VALUES[(index + shift) % COMPLEXITY_VALUES.length]]),
+    ));
+    for (const rating of COMPLEXITY_RATINGS) {
+      expect(new Set(rated.map((complexity) => complexity[rating])), rating).toEqual(new Set(COMPLEXITY_VALUES));
+    }
+    for (const complexity of [undefined, ...rated]) {
+      await setComplexity(root, 'WI-0001', complexity);
+      const report = await validate(root);
+      const label = `${JSON.stringify(complexity)}\n${report.findings.join('\n')}`;
+      expect(report.findings, label).toEqual([]);
+      expect(report.valid, label).toBe(true);
+      expect(workItemObject(report).schemaFindings ?? [], label).toEqual([]);
+    }
+
+    // A complete record: the ratings add no schema finding and do not change its validity.
+    await setComplexity(root, 'WI-0001', undefined, 'complete');
+    const withoutRatings = await validate(root);
+    await setComplexity(root, 'WI-0001', { planning: 'high', implementation: 'moderate', testing: 'routine' }, 'complete');
+    const withRatings = await validate(root);
+    const completeSchemaFindings = workItemObject(withRatings).schemaFindings ?? [];
+    expect(completeSchemaFindings, completeSchemaFindings.join('\n')).toEqual([]);
+    expect(withRatings.valid, withRatings.findings.join('\n')).toBe(withoutRatings.valid);
+    expect(withRatings.findings).toEqual(withoutRatings.findings);
+
+    const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Record<string, any>;
+    expect(schema.required).not.toContain('complexity');
+    const property = schema.properties.complexity as Record<string, any> | undefined;
+    expect(property, 'complexity property').toBeDefined();
+    expect(property!.type).toBe('object');
+    expect(property!.additionalProperties).toBe(false);
+    expect([...property!.required].sort()).toEqual([...COMPLEXITY_RATINGS].sort());
+    expect(Object.keys(property!.properties).sort()).toEqual([...COMPLEXITY_RATINGS].sort());
+    for (const rating of COMPLEXITY_RATINGS) {
+      expect(property!.properties[rating].type, rating).toBe('string');
+      expect(new Set(property!.properties[rating].enum), rating).toEqual(new Set(COMPLEXITY_VALUES));
+    }
+    expect(typeof property!.description).toBe('string');
+    expect(property!.description.length).toBeGreaterThan(0);
+  });
+
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-COMPLEXITY-REJECTED
+  it('WI-0098-10000000_TC-COMPLEXITY-REJECTED rejects malformed complexity at its own location', async () => {
+    const root = await createDependencyRepository();
+    const ratings = { planning: 'routine', implementation: 'moderate', testing: 'high' };
+    const variants: ReadonlyArray<readonly [string, unknown, RegExp]> = [
+      ['capitalized value', { ...ratings, implementation: 'Moderate' }, /^\s*\/complexity\/implementation \[enum\]/mu],
+      ['value outside the scale', { ...ratings, planning: 'low' }, /^\s*\/complexity\/planning \[enum\]/mu],
+      ['number', { ...ratings, testing: 2 }, /^\s*\/complexity\/testing \[(?:type|enum)\]/mu],
+      ['missing rating', { planning: 'routine', implementation: 'high' }, /^\s*\/complexity \[required\]/mu],
+      ['extra key', { ...ratings, priority: 'high' }, /^\s*\/complexity \[additionalProperties\]/mu],
+      ['not an object', 'moderate', /^\s*\/complexity \[type\]/mu],
+    ];
+    for (const [name, complexity, location] of variants) {
+      await setComplexity(root, 'WI-0001', complexity);
+      const report = await validate(root);
+      const schemaFindings = workItemObject(report).schemaFindings ?? [];
+      const label = `${name}\n${schemaFindings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      expect(schemaFindings.some((finding) => location.test(finding)), label).toBe(true);
+      // Before this change, every complexity was rejected only as an additional property of the record root.
+      expect(schemaFindings.some((finding) => ROOT_ADDITIONAL_PROPERTY.test(finding)), label).toBe(false);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-V4-COMPLEXITY
+  it('WI-0098-10000000_TC-V4-COMPLEXITY accepts complexity on a work-item v4 record and rejects malformed complexity there', async () => {
+    const root = await createDependencyRepository();
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, undefined);
+    const rated = COMPLEXITY_VALUES.map((_, shift) => Object.fromEntries(
+      COMPLEXITY_RATINGS.map((rating, index) => [rating, COMPLEXITY_VALUES[(index + shift) % COMPLEXITY_VALUES.length]]),
+    ));
+    for (const complexity of [undefined, ...rated]) {
+      await setComplexity(root, 'WI-0001', complexity);
+      const report = await validate(root);
+      const label = `v4 ${JSON.stringify(complexity)}\n${report.findings.join('\n')}`;
+      expect(report.findings, label).toEqual([]);
+      expect(report.valid, label).toBe(true);
+    }
+
+    await setComplexity(root, 'WI-0001', { planning: 'high', implementation: 'moderate', testing: 'routine' }, 'complete');
+    const complete = await validate(root);
+    const completeSchemaFindings = workItemObject(complete).schemaFindings ?? [];
+    expect(completeSchemaFindings, completeSchemaFindings.join('\n')).toEqual([]);
+
+    const ratings = { planning: 'routine', implementation: 'moderate', testing: 'high' };
+    const variants: ReadonlyArray<readonly [string, unknown, RegExp]> = [
+      ['value outside the scale', { ...ratings, planning: 'low' }, /^\s*\/complexity\/planning \[enum\]/mu],
+      ['missing rating', { planning: 'routine', implementation: 'high' }, /^\s*\/complexity \[required\]/mu],
+    ];
+    for (const [name, complexity, location] of variants) {
+      await setComplexity(root, 'WI-0001', complexity, 'planned');
+      const report = await validate(root);
+      const schemaFindings = workItemObject(report).schemaFindings ?? [];
+      const label = `v4 ${name}\n${schemaFindings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      expect(schemaFindings.some((finding) => location.test(finding)), label).toBe(true);
+      expect(schemaFindings.some((finding) => ROOT_ADDITIONAL_PROPERTY.test(finding)), label).toBe(false);
+    }
+  });
+});

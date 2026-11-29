@@ -464,3 +464,30 @@ describe('work-item start in a dedicated worktree', { timeout: 120_000 }, () => 
     expect(await snapshot(fixture, 'WI-0002')).toEqual(missingBranch);
   });
 });
+
+describe('work-item start keeps the complexity ratings', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-START-KEEPS-COMPLEXITY
+  it('WI-0098-10000000_TC-START-KEEPS-COMPLEXITY keeps complexity in the started record', async () => {
+    const fixture = await startRepository();
+    const recordFile = '.docs/work-items/WI-0001/work-item.json';
+    const planned = JSON.parse(await readFile(recordPath(fixture.repo, 'WI-0001'), 'utf8')) as Record<string, unknown>;
+    planned.complexity = { planning: 'high', implementation: 'moderate', testing: 'routine' };
+    await writeFile(recordPath(fixture.repo, 'WI-0001'), `${JSON.stringify(planned, null, 2)}\n`);
+    await git(fixture.repo, ['add', '--', recordFile]);
+    await git(fixture.repo, ['commit', '--quiet', '-m', 'WI-0001 is rated']);
+    const committed = JSON.parse(await git(fixture.repo, ['show', `master:${recordFile}`])) as Record<string, unknown>;
+    expect(committed.status).toBe('planned');
+    expect(committed.complexity).toEqual({ planning: 'high', implementation: 'moderate', testing: 'routine' });
+
+    const result = await runCli(['work-item', 'start', '--work-item', 'WI-0001', '--repository-root', fixture.repo, '--json']);
+    expect(result.code, result.stderr).toBe(0);
+    expect((JSON.parse(result.stdout) as WorkItemStartReport).started).toBe(true);
+
+    const started = JSON.parse(await git(fixture.repo, ['show', `master:${recordFile}`])) as Record<string, unknown>;
+    expect(started.status).toBe('active');
+    expect(started.complexity).toEqual(committed.complexity);
+    const inWorktree = JSON.parse(await readFile(recordPath(fixture.worktreePath('WI-0001'), 'WI-0001'), 'utf8')) as Record<string, unknown>;
+    expect(inWorktree.status).toBe('active');
+    expect(inWorktree.complexity).toEqual(committed.complexity);
+  });
+});

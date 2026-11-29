@@ -120,8 +120,11 @@ you are resuming. Do all further work in the planning worktree.
    copied verbatim, including a leading Markdown heading; compute `request.sha256` from exactly that text
    with a script written in your scratch directory. If the body is empty, write a short prose restatement
    of the title and say so in the objective. Write `priority` in work-item.json from the `priority` of the
-   request's front matter, or `medium` when the request states no priority (a `# Title` document). Respect
-   scope limits stated in the request literally.
+   request's front matter, or `medium` when the request states no priority (a `# Title` document). Write
+   `complexity` in work-item.json with three ratings, each `routine`, `moderate` or `high`: `planning` is the
+   tier you classified in section 1, `implementation` rates the change the implementation task makes, and
+   `testing` rates the tests the test strategy defines. Respect scope limits stated in the request
+   literally.
 4. Test strategy, 100% defined, within the budget. Every acceptance criterion is proven by at least one
    test case whose pass criteria would fail if the criterion were violated. Where the requested behavior
    can fail, cover the failures the request implies (invalid input, missing target, error exit, no
