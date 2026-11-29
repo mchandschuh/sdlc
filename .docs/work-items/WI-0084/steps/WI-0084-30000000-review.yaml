@@ -4,7 +4,7 @@ taskUid: WI-0084-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0084-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the pinned-list trace rule
 objective: Independently review the WI-0084 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,4 +99,108 @@ task:
         ref: .docs/work-items/WI-0084/steps/WI-0084-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip f832d63 (WI-0084-pinned-list-trace, merge base 9d0db87; master is at 7c1d704, and `git merge-tree` of the two is clean). The pinned-list rule in the implementer, planner, and reviewer definitions meets WI-0084_REQ_001 to WI-0084_REQ_003 in the text itself, consistently, and the implementer and reviewer keep the one-marker rule for every other test. The four marked definition tests pass in the reviewer's full suite (30 files, 510 tests: 509 passed, 0 failed, 1 opt-in skip that the reviewer then ran separately and that passed), and a reviewer mutation of a copy failed three of them at the targeted expect. Scope holds and no forbidden path changed. One high finding: the required operational case TC-SCOPE-AND-GATES has no committed, passing execution for the reviewed tip. The committed EXEC-002 says passed but describes a run before the rebase onto 9d0db87 (29 files, 496 passed). The implementer's later update, which re-ran the gates after the rebase and records EXEC-002 as blocked, is staged in the worktree but was never committed (FIND-001). The cause was an environment fault (WI-0126), not the change: the reviewer's gates pass on f832d63. One lesser finding is not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "The implementer's `Test cases and trace markers` section now opens its first bullet with 'Apart from a pinned-list entry (next rule), every test this work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly above it ...'. A new second bullet says that adding or removing an entry in a list an existing test pins is not a test modification that needs a marker. It names the expected command modules in tests/command-discovery.test.ts and PLANNED_COMMANDS as examples. It says to add no marker and no test case, to rename nothing, and to leave that test's markers and title as they are even when they name another work item, and that the work item's own test cases prove the behavior. It limits the exception to the list entries. 'Markers are never duplicated.' is unchanged. Step 4 of the planner's `## 3. Plan` says to plan no test case for a pinned-list entry and gives the reason. Step 5 adds that the entry gets no marker, and keeps its ownedPaths and one-marker sentences. Item 3 of the reviewer's `## Trace gate` says the entry needs no marker and no test case, keeps the markers and title, treats any other change to that test as a modification, and still says 'Every other test the diff adds or modifies is marked.' The three texts agree. The implementer's scope-request rule for a pinning test outside ownedPaths is unchanged and does not conflict. All four WI-0084 tests passed in the reviewer's run. The recorded fail-without-change proof (.claude/.scratch/WI-0084/implementer-assertion-proof.txt: master definitions fail three tests; nine single-clause mutations each fail only the targeted test) was checked against the script. The reviewer's own mutation of a git-archive copy of f832d63 (.claude/.scratch/WI-0084/reviewer-mutation.json) removed the reviewer's 'needs no marker', changed the planner's 'Plan no test case' to 'Plan one test case', and replaced the implementer's 'leave that test's markers and title as they are', also re-wrapping a line. It failed TC-REVIEWER-PINNED-LIST, TC-PLANNER-PINNED-LIST, and TC-IMPLEMENTER-PINNED-LIST at the targeted expect; TC-IMPLEMENTER-MARKER-RULE-KEPT still passed, as intended. TC-IMPLEMENTER-MARKER-RULE-KEPT passes on master by design, since it guards text master already has. Its negative role is proven by the recorded mutations."
+        evidenceRefs:
+          - WI-0084-20000000#result/implementation
+          - .docs/work-items/WI-0084/steps/WI-0084-10000000-test-strategy.yaml
+        findingRefs:
+          - "#finding/WI-0084-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: unsatisfied
+        summary: "Satisfied in the code and tests. Each of the four executable cases has exactly one testImplementations entry and exactly one marker in HEAD: tests/agent-definitions.test.ts lines 238, 250, 260, and 269. Each marker sits directly above an `it(` whose title equals the recorded selector. No WI-0084 marker is orphaned, duplicated, or undefined. The diff adds four tests and three helper functions and modifies no existing test, so no other test needs a marker. No pinned list was touched. Every acceptance criterion maps to a case through COV-001 to COV-003. No test case was added during implementation; the strategy change is only `defined` to `awaiting-review`. `git diff --name-only master...HEAD` lists only the three definitions, tests/agent-definitions.test.ts, and the WI-0084 test-strategy and implementation records (.claude/.scratch/WI-0084/reviewer-diff-scope.txt). All of these are in ownedPaths, and no forbiddenFileWrites path, tests/command-discovery.test.ts, SKILL.md, or other definition changed. The reviewer's gates at f832d63 pass: yarn typecheck 0, yarn build 0, yarn test 0, work-item validate 0 (valid, 0 findings, 0 pending), and task validate 0 for all three tasks. Not satisfied: TC-SCOPE-AND-GATES has no committed passing execution for this tip (FIND-001)."
+        evidenceRefs:
+          - WI-0084-20000000#result/implementation
+          - .docs/work-items/WI-0084/steps/WI-0084-10000000-test-strategy.yaml
+        findingRefs:
+          - "#finding/WI-0084-30000000_FIND-001"
+          - "#finding/WI-0084-30000000_FIND-003"
+    findings:
+      - id: WI-0084-30000000_FIND-001
+        severity: required
+        status: open
+        message: "Priority high (missing or wrong trace for a required case). The required operational case WI-0084-10000000_TC-SCOPE-AND-GATES needs all four gate commands to exit 0 in one run after the final edit, with the test counts recorded. Its only execution is WI-0084-20000000_EXEC-002, which has two different states. (1) Committed in f832d63: status `passed`, with a result that says 'Run after the final code edit, before the rebase onto master' and 29 test files, 496 passed. The branch was then rebased onto 9d0db87, which brought WI-0065's change to tests/agent-definitions.test.ts. The reviewed tip has 30 files and 510 tests, so the committed evidence describes a different tree. (2) Staged in this worktree's index but never committed: the implementer's re-run after the rebase, with EXEC-002 `blocked` and verification `partial`. work-item validate then failed only on 'Merge target master is not available on any configured remote (origin)', because remote.origin.url had been removed from the shared .git/config (WI-0126 describes that incident). The pre-commit hook therefore refused the record. `sdlc work-item trace --work-item WI-0084`, which reads the working-tree records, exits 1 with gap EXECUTION_NOT_PASSED on this row (.claude/.scratch/WI-0084/reviewer-trace.json). The reviewer did not run trace against HEAD's record alone. The reviewer cannot complete the work item without committing the blocked entry, discarding the implementer's staged evidence, or rewriting EXEC-002 from its own run, so this is recorded as a finding. The cause is environmental, not a defect in the change. The origin URL is back (.git/config modified 21:37:41 local), and the reviewer's gates pass at f832d63: 30 files, 510 tests, 509 passed, 1 opt-in skip; validate valid with 0 findings."
+        requestedChange: "In the WI-0084 worktree, from the implementer's staged record, re-run on the rebased tip `git diff --name-only master...HEAD`, `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0084 --json` in one run. Record EXEC-002 as `passed` with the new counts and evidence paths, and the verification status as `passed`. Replace the blocked text, keeping the explanation of the origin-URL incident and the pre-rebase run only as history if wanted. Confirm `sdlc work-item trace --work-item WI-0084` exits 0, and commit the implementation record. No source or test change is needed."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0084/steps/WI-0084-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+      - id: WI-0084-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. In .claude/agents/sdlc-implementer.md, the first bullet of `Test cases and trace markers` is wrapped after 'Apart from a pinned-list entry (next rule),', which leaves a short line before 'every test this work item adds or modifies ...'. The rendered text and the tests are unaffected."
+        requestedChange: "None. A cosmetic re-wrap has no value worth a work item; an implementer reworking FIND-001 may leave it."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-implementer.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0084-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued; predates this work item. The opt-in guard WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA is skipped in the normal suite by design (`it.runIf(SDLC_TEST_WITHOUT_LIVE_DATA === '1')`). The reviewer ran it separately twice. The first run failed after 7 s in its `finally`: `git worktree remove --force` reported that the fixture worktree's .git file did not exist. Its temporary parent directory had disappeared while about 80 vitest processes from other agents were running, and the leftover prunable registration was removed with `git worktree prune`. The error raised in `finally` hides whatever happened first. The second run passed in 89 s (.claude/.scratch/WI-0084/reviewer-live-data-guard-2.json). The WI-0084 tests read only .claude/agents through loadAgents and touch no .docs data."
+        requestedChange: "None in this work item. The cause could not be reproduced and is not attributable to this change; it is not filed."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0084-20000000#result/implementation
+        claim: "At f832d63 the reviewer read `git diff master...HEAD` (one commit, six files), including the full changed sections of the three definitions, the four new tests, and their helpers. agentBody reads one body through loadAgents. definitionSection joins wrapped lines and keeps bullet and numbered-item breaks. sectionBullets splits on top-level bullets. The reviewer also read master's later changes to tests/agent-definitions.test.ts and tests/command-discovery.test.ts (WI-0070: one PLANNED_COMMANDS removal, one test, one list entry), which `git merge-tree --write-tree master HEAD` merges without conflict."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0084/steps/WI-0084-20000000-implementation.yaml
+        claim: "STATE gates at f832d63, with the implementer's staged record in the worktree: `yarn typecheck` exit 0, `yarn build` exit 0, and `vitest run --reporter=json` exit 0 with 30 files and 510 tests: 509 passed, 0 failed, 1 opt-in skip (.claude/.scratch/WI-0084/reviewer-suite.json). The four WI-0084 tests passed. `work-item validate --work-item WI-0084 --json` exit 0: valid, 0 findings, 0 pending (reviewer-validate.json). `task validate` exit 0 for WI-0084-10000000, -20000000, and -30000000. `hook precommit testCase` exit 0. The opt-in WI-0056 guard passed on its second separate run (reviewer-live-data-guard-2.json)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0084/steps/WI-0084-10000000-test-strategy.yaml
+        claim: "`sdlc work-item trace --work-item WI-0084 --json` exit 1 (.claude/.scratch/WI-0084/reviewer-trace.json): 9 rows, 0 unresolved references. Eight rows have one implementation, one marker in HEAD, and a passed EXEC-001. The TC-SCOPE-AND-GATES row has gap EXECUTION_NOT_PASSED from the staged EXEC-002 `blocked`. `work-item merge-check` is not registered in this build (`work-item --help`), so no merge-check result exists."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .docs/work-items/WI-0084/steps/WI-0084-10000000-test-strategy.yaml
+        claim: "Fail-if-broken spot check on a git-archive copy of f832d63 in the reviewer's scratch directory, since removed (.claude/.scratch/WI-0084/reviewer-mutation.json). It removed 'needs no marker' from the reviewer, turned the planner's 'Plan no test case' into 'Plan one test case', and replaced the implementer's 'leave that test's markers and title as they are'. TC-REVIEWER-PINNED-LIST, TC-PLANNER-PINNED-LIST, and TC-IMPLEMENTER-PINNED-LIST each failed at the targeted expect; TC-IMPLEMENTER-MARKER-RULE-KEPT passed."
+        tier: unit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build; no merge-check result exists."
+      - "The trace command reads the working-tree task records, which include the implementer's uncommitted staged update; the reviewer did not run trace against HEAD's records alone."
+      - "The branch is not rebased onto the current master (7c1d704). The merge-tree check is textual only, and the reviewer did not run the suite on the merged tree; the integrator's rebase and gates do that."
+      - "The definition tests prove what the definitions say, not that an agent run follows them."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+      - "This decision does not change the implementation or test-strategy lifecycle statuses."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0084-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T02:43:00Z
+      finishedAt: 2026-11-29T03:00:00Z
