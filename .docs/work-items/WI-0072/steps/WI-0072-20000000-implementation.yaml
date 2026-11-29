@@ -4,7 +4,7 @@ taskUid: WI-0072-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add front-matter request documents with a priority
 objective: Read and validate front-matter request documents in work-item list and summary, accept them in the pre-commit request-only check, write them from work-item new with a default or chosen priority, document them in a new work-item-request/v1 schema and SKILL.md, add an optional priority to work-item/v3, tell the planner to copy it, and add the marked tests.
 references:
@@ -90,7 +90,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -145,6 +145,9 @@ task:
         testCaseRefs:
           - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-FRONT-MATTER
           - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-INVALID-PRIORITY
+          - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-FILE-REQUEST
+          - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+          - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
       - id: WI-0072-20000000_OBJ-002
         statement: The work-item-request/v1 schema documents the front matter and agrees with work-item v3.
         inputRefs:
@@ -219,4 +222,189 @@ task:
       - "Update SKILL.md section 3.1 and the section 7 pre-commit bullet (the `Dependencies, references, and ordering` section need not change; tests/work-item-request-text.test.ts and tests/work-item-dependencies.test.ts pin phrases there, including `verbatim, including a leading heading`), and the work-item.json step of .claude/agents/sdlc-planner.md (copy the request's priority, `medium` when none is stated; `request.text` is the body below the front matter or below the `# Title` line)."
       - "Add the executable tests: TC-NEW-FRONT-MATTER, TC-NEW-INVALID-PRIORITY, and TC-REQUEST-SCHEMA-CONTRACT in tests/work-item-new.test.ts; TC-FRONT-MATTER-READERS and TC-FRONT-MATTER-REJECTIONS in tests/work-item-summary.test.ts; TC-HOOK-FRONT-MATTER-ACCEPTED and TC-HOOK-FRONT-MATTER-BLOCKED in the `pre-commit request-only work items` block of tests/git-hooks.test.ts; TC-WORK-ITEM-PRIORITY in tests/work-item-dependencies.test.ts. Mark each with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0072-10000000_TC-* id and put the id in the test title."
       - Run the gates and record verification.tests entries for TC-GUIDANCE (inspection) and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "A new request-document module (src/core/work-item-request.ts) reads a work-item-request.md as either a front-matter document (a `---` line, a YAML mapping with exactly a non-empty single-line `title` and a `priority` of urgent, high, medium, low, or nit, a closing `---` line, and the body as the request) or a legacy `# Title` document, and formats the front-matter document. `work-item list` (discovery.ts) and `work-item summary` (work-item-summary.ts) use it and keep their `Invalid work-item request document: <path>` errors. `work-item new` writes the front matter with `medium` by default or the `--priority` value, rejects any other value and a repeated option before repository access, and adds `[--priority <priority>]` to its usage line. The pre-commit request-only check also accepts a closed front-matter block with a `title:` line. A new work-item-request/v1 schema documents the front matter; work-item/v3 gains an optional `priority`. SKILL.md and the planner definition describe the format and the priority. Eight new marked tests cover the planned executable cases; three existing work-item new tests whose expected bytes this change re-pins are marked as test cases added during implementation (review round 1, WI-0072-30000000_FIND-001)."
+      changes:
+        - id: WI-0072-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/work-item-request.ts (new): REQUEST_PRIORITIES (urgent, high, medium, low, nit, highest first), DEFAULT_REQUEST_PRIORITY (medium), isRequestPriority, parseRequestDocument(source) returning { title, priority?, body } or undefined, and formatRequestDocument(title, priority, body). A first line exactly `---` (CRLF tolerated) selects the front-matter rule: the block must be closed by a later `---` line, parse as YAML with unique keys and no errors, be a mapping with exactly the keys title and priority, title a string matching ^[^\\r\\n]*\\S[^\\r\\n]*$ (the schema pattern), priority one of the five values; the body is everything after the closing line. Otherwise the first line must match the unchanged heading rule ^#\\s+(.+?)\\s*$ and the body is everything after the first line break, as before. formatRequestDocument writes `---`, YAML.stringify({ title, priority }, { lineWidth: 0 }) so the title stays on its one quoted-as-needed line, `---`, a blank line, and the body unchanged."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-001
+            - WI-0072-20000000_OBJ-003
+          paths:
+            - src/core/work-item-request.ts
+        - id: WI-0072-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/discovery.ts (requestDocumentTitle) and src/core/work-item-summary.ts (summaryFromRequest) read the request with parseRequestDocument and throw their existing `Invalid work-item request document: <path>` error when it returns undefined (absolute path in list findings, repository-relative in summary, as before). Summary normalizes the body with the unchanged normalizeRequestText. The duplicated REQUEST_HEADING constant in work-item-summary.ts moved into the module."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-003
+          paths:
+            - src/core/discovery.ts
+            - src/core/work-item-summary.ts
+        - id: WI-0072-20000000_CHANGE-003
+          type: production-code
+          summary: "src/core/work-item-new.ts: exported priorityValue(value) (undefined gives medium; any value outside the five throws `--priority must be one of urgent, high, medium, low, nit.`); createWorkItemNew takes an optional priority and writes formatRequestDocument(title, priority, content). The commit subject, the JSON report, and the plain output are unchanged. src/cli/commands/work-item/new.command.ts: a `priority` string option, `Duplicate --priority option.` for a repeated option, and priorityValue called before resolveCommandContext, so a rejected priority touches no repository; the usage string (builder and missing-title error) is now `Usage: sdlc work-item new --title <title> [--request <request | file path>] [--priority <priority>] [--repository-root <path>] [--json]`."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-001
+          paths:
+            - src/core/work-item-new.ts
+            - src/cli/commands/work-item/new.command.ts
+        - id: WI-0072-20000000_CHANGE-004
+          type: production-code
+          summary: "scripts/git_hooks.mjs: classifyRequestOnlyWorkItems now calls requestDocumentHasTitle(staged blob). It accepts a first line that is a level-one heading (unchanged regex) or a first line `---` with a later `---` line and a `title:` line with a value between them (/^title:[ \\t]*\\S/u); it splits lines on \\r?\\n like the CLI reader. An unclosed block or one without a title is blocked with the one existing line, whose text now names both accepted forms. No package import and no YAML parsing; priority values are not checked (non-goal). The comment ties the rule to parseRequestDocument in src/core/work-item-request.ts."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-004
+          paths:
+            - scripts/git_hooks.mjs
+        - id: WI-0072-20000000_CHANGE-005
+          type: schema
+          summary: "schemas/work-item-request/v1/work-item-request.schema.json (new, $id https://schemas.handschuh.dev/sdlc/work-item-request/v1): a closed object requiring title (string, minLength 1, the single-line non-empty pattern) and priority (enum urgent, high, medium, low, nit, default medium), with descriptions, a $comment naming the code that checks the rule and the hook's reduced check, and examples; no x-sdlc-* key. schemas/work-item/v3/work-item.schema.json: an optional `priority` property (same enum, default medium, x-field-role authoritative) whose description says it is optional, copied by the planner from the request front matter, that the values run from highest to lowest, and that an absent property means `medium`."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-002
+            - WI-0072-20000000_OBJ-005
+          paths:
+            - schemas/work-item-request/v1/work-item-request.schema.json
+            - schemas/work-item/v3/work-item.schema.json
+        - id: WI-0072-20000000_CHANGE-006
+          type: documentation
+          summary: "SKILL.md section 3.1: the `work-item new` example gains `[--priority urgent|high|medium|low|nit]`; the command now writes a front-matter document; a new block describes the format with an example (title and priority keys, the closing line, the body as the request), title quoting, the five priorities highest first, the medium default and the --priority option with its rejection, the schema path and $id, the CLI check and its error, that `# Title` documents stay valid with no stated priority and are not migrated, and that planning copies the priority (medium when none) and the body into work-item.json. The section 7 pre-commit bullet now says the hook accepts a level-one heading or a closed front-matter block with a `title:` line, and checks nothing else. .claude/agents/sdlc-planner.md step 3: `request.text` is the body below the closing `---` line of the front matter or below the `# Title` line, and `priority` is written from the front matter, `medium` when the request states none."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-006
+          paths:
+            - SKILL.md
+            - .claude/agents/sdlc-planner.md
+        - id: WI-0072-20000000_CHANGE-007
+          type: test-code
+          summary: "Added the marked tests: TC-NEW-FRONT-MATTER, TC-NEW-INVALID-PRIORITY, and TC-REQUEST-SCHEMA-CONTRACT in a new describe block of tests/work-item-new.test.ts (imports gained readdir, dirname, resolve, fileURLToPath, yaml, and validateAgainstSchema; new helper splitFrontMatter); TC-FRONT-MATTER-READERS and TC-FRONT-MATTER-REJECTIONS in a new describe block of tests/work-item-summary.test.ts (new helper listReport); TC-HOOK-FRONT-MATTER-ACCEPTED and TC-HOOK-FRONT-MATTER-BLOCKED at the end of the `pre-commit request-only work items` block of tests/git-hooks.test.ts (new helper gitOutputRaw; the vitest import gained onTestFinished, which the two new tests use to remove their temporary repositories, because the existing hook fixtures are never removed and leaked fixtures exhausted the /tmp inodes during this run); TC-WORK-ITEM-PRIORITY in a new describe block of tests/work-item-dependencies.test.ts (new helper setPriority). TC-NEW-FRONT-MATTER's five --priority runs use a title longer than 80 characters with `: ` and `#` and assert the front matter stays two lines (strategy-review advisory SR-1). No existing test in the summary, hook, or dependency files was removed or changed."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-001
+            - WI-0072-20000000_OBJ-002
+            - WI-0072-20000000_OBJ-003
+            - WI-0072-20000000_OBJ-004
+            - WI-0072-20000000_OBJ-005
+          paths:
+            - tests/work-item-new.test.ts
+            - tests/work-item-summary.test.ts
+            - tests/git-hooks.test.ts
+            - tests/work-item-dependencies.test.ts
+        - id: WI-0072-20000000_CHANGE-008
+          type: test-code
+          summary: "Re-pinned expectations that the task's non-goals allow to change, keeping byte-exact literals and the existing titles and markers: in tests/work-item-new.test.ts, the six expected request documents `# <title>\\n\\n<content>` became `---\\ntitle: <title>\\npriority: medium\\n---\\n\\n<content>` (tests: creates a titled inline request ... [WI-0054 TC-NO-RESIDUE marker], formats file input below the title ..., accepts long multiline inline request content ..., creates a request directly from the master worktree ... [WI-0054 TC-NO-RESIDUE marker], removes only the directories it generated ... [WI-0054 TC-GENERATED-DIRECTORY-CLEANUP marker], creates a request with an optional request body); in tests/cli-parse-failure.test.ts, the pinned usage string of WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE gained `[--priority <priority>]`. The four tests that already carried a marker of WI-0054 or WI-0058 keep it and are not WI-0072 test cases (a second marker is forbidden; review finding FIND-004, filed as WI-0121). The three that had no marker are now WI-0072 test cases (CHANGE-009)."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-001
+            - WI-0072-20000000_OBJ-007
+          paths:
+            - tests/work-item-new.test.ts
+            - tests/cli-parse-failure.test.ts
+        - id: WI-0072-20000000_CHANGE-009
+          type: test-code
+          summary: "Review round 1 rework (WI-0072-30000000_FIND-001): the three existing tests of tests/work-item-new.test.ts whose expected `# <title>` bytes CHANGE-008 re-pinned and which had no marker now each carry exactly one marker and have the id at the start of their title; their bodies and assertions are unchanged. `formats file input below the title without changing request content` is WI-0072-10000000_TC-NEW-FILE-REQUEST, `accepts long multiline inline request content instead of treating it as a path` is WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST, and `creates a request with an optional request body` is WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST. The strategy gains these three test cases (purpose `Added during implementation:`, executable, required, coverage COV-008 for WI-0072_REQ_005_AC_001, listed in minimumRequiredTestCaseRefs), because the implementer definition requires every test a work item modifies to carry one marker of a test case in its strategy."
+          objectiveRefs:
+            - WI-0072-20000000_OBJ-001
+          paths:
+            - tests/work-item-new.test.ts
+            - .docs/work-items/WI-0072/steps/WI-0072-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-FRONT-MATTER
+          path: tests/work-item-new.test.ts
+          selector: WI-0072-10000000_TC-NEW-FRONT-MATTER writes front matter with the exact title and the default or chosen priority
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-FRONT-MATTER"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-INVALID-PRIORITY
+          path: tests/work-item-new.test.ts
+          selector: WI-0072-10000000_TC-NEW-INVALID-PRIORITY rejects an unknown or repeated priority without mutation
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-INVALID-PRIORITY"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-REQUEST-SCHEMA-CONTRACT
+          path: tests/work-item-new.test.ts
+          selector: WI-0072-10000000_TC-REQUEST-SCHEMA-CONTRACT documents the request front matter and agrees with work-item v3
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-REQUEST-SCHEMA-CONTRACT"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-FRONT-MATTER-READERS
+          path: tests/work-item-summary.test.ts
+          selector: WI-0072-10000000_TC-FRONT-MATTER-READERS reads the title and request of a front-matter document
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-FRONT-MATTER-READERS"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS
+          path: tests/work-item-summary.test.ts
+          selector: WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS rejects front matter that breaks the rule in list and summary
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED
+          path: tests/git-hooks.test.ts
+          selector: WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED accepts front-matter requests, including one written by work-item new
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED
+          path: tests/git-hooks.test.ts
+          selector: WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED blocks an unclosed or title-less front-matter request
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-WORK-ITEM-PRIORITY
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0072-10000000_TC-WORK-ITEM-PRIORITY accepts the five priorities or none and rejects other values at priority
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-WORK-ITEM-PRIORITY"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-FILE-REQUEST
+          path: tests/work-item-new.test.ts
+          selector: WI-0072-10000000_TC-NEW-FILE-REQUEST formats file input below the title without changing request content
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-FILE-REQUEST"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+          path: tests/work-item-new.test.ts
+          selector: WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST accepts long multiline inline request content instead of treating it as a path
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST"
+        - testCaseRef: WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
+          path: tests/work-item-new.test.ts
+          selector: WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST creates a request with an optional request body
+          traceMarker: "SDLC-TEST-CASE: WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0072-20000000_OBJ-001
+        - WI-0072-20000000_OBJ-002
+        - WI-0072-20000000_OBJ-003
+        - WI-0072-20000000_OBJ-004
+        - WI-0072-20000000_OBJ-005
+        - WI-0072-20000000_OBJ-006
+        - WI-0072-20000000_OBJ-007
+      tests:
+        - id: WI-0072-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-FRONT-MATTER
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-INVALID-PRIORITY
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-REQUEST-SCHEMA-CONTRACT
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-FRONT-MATTER-READERS
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-HOOK-FRONT-MATTER-BLOCKED
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-WORK-ITEM-PRIORITY
+          target: tests/work-item-new.test.ts, tests/work-item-summary.test.ts, tests/git-hooks.test.ts, tests/work-item-dependencies.test.ts
+          command: yarn build && npx vitest run tests/work-item-new.test.ts tests/work-item-summary.test.ts tests/git-hooks.test.ts tests/work-item-dependencies.test.ts -t WI-0072
+          status: passed
+          result: "With the change, all 8 WI-0072 tests pass. Fail-without-change: the same command run with the new tests and the unchanged production code, schemas, and dist (before any production edit) failed 6 of 8. TC-NEW-FRONT-MATTER failed (no front matter is written; `--priority` is an unknown option); TC-NEW-INVALID-PRIORITY failed (stderr was `Unknown option: --priority`, which names no priority); TC-REQUEST-SCHEMA-CONTRACT failed (ENOENT for schemas/work-item-request/v1/work-item-request.schema.json); TC-FRONT-MATTER-READERS failed (list and summary exit 1 on the front-matter document); TC-HOOK-FRONT-MATTER-ACCEPTED failed (the hook blocked the commit with `must start with a level-one heading`); TC-WORK-ITEM-PRIORITY failed (every priority, including urgent, was a schema finding). TC-FRONT-MATTER-REJECTIONS and TC-HOOK-FRONT-MATTER-BLOCKED passed either way: they are the negative cases, and before the change every front-matter document was already rejected because its first line is not a `# Title` heading; they guard that the new acceptance stays limited to valid documents."
+        - id: WI-0072-20000000_EXEC-004
+          type: integration
+          testCaseRefs:
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-FILE-REQUEST
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
+          target: tests/work-item-new.test.ts
+          command: "npx vitest run tests/work-item-new.test.ts -t 'TC-NEW-FILE-REQUEST|TC-NEW-LONG-INLINE-REQUEST|TC-NEW-TITLE-ONLY-REQUEST'"
+          status: passed
+          result: "Review round 1 rework. With the change, the 3 tests pass (3 passed, 16 skipped by the filter; .claude/.scratch/WI-0072/implementer-r2-after-change.log). Fail-without-change: with src/core/work-item-new.ts and src/cli/commands/work-item/new.command.ts checked out at e12bcbd (the pre-change command) and the same test file, all 3 failed on the committed request bytes, which were `# <title>\\n\\n<content>` instead of the front matter (vitest exit 1; .claude/.scratch/WI-0072/implementer-r2-before-change.log); both files were then restored from HEAD and `git status --short` showed only the two edited WI-0072 paths. None passes either way. The tests also ran in the full `yarn test` of EXEC-003."
+        - id: WI-0072-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-GUIDANCE
+          target: SKILL.md sections 3.1 and 7, .claude/agents/sdlc-planner.md step 3, and schemas/work-item/v3/work-item.schema.json properties.priority.description
+          status: passed
+          result: "SKILL.md section 3.1 names the `title` and `priority` front-matter keys, the closing `---` line and the body below it as the request, the five priorities highest first, `medium` as the default, the `--priority` option (in the command example and the priority bullet, with its rejection of other or repeated values), the path schemas/work-item-request/v1/work-item-request.schema.json and its $id, and that a `# Title` document stays valid and states no priority; it no longer says `work-item new` writes `# <title>`. The section 7 pre-commit bullet says the staged request must start with a level-one heading or with a closed front-matter block that has a `title:` line, and that the hook checks nothing else. The planner definition step 3 says `request.text` is the body below the closing `---` line of the front matter or below the `# Title` line, and to write `priority` from the front matter, `medium` when the request states none. For WI-0072_REQ_006_AC_001's last clause (strategy-review advisory SR-2), the v3 priority description says the property is optional and that an absent property means `medium`, the default."
+        - id: WI-0072-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0072-10000000#test-case/WI-0072-10000000_TC-SCOPE-AND-GATES
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/work-item-summary.test.ts tests/git-hooks.test.ts tests/work-item-dependencies.test.ts; node ./bin/cli.js work-item list --json; yarn typecheck; yarn build; yarn test; HOME=<empty dir> schema-validate --root schemas schemas/work-item-request/v1/work-item-request.schema.json schemas/work-item/v3/work-item.schema.json; node ./bin/cli.js work-item validate --work-item WI-0072 --json"
+          status: passed
+          result: "Review round 1 rework (WI-0072-30000000_FIND-001), after its final edit, in the WI-0072 worktree at 05980e5 plus the uncommitted rework: the name-only diff against master (committed plus working tree) lists the same ownedPaths and WI-0072 records as round 1, plus the review record committed by the reviewer; tests/cli.test.ts is not listed; in tests/work-item-summary.test.ts, tests/git-hooks.test.ts, and tests/work-item-dependencies.test.ts the only removed line is still the vitest import of tests/git-hooks.test.ts (.claude/.scratch/WI-0072/implementer-r2-diff-names.txt). `node ./bin/cli.js work-item list --json` exit 0, 109 items, `findings: []` (implementer-r2-list.json). yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 73 suites and 478 tests, 477 passed, 0 failed, 1 skipped (the opt-in WI-0056 live-data guard), on the first run (implementer-r2-suite-run-1.json; the rework renames three tests and adds none, so the count is unchanged); HOME=<empty scratch dir> schema-validate of both changed schemas exit 0 (PASS, PASS; implementer-r2-schema-validate.log); `node ./bin/cli.js work-item validate --work-item WI-0072 --json` exit 0, valid, 0 findings, 0 pending, 0 unresolved references; `node ./bin/cli.js task validate --task <id> --json` exit 0 for WI-0072-10000000 and WI-0072-20000000; `node ./bin/cli.js hook precommit testCase` with the three rework paths staged exit 0 with no findings, reporting the three added markers (TC-NEW-FILE-REQUEST, TC-NEW-LONG-INLINE-REQUEST, TC-NEW-TITLE-ONLY-REQUEST). typecheck, build, and yarn test ran before the last edit of this record, which changed only this verification text; validate and the hook check were rerun after it with the same results. This build registers no `work-item trace`; master's CLI (`work-item trace --work-item WI-0072 --repository-root <worktree> --json`) exits 0, valid, 24 rows, 0 gaps, 0 unresolved references. Round 1: After the final code edit, in the WI-0072 worktree: `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths (src/core/work-item-request.ts, src/core/discovery.ts, src/core/work-item-summary.ts, src/core/work-item-new.ts, src/cli/commands/work-item/new.command.ts, scripts/git_hooks.mjs, both schemas, .claude/agents/sdlc-planner.md, SKILL.md, and the five test files) and the two WI-0072 task records; tests/cli.test.ts is not listed. In tests/work-item-summary.test.ts and tests/work-item-dependencies.test.ts the diff removes no line; in tests/git-hooks.test.ts it removes only the vitest import line (which gained onTestFinished); the existing WI-0043/WI-0044 list and summary tests and WI-0049 hook tests pass unchanged. `node ./bin/cli.js work-item list --json` exit 0, 109 items, `findings: []` (.claude/.scratch/WI-0072/implementer-final2-list.json). yarn typecheck exit 0; yarn build exit 0; HOME=<empty scratch dir> schema-validate of schemas/work-item-request/v1/work-item-request.schema.json and schemas/work-item/v3/work-item.schema.json exit 0 (PASS, PASS); yarn test exit 0 with 27 test files, 477 passed and 1 skipped of 478 (baseline before the change: 469 passed and 1 skipped of 470; the 8 new tests make the difference); `node ./bin/cli.js work-item validate --work-item WI-0072 --json` exit 0, valid, no findings. Environment note: the machine was shared with other agents (load average 20 to 80). Six earlier full `yarn test` runs after the change failed: five only on unrelated tests hitting the 5 s default timeout (tests that take about 2 to 4 s at baseline, such as WI-0045 TC-JSON-LOSSLESS) with at most 8 failures each, and one with 222 ENOSPC failures because leaked test fixtures had exhausted the /tmp inodes. Some of the timed-out tests were rerun alone and passed; the others passed only in the final full run. The recorded yarn test exit 0 is a single complete run started when the load had dropped (.claude/.scratch/WI-0072/implementer-final5-test.log)."
+    limitations:
+      - "The hook's front-matter check is the reduced has-a-title rule (a closed block with a `title:` line); a request with an invalid priority, extra keys, or invalid YAML passes the hook and is rejected by `work-item list` and `work-item summary`. The full hook gate is a later work item (non-goal validate-and-hook-gates)."
+      - "The CLI checks the front-matter rule in code; the work-item-request/v1 schema documents it. TC-REQUEST-SCHEMA-CONTRACT keeps the schema's priority enum equal to work-item v3's and to the test's list of the five values that work-item new accepts; the title pattern in the schema and in src/core/work-item-request.ts are kept in step by hand."
+      - "schemas/sdlc-cli-work-item-summary/v1 still describes `title` as `the level-one heading of work-item-request.md without the marker`; it is now also the front-matter title. That schema is a forbidden write for this work item (non-goal priority-ordering-and-output), so the description was not changed."
+      - "The repository list audit reads the live .docs/work-items, so its result also depends on the other work items on master when it runs (strategy-review advisory SR-3)."
+      - "The planned first step, rebasing onto master, was not needed: the context branch was created at master's tip (e12bcbd, the WI-0072 start commit); since then master has gained only request commits for other work items (for example WI-0115 to WI-0117), which this change does not need and which do not touch its owned paths."
+      - Local hooks are client-side controls; local tests do not establish hosted enforcement, remote publication, or production readiness.

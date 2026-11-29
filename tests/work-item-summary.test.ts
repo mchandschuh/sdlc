@@ -453,3 +453,73 @@ describe('work-item summary wrapping', () => {
     }
   });
 });
+
+interface ListReport {
+  readonly items: Array<{ workItemId: string; status: string; title: string; path: string }>;
+  readonly findings: string[];
+}
+
+function listReport(result: RunResult): ListReport {
+  return JSON.parse(result.stdout.join('\n')) as ListReport;
+}
+
+describe('work-item list and summary front-matter requests', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-FRONT-MATTER-READERS
+  it('WI-0072-10000000_TC-FRONT-MATTER-READERS reads the title and request of a front-matter document', async () => {
+    const root = await createRepository();
+    const title = 'doc: "quoted" # title';
+    const body = '## Details\n\nLine one: with # hash.   \n\n  Indented line.\n\n\n';
+    await writeFixture(root, requestPath('WI-0001'), `---\ntitle: 'doc: "quoted" # title'\npriority: low\n---\n\n${body}`);
+    const normalized = '## Details\n\nLine one: with # hash.\n\n  Indented line.';
+
+    const list = await run(['work-item', 'list', '--work-item', 'WI-0001', '--json'], root);
+    expect(list.code).toBe(0);
+    expect(list.stderr).toBe('');
+    expect(listReport(list).items).toEqual([{ workItemId: 'WI-0001', status: 'written', title, path: requestPath('WI-0001') }]);
+    expect(listReport(list).findings).toEqual([]);
+
+    const plain = await summary(root, 'WI-0001');
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toBe('');
+    expect(plain.stdout).toEqual([`WI-0001: ${title}`, '', ...normalized.split('\n')]);
+
+    const json = await summary(root, 'WI-0001', true);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe('');
+    const parsed = JSON.parse(json.stdout.join('\n')) as { title: string; request: string; source: string; path: string };
+    expect(parsed).toEqual(expect.objectContaining({ title, request: normalized, source: 'work-item-request.md', path: requestPath('WI-0001') }));
+    for (const output of [plain.stdout.join('\n'), parsed.request]) {
+      expect(output).not.toContain('---');
+      expect(output).not.toContain('title:');
+      expect(output).not.toContain('priority:');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS
+  it('WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS rejects front matter that breaks the rule in list and summary', async () => {
+    const documents: ReadonlyArray<readonly [string, string]> = [
+      ['unclosed block', '---\ntitle: Unclosed\npriority: high\n\nBody.\n'],
+      ['missing title', '---\npriority: high\n---\n\nBody.\n'],
+      ['unknown priority', '---\ntitle: Critical\npriority: critical\n---\n\nBody.\n'],
+      ['missing priority', '---\ntitle: No priority\n---\n\nBody.\n'],
+      ['extra key', '---\ntitle: Extra\npriority: high\nstatus: x\n---\n\nBody.\n'],
+    ];
+    for (const [label, content] of documents) {
+      const root = await createRepository();
+      await writeFixture(root, requestPath('WI-0001'), content);
+
+      const list = await run(['work-item', 'list', '--json'], root);
+      expect(list.code, label).toBe(1);
+      const report = listReport(list);
+      expect(report.items.map((item) => item.workItemId), label).not.toContain('WI-0001');
+      expect(report.findings.some((finding) => finding.startsWith('Invalid work-item request document: ') && finding.endsWith(`/${requestPath('WI-0001')}`)), `${label}\n${report.findings.join('\n')}`).toBe(true);
+
+      for (const json of [false, true]) {
+        const result = await summary(root, 'WI-0001', json);
+        expect(result.code, label).toBe(1);
+        expect(result.stdout, label).toEqual([]);
+        expect(result.stderr, label).toBe('Invalid work-item request document: .docs/work-items/WI-0001/work-item-request.md');
+      }
+    }
+  });
+});

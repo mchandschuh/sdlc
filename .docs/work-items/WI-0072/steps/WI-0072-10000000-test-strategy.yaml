@@ -58,7 +58,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -573,6 +573,54 @@ task:
           - FIX-QUALITY-GATES
         limitations:
           - Unchanged behavior for heading documents is proven by the existing tests passing as written and by the repository list audit, not by new cases.
+      - id: WI-0072-10000000_TC-NEW-FILE-REQUEST
+        title: work-item new writes a file-backed request below the default front matter without changing its content
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: the existing test `formats file input below the title without changing request content` in tests/work-item-new.test.ts pinned the `# <title>` bytes, and this work item changes its expected bytes to the front matter (review finding WI-0072-30000000_FIND-001). Positive case: covers WI-0072_REQ_005_AC_001 for `--request <file path>` content."
+        procedure:
+          executionMode: executable
+          target: "`sdlc work-item new` through `main()` in a FIX-NEW-REPOSITORY fixture"
+          steps:
+            - "Write request content to a file in the fixture and run `work-item new --title 'File-backed request' --request <file path> --json` without `--priority`."
+        expectedOutcome: The committed request is the default front matter, a blank line, and the file content byte for byte; the file is left unchanged.
+        passCriteria: "The run exits 0; the report names WI-0002; `git show master:<request path>` equals `---\\ntitle: File-backed request\\npriority: medium\\n---\\n\\n<file content>` exactly; the report message and the commit subject are `WI-0002: request: File-backed request`; the source file keeps its content. Fails on the current command, which writes `# <title>`."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-NEW-REPOSITORY
+        limitations: []
+      - id: WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+        title: work-item new writes long multiline inline request content below the default front matter
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: the existing test `accepts long multiline inline request content instead of treating it as a path` in tests/work-item-new.test.ts pinned the `# <title>` bytes, and this work item changes its expected bytes to the front matter (review finding WI-0072-30000000_FIND-001). Positive case: covers WI-0072_REQ_005_AC_001 for long multiline inline content."
+        procedure:
+          executionMode: executable
+          target: "`sdlc work-item new` through `main()` in a FIX-NEW-REPOSITORY fixture"
+          steps:
+            - "Run `work-item new --title 'Long inline request' --request <multiline content of about 6400 characters> --json` without `--priority`."
+        expectedOutcome: The content is taken as the request, not as a path, and is written below the default front matter.
+        passCriteria: "The run exits 0; the report message is `WI-0002: request: Long inline request`; `git show master:<request path>` equals `---\\ntitle: Long inline request\\npriority: medium\\n---\\n\\n<content>` exactly. Fails on the current command, which writes `# <title>`."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-NEW-REPOSITORY
+        limitations: []
+      - id: WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
+        title: work-item new writes the default front matter and an empty body when no request is given
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: the existing test `creates a request with an optional request body` in tests/work-item-new.test.ts pinned the `# <title>` bytes, and this work item changes its expected bytes to the front matter (review finding WI-0072-30000000_FIND-001). Positive case: covers WI-0072_REQ_005_AC_001 at the boundary of an absent `--request`."
+        procedure:
+          executionMode: executable
+          target: "`sdlc work-item new` through `main()` in a FIX-NEW-REPOSITORY fixture"
+          steps:
+            - "Run `work-item new --title 'Title only' --json` without `--request` or `--priority`."
+        expectedOutcome: The committed request is the default front matter followed by one blank line and nothing else.
+        passCriteria: "The run exits 0; the report message is `WI-0002: request: Title only`; `git show master:<request path>` equals `---\\ntitle: Title only\\npriority: medium\\n---\\n\\n` exactly. Fails on the current command, which writes `# Title only\\n\\n`."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-NEW-REPOSITORY
+        limitations: []
     fixtures:
       - id: FIX-NEW-REPOSITORY
         name: work-item-new-repository
@@ -703,6 +751,19 @@ task:
         testCaseRefs:
           - WI-0072-10000000_TC-SCOPE-AND-GATES
         rationale: Diff scope, unchanged existing tests, the repository list audit, and the gates are a recorded run.
+      - id: COV-008
+        requirementRefs:
+          - REQ-005
+          - REQ-005-AC-001
+        invariantRefs:
+          - WI-0072-10000000_INV-001
+        objectiveRefs:
+          - WI-0072-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0072-10000000_TC-NEW-FILE-REQUEST
+          - WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+          - WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
+        rationale: "Added during implementation: the three existing work-item new tests whose expected `# <title>` bytes this work item re-pins to the default front matter, for file, long inline, and absent request content."
     minimumRequiredTestCaseRefs:
       - WI-0072-10000000_TC-NEW-FRONT-MATTER
       - WI-0072-10000000_TC-NEW-INVALID-PRIORITY
@@ -714,6 +775,9 @@ task:
       - WI-0072-10000000_TC-WORK-ITEM-PRIORITY
       - WI-0072-10000000_TC-GUIDANCE
       - WI-0072-10000000_TC-SCOPE-AND-GATES
+      - WI-0072-10000000_TC-NEW-FILE-REQUEST
+      - WI-0072-10000000_TC-NEW-LONG-INLINE-REQUEST
+      - WI-0072-10000000_TC-NEW-TITLE-ONLY-REQUEST
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
