@@ -1,0 +1,517 @@
+/**
+ * WI-0070 `work-item dispatch` CLI tests.
+ *
+ * Every test builds a temporary Git repository with the committed layout of `fixture()` in
+ * tests/claude-entry-dispatch.test.ts and runs the command in process through `main`; no test reads this
+ * repository's `.docs/work-items`, and the interim script is never run. HOME points at an empty temporary
+ * directory, SDLC_CONFIG and XDG_CONFIG_HOME are unset, and the fixture's Git commands run without global or
+ * system configuration.
+ */
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { promisify } from 'node:util';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { main } from '../src/cli/main.js';
+import { validateAgainstSchema } from '../src/core/work-item-validation.js';
+
+const execFileAsync = promisify(execFile);
+const DISPATCH_SCHEMA_ID = 'https://schemas.handschuh.dev/sdlc/cli-work-item-dispatch/v1';
+const DISPATCH_SCHEMA_PATH = 'sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json';
+const STAGES = ['plan', 'implement', 'review', 'rework', 'integrate', 'needs-user', 'blocked', 'in-progress', 'other'];
+const ITEMS = '.docs/work-items';
+const TIMEOUT = 120_000;
+
+const temporaryDirectories: string[] = [];
+const savedEnvironment: Record<string, string | undefined> = {};
+let gitEnvironment: NodeJS.ProcessEnv = {};
+
+beforeAll(async () => {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-home-'));
+  temporaryDirectories.push(home);
+  for (const key of ['HOME', 'SDLC_CONFIG', 'XDG_CONFIG_HOME']) savedEnvironment[key] = process.env[key];
+  process.env.HOME = home;
+  delete process.env.SDLC_CONFIG;
+  delete process.env.XDG_CONFIG_HOME;
+  gitEnvironment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' };
+});
+
+afterAll(async () => {
+  for (const [key, value] of Object.entries(savedEnvironment)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function git(root: string, args: readonly string[]): Promise<string> {
+  const identity = ['-c', 'user.name=dispatch command tests', '-c', 'user.email=dispatch-command-tests@example.invalid'];
+  return (await execFileAsync('git', ['-C', root, ...identity, ...args], { encoding: 'utf8', env: gitEnvironment })).stdout.trim();
+}
+
+async function write(root: string, path: string, content: string): Promise<void> {
+  await mkdir(dirname(join(root, path)), { recursive: true });
+  await writeFile(join(root, path), content);
+}
+
+function workItem(id: string, status: string, extra: Record<string, unknown> = {}): string {
+  const context = { mergeTarget: { branch: 'master' }, branch: { name: `${id}-branch`, created: false } };
+  return `${JSON.stringify({ workItemId: id, status, title: `${id} title`, context, ...extra }, null, 2)}\n`;
+}
+
+function task(type: string, status: string, result: unknown = null, note = ''): string {
+  return `taskType: ${type}\ntask:\n  status: ${status}\n  result: ${JSON.stringify(result)}\n${note ? `# ${note}\n` : ''}`;
+}
+
+function implementationPath(id: string): string {
+  return `${ITEMS}/${id}/steps/${id}-20000000-implementation.yaml`;
+}
+
+function reviewPath(id: string): string {
+  return `${ITEMS}/${id}/steps/${id}-30000000-review.yaml`;
+}
+
+function recordPath(id: string): string {
+  return `${ITEMS}/${id}/work-item.json`;
+}
+
+/** Write `files` on `branch` (created from master when it does not exist) and commit exactly those paths. */
+async function commitOn(root: string, branch: string, files: Record<string, string>, message: string): Promise<void> {
+  const exists = (await git(root, ['branch', '--list', branch])).length > 0;
+  if (branch !== 'master') await git(root, ['switch', '--quiet', ...(exists ? [branch] : ['-c', branch, 'master'])]);
+  try {
+    for (const [path, content] of Object.entries(files)) await write(root, path, content);
+    await git(root, ['add', '--', ...Object.keys(files)]);
+    await git(root, ['commit', '--quiet', '-m', message]);
+  } finally {
+    if (branch !== 'master') await git(root, ['switch', '--quiet', 'master']);
+  }
+}
+
+/** Planned records on master for work items whose branches a test then builds. */
+function plannedWithTasks(ids: readonly string[], status = 'planned'): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const id of ids) {
+    files[recordPath(id)] = workItem(id, status);
+    files[implementationPath(id)] = task('implementation', 'planned');
+    files[reviewPath(id)] = task('review', 'planned');
+  }
+  return files;
+}
+
+/**
+ * FIX-DISPATCH-REPOSITORY: the committed layout of `fixture()` in tests/claude-entry-dispatch.test.ts.
+ * WI-0001 written, WI-0002 planned, WI-0003 planned and depending on WI-0002, WI-0004 complete, WI-0005
+ * implemented on its branch, WI-0006 reviewed with changes requested, WI-0007 complete on its branch, WI-0008
+ * in a legacy status, plus an untracked work-item.json draft for WI-0001 with status planned.
+ */
+async function fixture(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dispatch-'));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await write(root, `${ITEMS}/WI-0001/work-item-request.md`, '# Written item\n');
+  await write(root, recordPath('WI-0002'), workItem('WI-0002', 'planned', { dependsOn: [] }));
+  await write(root, recordPath('WI-0003'), workItem('WI-0003', 'planned', { dependsOn: ['WI-0002'] }));
+  await write(root, recordPath('WI-0004'), workItem('WI-0004', 'complete'));
+  await write(root, recordPath('WI-0008'), workItem('WI-0008', 'implemented'));
+  for (const [path, content] of Object.entries(plannedWithTasks(['WI-0005', 'WI-0006', 'WI-0007']))) await write(root, path, content);
+  await git(root, ['add', '-A']);
+  await git(root, ['commit', '--quiet', '-m', 'fixture']);
+
+  await commitOn(root, 'WI-0005-branch', { [implementationPath('WI-0005')]: task('implementation', 'implemented') }, 'WI-0005 implemented');
+  await commitOn(root, 'WI-0006-branch', { [implementationPath('WI-0006')]: task('implementation', 'implemented') }, 'WI-0006 implemented');
+  await commitOn(root, 'WI-0006-branch', { [reviewPath('WI-0006')]: task('review', 'reviewed', { decision: 'changes_requested' }) }, 'WI-0006 review round 1');
+  await commitOn(root, 'WI-0007-branch', { [recordPath('WI-0007')]: workItem('WI-0007', 'complete') }, 'WI-0007 complete');
+
+  await write(root, recordPath('WI-0001'), workItem('WI-0001', 'planned'));
+  return root;
+}
+
+/** The stage and round the interim script's first test asserts for the base fixture. */
+const BASE_STAGES = {
+  'WI-0001': { stage: 'plan' },
+  'WI-0002': { stage: 'implement' },
+  'WI-0003': { stage: 'blocked' },
+  'WI-0005': { stage: 'review', round: 1 },
+  'WI-0006': { stage: 'rework', round: 2 },
+  'WI-0007': { stage: 'integrate' },
+  'WI-0008': { stage: 'other' },
+};
+
+interface DispatchItem {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly reason: string;
+  readonly title?: string;
+  readonly branch?: string;
+  readonly round?: number;
+  readonly dependsOn?: readonly string[];
+  readonly record?: string;
+}
+
+interface DispatchReport {
+  readonly schema: string;
+  readonly repository: string;
+  readonly primaryBranch: string;
+  readonly locks: Record<string, unknown>;
+  readonly items: readonly DispatchItem[];
+}
+
+interface RunResult {
+  readonly code: number;
+  /** Captured stdout, split into lines; empty when nothing was written. */
+  readonly stdout: string[];
+  readonly stderr: string;
+}
+
+/** Run the CLI from `cwd` with captured console output, as tests/work-item-summary.test.ts does. */
+async function run(args: readonly string[], cwd: string): Promise<RunResult> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
+  const error = vi.spyOn(console, 'error').mockImplementation((...values: unknown[]) => { stderr.push(values.join(' ')); });
+  const originalCwd = process.cwd();
+  try {
+    process.chdir(cwd);
+    const code = await main(args);
+    return { code, stdout: stdout.length === 0 ? [] : stdout.join('\n').split('\n'), stderr: stderr.join('\n') };
+  } finally {
+    process.chdir(originalCwd);
+    log.mockRestore();
+    error.mockRestore();
+  }
+}
+
+function expectFailure(result: RunResult): void {
+  expect(result.code).toBe(1);
+  expect(result.stdout).toEqual([]);
+  expect(result.stderr.trim().length).toBeGreaterThan(0);
+}
+
+async function dispatch(root: string): Promise<DispatchReport> {
+  const result = await run(['work-item', 'dispatch', '--json'], root);
+  expect(result.code, result.stderr).toBe(0);
+  return JSON.parse(result.stdout.join('\n')) as DispatchReport;
+}
+
+function item(report: DispatchReport, workItemId: string): DispatchItem | undefined {
+  return report.items.find((entry) => entry.workItemId === workItemId);
+}
+
+/** Stage and round of every listed item; the round is left out when the item has none. */
+function stages(report: DispatchReport): Record<string, { stage: string; round?: number }> {
+  return Object.fromEntries(report.items.map((entry) => [entry.workItemId, entry.round === undefined ? { stage: entry.stage } : { stage: entry.stage, round: entry.round }]));
+}
+
+/** One review round on WI-0005's branch: an implementation commit, then a review that requests changes. */
+async function implementationCommit(root: string, round: number): Promise<void> {
+  await commitOn(root, 'WI-0005-branch', { [implementationPath('WI-0005')]: task('implementation', 'implemented', null, `round ${round}`) }, `WI-0005 implementation round ${round}`);
+}
+
+async function changesRequested(root: string, round: number): Promise<void> {
+  await commitOn(root, 'WI-0005-branch', { [reviewPath('WI-0005')]: task('review', 'reviewed', { decision: 'changes_requested' }, `round ${round}`) }, `WI-0005 review round ${round}`);
+}
+
+async function filesUnder(directory: string, skip: (path: string) => boolean): Promise<string[]> {
+  const found: string[] = [];
+  const visit = async (current: string): Promise<void> => {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (skip(relative(directory, path))) continue;
+      found.push(relative(directory, path));
+      if (entry.isDirectory()) await visit(path);
+    }
+  };
+  await visit(directory);
+  return found.sort();
+}
+
+interface Snapshot {
+  readonly files: Record<string, string>;
+  readonly status: string[];
+  readonly refs: string;
+  readonly commonDirectory: string[];
+}
+
+/** Bytes of every working-tree file, `git status --porcelain` of every checkout, every ref, and the common directory's entries. */
+async function snapshot(root: string, worktrees: readonly string[]): Promise<Snapshot> {
+  const files: Record<string, string> = {};
+  const status: string[] = [];
+  for (const tree of worktrees) {
+    for (const path of await filesUnder(tree, (entry) => entry === '.git')) {
+      const content = await readFile(join(tree, path)).catch(() => null);
+      if (content !== null) files[join(tree, path)] = createHash('sha256').update(content).digest('hex');
+    }
+    status.push(await git(tree, ['status', '--porcelain', '--untracked-files=all']));
+  }
+  const refs = await git(root, ['for-each-ref', '--format=%(refname) %(objectname)']);
+  const commonDirectory = await filesUnder(join(root, '.git'), () => false);
+  return { files, status, refs, commonDirectory };
+}
+
+describe('work-item dispatch command', () => {
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-INTERIM-FIXTURE-PARITY
+  it('WI-0070-10000000_TC-INTERIM-FIXTURE-PARITY reports the stages the interim script reports for its own test fixture', async () => {
+    const root = await fixture();
+    const report = await dispatch(root);
+    expect(stages(report)).toEqual(BASE_STAGES);
+    expect(item(report, 'WI-0003')?.dependsOn).toEqual(['WI-0002']);
+    expect(item(report, 'WI-0006')?.record).toBe(reviewPath('WI-0006'));
+
+    // The script's second test: WI-0003 is unblocked once WI-0002 is committed complete.
+    await commitOn(root, 'master', { [recordPath('WI-0002')]: workItem('WI-0002', 'complete') }, 'WI-0002 complete');
+    const unblocked = await dispatch(root);
+    expect(stages(unblocked)['WI-0003']).toEqual({ stage: 'implement' });
+    expect(item(unblocked, 'WI-0002')).toBeUndefined();
+    expect(stages(unblocked)['WI-0001']).toEqual({ stage: 'plan' });
+
+    // The script's third test: rework is held while the work item depends on the incomplete WI-0002.
+    const second = await fixture();
+    await commitOn(second, 'master', { [recordPath('WI-0006')]: workItem('WI-0006', 'planned', { dependsOn: ['WI-0002'] }) }, 'WI-0006 depends on WI-0002');
+    const held = item(await dispatch(second), 'WI-0006');
+    expect(held?.stage).toBe('blocked');
+    expect(held?.round).toBeUndefined();
+    expect(held?.dependsOn).toEqual(['WI-0002']);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-STAGES-WITHOUT-BRANCH-WORK
+  it('WI-0070-10000000_TC-STAGES-WITHOUT-BRANCH-WORK classifies planned, active, and out-of-lifecycle work items without context-branch commits', async () => {
+    const root = await fixture();
+    await commitOn(root, 'master', {
+      [recordPath('WI-0011')]: workItem('WI-0011', 'planned'),
+      [recordPath('WI-0012')]: workItem('WI-0012', 'planned', { dependsOn: ['WI-0004'] }),
+      [recordPath('WI-0013')]: workItem('WI-0013', 'planned', { dependsOn: ['WI-0004', 'WI-0099', 'WI-0001'] }),
+      [recordPath('WI-0014')]: workItem('WI-0014', 'active'),
+      [recordPath('WI-0015')]: workItem('WI-0015', 'deferred'),
+    }, 'items without branch work');
+    // WI-0012's context branch exists at the master tip, without commits of its own.
+    await git(root, ['branch', 'WI-0012-branch', 'master']);
+
+    const report = await dispatch(root);
+    expect(stages(report)).toMatchObject({
+      'WI-0011': { stage: 'implement' },
+      'WI-0012': { stage: 'implement' },
+      'WI-0013': { stage: 'blocked' },
+      'WI-0014': { stage: 'in-progress' },
+      'WI-0015': { stage: 'other' },
+    });
+    expect(item(report, 'WI-0011')?.dependsOn).toBeUndefined();
+    expect(item(report, 'WI-0012')?.dependsOn).toBeUndefined();
+    expect(item(report, 'WI-0013')?.dependsOn).toEqual(['WI-0099', 'WI-0001']);
+    for (const id of ['WI-0011', 'WI-0012', 'WI-0013', 'WI-0014', 'WI-0015']) expect(item(report, id)?.round, id).toBeUndefined();
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-UNREADABLE-RECORD
+  it('WI-0070-10000000_TC-UNREADABLE-RECORD sends a work item with an unreadable record to the user and classifies the rest', async () => {
+    const root = await fixture();
+    await commitOn(root, 'master', { [recordPath('WI-0009')]: '{ "workItemId": "WI-0009", not json\n' }, 'WI-0009 broken record');
+    const result = await run(['work-item', 'dispatch', '--json'], root);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout.length).toBeGreaterThan(0);
+    const report = JSON.parse(result.stdout.join('\n')) as DispatchReport;
+    expect(stages(report)).toEqual({ ...BASE_STAGES, 'WI-0009': { stage: 'needs-user' } });
+    expect(item(report, 'WI-0009')?.reason.length).toBeGreaterThan(0);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-REVIEW-ROUNDS
+  it('WI-0070-10000000_TC-REVIEW-ROUNDS numbers review and rework rounds and stops after the third round', async () => {
+    const root = await fixture();
+    const observed: Array<{ stage: string; round?: number; record?: string }> = [];
+    const observe = async (): Promise<void> => {
+      const entry = item(await dispatch(root), 'WI-0005');
+      observed.push({ stage: entry?.stage ?? 'missing', ...(entry?.round === undefined ? {} : { round: entry.round }), ...(entry?.record === undefined ? {} : { record: entry.record }) });
+    };
+    for (const round of [1, 2, 3]) {
+      await implementationCommit(root, round);
+      await observe();
+      await changesRequested(root, round);
+      await observe();
+    }
+    const record = reviewPath('WI-0005');
+    expect(observed).toEqual([
+      { stage: 'review', round: 1 },
+      { stage: 'rework', round: 2, record },
+      { stage: 'review', round: 2 },
+      { stage: 'rework', round: 3, record },
+      { stage: 'review', round: 3 },
+      { stage: 'needs-user', round: 3 },
+    ]);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-BRANCH-INTEGRATE-AND-IN-PROGRESS
+  it('WI-0070-10000000_TC-BRANCH-INTEGRATE-AND-IN-PROGRESS classifies integrate and in-progress from the context branch, with rework taking precedence', async () => {
+    const root = await fixture();
+    await commitOn(root, 'master', plannedWithTasks(['WI-0011', 'WI-0012', 'WI-0013', 'WI-0014']), 'branch items');
+    // (a) the implementation record is active; a second (rework) record is implemented.
+    await commitOn(root, 'WI-0011-branch', {
+      [implementationPath('WI-0011')]: task('implementation', 'active'),
+      [`${ITEMS}/WI-0011/steps/WI-0011-21000000-rework.yaml`]: task('rework', 'implemented'),
+    }, 'WI-0011 started');
+    // (b) implemented, then reviewed without requested changes, and the work item is not complete.
+    await commitOn(root, 'WI-0012-branch', { [implementationPath('WI-0012')]: task('implementation', 'implemented') }, 'WI-0012 implemented');
+    await commitOn(root, 'WI-0012-branch', { [reviewPath('WI-0012')]: task('review', 'reviewed', { decision: 'accepted' }) }, 'WI-0012 reviewed');
+    // (c) the work item is complete on its branch.
+    await commitOn(root, 'WI-0013-branch', { [recordPath('WI-0013')]: workItem('WI-0013', 'complete') }, 'WI-0013 complete');
+    // (d) implemented, then a review commit that requests changes and also completes the work item.
+    await commitOn(root, 'WI-0014-branch', { [implementationPath('WI-0014')]: task('implementation', 'implemented') }, 'WI-0014 implemented');
+    await commitOn(root, 'WI-0014-branch', {
+      [reviewPath('WI-0014')]: task('review', 'reviewed', { decision: 'Changes Requested' }),
+      [recordPath('WI-0014')]: workItem('WI-0014', 'complete'),
+    }, 'WI-0014 reviewed');
+
+    const report = await dispatch(root);
+    expect(stages(report)).toMatchObject({
+      'WI-0011': { stage: 'in-progress' },
+      'WI-0012': { stage: 'in-progress' },
+      'WI-0013': { stage: 'integrate' },
+      'WI-0014': { stage: 'rework', round: 2 },
+    });
+    expect(item(report, 'WI-0014')?.record).toBe(reviewPath('WI-0014'));
+    expect(item(report, 'WI-0013')?.branch).toBe('WI-0013-branch');
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-COMMITTED-ONLY-NO-WRITES
+  it('WI-0070-10000000_TC-COMMITTED-ONLY-NO-WRITES ignores uncommitted changes and changes nothing', async () => {
+    const root = await fixture();
+    await commitOn(root, 'master', plannedWithTasks(['WI-0009'], 'active'), 'WI-0009 active');
+    await commitOn(root, 'WI-0009-branch', { [implementationPath('WI-0009')]: task('implementation', 'active') }, 'WI-0009 started');
+    const worktreeBase = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dispatch-worktree-'));
+    temporaryDirectories.push(worktreeBase);
+    const worktree = join(worktreeBase, 'WI-0009');
+    await git(root, ['worktree', 'add', '--quiet', worktree, 'WI-0009-branch']);
+    // Staged but not committed: implemented in the linked worktree, and WI-0002 complete in the main checkout.
+    await write(worktree, implementationPath('WI-0009'), task('implementation', 'implemented'));
+    await git(worktree, ['add', '--', implementationPath('WI-0009')]);
+    await write(root, recordPath('WI-0002'), workItem('WI-0002', 'complete'));
+    await git(root, ['add', '--', recordPath('WI-0002')]);
+
+    const before = await snapshot(root, [root, worktree]);
+    expect(before.status.join('\n')).toContain(implementationPath('WI-0009'));
+    expect(before.status.join('\n')).toContain(recordPath('WI-0002'));
+    expect(before.status.join('\n')).toContain(recordPath('WI-0001'));
+
+    const report = await dispatch(root);
+    expect(stages(report)).toMatchObject({
+      'WI-0001': { stage: 'plan' },
+      'WI-0002': { stage: 'implement' },
+      'WI-0003': { stage: 'blocked' },
+      'WI-0009': { stage: 'in-progress' },
+    });
+    expect(await snapshot(root, [root, worktree])).toEqual(before);
+
+    const human = await run(['work-item', 'dispatch'], root);
+    expect(human.code, human.stderr).toBe(0);
+    expect(human.stdout.find((line) => line.startsWith('WI-0009 '))).toContain('in-progress');
+    expect(await snapshot(root, [root, worktree])).toEqual(before);
+
+    // Run from the linked worktree too: the same committed facts, the same stages.
+    expect(stages(await dispatch(worktree))).toEqual(stages(report));
+    expect(await snapshot(root, [root, worktree])).toEqual(before);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-LOCKS
+  it('WI-0070-10000000_TC-LOCKS reports the planner and integrator locks', async () => {
+    const root = await fixture();
+    const common = join(root, '.git');
+    expect((await dispatch(root)).locks).toEqual({ planner: null, integrator: null });
+
+    await mkdir(join(common, 'sdlc-integrator.lock'));
+    await writeFile(join(common, 'sdlc-integrator.lock', 'owner.json'), JSON.stringify({ agent: 'sdlc-integrator' }));
+    await mkdir(join(common, 'sdlc-planner.lock'));
+    await mkdir(join(common, 'sdlc-main-checkout.lock'));
+    await writeFile(join(common, 'sdlc-main-checkout.lock', 'owner.json'), JSON.stringify({ owner: 'sdlc-implementer' }));
+    expect((await dispatch(root)).locks).toEqual({ planner: {}, integrator: { agent: 'sdlc-integrator' } });
+
+    await writeFile(join(common, 'sdlc-integrator.lock', 'owner.json'), 'not json\n');
+    expect((await dispatch(root)).locks).toEqual({ planner: {}, integrator: {} });
+
+    await writeFile(join(common, 'sdlc-integrator.lock', 'owner.json'), '["sdlc-integrator"]\n');
+    const locks = (await dispatch(root)).locks;
+    expect(locks).toEqual({ planner: {}, integrator: {} });
+    expect(Object.keys(locks).sort()).toEqual(['integrator', 'planner']);
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-COMMAND-OUTPUT-AND-ERRORS
+  it('WI-0070-10000000_TC-COMMAND-OUTPUT-AND-ERRORS lists every open work item in JSON and human form, and fails outside a repository', async () => {
+    const root = await fixture();
+    // A work-item directory with neither work-item-request.md nor work-item.json.
+    await commitOn(root, 'master', { [`${ITEMS}/WI-0010/steps/WI-0010-20000000-implementation.yaml`]: task('implementation', 'planned') }, 'WI-0010 without records');
+
+    const json = await run(['work-item', 'dispatch', '--json'], root);
+    expect(json.code, json.stderr).toBe(0);
+    const report = JSON.parse(json.stdout.join('\n')) as DispatchReport;
+    expect(report.items.map((entry) => entry.workItemId).sort()).toEqual(['WI-0001', 'WI-0002', 'WI-0003', 'WI-0005', 'WI-0006', 'WI-0007', 'WI-0008']);
+    for (const entry of report.items) {
+      expect(STAGES, entry.workItemId).toContain(entry.stage);
+      expect(typeof entry.reason, entry.workItemId).toBe('string');
+      expect(entry.reason.trim().length, entry.workItemId).toBeGreaterThan(0);
+    }
+
+    const human = await run(['work-item', 'dispatch'], root);
+    expect(human.code, human.stderr).toBe(0);
+    expect(human.stderr).toBe('');
+    const lines = human.stdout.filter((line) => line.trim().length > 0);
+    expect(lines).toHaveLength(report.items.length);
+    for (const entry of report.items) {
+      const matching = lines.filter((line) => line.startsWith(`${entry.workItemId} `));
+      expect(matching, entry.workItemId).toHaveLength(1);
+      expect(matching[0], entry.workItemId).toContain(` ${entry.stage} `);
+      expect(matching[0], entry.workItemId).toContain(entry.reason);
+    }
+    expect(lines.find((line) => line.startsWith('WI-0005 '))).toContain('round 1');
+    expect(lines.find((line) => line.startsWith('WI-0006 '))).toContain('round 2');
+    expect(lines.find((line) => line.startsWith('WI-0002 '))).not.toContain('round');
+
+    const help = await run(['work-item', '--help'], root);
+    expect(help.code).toBe(0);
+    expect(help.stdout.join('\n')).toMatch(/sdlc work-item dispatch\s/u);
+
+    const outside = await mkdtemp(join(tmpdir(), 'sdlc-work-item-dispatch-outside-'));
+    temporaryDirectories.push(outside);
+    expectFailure(await run(['work-item', 'dispatch', '--json'], outside));
+    expectFailure(await run(['work-item', 'dispatch'], outside));
+  }, TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0070-10000000_TC-RESPONSE-SCHEMA
+  it('WI-0070-10000000_TC-RESPONSE-SCHEMA conforms to the closed cli-work-item-dispatch/v1 schema', async () => {
+    const root = await fixture();
+    const base = await dispatch(root);
+
+    for (const round of [1, 2, 3]) {
+      await implementationCommit(root, round);
+      await changesRequested(root, round);
+    }
+    await commitOn(root, 'master', { [recordPath('WI-0009')]: '{ not json\n' }, 'WI-0009 broken record');
+    const rounds = await dispatch(root);
+    expect(item(rounds, 'WI-0005')).toMatchObject({ stage: 'needs-user', round: 3 });
+
+    await mkdir(join(root, '.git', 'sdlc-integrator.lock'));
+    await writeFile(join(root, '.git', 'sdlc-integrator.lock', 'owner.json'), JSON.stringify({ agent: 'sdlc-integrator', at: '2026-01-01T00:00:00.000Z' }));
+    await mkdir(join(root, '.git', 'sdlc-planner.lock'));
+    const locked = await dispatch(root);
+    expect(locked.locks).toEqual({ planner: {}, integrator: { agent: 'sdlc-integrator', at: '2026-01-01T00:00:00.000Z' } });
+
+    for (const [name, report] of [['base', base], ['review rounds', rounds], ['held locks', locked]] as const) {
+      expect(report.schema, name).toBe(DISPATCH_SCHEMA_ID);
+      await expect(validateAgainstSchema(DISPATCH_SCHEMA_PATH, report), name).resolves.toEqual([]);
+    }
+
+    const valid = JSON.parse(JSON.stringify(base)) as Record<string, unknown> & { items: Array<Record<string, unknown>> };
+    const altered: Array<[string, unknown]> = [
+      ['stage resume', { ...valid, items: [{ ...valid.items[0], stage: 'resume' }, ...valid.items.slice(1)] }],
+      ['extra top-level property', { ...valid, start: [] }],
+      ['extra item property', { ...valid, items: [{ ...valid.items[0], claimedBy: 'sdlc-planner' }, ...valid.items.slice(1)] }],
+      ['locks removed', Object.fromEntries(Object.entries(valid).filter(([key]) => key !== 'locks'))],
+      ['items removed', Object.fromEntries(Object.entries(valid).filter(([key]) => key !== 'items'))],
+    ];
+    for (const [name, document] of altered) {
+      expect((await validateAgainstSchema(DISPATCH_SCHEMA_PATH, document)).length, name).toBeGreaterThan(0);
+    }
+  }, TIMEOUT);
+});
