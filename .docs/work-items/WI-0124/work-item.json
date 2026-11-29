@@ -1,0 +1,169 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0124",
+  "status": "planned",
+  "title": "Release the claims of an ended dispatcher session at launch without asking",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "When a dispatcher session starts, release every claim that belongs to an entry session that has ended, without asking the user. Add the subcommand `release-ended` to .claude/scripts/sdlc-orchestrator-state.mjs: it removes every claim whose entry session has ended, judged by the existing `isStale` rule of .claude/scripts/sdlc-orchestrator-lib.mjs, writes one event per released claim to the event log with the work item, the stage, the agent and the ended session, and prints the released claims. The dispatcher definition .claude/agents/sdlc-claude-entry.md runs it when the session starts, before the Monitor and the first dispatch cycle, and its cycle report names the released claims in one line. A release starts nothing and clears no flag, claims of the running session are never released this way, locks keep their stale handling, and no configuration value is added.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0124-release-ended-session-claims",
+      "created": false,
+      "rationale": "Isolates the state-script command, the dispatcher definition change and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc. Source: process review 2026-11-29, first review, issue 2 and proposal P6, from the\norchestrator event log between 2026-11-28T20:30Z and 2026-11-29T00:32Z.\n\nA dispatcher session that ends leaves the claims of its agents behind. The agents of an ended session cannot\nstill be running, but the next session asks the user before it releases their claims. In that window the\ndispatcher was launched 3 times, and two ended sessions left 20 claims behind (9 and 11). Each set needed a\nquestion to the user before anything was dispatched again (00:10:46Z to 00:11:41Z, and 00:32:14Z to\n00:35:46Z). 19 claims were released on the answers. The twentieth (WI-0066) was left out of the second\nquestion because the work item was also flagged, and stayed claimed until 00:54:46Z; no agent worked on\nWI-0066 in that time.\n\nThe user decided on 2026-11-29T01:06:51Z, in the dispatcher session, in answer to proposal P6 (release the\nclaims of an ended entry session automatically at the next launch, instead of asking): \"Yes\".\n\n## Required behavior\n\nWhen a dispatcher session starts, every claim that belongs to an entry session that has ended is released\nwithout a question. Each release is written to the event log with the work item, the stage, the agent and the\nended session. The cycle report names the released claims in one line.\n\nA release starts nothing by itself and clears no flag: a work item flagged for the user stays flagged, and\nthe dispatch classification treats a released work item like any other unclaimed one.\n\nIf a configuration value selects this behavior, its default is the automatic release.\n\n## Scope limits\n\nClaims only, and only those of a session that has ended: a claim of a running session is never released this\nway. Locks keep their configured stale handling. `.claude/sdlc-orchestrator.json` is the user's and is not\nedited. Not part of this request: a started work item that is never dispatched again (WI-0111), resuming an\nagent where it stopped (WI-0116), and applying configuration changes without a restart (WI-0099).",
+    "sha256": "ed45f86470b755f3c7a735ea58bbdcd441e48171d58e1726092159ef51f84e6c"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "release-ended-command",
+      "description": "Add the subcommand `release-ended` (no options besides `--repository`) to .claude/scripts/sdlc-orchestrator-state.mjs. It removes every claim file under the orchestrator state whose record `isStale(claim, entryOwner(root))` of .claude/scripts/sdlc-orchestrator-lib.mjs judges stale (its entry session has ended), appends one event of type `release-ended` per removed claim to the event log with `workItemId`, `stage`, `agent` and `endedSession` (the claim's `entryPid`), prints `{ \"released\": [<removed claim records>] }` as JSON, and exits 0. It keeps every other claim and touches no lock, item state, or configuration.",
+      "reason": "Request, \"Required behavior\", first paragraph: \"every claim that belongs to an entry session that has ended is released without a question. Each release is written to the event log with the work item, the stage, the agent and the ended session.\""
+    },
+    {
+      "name": "dispatcher-start-and-report",
+      "description": "In .claude/agents/sdlc-claude-entry.md, the Start section runs `node SCRIPTS/sdlc-orchestrator-state.mjs release-ended` first, before the Monitor and the first dispatch cycle, without asking the user, and the report of that first cycle names the released claims (work item, stage, agent) in one line when any were released. The message of scripts/launch.mjs for a stale entry lock no longer says that the claims of the ended session will be raised as needs-user.",
+      "reason": "Request, \"Required behavior\": \"When a dispatcher session starts ... released without a question.\" and \"The cycle report names the released claims in one line.\" The launch message would otherwise state the replaced behavior."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts with a describe block for `release-ended`, built on its `fixture()`, `state()` and `classifyRepository` helpers in temporary repositories with orchestrator state in their own Git common directories; extend tests/agent-definitions.test.ts with one test of the dispatcher definition.",
+      "reason": "The established test files for the state script, the classification and the agent definitions (WI-0086, WI-0070)."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "locks-config-and-classification-unchanged",
+      "description": "Do not change lock handling or the stale-lock attention entries, do not add or change a configuration value or edit .claude/sdlc-orchestrator.json, and do not change the dispatch classification: once a claim file is removed, `classifyRepository` already treats the work item like any unclaimed one and keeps a needs-user flag.",
+      "reason": "Request, \"Scope limits\": \"Locks keep their configured stale handling. `.claude/sdlc-orchestrator.json` is the user's and is not edited.\" and \"Required behavior\": \"If a configuration value selects this behavior, its default is the automatic release.\" No configuration value is added, so the release is always on.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-items",
+      "description": "Do not change how a started work item that is never dispatched again is classified (WI-0111), how an agent resumes where it stopped (WI-0116), or how configuration changes are applied without a restart (WI-0099), and do not change `sdlc work-item dispatch`, src/, or schemas/.",
+      "reason": "Request, \"Scope limits\": \"Not part of this request: a started work item that is never dispatched again (WI-0111), resuming an agent where it stopped (WI-0116), and applying configuration changes without a restart (WI-0099).\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-publication",
+      "description": "Tests never read the repository's own .docs data, its live orchestrator state, or the user's HOME configuration; do not push, publish, or modify remote repositories.",
+      "reason": "Planning rule for tests; delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0124_REQ_001",
+        "name": "release-ended-at-start",
+        "description": "When a dispatcher session starts, every claim that belongs to an entry session that has ended must be released without a question.",
+        "reason": "Request, \"Required behavior\": \"When a dispatcher session starts, every claim that belongs to an entry session that has ended is released without a question.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0124_REQ_001_AC_001",
+            "description": "With a running entry session recorded for the repository and claims whose entry session has ended (their `entryPid` is not a running process), `release-ended` removes every one of those claim files, prints `released` listing exactly those claim records, and exits 0."
+          },
+          {
+            "id": "WI-0124_REQ_001_AC_002",
+            "description": "The Start section of .claude/agents/sdlc-claude-entry.md runs `release-ended` with the state script before it starts the Monitor and before the first dispatch cycle, and says that the release is done without asking the user."
+          }
+        ]
+      },
+      {
+        "id": "WI-0124_REQ_002",
+        "name": "release-event",
+        "description": "Each release must be written to the event log with the work item, the stage, the agent and the ended session.",
+        "reason": "Request, \"Required behavior\": \"Each release is written to the event log with the work item, the stage, the agent and the ended session.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0124_REQ_002_AC_001",
+            "description": "After `release-ended` releases claims, the event log holds exactly one `release-ended` event per released claim, carrying that claim's `workItemId`, `stage`, `agent`, and its `entryPid` as `endedSession`; a claim that is kept gets no such event."
+          }
+        ]
+      },
+      {
+        "id": "WI-0124_REQ_003",
+        "name": "report-line",
+        "description": "The cycle report must name the released claims in one line.",
+        "reason": "Request, \"Required behavior\": \"The cycle report names the released claims in one line.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0124_REQ_003_AC_001",
+            "description": ".claude/agents/sdlc-claude-entry.md says that the report of the first dispatch cycle names the claims `release-ended` released, each with its work item, stage and agent, in one line."
+          }
+        ]
+      },
+      {
+        "id": "WI-0124_REQ_004",
+        "name": "no-start-no-flag-cleared",
+        "description": "A release must start nothing by itself and clear no flag: a work item flagged for the user stays flagged, and the dispatch classification treats a released work item like any other unclaimed one.",
+        "reason": "Request, \"Required behavior\": \"A release starts nothing by itself and clears no flag: a work item flagged for the user stays flagged, and the dispatch classification treats a released work item like any other unclaimed one.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0124_REQ_004_AC_001",
+            "description": "A work item flagged for the user whose claim belongs to an ended session keeps its `needsUser` item state after `release-ended`, and `classifyRepository` lists it `needs-user` with the flag's reason."
+          },
+          {
+            "id": "WI-0124_REQ_004_AC_002",
+            "description": "An unflagged work item whose claim of an ended session was released is classified with the same stage as when it was never claimed, has no `claimedBy`, and is listed in `start` when the cap of its role is not reached; `release-ended` itself writes no claim and no item state."
+          }
+        ]
+      },
+      {
+        "id": "WI-0124_REQ_005",
+        "name": "scope-limits-otherwise-unchanged",
+        "description": "Only claims of a session that has ended are released: a claim of a running session is never released this way, locks keep their stale handling, and existing behavior is otherwise unchanged.",
+        "reason": "Request, \"Scope limits\": \"Claims only, and only those of a session that has ended: a claim of a running session is never released this way. Locks keep their configured stale handling.\" Also the one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0124_REQ_005_AC_001",
+            "description": "A claim recorded by the running entry session is not removed, not listed in `released`, and gets no `release-ended` event; with no claim of an ended session, `release-ended` prints an empty `released` list, exits 0, and leaves every claim file in place."
+          },
+          {
+            "id": "WI-0124_REQ_005_AC_002",
+            "description": "A lock taken by an ended entry session is not removed by `release-ended`, and `classifyRepository` still reports it as a `stale-lock` attention entry with stage `needs-user`."
+          },
+          {
+            "id": "WI-0124_REQ_005_AC_003",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test` (including every existing test of tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts with its assertions unchanged), and `node ./bin/cli.js work-item validate --work-item WI-0124 --json` exit 0 after the final edit, and .claude/sdlc-orchestrator.json is unchanged."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0124/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator state script, the dispatcher definition, the launch message and their tests change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
