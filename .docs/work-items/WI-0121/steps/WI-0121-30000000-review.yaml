@@ -4,7 +4,7 @@ taskUid: WI-0121-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0121-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the re-pin trace rule
 objective: Independently review the WI-0121 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -106,4 +106,106 @@ task:
         ref: .docs/work-items/WI-0121/steps/WI-0121-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch WI-0121-repin-trace-rule at tip 6843f02 (merge base with master: the WI-0121 start commit). The implementer definition, the reviewer's trace gate, SKILL.md section 6, and the planner definition state one re-pin rule with the same decisive clauses, and the five marked definition tests fail on master's documents and on each single-clause mutation. The reviewer re-ran typecheck 0, build 0, and the full suite: a first run failed one unchanged WI-0068 hostile-guard test, a second uninterrupted run exited 0 (701 tests: 700 passed, 1 opt-in skip). `work-item trace` exit 0 (10 rows, 0 gaps), `work-item validate` valid with 0 findings, and `hook precommit testCase` exit 0 with the whole diff staged in a scratch clone. The diff stays in ownedPaths and changes no existing test. No high finding. FIND-001 is a pre-existing flaky test and is not pursued. FIND-002, a rule gap beyond this request, is filed as WI-0190."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Read in the code, not the result summary. .claude/agents/sdlc-implementer.md `Test cases and trace markers`: the first bullet now opens 'Apart from a pinned-list entry and a re-pin (next two rules),' and keeps the one-marker rule. A new third bullet defines a re-pin as changing only the expected values a test asserts because a requirement of this work item changes the behavior it pins. It says: add no marker and no test case, rename nothing, and leave the markers and title as they are whether they name another work item or the test has none; a test case of this work item's strategy, on a test that carries that case's marker, proves the changed behavior; any other change to a re-pinned test is a modification under the general one-marker rule. .claude/agents/sdlc-reviewer.md `Trace gate` item 3 states the same clauses (renaming is covered by 'keeps its markers and title'), requires a passing test case of this work item, calls any other change a modification, and still says 'Every other test the diff adds or modifies is marked.' SKILL.md section 6 (a paragraph and five list items after 'A marker correlates a task case to source...', before `## 7.`) states every clause. The three agree, and the pinned-list rules and the general marker rules are unchanged for every other test. Fail-if-broken: the implementer's run against master's documents fails all five tests (.claude/.scratch/WI-0121/implementer-fail-without-change.txt, implementer-assertion-proof.txt, 28 mutations). The reviewer's own 11 mutations in a scratch clone of 6843f02 (.claude/.scratch/WI-0121/reviewer-mutations.sh, output reviewer-mutations.txt) each fail the targeted test at its labelled expect: the reviewer's no-marker case, passing test case, and modification clause; the dropped 'Every other test' sentence (which also fails WI-0084 TC-REVIEWER-PINNED-LIST); the implementer's general-rule exception and own-test-case clause; the SKILL.md planning item, modification item, and an item split off the rule's list; and planner steps 4 and 5."
+        evidenceRefs:
+          - WI-0121-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "SKILL.md section 6 says the test strategy plans no test case for a re-pin, that the implementation task owns the re-pinned test files in its ownedPaths, and that its steps require no marker for a re-pinned test. .claude/agents/sdlc-planner.md `## 3. Plan` step 4 adds 'Plan no test case for re-pinning an existing test, that is, for changing only the expected values of a test whose pinned behavior this work item changes: a test case of this work item proves the changed behavior.' Step 5 keeps 'Its steps require one `// SDLC-TEST-CASE: <id>` marker per test.' byte-identical. After its pinned-list exemption it adds 'A re-pinned test gets no marker either: the implementation task owns every existing test file it re-pins, and its steps require no marker for a re-pinned test.' This is the general-sentence-plus-explicit-exemption structure that WI-0084 established for pinned lists, so nothing left in the planner definition requires a marker on a re-pinned test. The implementer's limitation explains why step 5's marker line was left byte-identical: so that no added documentation line carries the token the hook scans. The reviewer accepts that reason. TC-PLANNER-REPIN reads the `4. ` and `5. ` lines separately, so the pinned-list sentences cannot stand in for these clauses. Removing either new sentence fails the test (reviewer-mutations.txt)."
+        evidenceRefs:
+          - WI-0121-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Hook consistency: the documents add no marker line. A re-pin changes only expected-value lines, so it adds, removes, and moves no marker, and the hook's rules (only added or removed marker occurrences, removed definitions, and staged status transitions are checked) accept it. The reviewer confirmed this empirically. It staged the whole master...HEAD diff on the merge base in a scratch clone and ran `node bin/cli.js hook precommit testCase`: exit 0, no findings. The output listed the five WI-0121 markers as added and the existing markers of tests/agent-definitions.test.ts as modified (unchanged lines in an edited file) (.claude/.scratch/WI-0121/reviewer-hook.txt). Scope: `git diff --name-only master...HEAD` lists only the three definitions, SKILL.md, tests/agent-definitions.test.ts, and two WI-0121 step records. All of these are inside the implementation task's ownedPaths or its own record, and none is in a forbiddenFileWrites path: no src/, schemas/, scripts/, .claude/hooks/, .claude/scripts/, tests/work-item-new.test.ts, tests/cli-parse-failure.test.ts, WI-0072 records, or other definitions. The diff of tests/agent-definitions.test.ts has 0 removed lines; it adds five tests at the end of the describe block and four helpers after sectionBullets, so no existing test, including the four WI-0084 tests, changes. Gates: yarn typecheck 0, yarn build 0, full suite 0 on the second run, `work-item validate` 0, `work-item trace` 0 (EVID-002, EVID-003). The tests read only the checkout's .claude/agents and SKILL.md. They use no .docs data, no HOME, no network, and no ordering dependency."
+        evidenceRefs:
+          - WI-0121-20000000#result/implementation
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0121-30000000_FIND-001"
+          - "#finding/WI-0121-30000000_FIND-002"
+    findings:
+      - id: WI-0121-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. In the reviewer's first full suite run (.claude/.scratch/WI-0121/reviewer-suite.json), the unchanged test WI-0068-10000000_TC-HOSTILE-GUARD (tests/git-config-isolation.test.ts:149) failed. Its child vitest run exited 1, and the captured output named no failing child test. The second uninterrupted run passed all 700 non-skipped tests (reviewer-suite-2.json). The guarded child files (work-item-request-text, work-item-dependencies, git, work-item-new, foreign-repository-hooks) are not touched by this diff, and the WI-0121 tests read only definition text. No cause is asserted."
+        requestedChange: "None in this work item. Naming the failing child tests is WI-0115. Load-related timeouts in unchanged tests are WI-0104 and WI-0106. Not filed again."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0121-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; beyond this request; filed as WI-0190. The new rule says any change to a re-pinned test other than its expected values is a modification under the one-marker rule. The definitions do not say how to meet that rule when the test already carries another work item's marker: one marker line sits directly above a test, and titles may not be renamed. The implementation result records this as a limitation, and WI-0084 recorded the same one for pinned lists. Master already has an instance: WI-0170 (9fde9d7) removed an assertion from the WI-0147 test TC-STEWARD-RECORD-DEFINITION, which keeps its WI-0147 marker, and added a separate marked test. The request asks only for the re-pin rule (expected-value changes), which this work item states completely."
+        requestedChange: "None in this work item. Follow-up WI-0190 'Define the trace rule for changing a test that carries another work item's marker' (medium) was filed in this repository with the evidence (request draft .claude/.scratch/WI-0121/reviewer-followup-request.md)."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/agents/sdlc-implementer.md
+          - .claude/agents/sdlc-reviewer.md
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0121-20000000#result/implementation
+        claim: "Read `git diff master...HEAD` in full at 6843f02: the three definitions, SKILL.md, tests/agent-definitions.test.ts (five tests and helpers implementerRepinRule, reviewerRepinRule, skillSection6, skillRepinRule), and the two step records. Read the changed sections in the files themselves, and the strategy-reviewer and integrator definitions for conflicting marker wording (none). The five markers sit directly above `it(` calls at tests/agent-definitions.test.ts lines 514, 537, 550, 567, and 589. Each selector equals exactly one test title in the reviewer's JSON report. `git grep` finds each WI-0121 marker once in the test tree."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0121/steps/WI-0121-20000000-implementation.yaml
+        claim: "On 6843f02 with a clean worktree, `yarn typecheck` exit 0 (.claude/.scratch/WI-0121/reviewer-typecheck.txt) and `yarn build` exit 0 (reviewer-build.txt). The full suite `yarn test --reporter=json` ran twice. Run 1 exited 1: 701 tests, 699 passed, 1 failed (WI-0068 TC-HOSTILE-GUARD, FIND-001), 1 skipped (reviewer-suite.json). Run 2 exited 0: 701 tests, 700 passed, 0 failed, 1 skipped (reviewer-suite-2.json). The skip is the opt-in WI-0056 live-data guard (`it.runIf(SDLC_TEST_WITHOUT_LIVE_DATA)`), skipped by design. All five WI-0121 tests passed in both runs. `work-item validate --work-item WI-0121 --json` exit 0: valid, 0 findings, 0 pending (reviewer-validate.json). `STATE gates` prints yarn typecheck, yarn build, and yarn test, all reproduced. `hook precommit testCase` exit 0 with the full diff staged in a scratch clone of the merge base (reviewer-hook.txt; the clone was removed afterwards)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0121/steps/WI-0121-10000000-test-strategy.yaml
+        claim: "`sdlc work-item trace --work-item WI-0121 --json` exit 0 on 6843f02 (.claude/.scratch/WI-0121/reviewer-trace.json): valid, 10 rows, 0 gaps, 0 unresolved references. Each executable case has one testImplementations entry and one marker in HEAD and a passed EXEC-001. TC-SCOPE-AND-GATES is operational with a passed EXEC-002, which the reviewer reproduced (EVID-002, CRIT-003). No test case was added during implementation. `work-item merge-check` is not registered in this build (`work-item --help`)."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: .docs/work-items/WI-0121/steps/WI-0121-10000000-test-strategy.yaml
+        claim: "Fail-if-broken spot-check: 11 single-clause mutations of the four documents in a scratch clone of 6843f02 (.claude/.scratch/WI-0121/reviewer-mutations.sh, output reviewer-mutations.txt; one further line in the script named a path that does not exist and mutated nothing). Each failed the targeted WI-0121 test at its labelled expect. Only the 'Every other test' removal also failed WI-0084 TC-REVIEWER-PINNED-LIST, as expected. The unmutated clone passed all five. The implementer's master-documents run and its 28 mutations agree (implementer-assertion-proof.txt)."
+        tier: unit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered in this build; no merge-check result exists."
+      - "The branch is not up to date with master. `git merge-tree --write-tree master HEAD` reports a content conflict in tests/agent-definitions.test.ts: WI-0170 (9fde9d7) appended a test at the same end of the `sdlc agent definitions` describe block and changed a WI-0147 test. The integrator's rebase must keep both appended tests, and that requires a re-review. The suite was not run on a merged tree."
+      - "Run 1 of the full suite failed one unchanged test (FIND-001); only the uninterrupted run 2 is the gate result."
+      - "The definition tests prove what the documents say, not that an agent run follows them."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0121-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T19:20:00Z
+      finishedAt: 2026-11-29T19:35:00Z
