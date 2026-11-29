@@ -4,7 +4,7 @@ taskUid: WI-0101-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0101-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item summary status and task table change
 objective: Independently review the WI-0101 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -111,4 +111,177 @@ task:
       ref: .docs/work-items/WI-0101/steps/WI-0101-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 7a2352b (WI-0101-summary-status-tasks, merge base 33e2cd0; master 6ea1304 at the time of review). The reviewer read the work item, the three task records, the strategy review round 1, and the whole `git diff master...HEAD` (7 files): src/core/work-item-summary.ts, src/cli/commands/work-item/summary.command.ts, the new v2 response schema, SKILL.md, tests/work-item-summary.test.ts, and the strategy and implementation records. The code meets every acceptance criterion: the Status and Objective header lines, the Type/Status/Title table in `task list` order with `task.status` values or `Tasks: none`, the request after a blank line and omitted when empty, the `Invalid work-item record` and `Invalid task record` failures raised before anything is printed, the closed cli-work-item-summary/v2 response, and 120-code-point wrapping of every new line. The reviewer's own runs: yarn typecheck 0, yarn build 0, `yarn test --reporter=json` 0 (34 files, 599 tests, 598 passed, 0 failed, 1 opt-in skip: the WI-0056 live-data guard, which run separately failed only on a load timeout in an unrelated test already owned by WI-0106, while a hand reproduction with the work items deleted or malformed passed every summary test); all 8 WI-0101 tests and all 19 WI-0044 and WI-0072 tests of the file passed. `work-item trace` exits 0 with 0 gaps; `work-item validate` is valid with 0 findings; schema-validate passes on the v2 schema and on every schema. Six source mutations on a copy each failed at least one WI-0101 test. Non-goals hold: no forbidden path changed, and every changed path is inside the implementation ownedPaths or is a WI-0101 task record. No high finding. Six lesser findings: FIND-001 is already owned by WI-0121 and FIND-006 by WI-0106, so nothing new was filed; FIND-002 to FIND-005 are not pursued, each with a reason. `work-item merge-check` is not registered on this build. Decision: accepted."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "formatWorkItemSummary emits wrapSummaryText(`<id>: <title>`), wrapSummaryText(`Status: <status>`), wrapSummaryText(`Objective: <objective>`) only when objective is not null (it is null only for a request-only work item), one blank line, then `Tasks: none` or formatTaskTable rows, each wrapped with wrapSummaryText, then a blank line and the wrapped request only when the request is non-empty. formatTaskTable pads columns 0 and 1 to the widest cell, heading row included, by code points, joins with two spaces, and leaves the Title column unpadded; wrapSummaryLine trims trailing whitespace, so no line ends in whitespace. Rows hold envelope taskType, task.status, and envelope title. readSummaryTasks takes the files from the exported enumerateWorkItemObjects (the same function and sort discoverTasks uses), so the order is the `task list` order; a missing stepsPath directory yields no files. Request-only summaries set status `written`, the value discovery.ts:186 gives `work-item list`. TC-QUALIFIED-SUMMARY, TC-REQUEST-ONLY-SUMMARY, TC-NO-TASK-RECORDS, and TC-LINE-WIDTH passed and assert exact stdout; TC-QUALIFIED-SUMMARY also compares the row order with `task list --json`. A live run of `work-item summary` over every work item in the repository exits 0 for each, and the WI-0101 summary shows the expected layout (EVID-005)."
+        evidenceRefs:
+          - WI-0101-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0101-30000000_FIND-002"
+          - "#finding/WI-0101-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "WORK_ITEM_SUMMARY_SCHEMA is the v2 id and the report carries the v1 fields plus status, objective (null for request-only), and tasks. The command handler builds the whole report with summarizeWorkItem before it calls console.log, so a thrown DiscoveryError leaves stdout empty. summaryFromRecord rejects a record without a non-empty string status, objective, or stepsPath with the existing `Invalid work-item record: <path>`; readSummaryTasks throws `Invalid task record: <repository-relative path with / separators>` for a parse failure, a non-object envelope, or an empty or non-string taskType, title, or task.status. The v2 schema is closed at the top level and in $defs/Task, requires the nine response properties and the three task properties, gives every property and the Task definition a description and examples, and its `title` description names the work-item.json title and the front-matter title or level-one heading of work-item-request.md; the v1 file is unchanged. TC-JSON-V2-OUTPUT, TC-JSON-V2-SCHEMA, TC-INVALID-RECORD-FIELDS, and TC-INVALID-TASK-RECORD passed; schema-validate passes on the v2 file with HOME pointed at a missing directory and SDLC_CONFIG unset."
+        evidenceRefs:
+          - WI-0101-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0101-30000000_FIND-002"
+          - "#finding/WI-0101-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only SKILL.md, the v2 schema, summary.command.ts, work-item-summary.ts, tests/work-item-summary.test.ts (all implementation ownedPaths), and the WI-0101 strategy and implementation records. src/core/discovery.ts, the task and work-item list commands, src/cli/command-runner.ts, tests/cli.test.ts, schemas/sdlc-cli-work-item-summary/v1/, schemas/work-item/, schemas/sdlc-task-envelope/, and every other record are unchanged. The report and the plain output carry only title, status, objective, the three task fields, source, path, and request; no option was added and the usage line is unchanged. The summary imports enumerateWorkItemObjects and parses YAML itself; it runs no schema validation. `git grep` finds no script or code outside the command that consumes the summary output or the v1 id, so no consumer regresses."
+        evidenceRefs:
+          - WI-0101-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "tests/work-item-summary.test.ts has 27 markers at HEAD and 19 on master: the 8 new WI-0101 markers each sit directly above an `it(` whose title starts with the id and equals the testImplementations selector, each id appears once in the repository, and no existing marker was removed or changed. The modified WI-0044 and WI-0072 tests change only expectations and work-item.json fixtures the new output breaks, as the work item's tests-and-guidance scope and implementation step require, and keep their own markers and titles (FIND-001). TC-INVALID-WORK-ITEM-JSON's two variants now remove only the title or only the request from the full valid record, so each keeps one defect. All tests use createRepository in the system temporary directory; none reads the repository's .docs data, HOME, or the network. The opt-in WI-0056 live-data guard failed twice under a load average of 42 to 60, both times on the 5000 ms timeout of an unrelated claude-entry-dispatch test (FIND-006); reproduced by hand on this tip, the suite with .docs/work-items deleted passed every test but that timeout, and with a malformed work-item.json and a 60 s limit it passed 598 of 598 (EVID-005), so no WI-0101 test depends on live data. Gates after the final edit: yarn typecheck 0, yarn build 0, yarn test 0, schema-validate 0, work-item validate valid. The fail-without-change log (.claude/.scratch/WI-0101/implementer-fail-without-change.txt) shows all 8 WI-0101 tests and 7 re-pinned tests failing against the unchanged source, consistent with the code; the reviewer's six mutations confirm the tests fail when the behavior breaks (EVID-003)."
+        evidenceRefs:
+          - WI-0101-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0101-30000000_FIND-001"
+          - "#finding/WI-0101-30000000_FIND-005"
+          - "#finding/WI-0101-30000000_FIND-006"
+    findings:
+      - id: WI-0101-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Priority lesser; already owned by WI-0121 (planned), not filed again. Nine existing tests whose expectations or fixtures this work item re-pins (WI-0044 TC-REQUEST-ONLY-OUTPUT, TC-EMPTY-REQUEST-BODY, TC-QUALIFIED-OUTPUT, TC-BOTH-FILES-PRECEDENCE, TC-INVALID-WORK-ITEM-JSON, TC-WRAP-TITLE-LINE, TC-JSON-OUTPUT, TC-READ-ONLY, and WI-0072 TC-FRONT-MATTER-READERS) keep the marker of their earlier work item rather than gaining a WI-0101 test case, which the implementer definition's wording (a marker naming a test case of this work item) does not cover. Every modified test is marked, none lost its marker, the work item's scope and CRIT-004 prescribe exactly this, the new behavior they re-pin is proven by the WI-0101 cases, and WI-0072 FIND-004 classified the same situation as lesser. WI-0121 defines one rule for re-pinned tests."
+        requestedChange: "WI-0121: define one rule for existing tests a work item re-pins."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-summary.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0101-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Two parts of the criteria are met by the code but not discriminated by a test (strategy review advisories SR-2 and SR-3, which the planner did not adopt). No fixture has a padded column whose heading is strictly its widest cell (every Status column holds `defined`, `planned`, or `active`, at least as wide as `Status`), so computing widths without the heading row would pass. TC-INVALID-RECORD-FIELDS has `status: ''` but no `objective: ''` or `stepsPath: ''` variant, so a typeof-only check for those two fields would pass. Not pursued: formatTaskTable includes the heading row and summaryFromRecord uses nonEmptyString for all three fields (verified by reading the code), the tests assert the planned pass criteria exactly, and the regression risk is small; a test-strengthening work item would cost more than it protects."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/work-item-summary.test.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+      - id: WI-0101-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The summary passes stepsPath to join() without the containment and trailing-slash checks discoverTasks applies (strategy review SR-4, recorded by the implementer as a limitation), so a hand-edited record with `../` in stepsPath would make it read files outside the repository. Not pursued: no acceptance criterion asks for it, the containment helper is private to the forbidden discovery.ts, the work-item/v3 and v4 stepsPath pattern rejects absolute paths, `..` segments, and a missing trailing `/`, `work-item validate` and the pre-commit hook enforce that pattern on every committed record, and the command only reads."
+        requestedChange: "None in this work item."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/work-item-summary.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0101-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Every file enumerateWorkItemObjects returns under stepsPath (.json, .yaml, .yml, .ts, .md) is read as a task record, so a stray non-task file there fails the whole summary with `Invalid task record`, whereas `task list` reports it as a finding and lists the rest. Not pursued: WI-0101_REQ_002_AC_003 specifies the failure, and the reviewer's run of `work-item summary` over every work item in the repository found no such file (EVID-005)."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-summary.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0101-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The kept title of WI-0044-10000000_TC-EMPTY-REQUEST-BODY says it `prints only the title line for an empty request body`, while it now asserts the title, Status, blank, and `Tasks: none` lines. Not pursued: the marker rule keeps titles of tests owned by other work items, the title is the recorded WI-0044 selector, and the test body states the current expectation exactly."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/work-item-summary.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0101-30000000_FIND-006
+        severity: advisory
+        status: waived
+        message: "Priority lesser; already owned by WI-0106 (planned), not filed again. The marked opt-in test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA did not pass in either of the reviewer's two runs: its child suite exited 1. The reviewer's reproduction shows the only child failure is the 5000 ms default timeout of tests/claude-entry-dispatch.test.ts `refuses the whole request when any path fails a deterministic check, and records nothing` at a load average of 42 to 60; with a 60 s limit the child suite passes 598 of 598. This branch does not change that test, the scope-request code it runs, or vitest.config.ts, so the failure is not a WI-0101 regression. WI-0106 names this exact test and timeout under concurrent agent load."
+        requestedChange: "WI-0106: give the load-sensitive claude-entry-dispatch and cli tests time limits that fit their work."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-005
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0101-20000000#result/implementation
+        claim: "The reviewer read the whole `git diff master...HEAD` at 7a2352b (7 files): the new formatTaskTable, padCodePoints, parseTaskDocument, readSummaryTasks, and the extended summaryFromRecord, summaryFromRequest, and formatWorkItemSummary in src/core/work-item-summary.ts; the describe text of summary.command.ts and its unchanged handler; the new v2 schema; the SKILL.md table row; every added and modified test; and the strategy (status defined to awaiting-review only) and implementation records. It also read discoverTasks and enumerateWorkItemObjects in src/core/discovery.ts, the strategy review round-1.json, and the stepsPath pattern of the work-item/v3 schema. `git grep` for the command name, the schema id, WORK_ITEM_SUMMARY_SCHEMA, formatWorkItemSummary, and summarizeWorkItem outside the test file and .docs finds only the command, its core module, and prose."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0101/steps/WI-0101-20000000-implementation.yaml
+        claim: "The reviewer's own runs at 7a2352b, outputs under .claude/.scratch/WI-0101/. STATE gates are yarn typecheck (exit 0, reviewer-typecheck.log), yarn build (exit 0, reviewer-build.log), and yarn test. `yarn test --reporter=json` (reviewer-suite-run-1.json and .log) exited 0: 34 files, 599 tests, 598 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, run separately in EVID-005). The host load average was about 42 to 60 during the review. All 27 tests of tests/work-item-summary.test.ts passed, including the 8 WI-0101 tests."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .docs/work-items/WI-0101/steps/WI-0101-10000000-test-strategy.yaml
+        claim: "Fail-if-broken evidence. On a copy of src, tests, and schemas under .claude/.scratch/WI-0101/reviewer-mutant (baseline 27/27 passed), six mutations of src/core/work-item-summary.ts were run against tests/work-item-summary.test.ts, each restored afterwards: M1 task status taken from processingStatus failed TC-QUALIFIED-SUMMARY, TC-NO-TASK-RECORDS, TC-JSON-V2-OUTPUT, and TC-LINE-WIDTH; M2 no column padding failed TC-QUALIFIED-SUMMARY, TC-NO-TASK-RECORDS, and TC-LINE-WIDTH; M3 no stepsPath check failed TC-INVALID-RECORD-FIELDS; M4 no task.status check failed TC-INVALID-TASK-RECORD; M5 reversed task order failed TC-QUALIFIED-SUMMARY, TC-JSON-V2-OUTPUT, and TC-LINE-WIDTH; M6 a blank line before an empty request failed TC-REQUEST-ONLY-SUMMARY, TC-NO-TASK-RECORDS, TC-LINE-WIDTH, and WI-0044 TC-EMPTY-REQUEST-BODY. The mutant copy and its output were deleted after the run and not persisted; the results are recorded here only. The implementer's fail-without-change log (.claude/.scratch/WI-0101/implementer-fail-without-change.txt) shows 15 failed and 12 passed against the unchanged source, all 8 WI-0101 tests among the failures, as the result states."
+        tier: unit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0101/steps/WI-0101-10000000-test-strategy.yaml
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0101 --json` exits 0 (reviewer-trace.json): every acceptance criterion has a required, passing test case; each of the 8 executable cases has exactly one testImplementations entry and one marker at the recorded path; TC-QUALITY-GATES (operational) has EXEC-002, which the reviewer reproduced with its own gate runs. `work-item validate --work-item WI-0101 --json` is valid with 0 findings and 0 pending references (reviewer-validate.json). With HOME pointed at a missing directory and SDLC_CONFIG unset, schema-validate passes on the v2 schema (reviewer-schema-validate-v2.log) and on every schema under schemas/ (reviewer-schema-validate-all.log). `work-item merge-check` is not registered on this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0101/steps/WI-0101-20000000-implementation.yaml
+        claim: "Live-data independence. `SDLC_TEST_WITHOUT_LIVE_DATA=1 npx vitest run tests/live-work-items-guard.test.ts` ran twice (reviewer-live-guard.json, reviewer-live-guard-2.json): 12 of 13 passed both times, and WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA failed with its child suite exiting 1 (load average 42 to 60, uptime). The test deletes its temporary report, so the reviewer reproduced its two child runs on a detached worktree of 7a2352b under .claude/.scratch/WI-0101/ (reviewer-nolive.sh, reviewer-nolive-malformed.sh, both worktrees removed afterwards). With .docs/work-items deleted and the default limit (reviewer-nolive-head.json): 599 tests, 597 passed, 1 failed, 1 skipped; the one failure is tests/claude-entry-dispatch.test.ts `refuses the whole request when any path fails a deterministic check, and records nothing`, `Test timed out in 5000ms` (5044 ms; 3045 ms and 3568 ms in the reviewer's and implementer's normal runs). With a malformed WI-0001/work-item.json in place of the work items and --testTimeout=60000 (reviewer-nolive-malformed.json): 599 tests, 598 passed, 0 failed, 1 skipped. All 27 tests of tests/work-item-summary.test.ts passed in both. A reviewer run of `node ./bin/cli.js work-item summary` over every directory under .docs/work-items of the worktree exited 0 for each (0 failures); `work-item summary --work-item WI-0101` printed the title, Status, wrapped Objective, the aligned three-row task table with task.status values, and the request."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`work-item merge-check` is not registered on this build, so no merge-check result exists."
+      - "Master moved from the merge base 33e2cd0 to 6ea1304 during review; of this branch's paths it changed only SKILL.md (WI-0085, sections 3.1 to 3.3), in hunks disjoint from the `work-item summary` row this branch changes. The suite was not run on a merge with current master; integration is the integrator's step."
+      - "The mutation runs were recorded here but their raw output was not kept."
+      - "The opt-in WI-0056 live-data guard did not pass as run (FIND-006); live-data independence rests on the reviewer's hand reproduction of its two child runs, one of them with a raised per-test limit."
+      - "Fixture text is ASCII, so no test shows how a terminal renders wide characters in the table; columns are padded by code points."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0101-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T16:30:00Z
+      finishedAt: 2026-11-29T17:10:00Z
