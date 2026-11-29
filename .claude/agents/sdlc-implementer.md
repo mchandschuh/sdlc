@@ -114,9 +114,17 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 - Do not rebase only to stay current. An up-to-date branch is the integrator's job at merge time.
 
 ## Test cases and trace markers
-- Every test this work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly
+- Apart from a pinned-list entry (next rule),
+  every test this work item adds or modifies carries exactly one `// SDLC-TEST-CASE: <id>` marker directly
   above it, naming a test case defined in this work item's strategy, and its title contains that id. An
   `it.each` table is one test.
+- Adding or removing an entry in a list an existing test pins (for example the expected command modules in
+  `tests/command-discovery.test.ts`, or `PLANNED_COMMANDS` in `tests/agent-definitions.test.ts`) is not a
+  test modification that needs a marker. Add no marker and no test case for it, rename nothing, and leave
+  that test's markers and title as they are, even when they name another work item: the work item's own
+  test cases prove the behavior the entry stands for. Concurrent work items extending the same list then
+  change only its entries. The exception covers the list entries only; any other change to that test falls
+  under the rule above.
 - When implementation reveals behavior the strategy does not cover (an edge case, an error path, a
   regression), add a test case to the strategy on the branch before writing its test: the next canonical
   id, a coverage entry for the acceptance criterion it proves, an entry in minimumRequiredTestCaseRefs
