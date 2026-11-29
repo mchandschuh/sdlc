@@ -1,0 +1,212 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0097",
+  "status": "planned",
+  "title": "Report a failing gate on the primary branch once, before every work item hits it",
+  "type": "feature",
+  "objective": "Add two subcommands to the orchestrator state script .claude/scripts/sdlc-orchestrator-state.mjs: `primary-gates`, which runs the configured gates (`STATE gates`) on the tip of the primary branch in a clean checkout of that commit, never in the main checkout's working tree, and records for that commit each gate with pass or fail and, for a failing gate, an output summary, reusing the recorded result until the primary tip changes; and `primary-gates-show`, a read-only form that prints the recorded result next to the current primary tip. Change `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs so that, while the recorded result for the current primary tip is a failure, it reports one `attention` entry for the user naming the commit and the failing gates, and lists every work item that would be `integrate` as `blocked` with that reason, until a passing result is recorded for the primary tip. No hook, agent definition, or gate list changes.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0097-primary-gate-status",
+      "created": false,
+      "rationale": "Isolates the orchestrator state command, the classification change and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the process reviews of 2026-11-28 and 2026-11-29 in the sdlc repository, from the orchestrator\nevent log (`<git-common-dir>/sdlc-orchestrator/events.jsonl`).\n\nThree times in two days a configured gate failed on the primary branch itself. Each time every agent\nfound the failure on its own by running the gates in its worktree, and each work item stopped separately:\n\n1. 80313d9 (2026-11-28T17:19Z) reached master with 5 failing tests. Every implementer's and integrator's\n   gate failed until 6e94bb6 (WI-0074); two needs-user flags cite it.\n2. The `schema-validate` gate failed on master and in every worktree until d1e8f40 removed it from the\n   gate list. 8 of the 13 needs-user flags of 2026-11-28 name it (among them WI-0046, WI-0049, WI-0051 and WI-0061),\n   which made it the largest cause of questions to the user that day.\n3. d9ca8e1 (2026-11-29T00:08:24Z) changed the round limits in `.claude/sdlc-orchestrator.json`, and 4\n   tests in tests/claude-entry-dispatch.test.ts failed on master until 42944f4 (00:25:39Z). In those 17\n   minutes the same failure had three different outcomes:\n   - WI-0063: the integrator ran the gates, ran them again on master to show the failure was not the\n     work item's, flagged the item needs-user (00:17:36Z) and filed WI-0095.\n   - WI-0050: the re-review recorded the failure as high finding FIND-008 and decided\n     `changes_requested` (667753f), while its report says \"The WI-0050 implementation has no defect\".\n     That used review round 1 of 2, and at 00:35:55Z an implementer was started for rework round 2 with\n     nothing to change.\n   - WI-0063 and WI-0044 were accepted in review (00:14:57Z, 00:18:42Z) because their branches were cut\n     before d9ca8e1, so the reviewers never saw the failure the integrator then hit.\n   The dispatcher's question about WI-0063 was open from 00:19:02Z to 00:31:33Z. No agent completion was\n   processed in that time, and the session was then restarted with 11 claims left behind.\n\nNothing records whether the primary branch passes its gates, so an agent cannot tell a failure it caused\nfrom one it inherited without repeating the run on the primary branch.\n\n## Required behavior\n\nA command runs the configured gates on the tip of the primary branch, in a clean checkout of that commit,\nand records the result for that commit: each gate, pass or fail, and the failing tests or output summary.\nA result is reused until the primary tip changes.\n\nWhile the recorded result for the current primary tip is a failure, the dispatch classification reports\nit once, as one `attention` entry for the user that names the commit and the failing gate, and does not\nlist stage `integrate`. Held work items stay visible in `items` with that reason. They are listed again\nwhen the primary tip passes.\n\nA read-only form of the command prints the recorded result, so an implementer, reviewer or integrator\nwhose gate fails can compare its failures with the primary branch's and report an inherited failure as\nsuch, not as a finding against the work item.\n\nThe same rule applies to `sdlc work-item dispatch` if that command replaces the interim script (WI-0070).\n\n## Scope limits\n\nA command and the classification only: no Git hook runs it (a hook is a later request, after the command\nhas soaked). It never fixes, reverts or skips anything, and it never authorizes merging a work item whose\ngates fail. The gate list stays the one in the configuration. The gates do not run in the main checkout's\nworking tree. Agent definitions are not changed by this work item. Tests use temporary repositories, never\nthe repository's own `.docs` data or its live orchestrator state.",
+    "sha256": "c0f8690e61e0c04099d77fb28b9e234847e385173fedf23478484c20b7c3d574"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "primary-gates-command",
+      "description": "Add `primary-gates [--primary <branch>]` to .claude/scripts/sdlc-orchestrator-state.mjs. It resolves the tip of the primary branch (the `--primary` branch, else the classification's primary branch), creates a clean checkout of that commit outside the main checkout's working tree, makes it able to run the configured gates without adding to or removing from the gate list, runs every command that `STATE gates` prints there, in order, and records in the orchestrator state of the Git common directory, for that branch, a result `{ branch, commit, passed, gates: [{ command, passed, exitCode, summary }] }`, where `summary` is an output summary (the end of the gate's output) for a failing gate. It prints that result and exits 0 when every gate passed and 3 when any gate failed. When the gates cannot be run at all (the primary branch does not exist, or the checkout cannot be created or prepared) it exits 1 and records nothing. While the recorded result names the current primary tip, it runs no gate and prints the recorded result with the same exit status. It never changes a ref, the main checkout, or any work item.",
+      "reason": "Request, \"Required behavior\", first paragraph, and \"Scope limits\": the gates do not run in the main checkout's working tree; it never fixes, reverts or skips anything; the gate list stays the one in the configuration."
+    },
+    {
+      "name": "primary-gates-show",
+      "description": "Add `primary-gates-show [--primary <branch>]`, which prints the current tip of the primary branch, the recorded result for that branch (null when none is recorded), and whether that result is for the current tip. It runs no gate and writes nothing, not even an event.",
+      "reason": "Request, \"Required behavior\", third paragraph."
+    },
+    {
+      "name": "classification-hold",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, read the recorded result for the primary branch; it never runs a gate. When that result is for the current primary tip and failed, add one `attention` entry `{ kind: 'primary-gates-failed', stage: 'needs-user', branch, commit, gates, reason }`, with `gates` the failing gate commands and a reason that names the commit and those gates, and list every item that would be `integrate` with stage `blocked` and that reason instead, so it is neither counted as `integrate` nor put in `start`. Only stage `integrate` is held. A passing result for the current tip, a result for an earlier commit, or no result holds nothing.",
+      "reason": "Request, \"Required behavior\", second paragraph."
+    },
+    {
+      "name": "dispatch-tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts with describe blocks built on its `fixture()`, `state()` and `classifyRepository` helpers in temporary repositories. Every case sets its own gate list in the fixture's orchestrator configuration (and passes the configuration to `classifyRepository`), so no test runs the repository's real gates.",
+      "reason": "Request, \"Scope limits\": tests use temporary repositories, never the repository's own `.docs` data or its live orchestrator state."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-hook-agent-or-gate-list-change",
+      "description": "No Git hook runs the command, no agent definition changes, and the gate list and the rest of the orchestrator configuration stay as configured.",
+      "reason": "Request, \"Scope limits\": \"no Git hook runs it\", \"Agent definitions are not changed by this work item\", \"The gate list stays the one in the configuration.\"",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-repair-or-merge-authorization",
+      "description": "The command never fixes, reverts or skips anything, and neither a passing nor a failing primary result changes the integrator's gates or authorizes merging a work item whose gates fail. The classification changes only the stage of `integrate` items.",
+      "reason": "Request, \"Scope limits\": \"It never fixes, reverts or skips anything, and it never authorizes merging a work item whose gates fail.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-dispatch-command",
+      "description": "Do not change `sdlc work-item dispatch` or its schema. It has not replaced the interim script (WI-0119, still a request, owns that), so the request's condition for applying the rule there is not met.",
+      "reason": "Request: \"The same rule applies to `sdlc work-item dispatch` if that command replaces the interim script (WI-0070).\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0097_REQ_001",
+        "name": "run-and-record",
+        "description": "A command must run the configured gates on the tip of the primary branch, in a clean checkout of that commit and not in the main checkout's working tree, and record the result for that commit: each gate, pass or fail, and an output summary for a failing gate.",
+        "reason": "Request: \"A command runs the configured gates on the tip of the primary branch, in a clean checkout of that commit, and records the result for that commit: each gate, pass or fail, and the failing tests or output summary.\" Scope limits: \"The gates do not run in the main checkout's working tree.\" and \"It never fixes, reverts or skips anything\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0097_REQ_001_AC_001",
+            "description": "With every configured gate passing, `primary-gates` exits 0 and prints and records a result whose `commit` is the primary tip, whose `passed` is true, and whose `gates` lists every configured gate command in configured order, each with `passed` true."
+          },
+          {
+            "id": "WI-0097_REQ_001_AC_002",
+            "description": "With one configured gate failing, `primary-gates` exits 3 and records `passed` false; the failing gate's entry has `passed` false, its non-zero `exitCode`, and a `summary` that contains the end of that gate's output; every other configured gate, including those after the failing one, has an entry with its own result."
+          },
+          {
+            "id": "WI-0097_REQ_001_AC_003",
+            "description": "The gates see the committed content of the primary tip: an uncommitted change in the main checkout's working tree, and a main checkout on another branch, do not change the result; after the run the main checkout's HEAD, index and working-tree status and every branch ref are as before."
+          },
+          {
+            "id": "WI-0097_REQ_001_AC_004",
+            "description": "When the named primary branch does not exist, `primary-gates` exits 1, runs no gate, and records nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0097_REQ_002",
+        "name": "reuse-until-tip-changes",
+        "description": "A recorded result must be reused until the primary tip changes.",
+        "reason": "Request: \"A result is reused until the primary tip changes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0097_REQ_002_AC_001",
+            "description": "Running `primary-gates` again while the primary tip is unchanged runs no gate and prints the recorded result with the same exit status."
+          },
+          {
+            "id": "WI-0097_REQ_002_AC_002",
+            "description": "After a new commit on the primary branch, `primary-gates` runs the gates again and records a result whose `commit` is the new tip."
+          }
+        ]
+      },
+      {
+        "id": "WI-0097_REQ_003",
+        "name": "hold-integrate-on-failure",
+        "description": "While the recorded result for the current primary tip is a failure, the dispatch classification must report it once, as one `attention` entry for the user that names the commit and the failing gate, must not list stage `integrate`, and must keep the held work items in `items` with that reason.",
+        "reason": "Request: \"While the recorded result for the current primary tip is a failure, the dispatch classification reports it once, as one `attention` entry for the user that names the commit and the failing gate, and does not list stage `integrate`. Held work items stay visible in `items` with that reason.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0097_REQ_003_AC_001",
+            "description": "With a failing result recorded for the current primary tip and two work items complete on their context branches, `attention` holds exactly one entry of kind `primary-gates-failed`, with stage `needs-user`, the tip as `commit`, the failing gate command in `gates`, and a `reason` containing both; no item has stage `integrate` and `start` has no `integrate` entry, although the integrator is free."
+          },
+          {
+            "id": "WI-0097_REQ_003_AC_002",
+            "description": "In the situation of WI-0097_REQ_003_AC_001, both work items are in `items` with stage `blocked` and a `reason` that contains the commit and the failing gate command."
+          },
+          {
+            "id": "WI-0097_REQ_003_AC_003",
+            "description": "The classification only reads the recorded result: classifying runs no gate."
+          }
+        ]
+      },
+      {
+        "id": "WI-0097_REQ_004",
+        "name": "release-when-tip-passes",
+        "description": "Held work items must be listed again when the primary tip passes, and only a failing result for the current primary tip holds them.",
+        "reason": "Request: \"They are listed again when the primary tip passes.\" and \"While the recorded result for the current primary tip is a failure\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0097_REQ_004_AC_001",
+            "description": "After a failing result, a new primary tip whose recorded result passes lists the held work items `integrate` again, with the `integrate` entry in `start` when the integrator is free, and no `primary-gates-failed` attention entry."
+          },
+          {
+            "id": "WI-0097_REQ_004_AC_002",
+            "description": "A failing result recorded for an earlier commit, with no result for the current primary tip, holds nothing and adds no `primary-gates-failed` attention entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0097_REQ_005",
+        "name": "read-only-form",
+        "description": "A read-only form of the command must print the recorded result, so an agent can compare its own gate failures with the primary branch's.",
+        "reason": "Request: \"A read-only form of the command prints the recorded result, so an implementer, reviewer or integrator whose gate fails can compare its failures with the primary branch's and report an inherited failure as such, not as a finding against the work item.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0097_REQ_005_AC_001",
+            "description": "After a `primary-gates` run, `primary-gates-show` exits 0 and prints the current primary tip, the recorded result as `primary-gates` recorded it, and that the result is for the current tip; after a new primary commit it prints the same result and that it is not for the current tip. It runs no gate, and the orchestrator state directory, event log included, is unchanged."
+          },
+          {
+            "id": "WI-0097_REQ_005_AC_002",
+            "description": "With no result recorded, `primary-gates-show` exits 0, prints the current primary tip and a null result, runs no gate, and writes nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0097_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: without a failing result for the current primary tip the classification is as today, and the existing dispatch tests and the repository quality gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0097_REQ_006_AC_001",
+            "description": "With no result recorded, the fixture's items keep their stages and `start` is as before, with no `primary-gates-failed` attention entry."
+          },
+          {
+            "id": "WI-0097_REQ_006_AC_002",
+            "description": "`yarn typecheck`, `yarn build`, `yarn test` (including every existing test of tests/claude-entry-dispatch.test.ts with its assertions unchanged), and `node ./bin/cli.js work-item validate --work-item WI-0097 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0097/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator's interim scripts and their test change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
