@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -290,6 +290,24 @@ task:
         fixtureRefs:
           - FIX-DISPOSABLE-SDLC-WORKTREE
         limitations: []
+      - id: WI-0197-10000000_TC-CALLER-CONFIG-KEPT
+        title: validate keeps the caller's SDLC_CONFIG layer when it selects the worktree's schemas
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: covers WI-0197_REQ_001_AC_001. The CLI reads one SDLC_CONFIG layer, so the layer the command gives the run in the sdlc repository replaces the caller's; the command must carry the caller's layer into it, or a configuration the caller set would silently stop applying to the gate."
+        procedure:
+          executionMode: executable
+          target: the `validate` command of the disposable sdlc checkout's state script, run in the linked worktree of FIX-DISPOSABLE-SDLC-WORKTREE with a temporary HOME and SDLC_CONFIG naming a temporary directory
+          steps:
+            - In the worktree, with a record that conforms to the branch's schemas, write a config.json into the caller's SDLC_CONFIG directory that holds a property the sdlc configuration does not support.
+            - Run `validate --work-item <ID>` in the worktree and the checkout's CLI directly, both with that SDLC_CONFIG.
+        expectedOutcome: Both runs exit 1 and their standard error names the unsupported property; the command prints no `valid` true response; the caller's config.json is unchanged.
+        passCriteria: Every stated outcome holds. The case fails if the command replaced the caller's layer instead of carrying it over, because the record then validates and the command exits 0.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-DISPOSABLE-SDLC-WORKTREE
+        limitations:
+          - Proves that the caller's layer reaches the CLI through an observable refusal; a supported property carried over is not observed separately.
       - id: WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND
         title: The four context-worktree gates name STATE validate and no longer name sdlc work-item validate
         type: unit
@@ -361,7 +379,8 @@ task:
         testCaseRefs:
           - WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED
           - WI-0197-10000000_TC-VALIDATE-USAGE
-        rationale: The accepted record proves the worktree's schemas are used where the checkout's reject it; the usage case covers invalid input.
+          - WI-0197-10000000_TC-CALLER-CONFIG-KEPT
+        rationale: The accepted record proves the worktree's schemas are used where the checkout's reject it; the usage case covers invalid input; the caller-configuration case proves the run keeps the caller's SDLC_CONFIG layer.
       - id: COV-002
         requirementRefs:
           - REQ-002
@@ -402,6 +421,7 @@ task:
       - WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED
       - WI-0197-10000000_TC-VALIDATE-USAGE
       - WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS
+      - WI-0197-10000000_TC-CALLER-CONFIG-KEPT
       - WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND
       - WI-0197-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []

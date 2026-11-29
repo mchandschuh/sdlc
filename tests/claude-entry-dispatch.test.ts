@@ -3227,3 +3227,218 @@ describe('sdlc-claude-entry dispatch preview with dependencies on other reposito
     expect(counts[1]).toBe(counts[0]);
   }, WI0152_TIMEOUT);
 });
+
+// WI-0197: `validate --work-item <ID>` runs the work-item validation of the sdlc checkout the state script
+// belongs to, with the schemas of the worktree's own tree in the sdlc repository and the installed schemas
+// elsewhere. Every case runs the state script and CLI of a disposable sdlc checkout (scripts, bin/, dist/,
+// package.json and schemas/ of this checkout) with a temporary HOME and without the caller's SDLC_CONFIG.
+
+const WI0197_TIMEOUT = 120_000;
+const WI0197_ITEM = 'WI-0001';
+const WI0197_BRANCH = 'WI-0001-tree-schemas';
+const WI0197_RECORD = `${ITEMS}/${WI0197_ITEM}/work-item.json`;
+const WI0197_SCHEMA = 'schemas/work-item/v4/work-item.schema.json';
+const checkoutRoot = resolve(import.meta.dirname, '..');
+
+interface ValidationResponse {
+  readonly valid: boolean;
+  readonly objects: ReadonlyArray<{ readonly findings?: readonly string[] }>;
+}
+
+/**
+ * A work-item/v4 record of WI0197_ITEM whose context branch is WI0197_BRANCH. `omit` drops
+ * `context.branch.rationale` (which only the schema requires) and `scope[0].reason`.
+ */
+function wi0197Record(omit: { readonly rationale?: boolean; readonly scopeReason?: boolean } = {}): string {
+  const branch = { name: WI0197_BRANCH, created: true, ...(omit.rationale ? {} : { rationale: 'Isolates the change.' }) };
+  const record = {
+    schema: 'https://schemas.handschuh.dev/sdlc/work-item/v4',
+    workItemId: WI0197_ITEM,
+    status: 'active',
+    title: 'tree schemas',
+    objective: 'Validate with the schemas of the tree.',
+    repository: { root: '/repository', authority: 'local' },
+    context: { mergeTarget: { branch: 'master' }, branch },
+    request: { source: 'conversation', text: 'request', sha256: '0'.repeat(64) },
+    scope: [{ name: 'scope', description: 'The change.', ...(omit.scopeReason ? {} : { reason: 'The request.' }) }],
+    nonGoals: [],
+    requirements: {
+      items: [{
+        id: `${WI0197_ITEM}_REQ_001`, name: 'requirement', description: 'A requirement.', reason: 'The request.',
+        acceptanceCriteria: [{ id: `${WI0197_ITEM}_REQ_001_AC_001`, description: 'A criterion.' }],
+      }],
+    },
+    stepsPath: `${ITEMS}/${WI0197_ITEM}/steps/`,
+    versionSuggestion: { impact: 'minor', rationale: 'A change.', disclaimer: 'Inferred.' },
+  };
+  return `${JSON.stringify(record, null, 2)}\n`;
+}
+
+/**
+ * A disposable sdlc checkout (disposableSdlc) that also holds this checkout's bin/, package.json and schemas/,
+ * committed, and its built dist/, ignored as in this repository.
+ */
+async function disposableSdlcCli(): Promise<string> {
+  const sdlc = await disposableSdlc({ '.gitignore': 'dist/\n' });
+  for (const path of ['bin', 'schemas', 'package.json']) await cp(join(checkoutRoot, path), join(sdlc, path), { recursive: true });
+  await commitAll(sdlc, 'cli and schemas');
+  await cp(join(checkoutRoot, 'dist'), join(sdlc, 'dist'), { recursive: true });
+  return sdlc;
+}
+
+/**
+ * FIX-DISPOSABLE-SDLC-WORKTREE: a disposable sdlc checkout with a linked worktree `<base>/worktree` on
+ * WI0197_BRANCH, the record's context branch, where a commit removes `rationale` from the `required` list of
+ * `context.branch` in the work-item/v4 schema, which master still requires, and adds `record`.
+ */
+async function treeSchemasWorktree(record: string): Promise<{ readonly sdlc: string; readonly worktree: string }> {
+  const sdlc = await disposableSdlcCli();
+  const worktree = join(dirname(sdlc), 'worktree');
+  await git(sdlc, ['worktree', 'add', '--quiet', '-b', WI0197_BRANCH, worktree, 'master']);
+  const schemaPath = join(worktree, WI0197_SCHEMA);
+  const schema = JSON.parse(await readFile(schemaPath, 'utf8')) as { properties: { context: { properties: { branch: { required: string[] } } } } };
+  const branch = schema.properties.context.properties.branch;
+  expect(branch.required, 'master requires context.branch.rationale').toContain('rationale');
+  branch.required = branch.required.filter((name) => name !== 'rationale');
+  await writeFile(schemaPath, `${JSON.stringify(schema, null, 2)}\n`);
+  await write(worktree, WI0197_RECORD, record);
+  await commitAll(worktree, 'drop rationale from the required properties and add the record');
+  return { sdlc, worktree };
+}
+
+/** The environment of a run: Git isolated from the user's configuration, HOME `home`, no caller SDLC_CONFIG. */
+function wi0197Environment(home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = { ...gitEnvironment, HOME: home };
+  delete environment.SDLC_CONFIG;
+  return { ...environment, ...extra };
+}
+
+/** Runs `node <args>` in `cwd` with the temporary HOME of `sdlc`. */
+async function wi0197Run(sdlc: string, cwd: string, args: readonly string[], extra: Record<string, string> = {}): Promise<StateResult> {
+  const home = sdlcHome(sdlc);
+  await mkdir(home, { recursive: true });
+  try {
+    const { stdout, stderr } = await execFileAsync('node', args, { cwd, encoding: 'utf8', env: wi0197Environment(home, extra), maxBuffer: 16 * 1024 * 1024 });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error as { code?: number; stdout?: string; stderr?: string };
+    return { status: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' };
+  }
+}
+
+/** `STATE validate ...` of the disposable checkout `sdlc`, run in `cwd` as an agent runs it. */
+async function stateValidate(sdlc: string, cwd: string, args: readonly string[], extra: Record<string, string> = {}): Promise<StateResult> {
+  return wi0197Run(sdlc, cwd, [join(sdlc, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'validate', ...args], extra);
+}
+
+/** The disposable checkout's CLI run directly: `work-item validate --work-item <ID> --json` in `cwd`. */
+async function cliValidate(sdlc: string, cwd: string, extra: Record<string, string> = {}): Promise<StateResult> {
+  return wi0197Run(sdlc, cwd, [join(sdlc, 'bin', 'cli.js'), 'work-item', 'validate', '--work-item', WI0197_ITEM, '--json'], extra);
+}
+
+function validationResponse(run: StateResult): ValidationResponse {
+  return JSON.parse(run.stdout) as ValidationResponse;
+}
+
+function findings(response: ValidationResponse): string[] {
+  return response.objects.flatMap((object) => object.findings ?? []);
+}
+
+/** HEAD, the index and the porcelain status of a worktree. */
+async function worktreeState(worktree: string): Promise<{ readonly head: string; readonly index: string; readonly status: string }> {
+  return {
+    head: await git(worktree, ['rev-parse', 'HEAD']),
+    index: await git(worktree, ['ls-files', '--stage']),
+    status: await git(worktree, ['status', '--porcelain', '--untracked-files=all']),
+  };
+}
+
+describe('WI-0197 STATE validate with the schemas of the worktree\'s tree', () => {
+  // SDLC-TEST-CASE: WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED
+  it('WI-0197-10000000_TC-TREE-SCHEMAS-ACCEPTED validate accepts a record that conforms to the linked worktree\'s schemas but not to the main checkout\'s', async () => {
+    const { sdlc, worktree } = await treeSchemasWorktree(wi0197Record({ rationale: true }));
+
+    const command = await stateValidate(sdlc, worktree, ['--work-item', WI0197_ITEM]);
+    expect(command.status, command.stderr).toBe(0);
+    const accepted = validationResponse(command);
+    expect(accepted.valid, findings(accepted).join('\n')).toBe(true);
+
+    const direct = await cliValidate(sdlc, worktree);
+    expect(direct.status, 'the checkout\'s schemas reject the record').toBe(1);
+    const refused = validationResponse(direct);
+    expect(refused.valid).toBe(false);
+    expect(findings(refused).some((finding) => finding.includes('rationale')), findings(refused).join('\n')).toBe(true);
+  }, WI0197_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED
+  it('WI-0197-10000000_TC-TREE-SCHEMAS-REFUSED validate still fails a record that violates the linked worktree\'s schemas, with the CLI\'s findings, and changes nothing', async () => {
+    const { sdlc, worktree } = await treeSchemasWorktree(wi0197Record({ rationale: true, scopeReason: true }));
+    const before = await worktreeState(worktree);
+
+    const command = await stateValidate(sdlc, worktree, ['--work-item', WI0197_ITEM]);
+    expect(command.status, command.stderr).toBe(1);
+    const response = validationResponse(command);
+    expect(response.valid).toBe(false);
+    const reported = findings(response);
+    expect(reported.some((finding) => finding.includes('reason')), reported.join('\n')).toBe(true);
+    expect(reported.some((finding) => finding.includes('rationale')), 'the worktree\'s schemas do not require rationale').toBe(false);
+
+    const direct = await cliValidate(sdlc, worktree);
+    expect(direct.status).toBe(1);
+    expect(findings(validationResponse(direct)).some((finding) => finding.includes('reason')), 'the direct run reports the same property').toBe(true);
+    expect(await worktreeState(worktree), 'HEAD, index and status').toEqual(before);
+  }, WI0197_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0197-10000000_TC-VALIDATE-USAGE
+  it('WI-0197-10000000_TC-VALIDATE-USAGE validate refuses a missing or malformed --work-item', async () => {
+    const { sdlc, worktree } = await treeSchemasWorktree(wi0197Record({ rationale: true }));
+    const cases: ReadonlyArray<{ readonly args: readonly string[]; readonly problem: RegExp }> = [
+      { args: [], problem: /missing --work-item/u },
+      { args: ['--work-item', 'not-an-id'], problem: /"not-an-id" is not a work-item identifier/u },
+    ];
+    for (const { args, problem } of cases) {
+      const run = await stateValidate(sdlc, worktree, args);
+      expect(run.status, args.join(' ')).toBe(1);
+      expect(run.stdout, args.join(' ')).toBe('');
+      const lines = run.stderr.trimEnd().split('\n');
+      expect(lines, args.join(' ')).toHaveLength(1);
+      expect(lines[0], args.join(' ')).toMatch(/^sdlc-orchestrator-state: /u);
+      expect(lines[0], 'the line names the problem with --work-item').toMatch(problem);
+    }
+  }, WI0197_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS
+  it('WI-0197-10000000_TC-CONSUMER-INSTALLED-SCHEMAS validate keeps the installed CLI\'s schemas in a consumer repository that has a schemas/ directory of its own', async () => {
+    const sdlc = await disposableSdlcCli();
+    const consumer = join(dirname(sdlc), 'consumer');
+    await mkdir(consumer);
+    await git(consumer, ['init', '--quiet', '--initial-branch=master']);
+    await write(consumer, 'schemas/README.md', 'The consumer\'s own schemas, none of them sdlc schemas.\n');
+    await write(consumer, WI0197_RECORD, wi0197Record());
+    await commitAll(consumer, 'consumer schemas and record');
+
+    const command = await stateValidate(sdlc, consumer, ['--work-item', WI0197_ITEM]);
+    expect(command.status, command.stderr).toBe(0);
+    expect(validationResponse(command).valid, findings(validationResponse(command)).join('\n')).toBe(true);
+    const direct = await cliValidate(sdlc, consumer);
+    expect(direct.status, direct.stderr).toBe(0);
+    expect(validationResponse(direct).valid).toBe(true);
+  }, WI0197_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0197-10000000_TC-CALLER-CONFIG-KEPT
+  it('WI-0197-10000000_TC-CALLER-CONFIG-KEPT validate keeps the caller\'s SDLC_CONFIG layer when it selects the worktree\'s schemas', async () => {
+    const { sdlc, worktree } = await treeSchemasWorktree(wi0197Record({ rationale: true }));
+    const layer = join(dirname(sdlc), 'caller-config');
+    const config = `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', unsupportedByTheCaller: true }, null, 2)}\n`;
+    await write(layer, 'config.json', config);
+
+    const command = await stateValidate(sdlc, worktree, ['--work-item', WI0197_ITEM], { SDLC_CONFIG: layer });
+    expect(command.status, command.stdout).toBe(1);
+    expect(command.stderr).toContain('unsupportedByTheCaller');
+    expect(command.stdout, 'no passing response').not.toMatch(/"valid": true/u);
+    const direct = await cliValidate(sdlc, worktree, { SDLC_CONFIG: layer });
+    expect(direct.status).toBe(1);
+    expect(direct.stderr).toContain('unsupportedByTheCaller');
+    expect(await readFile(join(layer, 'config.json'), 'utf8'), 'the caller\'s layer is unchanged').toBe(config);
+  }, WI0197_TIMEOUT);
+});

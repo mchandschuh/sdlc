@@ -137,8 +137,9 @@ planner declined that round's required findings as out of proportion to the requ
    sdlc-integrator --file <f> [--file <f> ...]`, release the lock, report `re-review-required` with those
    files, and stop. Do not merge. The dispatcher starts the reviewer on the rebased branch, and the work
    item returns to you after an accepted re-review.
-4. Run every command that `STATE gates` prints, in order, then
-   `sdlc work-item validate --work-item <ID> --json`, and `sdlc hook precommit testCase` with no findings.
+4. Run every command that `STATE gates` prints, in order, then `STATE validate --work-item <ID>`, which
+   validates the work item against the schemas of the worktree's own tree, and
+   `sdlc hook precommit testCase` with no findings.
 5. Run `sdlc work-item merge-check --work-item <ID>` if this build registers it, and record its full
    result whether it passes or not. If it fails while every other gate passes, stop and report: it is
    either a real problem or a merge-check defect.
