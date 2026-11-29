@@ -4345,12 +4345,17 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
   it('WI-0099-10000000_TC-INVALID-JSON-KEEPS-LAST-VALID keeps the last valid configuration for a file that is not JSON and reports it as one attention entry', async () => {
     const root = await fixture();
     const file = await configFile(BASE_CONFIG);
-    await recordSession(root, file);
-    const valid = withChanges({ caps: { ...BASE_CONFIG.caps, implementer: 2 } });
+    // The last valid configuration differs from the built-in defaults in a launch option (implementer 4)
+    // and in file values outside the options (reviewer 2, stewardEvery 6), so a fallback to the defaults,
+    // or to the options over the defaults, is detected.
+    await recordSession(root, file, { caps: { implementer: 4 } });
+    const valid = withChanges({ caps: { ...BASE_CONFIG.caps, reviewer: 2 }, stewardEvery: 6 });
+    const lastValidCaps = { ...valid.caps, implementer: 4 };
     await writeFile(file, `${JSON.stringify(valid)}\n`);
     await reclassify(root);
     const lastValid = await printedConfig(root);
-    expect(lastValid.caps, 'the valid change is in force').toEqual(valid.caps);
+    expect(lastValid.caps, 'the valid change is in force').toEqual(lastValidCaps);
+    expect(lastValid.stewardEvery, 'the valid steward interval is in force').toBe(6);
     const events = (await configChangedEvents(root)).length;
 
     const invalid = '{ "caps": { "implementer": 3 }\n';
@@ -4362,7 +4367,8 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
       expect(entries[0].stage, `classification ${run}: asks the user`).toBe('needs-user');
       expect(entries[0].reason, `classification ${run}: names the file`).toContain(file);
       expect(entries[0].reason, `classification ${run}: names the problem`).toContain('not valid JSON');
-      expect(report.caps, `classification ${run}: last valid caps`).toEqual(valid.caps);
+      expect(report.caps, `classification ${run}: last valid caps`).toEqual(lastValidCaps);
+      expect(report.steward.every, `classification ${run}: last valid steward interval`).toBe(6);
     }
     expect(await printedConfig(root), 'config prints the last valid configuration').toEqual(lastValid);
     expect((await configChangedEvents(root)).length, 'no change is logged').toBe(events);
@@ -4373,7 +4379,10 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
   it('WI-0099-10000000_TC-INVALID-VALUES-THEN-VALID keeps the last valid configuration for a file that fails the checks until it is fixed', async () => {
     const root = await fixture();
     const file = await configFile(BASE_CONFIG);
-    await recordSession(root, file);
+    // The last valid configuration differs from the built-in defaults in a file value outside the launch
+    // options (implementer 1) and in a launch option (stewardEvery 7), so a fallback to the defaults, or to
+    // the options over the defaults, is detected.
+    await recordSession(root, file, { stewardEvery: 7 });
 
     await writeFile(file, `${JSON.stringify(withChanges({ caps: { ...BASE_CONFIG.caps, integrator: 2 } }))}\n`);
     const rejected = await reclassify(root);
@@ -4383,13 +4392,18 @@ describe('sdlc-claude-entry configuration reload (WI-0099)', () => {
     expect(entries[0].reason, 'names the file').toContain(file);
     expect(entries[0].reason, 'names the problem').toContain('caps.integrator');
     expect(rejected.caps.integrator, 'the invalid value is not applied').toBe(1);
-    expect(((await printedConfig(root)).caps as Record<string, number>).integrator, 'config keeps the last valid value').toBe(1);
+    expect(rejected.caps, 'the last valid caps').toEqual(BASE_CONFIG.caps);
+    expect(rejected.steward.every, 'the last valid steward interval').toBe(7);
+    const printed = await printedConfig(root);
+    expect((printed.caps as Record<string, number>).integrator, 'config keeps the last valid value').toBe(1);
+    expect(printed.caps, 'config keeps the last valid caps').toEqual(BASE_CONFIG.caps);
 
     const fixed = withChanges({ caps: { ...BASE_CONFIG.caps, reviewer: 2 } });
     await writeFile(file, `${JSON.stringify(fixed)}\n`);
     const after = await reclassify(root);
     expect(configInvalid(after), 'the entry is gone once the file is valid').toEqual([]);
     expect(after.caps, 'the fixed file applies').toEqual(fixed.caps);
+    expect(after.steward.every, 'the launch option still applies').toBe(7);
   }, RELOAD_TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0099-10000000_TC-CHANGE-EVENT
