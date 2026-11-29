@@ -312,6 +312,16 @@ describe('work-item summary command', () => {
     }
   });
 
+  // SDLC-TEST-CASE: WI-0120-10000000_TC-TITLE-DESCRIPTION-SOURCES
+  it('WI-0120-10000000_TC-TITLE-DESCRIPTION-SOURCES names the front-matter title and the level-one heading in the title description', async () => {
+    const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', SUMMARY_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    const description = schema.properties.title.description as string;
+    expect(description).toContain('the work-item.json title');
+    expect(description).toContain('work-item-request.md');
+    expect(description).toMatch(/the `title` of its front matter/);
+    expect(description).toMatch(/level-one heading without the marker/);
+  });
+
   // SDLC-TEST-CASE: WI-0044-10000000_TC-MISSING-OR-DUPLICATE-OPTION
   it('WI-0044-10000000_TC-MISSING-OR-DUPLICATE-OPTION rejects a missing, empty, or repeated --work-item', async () => {
     const root = await createRepository();
