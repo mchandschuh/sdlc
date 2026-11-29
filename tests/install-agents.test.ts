@@ -24,6 +24,10 @@ async function createFixture(options: { readonly withAgents: boolean } = { withA
   const installer = join(root, 'scripts/install.mjs');
   await mkdir(join(root, 'scripts'), { recursive: true });
   for (const name of ['install.mjs', 'git_hooks.mjs']) await writeFile(join(root, 'scripts', name), await readFile(join(process.cwd(), 'scripts', name)));
+  // WI-0148: `install.mjs --hooks` requires a built sdlc checkout and a runnable CLI.
+  await mkdir(join(root, 'dist'));
+  await mkdir(join(root, 'bin'));
+  await writeFile(join(root, 'bin/cli.js'), 'process.exitCode = 0;\n');
   if (options.withAgents) {
     await mkdir(agents, { recursive: true });
     await writeFile(join(agents, 'fixture-agent.md'), '---\nname: fixture-agent\ndescription: fixture\n---\nfixture\n');

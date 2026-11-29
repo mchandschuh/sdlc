@@ -27,14 +27,15 @@
 // (sdlc-orchestrator/config.json), where the dispatch classifier and the agents read it.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import {
   CONFIG_FILE, ensureScratchIgnored, entryOwner, git, isAlive, loadFileConfig, logEvent, mergeConfig, repositoryRoot, SCRATCH_DIRECTORY, SDLC_ROOT, stateDirectory,
   validateConfig, writeJsonFile,
 } from '../.claude/scripts/sdlc-orchestrator-lib.mjs';
+import { DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
 
 const ENTRY_AGENT = 'sdlc-claude-entry';
 const AGENTS = [
@@ -112,6 +113,85 @@ function realpath(path) {
   }
 }
 
+const MANAGED_START = '# >>> sdlc managed hook >>>';
+const MANAGED_END = '# <<< sdlc managed hook <<<';
+const LOCKFILES = { npm: 'package-lock.json', yarn: 'yarn.lock', pnpm: 'pnpm-lock.yaml' };
+
+/**
+ * WI-0148: the dispatching hooks of the hooks directory Git uses for `root` (as install.mjs resolves it) must hold
+ * the sdlc managed block. A missing block is an error naming the install command; a block that calls a dispatcher
+ * other than this checkout's scripts/git_hooks.mjs (compared after resolving symbolic links, or as written when the
+ * path cannot be resolved) is a warning.
+ */
+function checkManagedHooks(root, errors, warnings) {
+  const installer = `node ${join(SDLC_ROOT, 'scripts', 'install.mjs')} --hooks`;
+  const gitPath = git(root, ['rev-parse', '--git-path', 'hooks'])?.trim();
+  if (!gitPath) {
+    errors.push(`cannot find the Git hooks directory of ${root}; run in the repository: ${installer}`);
+    return;
+  }
+  const directory = resolve(root, gitPath);
+  const expected = join(SDLC_ROOT, 'scripts', 'git_hooks.mjs');
+  for (const name of DISPATCHING_GIT_HOOKS) {
+    const path = join(directory, name);
+    let content;
+    try {
+      content = readFileSync(path, 'utf8');
+    } catch {
+      content = '';
+    }
+    const start = content.indexOf(MANAGED_START);
+    const end = start < 0 ? -1 : content.indexOf(MANAGED_END, start);
+    if (end < 0) {
+      errors.push(`the ${name} hook (${path}) has no sdlc managed block; run in the repository: ${installer}`);
+      continue;
+    }
+    const dispatcher = /^node "([^"]*)" dispatch /mu.exec(content.slice(start, end))?.[1];
+    const matches = dispatcher !== undefined && (realpath(dispatcher) ?? dispatcher) === (realpath(expected) ?? expected);
+    if (!matches) {
+      warnings.push(`the sdlc managed block of the ${name} hook calls ${dispatcher ?? 'no dispatcher'}, not this checkout's ${expected}; to use this checkout, run in the repository: ${installer}`);
+    }
+  }
+}
+
+function onPath(executable) {
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    if (!directory) continue;
+    const candidate = join(directory, executable);
+    try {
+      if (statSync(candidate).isFile()) {
+        accessSync(candidate, constants.X_OK);
+        return true;
+      }
+    } catch {
+      // Not here; try the next directory.
+    }
+  }
+  return false;
+}
+
+/**
+ * WI-0148: inspect each gate without running it. Its executable is its first whitespace-separated word. A package
+ * manager whose lockfile is absent from the repository root while another manager's lockfile is present draws a
+ * warning, and so does an executable that is not on PATH. A word containing a slash is a path, not a PATH lookup,
+ * and is not checked.
+ */
+function checkGates(root, gates, warnings) {
+  const present = Object.values(LOCKFILES).filter((lockfile) => existsSync(join(root, lockfile)));
+  for (const gate of gates) {
+    const executable = gate.trim().split(/\s+/u)[0];
+    if (!executable || executable.includes('/')) continue;
+    const own = LOCKFILES[executable];
+    if (own && !present.includes(own)) {
+      const others = present.filter((lockfile) => lockfile !== own);
+      if (others.length > 0) {
+        warnings.push(`the gate "${gate}" runs ${executable}, but ${root} has ${others.join(' and ')} and no ${own}; check the configured gates`);
+      }
+    }
+    if (!onPath(executable)) warnings.push(`the gate "${gate}" runs ${executable}, which is not on PATH`);
+  }
+}
+
 /** Problems that would make the session fail or misbehave; warnings are things worth knowing. */
 function preflight(root, config) {
   const errors = [];
@@ -151,6 +231,8 @@ function preflight(root, config) {
   if (dirty.length > 0) {
     warnings.push(`the main checkout has ${dirty.length} modified tracked file(s); the integrator refuses to merge until they are committed or reverted`);
   }
+  checkManagedHooks(root, errors, warnings);
+  checkGates(root, config.gates, warnings);
   if (config.commitTrailer.length === 0) warnings.push('commitTrailer is empty; agents fall back to the Co-Authored-By trailer in their session instructions');
   return { errors, warnings, primary };
 }

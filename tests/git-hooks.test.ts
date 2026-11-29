@@ -104,6 +104,8 @@ async function createRepository(options: TestRepositoryOptions = {}): Promise<{ 
     '',
   ].join('\n'));
   await chmod(join(binDirectory, 'cli.js'), 0o755);
+  // WI-0148: `install.mjs --hooks` requires a built sdlc checkout; an empty dist/ stands in for the build.
+  await mkdir(join(root, 'dist'));
   await git(root, ['init', '--quiet']);
   await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);
   await git(root, ['config', 'user.name', 'sdlc tests']);
@@ -473,6 +475,10 @@ describe('unified Git hook dispatcher', () => {
     await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fixture', version: '0.7.2', type: 'module' }));
     await writeFile(join(scriptDirectory, 'install.mjs'), await readFile(installerSource));
     await writeFile(join(scriptDirectory, 'git_hooks.mjs'), await readFile(dispatcherSource));
+    // WI-0148: `install.mjs --hooks` requires a built sdlc checkout and a runnable CLI; neither is committed.
+    await mkdir(join(root, 'dist'));
+    await mkdir(join(root, 'bin'));
+    await writeFile(join(root, 'bin/cli.js'), 'process.exitCode = 0;\n');
     await git(root, ['init', '--quiet']);
     await git(root, ['checkout', '-b', 'main']);
     await git(root, ['config', 'user.email', 'sdlc-tests@example.invalid']);

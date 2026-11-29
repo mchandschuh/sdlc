@@ -94,6 +94,8 @@ async function createLayout(): Promise<Layout> {
     '',
   ].join('\n'));
   await chmod(join(sdlc, 'bin/cli.js'), 0o755);
+  // WI-0148: `install.mjs --hooks` requires a built sdlc checkout; an empty dist/ stands in for the build.
+  await mkdir(join(sdlc, 'dist'));
   return { parent, sdlc, home: join(parent, 'home'), log: join(parent, 'cli.log') };
 }
 
