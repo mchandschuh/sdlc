@@ -157,3 +157,23 @@ export async function applyWorkItemListOptions(
   if (options.limit !== undefined) items = items.slice(0, options.limit);
   return { items, findings };
 }
+
+/**
+ * The terminal width to fit plain `work-item list` lines to: the column count of `stream` when it
+ * is a terminal reporting a positive integer width, otherwise undefined (no limit).
+ */
+export function terminalWidth(stream: { readonly isTTY?: boolean; readonly columns?: number }): number | undefined {
+  if (stream.isTTY !== true) return undefined;
+  const columns = stream.columns;
+  return typeof columns === 'number' && Number.isInteger(columns) && columns > 0 ? columns : undefined;
+}
+
+/**
+ * One plain `work-item list` item line, `  <id>  <status padded to 12> <title>`, without the record
+ * path. When `width` is given and the line is longer, only its first `width` characters are kept,
+ * with no truncation marker, so the line fills the terminal without wrapping.
+ */
+export function formatWorkItemListLine(item: Pick<WorkItemSummary, 'workItemId' | 'status' | 'title'>, width?: number): string {
+  const line = `  ${item.workItemId}  ${item.status.padEnd(12)} ${item.title}`;
+  return width !== undefined && line.length > width ? line.slice(0, width) : line;
+}
