@@ -1,0 +1,55 @@
+{
+  "workItemId": "WI-0086",
+  "round": 1,
+  "commit": "d581fea7b2b1861a256be1bf3df98b933d82a08a",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0086_REQ_001_AC_003",
+      "problem": "The request lists three release conditions: merged, sent to rework, flagged for the user. The plan adds a fourth: X is released once W's re-review is committed (TC-HOLD-ENDS-AFTER-REREVIEW). The Decisions section explains why. The reviewer clears the record after an accepted re-review (.claude/agents/sdlc-reviewer.md lines 57-58), and after that the classification cannot tell W apart from an unrebased completed item. I checked this and it holds, so this is not a defect. It does leave a gap: if the held X has a lower id than W, the existing order starts X as soon as W is accepted, and W is rebased and re-reviewed again. The request's own data has this shape: WI-0046 passed WI-0049 between WI-0049's two re-reviews. The plan's evidence does not mention the gap.",
+      "fix": "Add one line to evidenceLimitations of WI-0086-10000000. It should say that a held work item with a lower id than W can start once W's re-review is accepted and its record is cleared (the WI-0046/WI-0049 shape), so this hold does not prevent that repeat. Name it as a follow-up candidate. Do not add a criterion or a test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0086-10000000_TC-HOLD-MERGE-DERIVED",
+      "problem": "The step says 'commit a review record on W's branch' without a decision. A `changes_requested` decision makes W `rework` (classifyBranch, line 191 of .claude/scripts/sdlc-dispatch-preview.mjs) instead of `review` with a re-review. The expected outcome rules this out implicitly, but the step leaves it open.",
+      "fix": "In the step, say 'commit an accepting review record on W's branch', as TC-HOLD-ENDS-AFTER-REREVIEW already does."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD",
+      "problem": "The planning branch changes only its own work-item directory, so it never shares a file with W's branch. The case therefore fails only for an implementation that holds every integrator start while a re-review waits. It would not fail if the shared-file hold were wrongly applied to `plan-integrate` items too. This matches the request's own reason ('planning branches change only their own work-item directory'), so it is acceptable, but the case does not say it.",
+      "fix": "Add a `limitations` entry to the case: the planning branch shares no file with W, so the case proves only that a waiting re-review does not hold `plan-integrate` as a whole."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 7,
+      "subject": "WI-0086-20000000_OBJ-002",
+      "problem": "The implementation's OBJ-002 testCaseRefs list TC-HOLD-OPEN-REQUEST and TC-HOLD-WHILE-CLAIMED. The strategy's COV-002 also lists TC-HOLD-MERGE-DERIVED for the same requirement, and that case asserts W's id in X's reason. The two traceability lists differ.",
+      "fix": "Add WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-MERGE-DERIVED to testCaseRefs of WI-0086-20000000_OBJ-002."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-2"],
+    "7": ["SR-4"],
+    "8": "pass"
+  },
+  "unverified": [
+    "No fixture was built or run. Each case was judged executable by reading classifyRepository, classifyBranch, reReviewFiles, mergedOverlap, classifyPlanning and the start loop of .claude/scripts/sdlc-dispatch-preview.mjs, and the claim, flag and rereview commands of .claude/scripts/sdlc-orchestrator-state.mjs.",
+    "TC-HOLD-MERGE-DERIVED: that a merge with resolved content on W's own file yields a non-empty mergedOverlap and keeps that file in W's three-dot diff was reasoned from the code, not observed.",
+    "classifyRepository reads the user-level steward state and the sdlc repository's steward lock. This is the existing pattern of every test in tests/claude-entry-dispatch.test.ts. No WI-0086 case asserts the steward entry, and a steward entry cannot be due for a temporary repository path."
+  ]
+}
