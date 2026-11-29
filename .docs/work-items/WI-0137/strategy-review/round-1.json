@@ -1,0 +1,62 @@
+{
+  "workItemId": "WI-0137",
+  "round": 1,
+  "commit": "576bb5b7432ecad4c5d14579fe6e4eefa20c96fd",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 3,
+      "subject": "WI-0137_REQ_003_AC_001",
+      "problem": "REQ_003 and REQ_003_AC_001 require that each filed work item's directory on master \"holds only its work-item-request.md when this work item is reviewed\", and TC-SCOPE checks it with `git ls-tree -r --name-only master -- .docs/work-items/<id>/` at review time. The request does not ask for this: it asks for work items to be prepared, not kept unplanned. The orchestrator plans every request-only directory on master without being asked (.claude/scripts/sdlc-dispatch-preview.mjs lines 703-707 push a request-only item to classifyPlanning). The planner's own cited precedents show it: WI-0104 to WI-0108 were filed at 20:07-20:18 on 2026-11-28 and their planning commits reached master at 22:25-22:43 the same evening (`git log master --diff-filter=A` on their work-item-request.md and work-item.json). Filed items are therefore likely to carry work-item.json and steps on master by the time WI-0137 is reviewed, and TC-SCOPE would then fail for something other agents did, which the implementer cannot correct. The clause appears to come from WI-0062, whose non-goal said filed items \"stay request-only\". WI-0137 already carries that intent in its own `no-planning-of-filed-items` non-goal, which binds this work item and not other agents.",
+      "fix": "Delete the clause and add nothing in its place. TC-FILED-ITEMS already checks that each creating commit adds only `.docs/work-items/<id>/work-item-request.md`, and the `no-planning-of-filed-items` non-goal keeps WI-0137 from planning them. Delete: (a) in work-item.json, \", and the filed work items must stay request-only\" from the REQ_003 description, and \"each filed work item's directory on master holds only its `work-item-request.md` when this work item is reviewed; \" from REQ_003_AC_001; (b) in the test strategy, the same clause from INPUT-REQ-003's purpose (\"and the filed items stay request-only\"), REQ-003, REQ-003-AC-001 (\"each filed directory holds only its request at review time\"), and OBJ-003 (\"and the filed items stay request-only\"); in TC-SCOPE, \"and keep the filed items request-only\" from the title, the `git ls-tree` step, \"each filed directory lists only its work-item-request.md\" from expectedOutcome, and \"when a filed directory holds a work-item.json or steps\" from passCriteria; (c) in the implementation task, \"and the filed work items stay request-only\" from OBJ-003."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0137-10000000_TC-COVERED-GROUPS",
+      "problem": "TC-COVERED-GROUPS checks that the covering work item \"is not complete on master\", and TC-OFFENDERS-GROUPED step 2 reads \"the non-complete work items on master\". Both are read at review time. The expected covering items, WI-0104, WI-0105 and WI-0106, are `active` on master now and may complete between the report and its review. A report that was correct when it was written would then fail.",
+      "fix": "Have the report record the master commit it read the work-item statuses from, and judge \"non-complete\" in both cases at that commit (`git show <recorded commit>:.docs/work-items/<id>/work-item.json`) instead of at master's current tip."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0137-20000000 step 4",
+      "problem": "The filing step runs `sdlc work-item new --title <title> --request <file>` without `--repository-root`. The implementer works in a linked worktree, and master is checked out in the main checkout. Git.commitToBranch (src/git/git.ts around line 232) then throws \"Branch master is checked out in another worktree\". The WI-0062 model passed `--repository-root <main checkout>` for this reason.",
+      "fix": "In implementation step 4, write `sdlc work-item new --title <title> --request <file> --repository-root <main checkout>`."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0137_REQ_001_AC_001",
+      "problem": "AC_001 and TC-RUNS-RECORDED need a run of the same commit with \"no other suite running\". On this host, other agents' suites in their own worktrees run almost all the time (WI-0108's table). The plan does not say whether those runs count as overlap, so the meaning of \"solo\" and the overlap count are left to the implementer.",
+      "fix": "In TC-RUNS-RECORDED expectedOutcome, state that the overlap count includes every full-suite run on the host, including other agents' runs in other worktrees, and that the report records how the solo run checked there were none (for example, a process listing taken before and after the run)."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0137-10000000_TC-FILED-ITEMS",
+      "problem": "Step 2 of TC-FILED-ITEMS compares filed identifiers only with the groups the report \"marks as not covered\", and TC-COVERED-GROUPS reads only the groups marked as covered. A group the report marks neither way passes both steps as written. The passCriteria wording \"an uncovered group has no filed item\" does catch it, so this is a gap in the steps, not in the criterion.",
+      "fix": "Add to TC-FILED-ITEMS step 2: \"and check that every group names either a covering work item or a filed one\"."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-4", "SR-5"],
+    "2": "pass",
+    "3": ["SR-1"],
+    "4": ["SR-3"],
+    "5": "pass: no fixture-based test exists; reading the live .docs/work-items on master is the deliverable itself, not test isolation",
+    "6": "pass: no executable case; the command-run cases TC-FILED-ITEMS and TC-SCOPE are operational, and the others are inspection",
+    "7": "pass: ids are canonical and unique; fixtureRefs, coverage and minimumRequiredTestCaseRefs resolve; type, executionMode and evidenceTier values are in the schema enums; work-item validate exits 0 with valid true and 4 pending references (.claude/.scratch/WI-0137/strategy-reviewer-validate-1.json)",
+    "8": ["SR-2"]
+  },
+  "unverified": [
+    "`sdlc work-item new --help` was not run, because the agent guard blocks that command for this role. The `--repository-root` option and the worktree check were confirmed from src/cli/commands/work-item/new.command.ts and src/git/git.ts.",
+    "The timing of the dispatcher's planning of newly filed items was inferred from the commit times of WI-0104 to WI-0108 and from the dispatch-preview source. It was not observed live."
+  ]
+}
