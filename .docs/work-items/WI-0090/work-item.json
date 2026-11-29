@@ -1,0 +1,190 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0090",
+  "status": "planned",
+  "title": "Cache repository identity lookups instead of running git on every CLI call",
+  "type": "maintenance",
+  "objective": "Stop the sdlc CLI from resolving the same repository's root, Git directory, and origin URL with new git processes on every reference and stat call (WI-0062 grouping G-04): repeated in-process `ref validate`, `ref resolve`, and `stat` calls on one repository start fewer of the identity-lookup git processes (`rev-parse --show-toplevel`, `rev-parse --absolute-git-dir`, and `config --get remote.origin.url`) than today, while reported repository roots, Git directories, and global resource identifiers stay the same, also for a repository whose origin changes between separate CLI processes. Every member test listed in the request keeps all of its assertions, and the fix is verified by the request's measurement procedure against its baseline medians and its count of 178 identity lookups in `validates every root example from every marked reference schema`.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0090-cache-repository-identity",
+      "created": false,
+      "rationale": "Isolates the identity-lookup change, its tests, and the performance report from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by WI-0062 (review of `npm run test` performance), root-cause grouping G-04. The grouping is documented in section \"G-04\" under \"Root-cause groupings\" of .docs/work-items/WI-0062/test-performance-report.md, with its evidence, member list, and estimates; the per-run timings are in .docs/work-items/WI-0062/test-timings.json (both on branch WI-0062-test-suite-performance-review until it is merged into master). The labels X-TRACE, X-UNIT, X-FIXTURE, X-CLI-STARTUP, and E1 to E3 below name the diagnostic experiments described in the report's \"Diagnostic experiments\" section. The suite was measured at master commit b59eac93104cd4e800e94a04074a919aabd0c4d6 with Node.js 24.21.0 and vitest 2.1.9 on 18 logical CPUs; the medians below are over three runs with no other vitest process running.\n\nRoot cause: Every CLI reference and stat call resolves the repository root and its origin URL with new git processes, with no cache.\n\nResponsible code: src/core/repository-root.ts `resolveRepositoryRoot` runs `git rev-parse --show-toplevel` and `git rev-parse --absolute-git-dir`, and src/core/global-reference.ts `repositoryIdentifier` runs `git config --get remote.origin.url`, on every call. Each in-process `ref validate` or `ref resolve` runs all three again for the same repository.\n\nHow the members reach it: Members call `main(['ref', ...])` or the reference and stat resolvers in process in a loop over examples or identifiers: tests/cli.test.ts (both functions), tests/live-work-items-guard.test.ts WI-0056-10000000_TC-SCHEMA-EXAMPLE-SET (only `repositoryIdentifier`: 100 `config --get remote.origin.url` calls), and in smaller numbers tests/data-command.test.ts, tests/work-item-list-filter.test.ts, and tests/hook-precommit-test-case.test.ts.\n\nEvidence:\n\n- Process trace (X-TRACE): 178 of the 183 git processes of `validates every root example from every marked reference schema` are these three lookups (60 `rev-parse --show-toplevel`, 60 `rev-parse --absolute-git-dir`, 58 `config --get remote.origin.url`).\n- Timed experiment E1 (temporary clone in which both functions memoise their result per path; each test run 3 times in both clones, medians): `resolves every canonical task-owned identifier prefix directly` 529 -> 391 ms, `validates every root example from every marked reference schema` 586 -> 288 ms, `validates every example from every schema-registered reference type dynamically` 629 -> 297 ms. 768 ms saved for 437 removed git processes: 1.76 ms per lookup.\n\nEstimated attributable time: 1140.5 ms over the 5 member tests and 2164.8 ms over the 4 member files (identity lookups (the three commands, issued from the test process) in the window x 1.76 ms; estimates from isolated runs, the suite medians also include parallel load).\n\nMembers (kind, baseline median ms, estimate for G-04 in ms, file, full test name). A test or file is a member when this cause accounts for at least 100 ms of it, or is its largest identified cause:\n\n```text\ntest\t1433.2\t313.3\ttests/cli.test.ts\tCLI interface validates every root example from every marked reference schema\ntest\t1083.2\t313.3\ttests/cli.test.ts\tCLI interface validates every example from every schema-registered reference type dynamically\ntest\t825.8\t158.4\ttests/cli.test.ts\tCLI interface resolves every canonical task-owned identifier prefix directly\ntest\t724.6\t179.5\ttests/cli.test.ts\tdiscovery commands exercises every marked reference schema example through complete work-item validation\ntest\t639.9\t176.0\ttests/live-work-items-guard.test.ts\tlive work-item data guard WI-0056-10000000_TC-SCHEMA-EXAMPLE-SET resolves exactly the fixture-defined schema examples and detects a removed target\nfile\t17237.7\t1629.8\ttests/cli.test.ts\t-\nfile\t4967.7\t272.8\ttests/data-command.test.ts\t-\nfile\t3833.5\t107.4\ttests/hook-precommit-test-case.test.ts\t-\nfile\t3123.6\t154.9\ttests/work-item-list-filter.test.ts\t-\n```\n\n## Required behavior\n\nRemove or reduce this root cause: every CLI reference and stat call resolves the repository root and its origin URL with new git processes, with no cache. Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. Reported repository roots, git directories, and global resource identifiers must stay the same, including for a repository whose origin changes between separate CLI processes.\n\nBaseline medians in ms at b59eac93104cd4e800e94a04074a919aabd0c4d6 (kind, median, file, full test name):\n\n```text\ntest\t1433.2\ttests/cli.test.ts\tCLI interface validates every root example from every marked reference schema\ntest\t1083.2\ttests/cli.test.ts\tCLI interface validates every example from every schema-registered reference type dynamically\ntest\t825.8\ttests/cli.test.ts\tCLI interface resolves every canonical task-owned identifier prefix directly\ntest\t724.6\ttests/cli.test.ts\tdiscovery commands exercises every marked reference schema example through complete work-item validation\ntest\t639.9\ttests/live-work-items-guard.test.ts\tlive work-item data guard WI-0056-10000000_TC-SCHEMA-EXAMPLE-SET resolves exactly the fixture-defined schema examples and detects a removed target\nfile\t17237.7\ttests/cli.test.ts\t-\nfile\t4967.7\ttests/data-command.test.ts\t-\nfile\t3833.5\ttests/hook-precommit-test-case.test.ts\t-\nfile\t3123.6\ttests/work-item-list-filter.test.ts\t-\n```\n\nVerify the fix against these baseline medians. Measurement procedure, as in WI-0062: run the complete `npm run test` at least three times, one at a time, with no other vitest process running on the machine (check `ps -eo args=` for `node (vitest)` processes before, during, and after each run, and discard overlapped runs), with the vitest JSON reporter for per-test durations and a reporter that records each file's `setupDuration + collectDuration + result.duration` for per-file durations. Take the median per test and per file over the used runs and report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix. Timings from another machine are compared by their ratio to an unchanged file such as tests/data-path.test.ts, not by absolute value.\n\n## Scope limits\n\nFiles in scope (every member test file, the responsible file, and the helper files named above): src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts.\n\nOther work items that were non-complete on master when this request was filed and whose task ownedPaths include one of these files (a directory ownedPath includes every file below it; coordinate with them and do not edit their records):\n\n- WI-0001 (implemented), ownedPaths `src/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0002 (implemented), ownedPaths `src/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0003 (implemented), ownedPaths `src/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0004 (implemented), ownedPaths `src/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0005 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0006 (implemented), ownedPaths `tests/`: tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0007 (implemented), ownedPaths `src/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0008 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0009 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0010 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0011 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0012 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0014 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0015 (implemented), ownedPaths `tests/`: tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0016 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0017 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0018 (implemented), ownedPaths `src/`, `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0019 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0020 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0021 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0022 (implemented), ownedPaths `tests/`: tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0023 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0025 (implemented), ownedPaths `src/core/`, `tests/`: src/core/global-reference.ts, src/core/repository-root.ts, tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, tests/work-item-list-filter.test.ts\n- WI-0050 (planned), ownedPaths `tests/cli.test.ts`: tests/cli.test.ts\n- WI-0060 (planned), ownedPaths `tests/cli.test.ts`, `tests/hook-precommit-test-case.test.ts`: tests/cli.test.ts, tests/hook-precommit-test-case.test.ts\n\nFix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules, and do not address the other WI-0062 groupings here; each has its own work item.",
+    "sha256": "97b7d8ddc91ab8e2e77095be9593ecef375afc4c732d96714402ccad5e23a705"
+  },
+  "scope": [
+    {
+      "name": "identity-lookup-reuse",
+      "description": "`resolveRepositoryRoot` in src/core/repository-root.ts and `repositoryIdentifier` in src/core/global-reference.ts stop starting their git processes again for a repository they have already resolved in the same process. The repository roots, Git directories, and repository identifiers they return stay the same.",
+      "reason": "The request's required behavior: remove or reduce the root cause; src/core/repository-root.ts and src/core/global-reference.ts are the responsible files named in Scope limits."
+    },
+    {
+      "name": "tests",
+      "description": "Add tests to tests/cli.test.ts, which already runs `ref validate`, `ref resolve`, `stat`, and `repository info` in temporary fixture repositories and checks global resource identifiers, that count identity-lookup git processes and compare reported identities, in one process and across separate CLI processes. Existing tests are not changed.",
+      "reason": "The request keeps every member test's assertions and lists the member test files as the files in scope; tests/cli.test.ts is the member file that tests these commands."
+    },
+    {
+      "name": "performance-report",
+      "description": "Measure the complete `npm run test` with the request's procedure after the change and report every member's median beside its baseline, and the identity-lookup count of the evidence before and after, in .docs/work-items/WI-0090/performance-report.md.",
+      "reason": "The request: verify the fix against the baseline medians and report them with the count before and after the fix."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-groupings-and-behavior",
+      "description": "Do not address the other WI-0062 groupings (filed as WI-0087 to WI-0089 and WI-0091 to WI-0095), and do not change command output, error messages, exit codes, schemas, scripts, hooks, or the callers of the two functions (src/core/repository.ts, src/core/configuration.ts, src/core/reference-resolution.ts, src/core/staged-test-case-markers.ts); only whether a repeated identity lookup starts git again changes.",
+      "reason": "The request's scope limits: fix only this root cause, do not change unrelated behavior, and do not address the other WI-0062 groupings; the callers are not among the files in scope.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "scripts/",
+        "src/cli/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies-and-configuration",
+      "description": "Do not edit anything under node_modules, package.json, yarn.lock, vitest.config.ts, or tsconfig.json.",
+      "reason": "The request's scope limits: do not edit dependencies under node_modules; the files in scope are only the responsible files and the member test files.",
+      "forbiddenFileWrites": [
+        "node_modules/",
+        "package.json",
+        "yarn.lock",
+        "vitest.config.ts",
+        "tsconfig.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "member-tests",
+      "description": "Do not delete, skip, or weaken any test in the member test files (tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, and tests/work-item-list-filter.test.ts), and do not remove or change any assertion they make.",
+      "reason": "The request: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-item-records",
+      "description": "Do not edit other work items' records, including WI-0062 and the work items named in the request's Scope limits.",
+      "reason": "The request's scope limits: coordinate with the overlapping work items and do not edit their records.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0062/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-in-tests",
+      "description": "Tests use temporary repositories and directories; they never read the repository's own .docs/work-items data, the user's HOME or configuration, or the network.",
+      "reason": "Test isolation required by the repository's planning rules.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0090_REQ_001",
+        "name": "fewer-identity-lookups",
+        "description": "Repeated reference and stat calls on the same repository in one process must not each start the identity-lookup git processes (`rev-parse --show-toplevel`, `rev-parse --absolute-git-dir`, and `config --get remote.origin.url`) again.",
+        "reason": "The request: \"Remove or reduce this root cause: every CLI reference and stat call resolves the repository root and its origin URL with new git processes, with no cache.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0090_REQ_001_AC_001",
+            "description": "Three consecutive in-process CLI calls in one temporary fixture repository, `ref validate --json` twice and `ref resolve --json` once on the same task-owned identifier, start fewer than nine identity-lookup git processes (`rev-parse --show-toplevel`, `rev-parse --absolute-git-dir`, and `config --get remote.origin.url`) in total, counting every git process the calls start however git is invoked; each call exits 0 and reports the same `globalResourceId`. Unchanged code starts nine."
+          },
+          {
+            "id": "WI-0090_REQ_001_AC_002",
+            "description": "Three consecutive in-process `stat --path <tracked file> --json` calls in one temporary fixture repository start fewer than six identity-lookup git processes in total, counted the same way; each exits 0 and reports the file as tracked. Unchanged code starts six."
+          }
+        ]
+      },
+      {
+        "id": "WI-0090_REQ_002",
+        "name": "identity-unchanged",
+        "description": "Reported repository roots, Git directories, and global resource identifiers must stay the same, including for a repository whose origin changes between separate CLI processes.",
+        "reason": "The request: \"Reported repository roots, git directories, and global resource identifiers must stay the same, including for a repository whose origin changes between separate CLI processes.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0090_REQ_002_AC_001",
+            "description": "In one process, `ref validate --json` on the same task-owned identifier, run in turn from a nested directory of fixture repository A, of repository B with a different origin, of repository C without an origin, and of A again, reports for each call that repository's root as `repositoryRoot` and a `globalResourceId` whose repository segment is the identifier of that repository's origin (`local/<root directory name>`, encoded, for C); and `repository info --path <tracked file> --json`, run in the same process for A and B, reports `repositoryRoot` and `gitDir` equal to `git rev-parse --show-toplevel` and `git rev-parse --absolute-git-dir` in that repository."
+          },
+          {
+            "id": "WI-0090_REQ_002_AC_002",
+            "description": "In separate CLI processes started one after another in the same fixture repository, `ref validate --json` on the same task-owned identifier reports a `globalResourceId` with origin A's identifier; after `git config remote.origin.url` sets a different origin B, a new process reports B's identifier. Both report the same `repositoryRoot`."
+          },
+          {
+            "id": "WI-0090_REQ_002_AC_003",
+            "description": "In a process that has already resolved a fixture repository, `stat --path <file>` run with the working directory in a temporary directory outside any Git repository, and `repository info --path <that directory>`, each exit 1 with an error containing `No Git repository found from path`, as unchanged code does."
+          }
+        ]
+      },
+      {
+        "id": "WI-0090_REQ_003",
+        "name": "member-tests-kept",
+        "description": "Every member test must keep its assertions and coverage: no member test is deleted, skipped, or weakened, and each still makes every assertion it makes today.",
+        "reason": "The request: \"Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0090_REQ_003_AC_001",
+            "description": "`git diff --numstat master...HEAD` reports 0 deleted lines for each of the five member test files (tests/cli.test.ts, tests/data-command.test.ts, tests/hook-precommit-test-case.test.ts, tests/live-work-items-guard.test.ts, and tests/work-item-list-filter.test.ts), and each of the five member tests named in the request is present and passes in every used measurement run."
+          }
+        ]
+      },
+      {
+        "id": "WI-0090_REQ_004",
+        "name": "measured-against-baseline",
+        "description": "The fix must be verified against the request's baseline medians with the request's measurement procedure, reporting every member's median beside its baseline and the identity-lookup count the request's evidence names, before and after the fix.",
+        "reason": "The request: \"Verify the fix against these baseline medians.\" and the measurement procedure that follows it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0090_REQ_004_AC_001",
+            "description": ".docs/work-items/WI-0090/performance-report.md reports at least three used complete `npm run test` runs made one at a time, with the `node (vitest)` process checks before, during, and after each run and any discarded overlapped run; per-test medians from the vitest JSON reporter and per-file medians of `setupDuration + collectDuration + result.duration`; a row for each of the 5 member tests and 4 member files with its baseline median and its median after the fix (and, when measured on another machine than the baseline, each as a ratio to tests/data-path.test.ts); and the identity-lookup count of `CLI interface validates every root example from every marked reference schema` before the fix (178: 60 `rev-parse --show-toplevel`, 60 `rev-parse --absolute-git-dir`, 58 `config --get remote.origin.url`, from the request) and after it, counted with the WI-0062 X-TRACE method. The count after the fix is lower than 178."
+          }
+        ]
+      },
+      {
+        "id": "WI-0090_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Apart from whether a repeated identity lookup starts git again, behavior, dependencies, and other files stay unchanged, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, taken from the request's scope limits: \"Fix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0090_REQ_005_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only src/core/repository-root.ts, src/core/global-reference.ts, tests/cli.test.ts, and paths under .docs/work-items/WI-0090/; nothing under node_modules changes; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0090 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0090/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A performance change to how often repository identity is looked up; no command, option, output, schema, or error changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

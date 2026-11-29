@@ -1,0 +1,40 @@
+{
+  "workItemId": "WI-0090",
+  "round": 1,
+  "commit": "0cc39538caf205f400cbe22eab555b6086c707a6",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES",
+      "problem": "The case requires each child process to run the working tree's current source and leaves the entry point to the implementer, but the two obvious forms do not work. src/cli/main.ts only exports main() and never calls it (bin/cli.js calls it, from dist/), so `tsx src/cli/main.ts` (the package's `dev` script) exits 0 with no output: `node node_modules/tsx/dist/cli.mjs src/cli/main.ts --version` printed nothing. `node --import tsx ...` with the child's working directory in a temporary fixture fails with ERR_MODULE_NOT_FOUND, because the bare specifier resolves from the fixture. Either failure is loud, since the case parses JSON output, so no criterion can pass while violated. It does cost the implementer a detour.",
+      "fix": "In the implementation step for this case, name a form that works without a new repository file. This form, run from /tmp against the main checkout, printed 0.12.0 and exited 0: `execFileAsync(process.execPath, [<absolute repo>/node_modules/tsx/dist/cli.mjs, '-e', \"import('<absolute repo>/src/cli/main.ts').then(m => m.main([...args])).then(c => { process.exitCode = c })\"], { cwd: <fixture root> })`. A working directory outside this repository passes the live-work-items guard."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0090-10000000_TC-REF-FEWER-LOOKUPS",
+      "problem": "The totals (fewer than nine for three ref calls, fewer than six for three stat calls) are met if only resolveRepositoryRoot is cached. The three ref calls would then start 3+1+1 = 5 lookups, and stat never looks up the origin. No executable case therefore fails if repositoryIdentifier keeps running `config --get remote.origin.url` on every call, although the scope `identity-lookup-reuse` and the request's responsible-code sentence name both functions. The request says \"remove or reduce\", so this is not a required gap.",
+      "fix": "Without adding a case, state the bound per lookup command in the pass criteria of TC-REF-FEWER-LOOKUPS. Each of `rev-parse --show-toplevel`, `rev-parse --absolute-git-dir`, and `config --get remote.origin.url` registers fewer than three times across the three calls (each registers three on unchanged code)."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-1"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The baseline counts of nine lookups for three ref calls and six for three stat calls on unchanged code were not re-run. They are taken from the planner's probe (.claude/.scratch/WI-0090/planner-probe-ref-count.ts, planner-git-log-2.txt) and agree with a reading of src/core/repository-root.ts, src/core/global-reference.ts, and src/core/configuration.ts.",
+    "The X-TRACE git shim and preload that TC-MEASUREMENT uses are rebuilt from the prose in .docs/work-items/WI-0062/test-performance-report.md. Whether that rebuild reproduces the 178 count (60, 60, 58) was not checked.",
+    "That tests/support/live-work-items-guard.ts (childProcessViolation) allows a child CLI process whose working directory is in a temporary fixture was read in the code but not run under vitest.",
+    "That module-level in-process caching leaves every existing test passing (for example tests that create nested repositories or reuse paths) is left to the implementation gates."
+  ]
+}
