@@ -53,6 +53,17 @@ async function commitAll(root: string, message: string): Promise<void> {
 const ITEMS = '.docs/work-items';
 
 /**
+ * The round limits every classification in this file uses, whatever .claude/sdlc-orchestrator.json holds:
+ * fixture() writes them into each fixture repository's own orchestrator configuration, which
+ * classifyRepository and the state script read before the live file. Other keys take their DEFAULT_CONFIG values.
+ */
+const ROUND_LIMITS = { reviewRounds: 3, strategyRounds: 3 } as const;
+
+async function pinRoundLimits(root: string, overrides: Partial<Record<keyof typeof ROUND_LIMITS, number>> = {}): Promise<void> {
+  await write(root, '.git/sdlc-orchestrator/config.json', `${JSON.stringify({ ...ROUND_LIMITS, ...overrides }, null, 2)}\n`);
+}
+
+/**
  * A repository with one work item per stage:
  * WI-0001 written, WI-0002 planned, WI-0003 planned and depending on WI-0002, WI-0004 complete,
  * WI-0005 implemented on its branch, WI-0006 reviewed with changes requested, WI-0007 complete on its
@@ -62,6 +73,7 @@ async function fixture(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-'));
   temporaryDirectories.push(root);
   await git(root, ['init', '--quiet', '--initial-branch=master']);
+  await pinRoundLimits(root);
   await write(root, `${ITEMS}/WI-0001/work-item-request.md`, '# Written item\n');
   await write(root, `${ITEMS}/WI-0002/work-item.json`, workItem('WI-0002', 'planned', { dependsOn: [] }));
   await write(root, `${ITEMS}/WI-0003/work-item.json`, workItem('WI-0003', 'planned', { dependsOn: ['WI-0002'] }));
@@ -117,6 +129,39 @@ describe('sdlc-claude-entry dispatch preview', () => {
     expect(stages['WI-0006']).toEqual({ stage: 'rework', round: 2 });
     expect(stages['WI-0007']).toEqual({ stage: 'integrate', round: undefined });
     expect(stages['WI-0008']).toEqual({ stage: 'other', round: undefined });
+  });
+
+  // SDLC-TEST-CASE: WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED
+  it('WI-0095-10000000_TC-REVIEW-ROUNDS-PINNED returns to review after rework, and asks the user after three review rounds', async () => {
+    const root = await fixture();
+    const steps = `${ITEMS}/WI-0006/steps`;
+    const implement = async (note: string) => {
+      await write(root, `${steps}/WI-0006-20000000-implementation.yaml`, task('implementation', 'implemented', null, note));
+      await commitAll(root, `WI-0006 ${note}`);
+    };
+    const review = async (note: string) => {
+      await write(root, `${steps}/WI-0006-30000000-review.yaml`, task('review', 'reviewed', { decision: 'changes_requested' }, note));
+      await commitAll(root, `WI-0006 ${note}`);
+    };
+    await git(root, ['switch', '--quiet', 'WI-0006-branch']);
+    await implement('rework 1');
+    expect((await classify(root))['WI-0006']).toEqual({ stage: 'review', round: 2 });
+    await review('review round 2');
+    expect((await classify(root))['WI-0006']).toEqual({ stage: 'rework', round: 3 });
+    await implement('rework 2');
+    await review('review round 3');
+    expect((await classify(root))['WI-0006']).toEqual({ stage: 'needs-user', round: 3 });
+  });
+
+  // SDLC-TEST-CASE: WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE
+  it('WI-0095-10000000_TC-REVIEW-LIMIT-FROM-FIXTURE a review-round limit of 1 in the fixture configuration sends WI-0006 to the user', async () => {
+    const root = await fixture();
+    await pinRoundLimits(root, { reviewRounds: 1 });
+    const { classifyRepository } = await preview();
+    const result = classifyRepository(root) as unknown as { items: Array<{ workItemId: string; stage: string; round?: number }>; start: Array<{ workItemId: string }> };
+    const item = result.items.find((entry) => entry.workItemId === 'WI-0006');
+    expect({ stage: item?.stage, round: item?.round }).toEqual({ stage: 'needs-user', round: 1 });
+    expect(result.start.find((entry) => entry.workItemId === 'WI-0006'), 'WI-0006 is not started').toBeUndefined();
   });
 
   it('unblocks a dependent work item once its dependency is complete', async () => {
@@ -385,6 +430,57 @@ async function planningItem(root: string): Promise<PlanningItem> {
 }
 
 describe('sdlc-claude-entry planning proportion', () => {
+  // SDLC-TEST-CASE: WI-0095-10000000_TC-TIER-PROMPTS
+  it('WI-0095-10000000_TC-TIER-PROMPTS passes the recorded tier to the strategy reviewer and the revising planner', async () => {
+    const { root } = await planningFixture();
+    expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'drafting', '--tier', 'routine'])).status).toBe(0);
+    const revise = await planningItem(root);
+    expect(revise.stage).toBe('plan-revise');
+    expect(revise.prompt).toContain('Tier: routine');
+    await git(root, ['switch', '--quiet', 'WI-0001-planning']);
+    await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned', { note: 'revised' }));
+    await commitAll(root, 'WI-0001: docs(planning): plan (revised)');
+    await git(root, ['switch', '--quiet', 'master']);
+    const review = await planningItem(root);
+    expect(review).toMatchObject({ stage: 'strategy-review', round: 2 });
+    expect(review.prompt).toContain('Tier: routine');
+  });
+
+  // SDLC-TEST-CASE: WI-0095-10000000_TC-DECLINE-INTEGRATE
+  it('WI-0095-10000000_TC-DECLINE-INTEGRATE sends a plan whose current round the planner declined to plan-integrate, with the reason', async () => {
+    const { root, commit } = await planningFixture();
+    const declined = await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '1', '--reason', 'SR-1 asks for edge cases the request does not mention']);
+    expect(declined.status).toBe(0);
+    expect(declined.output).toMatchObject({ status: 'findings-declined', round: 1 });
+    const item = await planningItem(root);
+    expect(item).toMatchObject({ stage: 'plan-integrate', round: 1 });
+    expect(item.prompt).toContain(`Commit: ${commit}`);
+    expect(item.prompt).toContain('Declined findings: SR-1 asks for edge cases the request does not mention');
+
+    // Drafting again (a planner revising after all) withdraws the decline.
+    const drafting = await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'drafting']);
+    expect(drafting.output.round).toBeUndefined();
+    expect((await planningItem(root)).stage).toBe('plan-revise');
+  });
+
+  // SDLC-TEST-CASE: WI-0095-10000000_TC-DECLINE-ROUND-PROMPT
+  it('WI-0095-10000000_TC-DECLINE-ROUND-PROMPT tells the revising planner which round to decline', async () => {
+    const { root } = await planningFixture();
+    const item = await planningItem(root);
+    expect(item).toMatchObject({ stage: 'plan-revise', round: 2 });
+    expect(item.prompt).toContain('Findings round: 1');
+  });
+
+  // SDLC-TEST-CASE: WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE
+  it('WI-0095-10000000_TC-STRATEGY-LIMIT-FROM-FIXTURE a strategy-round limit of 1 in the fixture configuration sends the planning item to the user', async () => {
+    const { root } = await planningFixture();
+    await pinRoundLimits(root, { strategyRounds: 1 });
+    const { classifyRepository } = await preview();
+    const result = classifyRepository(root) as unknown as { items: PlanningItem[]; start: PlanningItem[] };
+    expect(result.items.find((entry) => entry.workItemId === 'WI-0001')).toMatchObject({ stage: 'needs-user', round: 1 });
+    expect(result.start.find((entry) => entry.workItemId === 'WI-0001'), 'WI-0001 is not started').toBeUndefined();
+  });
+
   it('sends a decline recorded for another round to the user, and refuses one without a round or reason', async () => {
     const { root } = await planningFixture();
     expect((await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '2', '--reason', 'x'])).status).toBe(0);
@@ -429,10 +525,10 @@ async function orchestratorLib(): Promise<OrchestratorLib> {
   return import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as Promise<OrchestratorLib>;
 }
 
-/** Classify with an explicit configuration (integrator cap 1) and look items up by id. */
+/** Classify with an explicit configuration (integrator cap 1, the pinned round limits) and look items up by id. */
 async function dispatch(root: string): Promise<HoldResult & { item(id: string): HoldItem | undefined; integrators: HoldStart[] }> {
   const { DEFAULT_CONFIG } = await orchestratorLib();
-  const config = { ...DEFAULT_CONFIG, caps: { ...DEFAULT_CONFIG.caps, integrator: 1 } };
+  const config = { ...DEFAULT_CONFIG, ...ROUND_LIMITS, caps: { ...DEFAULT_CONFIG.caps, integrator: 1 } };
   const { classifyRepository } = await preview() as unknown as { classifyRepository(root: string, options: unknown): HoldResult };
   const result = classifyRepository(root, { config });
   return {
