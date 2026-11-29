@@ -1,0 +1,194 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0096",
+  "status": "planned",
+  "title": "Record token usage and duration for every agent run",
+  "type": "feature",
+  "objective": "Add the read-only command `usage` to .claude/scripts/sdlc-orchestrator-state.mjs. It builds one structured record for every agent run the dispatcher started in the repository, by code, from the run's Claude Code subagent transcript: work item, task when the prompt names one, stage, round, agent, model, start and end time, duration, number of model turns, output tokens, and input tokens split into uncached, cache-creation and cache-read. A run whose transcript is not marked finished, such as one cut off when its dispatcher session ended, is reported as unfinished with what it used up to its last turn. The command prints the records as JSON, per run and summed per agent, per stage and per work item, with each work item's planning tier, taken from the event log so that it survives the merge of the plan, beside its totals. From a transcript it reads only the usage numbers, the model, the timestamps and the sdlc prompt header, and it prints no other transcript content. Claims, releases, locks, the dispatcher, the agents and their models are unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0096-run-usage-records",
+      "created": false,
+      "rationale": "Isolates the usage command, its transcript reader and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the process review of 2026-11-29 in the sdlc repository, from the orchestrator event log\n(`<git-common-dir>/sdlc-orchestrator/events.jsonl`) and the subagent transcripts of its dispatcher sessions.\n\nOn 2026-11-28T20:17:48Z the user asked in the dispatcher session for metrics: the token usage of each\nagent, each task and each work item, compared against complexity ratings, so that time and cost sinks can\nbe found and reduced. Nothing records these numbers today:\n\n- The event log has 105 `agent-finished` events. 8 of them (20:18:08Z to 20:57:05Z on 2026-11-28) carry\n  `tokens=<n> duration_ms=<n>`, typed by the dispatcher into the free-text `detail`. The other 97 carry\n  no usage, including every event of the three later dispatcher sessions.\n- The `tokens` figure is the context size of the run's last turn, not what the run consumed. The\n  WI-0062 implementer event (20:57:05Z) says `tokens=404248`. Its transcript has 173 model turns with\n  183,699 output tokens, 800,084 cache-creation input tokens and 37,137,796 cache-read input tokens.\n- Runs cut off when a dispatcher session ends leave no event at all: 8 runs at 00:10:19Z and 1 run at\n  00:31:41Z on 2026-11-29.\n\nTo measure cost for the review, the steward derived the numbers by hand from 129 subagent transcripts\n(2026-11-28T17:05Z to 2026-11-29T00:38Z). Every transcript,\n`~/.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl`, holds `message.usage` for each model\nturn, and `agent-<id>.meta.json` names the agent type. What the numbers showed, and what a record would\nshow without that work:\n\n| Agent | Runs | Minutes | Output tokens | Cache-read input tokens |\n| --- | --- | --- | --- | --- |\n| implementer | 25 | 324 | 1,319,006 | 200,878,553 |\n| planner | 28 | 232 | 1,066,818 | 104,898,669 |\n| reviewer | 26 | 186 | 742,985 | 108,716,232 |\n| strategy reviewer | 14 | 70 | 306,790 | 27,338,920 |\n| integrator | 29 | 40 | 112,502 | 8,505,609 |\n\n- Planning (planner and strategy reviewer) used more output tokens than implementation for every work\n  item that was planned and reached implementation by 2026-11-29T00:32Z: WI-0060 319,761 against 237,549; WI-0062 225,845 against\n  183,699; WI-0063 270,857 against 58,670; WI-0064 140,766 against 59,849.\n- 10 finished re-reviews used 282,263 output tokens in 67 minutes; the 10 finished first reviews used\n  374,484 in 100 minutes.\n- By 00:38Z WI-0044 had used 16 runs (7 by reviewers) and 268,241 output tokens and was not merged.\n\n## Required behavior\n\nEvery agent run the dispatcher starts gets a structured record, produced by code and not typed by the\ndispatcher: work item, task when the stage has one, stage, round, agent, model, start and end time,\nduration, number of model turns, output tokens, and input tokens split into uncached, cache-creation and\ncache-read. A run that was cut off is recorded as unfinished with what it used up to then.\n\nA read-only command reports the records as JSON, per run and summed per agent, per stage and per work\nitem, with the work item's recorded planning tier beside its totals.\n\n## Scope limits\n\nRead only the usage numbers, model, timestamps and the sdlc prompt header (work item, stage, round) from a\ntranscript; never copy or print any other transcript content. No cost in currency, no budget or limit, and\nno change to which model or agent runs. Claims, releases and locks stay as they are. Tests use fixture\ntranscripts in temporary directories, never real transcripts or the repository's live orchestrator state.",
+    "sha256": "5d147a5b488eeba45e20e9a923d66d9fa9004087e665385d4ecfdcfb2de1e77b"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "run-records",
+      "description": "Add .claude/scripts/sdlc-run-usage.mjs (new), which builds the run records. A run is a subagent transcript `<transcripts>/<session>/subagents/agent-<id>.jsonl` whose `agent-<id>.meta.json` names one of the agents the dispatcher starts (`sdlc-planner`, `sdlc-strategy-reviewer`, `sdlc-implementer`, `sdlc-reviewer`, `sdlc-scope-request-reviewer`, `sdlc-integrator`, `sdlc-steward`) as `agentType`, and whose prompt, the first user entry of the transcript, has the sdlc prompt header line `Repository: <root>` naming the repository's main working tree. Each record has exactly `agentId`, `workItemId`, `task`, `stage`, `round`, `agent`, `model`, `startedAt`, `endedAt`, `durationMs`, `finished`, `turns`, `outputTokens`, and `inputTokens` with `uncached`, `cacheCreation` and `cacheRead`. `agentId` is the `<id>` of the file name; `agent` is the meta file's `agentType`; `workItemId`, `stage`, `round` and `task` come from the prompt header lines `Work item:`, `Stage:`, `Round:` and `Task:`, and are null where the header has no such line (the steward's prompt has no `Work item:`; only scope-request-review prompts have `Task:`). A model turn is one distinct `message.id` among the transcript's assistant entries: Claude Code writes one entry per content block, each repeating the turn's `message.usage`, so the usage of a turn is counted once. Entries whose `message.model` is `<synthetic>` carry no usage and are not model turns. `model` is the `message.model` of the run's model turns. `outputTokens` and `inputTokens` sum `output_tokens`, `input_tokens` (uncached), `cache_creation_input_tokens` and `cache_read_input_tokens` over the turns. `startedAt` and `endedAt` are the first and last entry timestamps of the transcript, and `durationMs` is their difference. `finished` is true only when the meta file has `finished: true`.",
+      "reason": "The request: \"Every agent run the dispatcher starts gets a structured record, produced by code and not typed by the dispatcher: work item, task when the stage has one, stage, round, agent, model, start and end time, duration, number of model turns, output tokens, and input tokens split into uncached, cache-creation and cache-read. A run that was cut off is recorded as unfinished with what it used up to then.\""
+    },
+    {
+      "name": "usage-command",
+      "description": "Add the subcommand `usage [--transcripts <dir>]` to .claude/scripts/sdlc-orchestrator-state.mjs and to its usage comment. It prints one JSON object: `repository` (the main working tree), `runs` (the run records), and `byAgent`, `byStage` and `byWorkItem`, each an object keyed by agent, stage or work-item id whose values have `runs`, `durationMs`, `turns`, `outputTokens`, and `inputTokens` with `uncached`, `cacheCreation` and `cacheRead`, summed over the runs with that key. Each `byWorkItem` entry also has `tier`: the `tier` of the last `planning` event for that work item in the repository's orchestrator event log, `<git-common-dir>/sdlc-orchestrator/events.jsonl`, or null when there is none. Runs without a work item (the steward) are in `runs`, `byAgent` and `byStage` but not in `byWorkItem`. `--transcripts` defaults to the Claude Code project directory of the main working tree, `~/.claude/projects/<the main working tree's absolute path with every character other than an ASCII letter or digit replaced by \"-\">`, also when the command runs in a linked worktree. The command writes nothing: no file, no event, no state. When the transcripts directory does not exist it exits 1 with an error on stderr and prints nothing on stdout.",
+      "reason": "The request: \"A read-only command reports the records as JSON, per run and summed per agent, per stage and per work item, with the work item's recorded planning tier beside its totals.\" The planning tier is recorded in item state only until the plan is merged (`clear --key planning`); the `planning` events of the event log keep it."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts with the WI-0096 cases, running the state script as its `state()` helper does, against a temporary Git repository and fixture transcripts written to a temporary directory.",
+      "reason": "The request: \"Tests use fixture transcripts in temporary directories, never real transcripts or the repository's live orchestrator state.\" tests/claude-entry-dispatch.test.ts is the existing test file of the state script."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-cost-budget-or-dispatch-change",
+      "description": "No cost in currency, no budget, cap or limit on tokens or time, and no change to which model or agent runs: the dispatch classification, its prompts, the dispatcher and agent definitions, the launcher and the orchestrator configuration are unchanged. The dispatcher keeps its agent-finished event as it is.",
+      "reason": "The request: \"No cost in currency, no budget or limit, and no change to which model or agent runs.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "claims-releases-locks-unchanged",
+      "description": "Do not change the claim, release, lock or unlock commands, the orchestrator library that implements them, the agent guard, or any other orchestrator script, and do not add a write to them.",
+      "reason": "The request: \"Claims, releases and locks stay as they are.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs",
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-transcript-content",
+      "description": "Do not copy, store or print any transcript content other than the usage numbers, the model, the timestamps and the prompt header lines named in the scope, and do not persist run records or transcripts anywhere.",
+      "reason": "The request: \"Read only the usage numbers, model, timestamps and the sdlc prompt header (work item, stage, round) from a transcript; never copy or print any other transcript content.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-and-schemas",
+      "description": "Do not add an sdlc CLI command or a response schema, and do not change any schema or the sdlc CLI.",
+      "reason": "The usage data is orchestrator state and Claude Code transcripts, which only the .claude/scripts read; WI-0070 kept orchestrator state out of the CLI, and WI-0119 owns moving the dispatcher to the CLI.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-in-tests",
+      "description": "Tests do not read real transcripts, the user's HOME or configuration, the repository's live orchestrator state or .docs/work-items data, or the network; they use fixture transcripts and Git repositories in temporary directories.",
+      "reason": "The request: \"Tests use fixture transcripts in temporary directories, never real transcripts or the repository's live orchestrator state.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0096_REQ_001",
+        "name": "run-record",
+        "description": "Every agent run the dispatcher starts must get a structured record, built by code from its transcript, with its work item, task when the prompt names one, stage, round, agent, model, start and end time, duration, number of model turns, output tokens, and uncached, cache-creation and cache-read input tokens.",
+        "reason": "Request: \"Every agent run the dispatcher starts gets a structured record, produced by code and not typed by the dispatcher: work item, task when the stage has one, stage, round, agent, model, start and end time, duration, number of model turns, output tokens, and input tokens split into uncached, cache-creation and cache-read.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0096_REQ_001_AC_001",
+            "description": "For a finished transcript of each of two dispatched agents, `usage --transcripts <dir>` reports one record each, with exactly `agentId`, `workItemId`, `task`, `stage`, `round`, `agent`, `model`, `startedAt`, `endedAt`, `durationMs`, `finished`, `turns`, `outputTokens`, and `inputTokens` with `uncached`, `cacheCreation` and `cacheRead`: work item, stage, round and task from the prompt header (null where the header has none), agent from the meta file, model from the model turns, start and end time from the first and last entry timestamps, `durationMs` their difference, `finished` true, `turns` the number of distinct message ids (a turn written as several entries counts once, a `<synthetic>` entry not at all), and the token fields summed once per turn."
+          },
+          {
+            "id": "WI-0096_REQ_001_AC_002",
+            "description": "A transcript whose meta file names an agent the dispatcher does not start, and a transcript of a dispatched agent whose prompt header names another repository, get no record."
+          }
+        ]
+      },
+      {
+        "id": "WI-0096_REQ_002",
+        "name": "cut-off-run",
+        "description": "A run that was cut off must be recorded as unfinished with what it used up to then.",
+        "reason": "Request: \"A run that was cut off is recorded as unfinished with what it used up to then.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0096_REQ_002_AC_001",
+            "description": "A transcript whose meta file does not have `finished: true` gets a record with `finished` false, `endedAt` the timestamp of its last entry, and `turns` and the token fields summed over every turn it has."
+          }
+        ]
+      },
+      {
+        "id": "WI-0096_REQ_003",
+        "name": "usage-report",
+        "description": "A read-only command must report the records as JSON, per run and summed per agent, per stage and per work item, with the work item's recorded planning tier beside its totals.",
+        "reason": "Request: \"A read-only command reports the records as JSON, per run and summed per agent, per stage and per work item, with the work item's recorded planning tier beside its totals.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0096_REQ_003_AC_001",
+            "description": "`usage` exits 0 and prints JSON with `runs` and with `byAgent`, `byStage` and `byWorkItem`, whose entries have `runs`, `durationMs`, `turns`, `outputTokens`, and `inputTokens` with `uncached`, `cacheCreation` and `cacheRead`, each equal to the sum over the runs with that agent, stage or work item. Each `byWorkItem` entry has `tier`: the tier of the work item's last `planning` event in the event log, also after `clear --key planning` removed it from item state, and null for a work item without one. A steward run, which has no work item, is counted in `byAgent` and `byStage` and not in `byWorkItem`."
+          },
+          {
+            "id": "WI-0096_REQ_003_AC_002",
+            "description": "Running `usage` changes no file in the orchestrator state directory, including the event log, and no file in the transcripts directory."
+          },
+          {
+            "id": "WI-0096_REQ_003_AC_003",
+            "description": "Without `--transcripts`, `usage` reads the transcripts under `<HOME>/.claude/projects/<encoded main working tree>`, the directory Claude Code keeps the dispatcher session in, and reports the same runs when it is run in the main working tree and when it is run in a linked worktree of the repository."
+          },
+          {
+            "id": "WI-0096_REQ_003_AC_004",
+            "description": "When the transcripts directory does not exist, `usage` exits 1, prints an error naming the directory on stderr, prints nothing on stdout, and writes nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0096_REQ_004",
+        "name": "no-other-transcript-content",
+        "description": "The command must read only the usage numbers, model, timestamps and sdlc prompt header from a transcript, and never copy or print any other transcript content.",
+        "reason": "Request: \"Read only the usage numbers, model, timestamps and the sdlc prompt header (work item, stage, round) from a transcript; never copy or print any other transcript content.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0096_REQ_004_AC_001",
+            "description": "When a unique marker string appears in a transcript's prompt outside the header lines, in assistant text, in tool input and tool output, and in the meta file's description, neither the stdout nor the stderr of `usage` contains it, and every record has only the fields of WI-0096_REQ_001_AC_001."
+          }
+        ]
+      },
+      {
+        "id": "WI-0096_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "The change must add no cost, budget or limit, must not change which model or agent runs, and must leave claims, releases and locks as they are; the gates must pass.",
+        "reason": "Request: \"No cost in currency, no budget or limit, and no change to which model or agent runs. Claims, releases and locks stay as they are.\" This is also the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0096_REQ_005_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0096/; the diff of tests/claude-entry-dispatch.test.ts adds tests and helpers but removes no existing test and changes no existing assertion; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0096 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0096/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a read-only orchestrator command; no existing command, schema, record or dispatch behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
