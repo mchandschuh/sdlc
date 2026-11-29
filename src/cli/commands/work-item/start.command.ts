@@ -7,24 +7,25 @@ import { startWorkItem } from '../../../core/work-item-start.js';
 export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item start',
-  summary: 'Create and switch to the declared context branch of a work item and record that it was created.',
+  summary: 'Start a planned work item: commit its active status to the merge target, create its context branch, and add a worktree for it.',
   description: [
-    'Run it from the merge target with a clean worktree. It creates context.branch.name, switches to it, writes context.branch.created: true, and commits that change. It does not change the work-item status. Repeating it on the created context branch changes nothing.',
+    'Run it from a checkout on the merge target, where the work item must be planned and its work-item.json must have no uncommitted change. It commits status: active and context.branch.created: true to the merge target with the subject "<work-item>: chore(work-item): start processing branch", creates context.branch.name at that commit, and adds a linked worktree for the branch at <parent of the checkout>/<checkout directory name>-<branch>. It never switches the checkout it runs in, and if a step after the start commit fails, it rolls back what it created where it can and names anything it could not undo.',
+    'Repeating it on an active work item whose branch and worktree exist changes nothing and reports started: false.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },
     { name: 'repository-root', type: 'string', placeholder: 'path', description: 'Use an explicit repository root instead of the current directory.' },
-    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-work-item-start/v1 JSON response.' },
+    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-work-item-start/v2 JSON response.' },
   ],
   examples: [
     'sdlc work-item start --work-item WI-0001',
     'sdlc work-item start --work-item WI-0001 --repository-root /path/to/repository --json',
   ],
   exitStatuses: [
-    { code: 0, description: 'The context branch was started, or was already started and selected.' },
+    { code: 0, description: 'The work item was started, or was already started with its branch and worktree in place.' },
     {
       code: 1,
-      description: '--work-item is missing, given twice, or not found, a branch or worktree precondition failed, or an option or argument is not recognized.',
+      description: '--work-item is missing, given twice, or not found, the work item is not planned or is active without its branch or worktree, the checkout, branch, worktree, or validation precondition failed, the start commit or a later step failed, or an option or argument is not recognized.',
     },
   ],
 };

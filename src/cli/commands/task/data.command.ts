@@ -17,7 +17,7 @@ export const HELP: CommandHelp = {
   path: 'task data',
   summary: "Read the value at an exact JSON path below a task's intent or result.",
   description: [
-    'Reads only the selected task record and prints the selected value as two-space JSON. The path is an absolute JSON Pointer evaluated against the task object of the envelope, so it must begin with /intent or /result. A path that cannot be selected or a record that cannot be read is a finding, printed on stderr.',
+    'Reads only the selected task record and prints the selected value as two-space JSON. The path is an absolute JSON Pointer evaluated against the task object of the envelope, so it must begin with /intent or /result. A path that cannot be selected or a record that cannot be read is a finding, printed on stderr without --json.',
   ],
   options: [
     { name: 'task', type: 'string', placeholder: 'task-identifier', description: 'Canonical task identifier, for example WI-0001-10000000.', required: true },
