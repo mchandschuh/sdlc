@@ -592,6 +592,66 @@ describe('WI-0059 pre-commit test-case trace enforcement', () => {
   }, 30_000);
 });
 
+// WI-0069: deleting the only marker of a minimum required test case is accepted when the strategy in the index defines
+// the case with a non-executable procedure.executionMode, and stays blocked when it defines the case as executable.
+describe('WI-0069 removing the only marker of a non-executable required test case', () => {
+  /** The remediation text of the finding line for `code` and `testCaseId`. */
+  const remediationOf = (output: string, code: string, testCaseId: string): string => {
+    const line = output.split('\n').find((candidate) => candidate.startsWith(`finding ${code} ${testCaseId} `));
+    expect(line, output).toBeDefined();
+    const separator = ' Remediation: ';
+    expect(line).toContain(separator);
+    return line!.slice(line!.indexOf(separator) + separator.length);
+  };
+
+  // SDLC-TEST-CASE: WI-0069-10000000_TC-NON-EXECUTABLE-DELETION-ACCEPTED
+  it('WI-0069-10000000_TC-NON-EXECUTABLE-DELETION-ACCEPTED accepts deleting the only marker of a required case the staged strategy defines as non-executable', async () => {
+    const layout = await createLayout();
+    for (const mode of ['operational', 'inspection', 'manual', 'provider']) {
+      // A is executable and required at HEAD; the commit retypes it and deletes its only marker together.
+      const root = await hookedRepository(layout, { name: `retyped-${mode}`, markers: { 'tests/a.test.ts': ['A'] } });
+      await stage(root, STRATEGY_PATH, strategyRecord({ ...DEFAULT_CASES, A: mode }));
+      await git(root, ['rm', '--quiet', '--', 'tests/a.test.ts']);
+      await expectCommitted(layout, root);
+      expect(await git(root, ['show', '--name-only', '--format=', 'HEAD'])).toBe([STRATEGY_PATH, 'tests/a.test.ts'].sort().join('\n'));
+    }
+
+    // M is manual and required at HEAD; the commit deletes its only marker and leaves the strategy unchanged.
+    const unchanged = await hookedRepository(layout, { name: 'already-manual', markers: { 'tests/m.test.ts': ['M'] } });
+    await git(unchanged, ['rm', '--quiet', '--', 'tests/m.test.ts']);
+    await expectCommitted(layout, unchanged);
+    expect(await git(unchanged, ['show', '--name-only', '--format=', 'HEAD'])).toBe('tests/m.test.ts');
+    // Every commit ran the trace check, so the acceptance is the rule's decision, not a skipped check.
+    expect(await traceCalls(layout)).toBe(5);
+  }, 60_000);
+
+  // SDLC-TEST-CASE: WI-0069-10000000_TC-EXECUTABLE-DELETION-BLOCKED
+  it('WI-0069-10000000_TC-EXECUTABLE-DELETION-BLOCKED blocks deleting the only marker of a required case the staged strategy defines as executable, with both remediation options', async () => {
+    const layout = await createLayout();
+    // A is executable and required at HEAD and in the index.
+    const unchanged = await hookedRepository(layout, { markers: { 'tests/a.test.ts': ['A'] } });
+    await git(unchanged, ['rm', '--quiet', '--', 'tests/a.test.ts']);
+    const unchangedResult = await expectBlocked(layout, unchanged, ['REQUIRED_MARKER_REMOVED']);
+
+    // O is operational at HEAD; the commit retypes it to executable and deletes its only marker together.
+    const retyped = await hookedRepository(layout, { name: 'retyped-executable', markers: { 'tests/o.test.ts': ['O'] } });
+    await stage(retyped, STRATEGY_PATH, strategyRecord({ ...DEFAULT_CASES, O: 'executable' }));
+    await git(retyped, ['rm', '--quiet', '--', 'tests/o.test.ts']);
+    const retypedResult = await expectBlocked(layout, retyped, ['REQUIRED_MARKER_REMOVED']);
+
+    for (const [result, testCaseId] of [[unchangedResult, tc('A')], [retypedResult, tc('O')]] as const) {
+      const remediation = remediationOf(result.output, 'REQUIRED_MARKER_REMOVED', testCaseId);
+      expect(remediation).toContain(testCaseId);
+      expect(remediation.replaceAll(testCaseId, '')).toContain(STRATEGY);
+      expect(remediation).toMatch(/restore/iu);
+      expect(remediation).toContain('marker');
+      expect(remediation).toContain('executionMode');
+      expect(remediation).toMatch(/remove/iu);
+      expect(remediation).toContain('same commit');
+    }
+  }, 60_000);
+});
+
 /** Finding lines, each cut before its message. */
 function findingLines(output: string): string[] {
   return output.split('\n').filter((line) => line.startsWith('finding ')).map((line) => line.split(' ').slice(0, 4).join(' ').replace(/ (?:Malformed|Test)$/u, ''));

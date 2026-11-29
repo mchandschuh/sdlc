@@ -4,7 +4,7 @@ taskUid: WI-0069-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Accept removing the only marker of a non-executable required test case
 objective: Skip REQUIRED_MARKER_REMOVED when the staged strategy defines the case with a non-executable execution mode, name both remediation options, update SKILL.md section 6, and add the marked hook tests.
 references:
@@ -67,7 +67,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -146,4 +146,79 @@ task:
       - Update the SKILL.md section 6 bullet that says deleting the only marker of a minimum required test case is blocked unless the marker and the definition change together, so it states the rule as implemented; keep the orphaned-marker rule.
       - "Add the two executable tests to the `WI-0059 pre-commit test-case trace enforcement` describe block of tests/precommit-trace-enforcement.test.ts, or a new describe block after it, using the existing helpers. Mark each with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0069-10000000_TC-* id and put the id in the test title."
       - Run the gates and record verification.tests entries for TC-SKILL-GUIDANCE (inspection) and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The REQUIRED_MARKER_REMOVED rule of the pre-commit trace check now skips a deleted only marker of a minimum required test case when the index's test-strategy definition of the case has procedure.executionMode operational, inspection, manual, or provider, and keeps the finding for executable cases and for any other or absent value. Its remediation names restoring the marker, or reclassifying the case to a non-executable executionMode or removing it from the strategy in the same commit. SKILL.md section 6 states the rule. Two marked hook tests commit through the installed pre-commit hook in temporary repositories.
+      changes:
+        - id: WI-0069-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/test-case-correlation.ts: strategyDefinitions() also records a nonExecutable set of test-case ids whose procedure.executionMode is exactly operational, inspection, manual, or provider (NON_EXECUTABLE_MODES), next to the existing executable set. In the REQUIRED_MARKER_REMOVED loop of correlateStagedTestCaseMarkers(), a deleted only marker is skipped when the index's definition of the case is in that set; the definitions come from the index (loadStrategies 'index'), so a retyping staged in the same commit decides, not HEAD. Any other value, including an absent executionMode, keeps the finding, so the WI-0048 fixtures without a procedure still report it. The remediation now reads: Restore a marker for <case> on its test. If the case is no longer proven by a source test, reclassify it in the same commit by setting its procedure.executionMode in <strategy task> to operational, inspection, manual, or provider, or remove the test case from <strategy task> in the same commit. Finding code, message, path, and line are unchanged; no other finding changed."
+          objectiveRefs:
+            - WI-0069-20000000_OBJ-001
+            - WI-0069-20000000_OBJ-002
+          paths:
+            - src/core/test-case-correlation.ts
+        - id: WI-0069-20000000_CHANGE-002
+          type: documentation
+          summary: "SKILL.md section 6, first marker bullet: deleting the only marker of a minimum required test case is blocked when the staged strategy defines the case as executable (or gives no other execution mode) unless the marker is restored or the case is reclassified or removed in the same commit; it is accepted when the staged case's procedure.executionMode is operational, inspection, manual, or provider, and the strategy in the index decides, not the one at HEAD. The orphaned-marker rule (removing a test case whose marker remains) is still stated."
+          objectiveRefs:
+            - WI-0069-20000000_OBJ-003
+          paths:
+            - SKILL.md
+        - id: WI-0069-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/precommit-trace-enforcement.test.ts: added (no line deleted) a `WI-0069 removing the only marker of a non-executable required test case` describe block after the WI-0059 block, using the existing createLayout, hookedRepository, strategyRecord, stage, expectCommitted, expectBlocked, and traceCalls helpers. TC-NON-EXECUTABLE-DELETION-ACCEPTED retypes executable required case A to each of the four modes while deleting its only marker (one fresh fixture per mode) and deletes the only marker of case M, already manual at HEAD, with the strategy unchanged; every commit lands and the trace check ran for each. TC-EXECUTABLE-DELETION-BLOCKED deletes the only marker of executable case A with the strategy unchanged, and retypes operational case O to executable while deleting its only marker; both commits are blocked with HEAD unchanged, and the Remediation text of each case's own finding line names the case, the strategy task, restore, marker, executionMode, remove, and same commit."
+          objectiveRefs:
+            - WI-0069-20000000_OBJ-001
+            - WI-0069-20000000_OBJ-002
+          paths:
+            - tests/precommit-trace-enforcement.test.ts
+      testImplementations:
+        - testCaseRef: WI-0069-10000000#test-case/WI-0069-10000000_TC-NON-EXECUTABLE-DELETION-ACCEPTED
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0069-10000000_TC-NON-EXECUTABLE-DELETION-ACCEPTED accepts deleting the only marker of a required case the staged strategy defines as non-executable
+          traceMarker: "SDLC-TEST-CASE: WI-0069-10000000_TC-NON-EXECUTABLE-DELETION-ACCEPTED"
+        - testCaseRef: WI-0069-10000000#test-case/WI-0069-10000000_TC-EXECUTABLE-DELETION-BLOCKED
+          path: tests/precommit-trace-enforcement.test.ts
+          selector: WI-0069-10000000_TC-EXECUTABLE-DELETION-BLOCKED blocks deleting the only marker of a required case the staged strategy defines as executable, with both remediation options
+          traceMarker: "SDLC-TEST-CASE: WI-0069-10000000_TC-EXECUTABLE-DELETION-BLOCKED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0069-20000000_OBJ-001
+        - WI-0069-20000000_OBJ-002
+        - WI-0069-20000000_OBJ-003
+        - WI-0069-20000000_OBJ-004
+      tests:
+        - id: WI-0069-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0069-10000000#test-case/WI-0069-10000000_TC-NON-EXECUTABLE-DELETION-ACCEPTED
+            - WI-0069-10000000#test-case/WI-0069-10000000_TC-EXECUTABLE-DELETION-BLOCKED
+          target: tests/precommit-trace-enforcement.test.ts in the WI-0069 worktree
+          command: yarn build && npx vitest run tests/precommit-trace-enforcement.test.ts tests/test-case-correlation.test.ts tests/hook-precommit-test-case.test.ts
+          status: passed
+          result: "3 files, 61 tests passed, including the 2 new WI-0069 tests and the unchanged WI-0048 and WI-0059 tests. Fail-without-change proof: with the tests added and src/ unchanged (dist rebuilt), `npx vitest run tests/precommit-trace-enforcement.test.ts -t WI-0069` failed both new tests. TC-NON-EXECUTABLE-DELETION-ACCEPTED failed on its first commit (A retyped to operational): the hook exited 1 with `finding REQUIRED_MARKER_REMOVED WI-0001-10000000_TC-A tests/a.test.ts:2`. TC-EXECUTABLE-DELETION-BLOCKED failed only on the executionMode assertion of the remediation (old text: Restore a marker for <case> on its test, or remove the test case from <strategy> in the same commit.); its blocking, HEAD, restore, marker, remove, and same-commit assertions pass either way because the unchanged rule already blocked every deletion and its old text already named restoring and removing."
+        - id: WI-0069-20000000_EXEC-002
+          type: inspection
+          testCaseRefs:
+            - WI-0069-10000000#test-case/WI-0069-10000000_TC-SKILL-GUIDANCE
+          target: the first marker bullet of SKILL.md section 6
+          command: Read the bullet starting `Every marker line the commit adds` after the final edit.
+          status: passed
+          result: "The bullet says deleting the only marker of a minimum required test case is blocked when the staged strategy defines the case as `executable` (or gives no other execution mode), unless the marker is restored or the case is reclassified or removed in the same commit; that it is accepted when the staged case's procedure.executionMode is operational, inspection, manual, or provider, the index's strategy deciding rather than HEAD's; and that removing a test case whose marker remains is blocked unless the marker is removed in the same commit. No sentence says every required marker deletion is blocked regardless of executionMode."
+        - id: WI-0069-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0069-10000000#test-case/WI-0069-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0069 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff --numstat master...HEAD -- tests/precommit-trace-enforcement.test.ts; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0069 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "Before the commit the same diffs were taken against the branch base eab7000 including the staged index (master has since advanced with WI-0063, WI-0065, WI-0068, and request-only commits, none touching these paths): the name-only diff lists only .docs/work-items/WI-0069/ records, SKILL.md, src/core/test-case-correlation.ts, and tests/precommit-trace-enforcement.test.ts; the numstat for the test file is 60 added, 0 deleted; tests/test-case-correlation.test.ts, scripts/, schemas/, src/core/staged-test-case-markers.ts, and src/cli/commands/hook/ are unchanged. yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 (24 files, 426 passed, 1 skipped: a pre-existing conditional skip in the unchanged tests/live-work-items-guard.test.ts), work-item validate WI-0069 exit 0 (valid, 0 invalid objects), and the staged hook precommit testCase check with this branch's CLI exit 0 with no findings."
+    limitations:
+      - "The ambiguous edge where one test-case id is defined twice, once executable and once non-executable, is accepted because the id is in the non-executable set; TEST_CASE_AMBIGUOUS covers duplicated definitions only when a marker is added. The plan specifies this exact condition, so no extra branch was added."
+      - "The v3 response schema still describes REQUIRED_MARKER_REMOVED as `the only marker of a required test case was deleted` without the executionMode exemption; schemas are a non-goal of this work item."
+      - "Commits on a linked worktree branch run the main checkout's hook and built CLI, so this branch's own commit was checked by master's rule; the new rule was run directly with this branch's CLI."
+      - "Step 1 of the plan (rebase onto current master) needed no rebase: the branch was started from the then-current master, and later master commits do not touch the owned paths."
+      - Local hook runs in temporary repositories do not prove hosted enforcement or remote behavior.
