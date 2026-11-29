@@ -11,13 +11,14 @@ This report verifies the WI-0091 change (dispatch classification and the orchest
   - tests/claude-entry-dispatch.test.ts `d995d90b9f7feaaf5a326080de71efd72fbb9a916f4eef5213bd3113255ebb85`
 
   Only this report and the WI-0091 task records changed afterwards.
-- Environment: Node.js v24.21.0; vitest 2.1.9; Linux 6.18.33.2-microsoft-standard-WSL2 aarch64; 18 logical CPUs. This is the machine configuration WI-0062 recorded. The machine was shared with other agents, whose work kept the load average between 12 and 51 during the measurement (see the run table).
+- Environment: Node.js v24.21.0; vitest 2.1.9 (node_modules/vitest/package.json); Linux 6.18.33.2-microsoft-standard-WSL2 aarch64; 18 logical CPUs. This is the machine configuration WI-0062 recorded. The machine was shared with other agents, whose work kept the load average between 12 and 51 during the measurement (see the run table).
 - Baseline: the request's medians at `b59eac93104cd4e800e94a04074a919aabd0c4d6` and the process counts WI-0062 published for G-05.
-- The test file has changed since WI-0062 measured it:
+- The test file has changed since WI-0062 measured it. WI-0062's file held 14 tests (.docs/work-items/WI-0062/test-timings.json); 13 of them are still in the file.
   - The member test `sdlc-claude-entry dispatch preview returns to review after rework, and asks the user after three review rounds` was removed from master by `42944f4` before WI-0091 was planned. It is reported as absent.
+  - The test `sdlc-claude-entry planning proportion sends a decline recorded for another round to the user, and refuses one without a round or reason` was added to master after WI-0062's measurement.
   - WI-0091 added seven tests in the describe block `WI-0091 unchanged dispatch results`.
 
-  The file therefore has 21 tests now, against 15 in WI-0062. File totals are reported, together with a split that leaves out the new tests.
+  The file therefore has 21 tests now, against 14 in WI-0062. File totals are reported, together with counts and durations for the 13 tests both files share.
 
 ## Classification git processes (X-TRACE)
 
@@ -61,15 +62,17 @@ The before trace reproduces WI-0062's count for every member test that still exi
 
 ```text
 scope	classification git	in-process	from state scripts	state processes	git per state process avg/max	rev-parse --git-common-dir
-WI-0062 published (file, 15 tests then)	2688	1335	1353	23	59/111	548
+WI-0062 published (file, 14 tests then)	2688	1335	1353	23	59/111	548
 before, whole file (21 tests)	4236	2137	2099	47	44.7/123	873
 after, whole file (21 tests)	789	563	226	47	4.8/10	109
-before, the 14 tests that predate WI-0091 (sum of test windows)	2581	1221	1360	27	-	523
-after, the 14 tests that predate WI-0091 (sum of test windows)	461	317	144	27	-	61
+before, the 13 tests also in WI-0062's file (sum of test windows)	2511	1158	1353	23	-	506
+after, the 13 tests also in WI-0062's file (sum of test windows)	439	300	139	23	-	58
 ```
 
 - Whole file, all 21 tests: 4236 classification git processes before, 789 after (81 percent fewer).
-- The 14 tests that predate WI-0091: 2581 before, 461 after (82 percent fewer).
+- The 13 tests both files share: 2511 before, 439 after (83 percent fewer).
+  - Before, they match WI-0062's file exactly once the absent member's 177 in-process processes are added: 2511 + 177 = 2688, 1158 + 177 = 1335, 1353 from 23 state-script processes.
+  - Their `rev-parse --git-common-dir` count is 506, against 548 for WI-0062's 14 tests, which include the absent member.
 - Git processes per state-script process: 44.7 on average (at most 123) before, 4.8 (at most 10) after.
 - `rev-parse --git-common-dir` processes: 873 before, 109 after.
 - One in-process classification of the base fixture starts 15 git processes instead of 59.
@@ -107,8 +110,8 @@ npm run test -- --reporter=default --reporter=json --outputFile.json=<scratch>/i
 - Before each attempt, the driver waited until no `node (vitest)` process was running. It waited at most 15 minutes, and for 0 to 105 s.
 - Other agents ran their own suites on this machine during the measurement. Every run that overlapped another vitest process is excluded.
 - Runs 1 and 3 also failed, each with 11 failed tests:
-  - Run 1: tests in tests/agent-definitions.test.ts, tests/cli.test.ts, tests/planning-branch-commits.test.ts, tests/git-config-isolation.test.ts and tests/git-hooks.test.ts timed out. No test of tests/claude-entry-dispatch.test.ts failed.
-  - Run 3: temporary directories were removed from the system temporary directory by something outside the run while their tests used them. The failures were `ENOENT` on vitest's own `/tmp/<random>/ssr` cache file, `scandir` of a work-item-start fixture, and commits in hook fixtures. One of them was WI-0091's `TC-REPORT-PLANNING`, whose fixture `/tmp/sdlc-dispatch-preview-bBhe44` was gone when its `realpath` ran. The tests of the same file passed in every other run.
+  - Run 1: tests in tests/agent-definitions.test.ts, tests/cli.test.ts, tests/planning-branch-commits.test.ts, tests/git-config-isolation.test.ts and tests/git-hooks.test.ts failed. The failures were timeouts, an `ENOTEMPTY` while removing a fixture's `.git` directory, and assertion failures of child runs. No test of tests/claude-entry-dispatch.test.ts failed.
+  - Run 3: temporary directories were found missing while their tests used them. The cause was not established; the observation fits something outside the run removing them. The failures were `ENOENT` on vitest's own `/tmp/<random>/ssr` cache file, `scandir` of a work-item-start fixture, and commits in hook fixtures. One of them was WI-0091's `TC-REPORT-PLANNING`, whose fixture `/tmp/sdlc-dispatch-preview-bBhe44` was gone when its `realpath` ran. The tests of the same file passed in every other run.
 - Every used run passed all tests.
 
 ### Runs
@@ -159,15 +162,15 @@ In runs 7 and 9 the file durations differ only after the first decimal: 11472.44
 The file total is not comparable with the baseline as it stands, because the file now holds the seven WI-0091 tests. In the used runs:
 
 ```text
-run	file	WI-0091 tests (sum)	the other 14 tests (sum)	file minus the WI-0091 tests
-2	11557.4	4272.1	7034.6	7285.3
-7	11472.4	4146.2	7081.2	7326.3
-9	11472.4	3865.4	7307.9	7607.0
+run	file	WI-0091 tests (sum)	planning-proportion test	the 13 shared tests (sum)	file minus the WI-0091 and planning-proportion tests
+2	11557.4	4272.1	685.4	6349.1	6599.8
+7	11472.4	4146.2	631.8	6449.4	6694.5
+9	11472.4	3865.4	691.2	6616.7	6915.8
 ```
 
-- The file without the WI-0091 tests has a median of 7326.3 ms, 0.71 of the 10261.2 ms baseline.
-- Normalized by the data-path ratio, that is 5558.6 ms, 0.54 of the baseline.
-- That file held one more test when the baseline was measured (the absent member, median 1262.8).
+- The file without the eight tests the baseline file did not hold has a median of 6694.5 ms, 0.65 of the 10261.2 ms baseline.
+- Normalized by the data-path ratio, that is 5079.3 ms, 0.50 of the baseline.
+- The baseline file also held the absent member (baseline median 1262.8), which this figure cannot include.
 
 ### Reading the timings
 
