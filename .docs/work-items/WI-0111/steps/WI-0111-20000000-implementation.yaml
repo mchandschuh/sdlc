@@ -1,0 +1,134 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0111
+taskUid: WI-0111-20000000
+orderKey: '20000000'
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Dispatch started work items that have no branch commits
+objective: Change `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs so that an `active` work item without branch commits is `resume` when its context branch exists and nobody holds its claim, stays `in-progress` while a claim is held, and is `needs-user` naming the branch when its context branch does not exist, leaving `planned` work items as they are; add the tests of the WI-0111 strategy to tests/claude-entry-dispatch.test.ts.
+references:
+  required:
+  - .docs/work-items/WI-0111/work-item.json
+  - .docs/work-items/WI-0111/steps/WI-0111-10000000-test-strategy.yaml
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/agents/sdlc-implementer.md
+dependsOn:
+- WI-0111-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0111/steps/WI-0111-20000000-implementation.yaml
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - tests/claude-entry-dispatch.test.ts
+  commitSubject: 'WI-0111: fix(orchestrator): resume started items without branch commits'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: typecheck
+    executable: yarn
+    arguments:
+    - typecheck
+    expectedExitCode: 0
+  - id: build
+    executable: yarn
+    arguments:
+    - build
+    expectedExitCode: 0
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0111
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Replace the single `in-progress` rule for an `active` work item without branch commits in `classifyRepository` with the three rules the request states, and add four executable tests in a new describe block of tests/claude-entry-dispatch.test.ts.
+    changeTypes:
+    - production-code
+    - test-code
+    changeIntent: bugfix
+    inputs:
+    - id: WI-0111-20000000_INPUT-REQ-001
+      kind: requirement
+      ref: WI-0111#work-item.json#requirement/WI-0111_REQ_001
+      purpose: An unclaimed `active` work item whose context branch exists without commits is `resume`.
+      required: true
+    - id: WI-0111-20000000_INPUT-REQ-002
+      kind: requirement
+      ref: WI-0111#work-item.json#requirement/WI-0111_REQ_002
+      purpose: Such a work item stays `in-progress` while a claim is held.
+      required: true
+    - id: WI-0111-20000000_INPUT-REQ-003
+      kind: requirement
+      ref: WI-0111#work-item.json#requirement/WI-0111_REQ_003
+      purpose: An `active` work item whose context branch does not exist is `needs-user` naming the branch.
+      required: true
+    - id: WI-0111-20000000_INPUT-REQ-004
+      kind: requirement
+      ref: WI-0111#work-item.json#requirement/WI-0111_REQ_004
+      purpose: '`planned` work items and every other classification are unchanged; the gates pass.'
+      required: true
+    objectives:
+    - id: WI-0111-20000000_OBJ-001
+      statement: An `active` work item whose context branch exists with no commit beyond the primary branch is `resume`, with its branch, when nobody holds its claim, and `in-progress` while a claim is held.
+      inputRefs:
+      - WI-0111-20000000_INPUT-REQ-001
+      - WI-0111-20000000_INPUT-REQ-002
+      testCaseRefs:
+      - WI-0111-10000000#test-case/WI-0111-10000000_TC-RESUME-UNCLAIMED
+      - WI-0111-10000000#test-case/WI-0111-10000000_TC-IN-PROGRESS-CLAIMED
+    - id: WI-0111-20000000_OBJ-002
+      statement: An `active` work item whose context branch does not exist is `needs-user` with a reason that names the branch.
+      inputRefs:
+      - WI-0111-20000000_INPUT-REQ-003
+      testCaseRefs:
+      - WI-0111-10000000#test-case/WI-0111-10000000_TC-MISSING-BRANCH
+    - id: WI-0111-20000000_OBJ-003
+      statement: '`planned` work items are classified as today, the existing tests keep their assertions, and the gates pass.'
+      inputRefs:
+      - WI-0111-20000000_INPUT-REQ-004
+      testCaseRefs:
+      - WI-0111-10000000#test-case/WI-0111-10000000_TC-PLANNED-UNCHANGED
+      - WI-0111-10000000#test-case/WI-0111-10000000_TC-GATES
+    ownedPaths:
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+    - Do not change `sdlc work-item dispatch` (src/, schemas/, tests/work-item-dispatch.test.ts); WI-0119 owns carrying these rules into it.
+    - Do not change `work-item start`, claims, locks, the orchestrator state script or library, .claude/sdlc-orchestrator.json, or any agent definition.
+    - Do not change the classification of `planned` work items, of work items whose branch has commits, or the precedence of needs-user flags, stale claims, and open scope requests.
+    - Do not read the repository's .docs data, its live orchestrator state or event log, the real HOME configuration, or the network in tests.
+    steps:
+    - Rebase the context branch onto master first if master has moved (never merge master into it). WI-0073, WI-0091, WI-0095, WI-0096, WI-0097, and WI-0099 also own tests/claude-entry-dispatch.test.ts, and all of them except WI-0095 and WI-0096 also own the script; if any has landed, keep both changes.
+    - In `classifyRepository`, at the rule that lists a non-`planned` work item without branch commits as `in-progress`, classify an `active` work item by its context branch and claim as the requirements state. Keep the branch on the `resume` item so `buildPrompt` and the start list treat it like the existing `resume` path for branches with commits. Leave the `planned` path and every rule before it unchanged.
+    - 'Add a describe block to tests/claude-entry-dispatch.test.ts for FIX-STARTED-REPO, built on `fixture()`, `state()`, and `classifyRepository`, with one test per executable case and exactly one `// SDLC-TEST-CASE: <canonical id>` line before each: TC-RESUME-UNCLAIMED, TC-IN-PROGRESS-CLAIMED, TC-MISSING-BRANCH, and TC-PLANNED-UNCHANGED, each as WI-0111-10000000_TC-<NAME>. Give the classification a configuration where a test asserts `start`.'
+    - Record fail-before evidence that TC-RESUME-UNCLAIMED and TC-MISSING-BRANCH fail against the unchanged script, then pass after the change.
+    - Run the gates after the final edit and record a verification.tests entry for TC-GATES (the test-file diff against master removes no test and changes no existing assertion; yarn typecheck, yarn build, yarn test, and work-item validate for WI-0111 exit 0).
+  result: null

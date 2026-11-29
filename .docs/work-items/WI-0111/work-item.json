@@ -1,0 +1,135 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0111",
+  "status": "planned",
+  "title": "BUG: a started work item whose implementer stops before its first commit is never dispatched again",
+  "type": "bugfix",
+  "priority": "medium",
+  "objective": "Fix the dispatch classification of .claude/scripts/sdlc-dispatch-preview.mjs (`classifyRepository`) for a work item that is `active` on the primary branch and whose context branch has no commit beyond it, the state that `work-item start` leaves since WI-0061 until the implementer's first commit. Today every such item is `in-progress` whatever its claim, so once its implementer ends and the claim is released it is never started again and is not listed for the user. After the fix such an item is `resume` when its context branch exists and nobody holds its claim, stays `in-progress` while an agent holds the claim, and is `needs-user`, with a reason naming the missing branch, when its context branch does not exist. `planned` work items are classified as today.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0111-resume-started-work-items",
+      "created": false,
+      "rationale": "Isolates the dispatch classification fix and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the second process review of 2026-11-29 in the sdlc repository, from the dispatch classification\noutput at 01:26Z and the limitations recorded in the WI-0061 implementation result.\n\nSince WI-0061 was merged (a972b58, 2026-11-29T01:06Z), `sdlc work-item start` commits `status: active` to the\nprimary branch and creates the context branch at that start commit. Until the implementer makes its first\ncommit, the work item is `active` on the primary branch and its branch has no commit beyond the primary branch.\nBefore WI-0061 the start commit was on the context branch, so a started work item always had a branch commit.\n\n`classifyRepository` in `.claude/scripts/sdlc-dispatch-preview.mjs` handles that state in one place:\n\n    if (record.status !== 'planned') {\n      push({ title, stage: 'in-progress', reason: `status is ${record.status} with no branch commits` });\n\nIt does not look at the claim. `in-progress` has no entry in `ROLE_OF_STAGE`, so such an item is never in\n`start`. The rule that turns an unclaimed `in-progress` item into `resume` exists only on the path for branches\nthat have commits.\n\nAt 01:26Z three work items were in this state, each with a live implementer claim, which is correct while the\nclaim is held:\n\n    {\"workItemId\":\"WI-0070\",\"stage\":\"in-progress\",\"reason\":\"status is active with no branch commits\"}\n    {\"workItemId\":\"WI-0071\",\"stage\":\"in-progress\",\"reason\":\"status is active with no branch commits\"}\n    {\"workItemId\":\"WI-0072\",\"stage\":\"in-progress\",\"reason\":\"status is active with no branch commits\"}\n\nNo work item has been stranded yet: WI-0061 had been on master for 20 minutes. It will happen when an\nimplementer ends after `work-item start` and before its first commit, and its claim is released. The item then\nstays `in-progress` with no agent, is never started again, and is not listed for the user either. Implementers\nended that way often on the same day: two dispatcher relaunches between 00:08Z and 00:32Z cut off 9 agent\nruns, 8 of them within 84 seconds of their start (first process review of 2026-11-29, issue 2). An\nimplementer commits late in its run: the WI-0070 implementer made its first commit 11 minutes after its claim\n(01:17Z to 01:28Z), and the implementers of WI-0065 and WI-0068, claimed at 00:44Z, had made none by 01:30Z.\n\n## Required behavior\n\n- A work item that is `active` on the primary branch, whose context branch exists and has no commit beyond the\n  primary branch, and whose claim nobody holds, is classified `resume`, so that an implementer continues in the\n  existing worktree without running `work-item start` again.\n- While an agent holds its claim, such a work item stays `in-progress`.\n- A work item that is `active` on the primary branch and whose context branch does not exist is reported for\n  the user (`needs-user`) with a reason that names the missing branch.\n- A `planned` work item is classified as today.\n- The same rules hold for `sdlc work-item dispatch` when it replaces the interim script (WI-0070).\n\n## Scope limits\n\nThe classification in `.claude/scripts/sdlc-dispatch-preview.mjs` and its tests. No change to `work-item start`,\nto claims or locks, to what an implementer does in stage `resume`, or to any agent definition. Tests use\ntemporary repositories and temporary orchestrator state, never the live event log or the repository's own\n`.docs` data.",
+    "sha256": "c68b7e6fe17d9a5d7c69ad5b4abbf9673b3a14c1f2dfd38bb6c719d9186696f2"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "active-without-branch-commits",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, replace the single `in-progress` rule for an `active` work item without branch commits: when its context branch exists and nobody holds its claim it is `resume`, with its branch, so the start list gives it to an implementer; while a claim is held it stays `in-progress`; when its context branch does not exist it is `needs-user` with a reason naming that branch. The path for `planned` work items is not changed.",
+      "reason": "Request, \"Required behavior\", first three bullets, and \"Scope limits\": \"The classification in `.claude/scripts/sdlc-dispatch-preview.mjs` and its tests.\""
+    },
+    {
+      "name": "dispatch-tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts with a describe block for these rules, built on its `fixture()`, `state()` and `classifyRepository` helpers, with claims recorded through the state script into each temporary repository's own Git common directory, and with the implementer cap given to the classification where a case asserts `start`.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories and temporary orchestrator state, never the live event log or the repository's own `.docs` data.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "start-claims-locks-agents-unchanged",
+      "description": "Do not change `sdlc work-item start`, claims or locks or the state commands that record them, what an implementer does in stage `resume`, or any agent definition.",
+      "reason": "Request, \"Scope limits\": \"No change to `work-item start`, to claims or locks, to what an implementer does in stage `resume`, or to any agent definition.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-dispatch-command",
+      "description": "Do not change `sdlc work-item dispatch`, its core module, its tests, or its schema. The command has not replaced the interim script: it reads no claims and has no `resume` stage. WI-0119 owns that replacement and names this work item among those whose rules the command must then carry.",
+      "reason": "Request: \"The same rules hold for `sdlc work-item dispatch` when it replaces the interim script (WI-0070).\" That condition is not met, and the scope limits name only the script and its tests.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "tests/work-item-dispatch.test.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-data",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network.",
+      "reason": "Request, \"Scope limits\": \"Tests use temporary repositories and temporary orchestrator state, never the live event log or the repository's own `.docs` data.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0111_REQ_001",
+        "name": "resume-unclaimed",
+        "description": "A work item that is `active` on the primary branch, whose context branch exists and has no commit beyond the primary branch, and whose claim nobody holds, must be classified `resume`, so that an implementer is started for it in stage `resume`.",
+        "reason": "Request: \"A work item that is `active` on the primary branch, whose context branch exists and has no commit beyond the primary branch, and whose claim nobody holds, is classified `resume`, so that an implementer continues in the existing worktree without running `work-item start` again.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0111_REQ_001_AC_001",
+            "description": "With work item A `active` on the primary branch, its context branch pointing at a commit of the primary branch, and no claim recorded for A, A is in `items` with stage `resume` and its branch, and `start` holds an entry for A with agent `sdlc-implementer`, stage `resume`, and `Stage: resume` in its prompt."
+          }
+        ]
+      },
+      {
+        "id": "WI-0111_REQ_002",
+        "name": "in-progress-while-claimed",
+        "description": "While an agent holds its claim, such a work item must stay `in-progress`.",
+        "reason": "Request: \"While an agent holds its claim, such a work item stays `in-progress`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0111_REQ_002_AC_001",
+            "description": "In the situation of WI-0111_REQ_001_AC_001, with a live claim on A recorded for `sdlc-implementer`, A is in `items` with stage `in-progress` and `claimedBy` `sdlc-implementer`, and `start` holds no entry for A; after that claim is released, A is `resume`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0111_REQ_003",
+        "name": "missing-branch-needs-user",
+        "description": "A work item that is `active` on the primary branch and whose context branch does not exist must be reported for the user (`needs-user`) with a reason that names the missing branch.",
+        "reason": "Request: \"A work item that is `active` on the primary branch and whose context branch does not exist is reported for the user (`needs-user`) with a reason that names the missing branch.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0111_REQ_003_AC_001",
+            "description": "With work item B `active` on the primary branch, a context branch name declared in its work-item.json, no branch of that name, and no claim, B is in `items` with stage `needs-user` and a `reason` that contains that branch name, and `start` holds no entry for B."
+          }
+        ]
+      },
+      {
+        "id": "WI-0111_REQ_004",
+        "name": "planned-and-existing-behavior-unchanged",
+        "description": "A `planned` work item must be classified as today, and existing behavior is otherwise unchanged.",
+        "reason": "Request: \"A `planned` work item is classified as today.\" The second half is the one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0111_REQ_004_AC_001",
+            "description": "A `planned` work item without dependencies is `implement`, a `planned` work item with an incomplete dependency is `blocked`, and a `planned` work item whose context branch exists with no commit beyond the primary branch and no claim is `implement`, not `resume`."
+          },
+          {
+            "id": "WI-0111_REQ_004_AC_002",
+            "description": "Every existing test of tests/claude-entry-dispatch.test.ts passes with its assertions unchanged, and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0111 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0111/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator's interim dispatch script and its test change; no sdlc command, schema, hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
