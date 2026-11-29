@@ -1,0 +1,179 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0149",
+  "status": "planned",
+  "title": "Per-repository orchestrator configuration for consumer repositories",
+  "priority": "urgent",
+  "type": "feature",
+  "objective": "Let a repository commit its own orchestrator settings in `.claude/sdlc-orchestrator.json` at its root, layered between the sdlc repository's `.claude/sdlc-orchestrator.json` and the options of scripts/launch.mjs: built-in defaults, then the sdlc file, then the repository file, then the options. Objects merge key by key and arrays, the gates included, replace the lower layers' values, as they do today. The repository file is checked with the rules the sdlc file is checked with, and an invalid one fails the launch naming that file and the key. `launch.mjs --print-config` prints the effective configuration together with the configuration files that were read. SKILL.md and the launch.mjs header document the file and the precedence. The effective configuration that WI-0099 records for a session in `<git-common-dir>/sdlc-orchestrator/config.json`, and recomputes when a configuration file changes, is the layered result. The meaning of the existing settings does not change, and the sdlc repository, whose `.claude/sdlc-orchestrator.json` is the sdlc file itself, keeps working with the file it has today.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0149-repository-orchestrator-config",
+      "created": false,
+      "rationale": "Isolates the configuration layering in scripts/launch.mjs and the orchestrator library, its documentation and its tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound while preparing to launch the orchestrator in ~/src/github/llm. `scripts/launch.mjs` reads its\nconfiguration from `CONFIG_FILE` = `<sdlc>/.claude/sdlc-orchestrator.json`, a single file shared by\nevery repository, whose gates are `yarn typecheck`, `yarn build`, `yarn test`. llm uses npm and needs\n`npm ci` first (new worktrees have no node_modules), so every llm launch must repeat\n`--gate 'npm ci' --gate 'npm run typecheck' --gate 'npm run build' --gate 'npm test'`; forgetting them\nstarts agents with gates that cannot pass. Editing the shared file instead would break the sdlc\nrepository's own launches. Caps, models, and round limits have the same problem.\n\n## Required behavior\n\n- A repository can commit its own orchestrator settings (for example `.claude/sdlc-orchestrator.json`\n  in that repository) that are layered over the sdlc defaults: built-in defaults, then the sdlc file,\n  then the repository's file, then command-line options. Decide whether gates replace or extend.\n- The repository file is validated with the same rules as the sdlc file; an invalid value fails the\n  launch naming the file and key.\n- `launch.mjs --print-config` shows the effective configuration and which file supplied each value\n  (or at least which files were read).\n- SKILL.md and the launch.mjs header document the file and the precedence.\n- Coordinate with WI-0099 (applying configuration changes without restarting the dispatcher): the\n  dispatcher reads the effective configuration from `<git-common-dir>/sdlc-orchestrator/config.json`,\n  which must keep reflecting the layered result.\n\n## Scope limits\n\n- No change to the meaning of existing settings.\n- The sdlc repository keeps working with no repository file of its own beyond what it has today.",
+    "sha256": "fda69a462b6e95b96cb01550cbd6e621c594a94be0ee9480f946d512cbedafcc"
+  },
+  "dependsOn": [
+    "WI-0099"
+  ],
+  "scope": [
+    {
+      "name": "repository-configuration-layer",
+      "description": "In scripts/launch.mjs and .claude/scripts/sdlc-orchestrator-lib.mjs, read `<repository root>/.claude/sdlc-orchestrator.json` when it exists and layer it between the sdlc file and the launch options; check it with the existing configuration rules and name the file and key of a problem; print the files read with `--print-config`; and make the session configuration that WI-0099 records and recomputes include the repository file.",
+      "reason": "The request's Required behavior, first, second, third and fifth bullets."
+    },
+    {
+      "name": "documentation",
+      "description": "Document the repository file and the precedence in SKILL.md and in the header comment of scripts/launch.mjs (which `launch.mjs --help` prints).",
+      "reason": "The request's Required behavior, fourth bullet."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts, with the temporary-repository fixtures and configuration helpers it has after WI-0099, with the marked tests of the test strategy.",
+      "reason": "Every requirement needs a test that would fail if it were violated."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change the meaning, names, defaults or checks of the existing settings, and do not require the sdlc repository to add a configuration file beyond the `.claude/sdlc-orchestrator.json` it has. Do not change the sdlc repository's `.claude/sdlc-orchestrator.json`.",
+      "reason": "The request's Scope limits.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "launch-and-library-only",
+      "description": "Do not change the agent definitions, the agent guard, the dispatch classifier's stages or attention kinds, the state script's commands, the CLI, schemas, or Git hooks; do not add launch options or a third configuration file location; do not change how WI-0099 pins a claim's configuration or when it reloads.",
+      "reason": "The request asks for one more configuration layer and its reporting, not for changes to how the orchestrator uses the configuration.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        "src/",
+        "schemas/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0149_REQ_001",
+        "name": "repository-file-layered",
+        "description": "A repository's own `.claude/sdlc-orchestrator.json` at its root must be layered over the sdlc defaults in the order built-in defaults, sdlc file, repository file, command-line options; objects merge key by key, and the gates, like every array, replace the lower layers' list.",
+        "reason": "Request: \"A repository can commit its own orchestrator settings (for example `.claude/sdlc-orchestrator.json` in that repository) that are layered over the sdlc defaults: built-in defaults, then the sdlc file, then the repository's file, then command-line options. Decide whether gates replace or extend.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0149_REQ_001_AC_001",
+            "description": "For a temporary repository whose `.claude/sdlc-orchestrator.json` sets only some keys (at least `caps.implementer`, a `planner` key and `reviewRounds`, each to a value other than the one it has without the file), the effective configuration that `launch.mjs --repository <it> --print-config` prints has each of those keys at the repository file's value, and every other key of the same objects (`caps`, `planner`) and every key the file does not set at the value it has without the repository file; with `--implementers <n>`, where `<n>` differs from the file's `caps.implementer`, `caps.implementer` is `<n>` and the file's other keys keep the file's values."
+          },
+          {
+            "id": "WI-0149_REQ_001_AC_002",
+            "description": "When the repository file sets `gates`, the effective gates are exactly the repository file's list, not the sdlc file's list extended by it; with `--gate` given, they are exactly the `--gate` values."
+          }
+        ]
+      },
+      {
+        "id": "WI-0149_REQ_002",
+        "name": "repository-file-validated",
+        "description": "The repository file must be checked with the rules the sdlc file is checked with, and an invalid value must fail the launch with a message that names the repository file and the key.",
+        "reason": "Request: \"The repository file is validated with the same rules as the sdlc file; an invalid value fails the launch naming the file and key.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0149_REQ_002_AC_001",
+            "description": "A repository file that sets a value the configuration rules reject (for example `caps.implementer` 0) or an unknown key makes `launch.mjs --repository <it>` exit 1, with `--print-config` and with `--dry-run`, with a message on stderr that contains the repository file's path and the key; a repository file that is not valid JSON makes it exit 1 with a message that contains its path; in each case nothing is printed on stdout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0149_REQ_003",
+        "name": "print-config-shows-files",
+        "description": "`launch.mjs --print-config` must show the effective configuration and the configuration files that were read.",
+        "reason": "Request: \"`launch.mjs --print-config` shows the effective configuration and which file supplied each value (or at least which files were read).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0149_REQ_003_AC_001",
+            "description": "`launch.mjs --repository <it> --print-config` prints one JSON object whose `config` is the effective configuration and whose `files` lists the absolute paths of the configuration files that were read, in precedence order (the sdlc file before the repository file); a file that does not exist is not listed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0149_REQ_004",
+        "name": "file-and-precedence-documented",
+        "description": "SKILL.md and the header comment of scripts/launch.mjs must document the repository file and the precedence.",
+        "reason": "Request: \"SKILL.md and the launch.mjs header document the file and the precedence.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0149_REQ_004_AC_001",
+            "description": "SKILL.md and the output of `launch.mjs --help` (the header comment) each name the repository file `.claude/sdlc-orchestrator.json`, state the order built-in defaults, sdlc file, repository file, command-line options, with the repository file as its own layer between the sdlc file and the options, and state that the repository file's gates replace the sdlc file's gates."
+          }
+        ]
+      },
+      {
+        "id": "WI-0149_REQ_005",
+        "name": "session-configuration-layered",
+        "description": "The effective configuration recorded for a session in `<git-common-dir>/sdlc-orchestrator/config.json`, where the dispatcher reads it, must be the layered result at launch and must stay the layered result when WI-0099 applies a change of a configuration file.",
+        "reason": "Request: \"Coordinate with WI-0099 (applying configuration changes without restarting the dispatcher): the dispatcher reads the effective configuration from `<git-common-dir>/sdlc-orchestrator/config.json`, which must keep reflecting the layered result.\" The invalid-file criterion also traces to \"The repository file is validated with the same rules as the sdlc file\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0149_REQ_005_AC_001",
+            "description": "For a temporary repository with a repository file, a session recorded as scripts/launch.mjs records it (with a fixture sdlc file and a launch option) where the fixture sdlc file sets one key the repository file also sets and one it does not, and the option sets a key the repository file also sets, stores in `config.json` the defaults, then the sdlc file, then the repository file, then the option; after the repository file is changed, the next dispatch classification stores and reports the new layered result, the option still taking precedence, and `sdlc-orchestrator-state.mjs config` prints it."
+          },
+          {
+            "id": "WI-0149_REQ_005_AC_002",
+            "description": "After the repository file is changed to one that is not valid, the next dispatch classification leaves `config.json` at the last valid layered result and reports one `config-invalid` attention entry whose reason names the repository file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0149_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Without a repository file, and in the sdlc repository, whose `.claude/sdlc-orchestrator.json` is the sdlc file, the effective configuration must be what it is today; the existing settings keep their meaning and the gates pass.",
+        "reason": "Request's Scope limits: \"No change to the meaning of existing settings.\" and \"The sdlc repository keeps working with no repository file of its own beyond what it has today.\"; the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0149_REQ_006_AC_001",
+            "description": "For a repository without `.claude/sdlc-orchestrator.json`, `files` lists only the sdlc file and the effective configuration is the defaults overlaid with the sdlc file, with the options on top; for a repository whose `.claude/sdlc-orchestrator.json` is the sdlc file itself (the sdlc repository), that file is read once, `files` lists it once, and the effective configuration is the same as without a repository file."
+          },
+          {
+            "id": "WI-0149_REQ_006_AC_002",
+            "description": "Every test that tests/claude-entry-dispatch.test.ts had before this work item passes with its assertions unchanged; `git diff --name-only master...HEAD` on the context branch lists only scripts/launch.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, SKILL.md, tests/claude-entry-dispatch.test.ts, and paths under .docs/work-items/WI-0149/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0149 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0149/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a per-repository orchestrator configuration file and changes the output of `launch.mjs --print-config` to include the files read; existing settings and their meaning are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
