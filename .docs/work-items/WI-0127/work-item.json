@@ -1,0 +1,190 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0127",
+  "status": "planned",
+  "title": "BUG: unlock releases an orchestrator lock that another agent holds",
+  "type": "bugfix",
+  "priority": "medium",
+  "objective": "Make the `unlock` command of .claude/scripts/sdlc-orchestrator-state.mjs release an orchestrator lock (integrator, main-checkout, steward) only for its holder. The caller identifies itself with `--owner` and, where the lock records one, `--work-item`, as it did when it took the lock; a lock held by someone else is left in place, the holder is named, the command exits 2, and an `unlock-refused` event is written. Every `unlock` event records the caller and whether a lock was released, and releasing a free lock stays a success that reports nothing was released. The implementer, integrator and steward definitions pass their identity when they release a lock. The user's way to release a stale lock keeps working through an explicit, recorded override that only the dispatcher's definition uses: `unlock --name <lock> --owner sdlc-claude-entry --override <reason>`. Taking a lock, the stale-lock rules and claims do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0127-unlock-holder-only",
+      "created": false,
+      "rationale": "Isolates the unlock change to the orchestrator state script, its library, the agent definitions that release locks, and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc, 2026-11-29. Sources: the orchestrator event log and the final report of the implementer of\nWI-0086.\n\n| Time | Event |\n| --- | --- |\n| 02:09:31.249Z | `lock` main-checkout, taken by the implementer of WI-0084 |\n| 02:09:35.278Z | `lock-refused` main-checkout for the implementer of WI-0086, held by WI-0084 |\n| 02:09:37.831Z | `unlock` main-checkout |\n| 02:09:38.165Z | `unlock` main-checkout |\n\nThe implementer of WI-0086 sent three calls in one batch: take the lock, run the start command, release the\nlock. The take was refused, the start command ran anyway and failed because the primary branch had just\nmoved, and the release answered `released: true`. One of the two `unlock` events is that release; the log\ncannot say which, because an `unlock` event records neither the caller nor whether anything was released.\n\n`releaseLock(root, name)` in `.claude/scripts/sdlc-orchestrator-lib.mjs` takes no owner, and the `unlock`\ncommand of `.claude/scripts/sdlc-orchestrator-state.mjs` passes none. Any agent can therefore release the\nmain-checkout lock, the integrator lock or the steward lock while another agent holds it. One occurrence; no\ndamage, because the start commit of WI-0084 (cb6a757) had already landed.\n\n## Required behavior\n\n`unlock` releases a lock only for its holder. The caller identifies itself as it did when it took the lock\n(the owner, and the work item where the lock records one). When the lock is held by someone else, the command\nreleases nothing, names the holder, exits with the refusal status, and writes an `unlock-refused` event.\n\nEvery `unlock` event records the caller and whether a lock was released. Releasing a lock that is free\nreports that nothing was released and is not an error.\n\nThe agent definitions that release a lock pass their identity. The existing handling of a stale lock, and the\nuser's way to release one, keep working.\n\nTests cover a release by the holder, a refused release by another owner, a refused release by the same agent\ntype for a different work item, and a release of a free lock.\n\n## Scope limits\n\nTaking a lock, the stale-lock rules and claims do not change. Whether an agent may run a command after a\nrefused lock is the agent's definition and is not part of this request.",
+    "sha256": "240f49dbbc99822c7c33bc0f96d99ae6cf28a02f7b198293d7aa7c989822d3c4"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "holder-only-unlock",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs (the `unlock` command and its usage text) and .claude/scripts/sdlc-orchestrator-lib.mjs (`releaseLock`), `unlock --name <lock> --owner <agent> [--work-item <ID>]` releases a held lock only when the lock's owner record has that `owner` and, when the record holds a `workItemId`, that work item. Otherwise it releases nothing, prints `released: false` with the holder's owner record as `heldBy`, exits 2, and writes an `unlock-refused` event. `--owner` is required. A free lock prints `released: false` and exits 0. Every `unlock` event records the caller (`owner`, and `workItemId` when given) and `released`.",
+      "reason": "Request, \"Required behavior\", first and second paragraphs."
+    },
+    {
+      "name": "user-override",
+      "description": "`unlock --name <lock> --owner <agent> --override <reason>` releases the lock whoever holds it, prints `released: true` with the former holder as `heldBy`, and its `unlock` event also records `heldBy` and the reason. The stale-lock bullet of .claude/agents/sdlc-claude-entry.md, which carries out the user's answer about a stale lock, uses it with `--owner sdlc-claude-entry`; no other definition uses `--override`.",
+      "reason": "Request, \"Required behavior\": \"The existing handling of a stale lock, and the user's way to release one, keep working.\""
+    },
+    {
+      "name": "definitions-pass-identity",
+      "description": "The unlock commands of .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-integrator.md and .claude/agents/sdlc-steward.md pass the same `--owner` and `--work-item` as their own `STATE lock` commands.",
+      "reason": "Request, \"Required behavior\": \"The agent definitions that release a lock pass their identity.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/claude-entry-dispatch.test.ts with a describe block that runs the state script with its `state()` helper against temporary repositories, and tests/agent-definitions.test.ts with one test for the definitions; re-pin the existing assertions that pin the old unlock command line.",
+      "reason": "Request, \"Required behavior\": \"Tests cover a release by the holder, a refused release by another owner, a refused release by the same agent type for a different work item, and a release of a free lock.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "lock-stale-rules-claims-unchanged",
+      "description": "Do not change taking a lock (the `lock` command, `acquireLock`, its output and its events), the stale-lock rules and the `stale-lock` attention entries of the dispatch classification, `lockOwner`, `isStale`, claims or the `claim` and `release` commands, the entry lock, or the agent guard.",
+      "reason": "Request, \"Scope limits\": \"Taking a lock, the stale-lock rules and claims do not change.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-dispatch-preview.mjs",
+        ".claude/hooks/sdlc-agent-guard.mjs",
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "refused-lock-behavior",
+      "description": "Do not change what an agent does after a refused `lock` (the implementer's wait-and-retry rule, the integrator's and the steward's stop rule), or whether it may run a command after one.",
+      "reason": "Request, \"Scope limits\": \"Whether an agent may run a command after a refused lock is the agent's definition and is not part of this request.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-data",
+      "description": "Tests use temporary repositories and the orchestrator state inside their own Git common directories; they never use the steward lock (it lives in the sdlc repository's own Git directory whatever `--repository` names), the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network.",
+      "reason": "Planning rule: tests never read the repository's own `.docs` data, the user's HOME or configuration, or the network; the steward lock is the live one for every repository.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0127_REQ_001",
+        "name": "release-only-for-holder",
+        "description": "`unlock --name <lock> --owner <agent> [--work-item <ID>]` must release a lock only for its holder: the lock's owner record has `owner` equal to `--owner` and, when the record holds a `workItemId`, a `workItemId` equal to `--work-item`.",
+        "reason": "Request: \"`unlock` releases a lock only for its holder. The caller identifies itself as it did when it took the lock (the owner, and the work item where the lock records one).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0127_REQ_001_AC_001",
+            "description": "With the main-checkout lock taken by `lock --name main-checkout --owner sdlc-implementer --work-item WI-0001`, `unlock --name main-checkout --owner sdlc-implementer --work-item WI-0001` exits 0, prints `released: true`, and the lock is free afterwards; with the integrator lock taken by `lock --name integrator --owner sdlc-integrator` without `--work-item`, `unlock --name integrator --owner sdlc-integrator` likewise exits 0, prints `released: true`, and frees it."
+          },
+          {
+            "id": "WI-0127_REQ_001_AC_002",
+            "description": "`unlock --name main-checkout` without `--owner`, while the lock is held, exits 1 and leaves the lock and its owner record unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0127_REQ_002",
+        "name": "refuse-other-holder",
+        "description": "When the lock is held by someone else, `unlock` must release nothing, name the holder, exit with the refusal status 2, and write an `unlock-refused` event.",
+        "reason": "Request: \"When the lock is held by someone else, the command releases nothing, names the holder, exits with the refusal status, and writes an `unlock-refused` event.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0127_REQ_002_AC_001",
+            "description": "With the main-checkout lock held by `sdlc-implementer` for WI-0001, `unlock --name main-checkout --owner sdlc-integrator --work-item WI-0001` exits 2, prints `released: false` and a `heldBy` whose `owner` is `sdlc-implementer` and whose `workItemId` is WI-0001, leaves the lock and its owner record unchanged, and appends an event of type `unlock-refused` that records the lock name, the caller's `owner` and `workItemId`, and `heldBy`."
+          },
+          {
+            "id": "WI-0127_REQ_002_AC_002",
+            "description": "With the main-checkout lock held by `sdlc-implementer` for WI-0084, `unlock --name main-checkout --owner sdlc-implementer --work-item WI-0086` is refused as in WI-0127_REQ_002_AC_001 (exit 2, `heldBy` naming WI-0084, lock unchanged, `unlock-refused` event), and so is `unlock --name main-checkout --owner sdlc-implementer` without `--work-item`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0127_REQ_003",
+        "name": "unlock-events-and-free-lock",
+        "description": "Every `unlock` event must record the caller and whether a lock was released, and releasing a lock that is free must report that nothing was released without being an error.",
+        "reason": "Request: \"Every `unlock` event records the caller and whether a lock was released. Releasing a lock that is free reports that nothing was released and is not an error.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0127_REQ_003_AC_001",
+            "description": "The `unlock` event appended by a release by the holder records the lock name, the caller's `owner`, its `workItemId` when `--work-item` was given, and `released: true`."
+          },
+          {
+            "id": "WI-0127_REQ_003_AC_002",
+            "description": "With the main-checkout lock free, `unlock --name main-checkout --owner sdlc-implementer --work-item WI-0001` exits 0, prints `released: false`, leaves the lock free, and appends an `unlock` event that records the caller's `owner` and `workItemId` and `released: false`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0127_REQ_004",
+        "name": "definitions-pass-identity",
+        "description": "The agent definitions that release a lock must pass their identity.",
+        "reason": "Request: \"The agent definitions that release a lock pass their identity.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0127_REQ_004_AC_001",
+            "description": "The implementer definition releases with `STATE unlock --name main-checkout --owner sdlc-implementer --work-item <ID>`, the integrator definition with `STATE unlock --name integrator --owner sdlc-integrator --work-item <ID>`, and the steward definition with `STATE unlock --name steward --owner sdlc-steward`, each with the same owner and work item as that definition's own `STATE lock` command; no file of .claude/agents contains an `unlock --name` command without `--owner`, and no file other than sdlc-claude-entry.md contains `--override`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0127_REQ_005",
+        "name": "stale-lock-and-user-release",
+        "description": "The existing handling of a stale lock, and the user's way to release one, must keep working: on the user's answer the dispatcher runs `unlock --name <lock> --owner sdlc-claude-entry --override <reason>`, which releases the lock whoever holds it and records the caller, the former holder and the reason.",
+        "reason": "Request: \"The existing handling of a stale lock, and the user's way to release one, keep working.\" The override form is this plan's choice; see the Decisions section of the planning commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0127_REQ_005_AC_001",
+            "description": "With a main-checkout lock held by `sdlc-implementer` for WI-0001 that `classifyRepository` reports as a `stale-lock` attention entry, `unlock --name main-checkout --owner sdlc-claude-entry --override <reason>` exits 0 and prints `released: true` and a `heldBy` naming the former holder; afterwards the main-checkout lock is null and `classifyRepository` reports no `stale-lock` entry for main-checkout, and the appended `unlock` event records `owner` `sdlc-claude-entry`, `released: true`, `heldBy`, and the reason."
+          },
+          {
+            "id": "WI-0127_REQ_005_AC_002",
+            "description": "The stale-lock bullet of the \"Ask the user\" section of .claude/agents/sdlc-claude-entry.md tells the dispatcher to run `unlock --name <integrator|main-checkout|steward> --owner sdlc-claude-entry --override \"<reason>\"`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0127_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: taking a lock, the stale-lock rules, and claims.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it carries the request's scope limit \"Taking a lock, the stale-lock rules and claims do not change.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0127_REQ_006_AC_001",
+            "description": "The diff against master changes neither the `lock`, `claim` and `release` commands nor `acquireLock`, `lockOwner` and `isStale`, nor any file under a forbiddenFileWrites entry; every existing test passes with its assertions unchanged except these re-pins: the integrator unlock sentence asserted by WI-0076-10000000_TC-NON-FORCING-CLEANUP in tests/agent-definitions.test.ts, and, if WI-0091 has landed, the arguments of the `unlock` call in WI-0091-10000000_TC-STATE-RECORDS of tests/claude-entry-dispatch.test.ts, whose expected values stay as they are; `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0127 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0127/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator state script, its library, agent definitions, and their tests change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
