@@ -1,0 +1,54 @@
+{
+  "workItemId": "WI-0156",
+  "round": 1,
+  "commit": "e307d02db1d9b3aa5b4582fe76e94ca8e2718211",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0156-10000000_TC-NEW-DEPENDS-ON",
+      "problem": "WI-0156_REQ_002_AC_001 requires `work-item new --help` to name `--depends-on` in its usage line, but the pass criteria only require the help output to contain `--depends-on`. The yargs options table of the help output lists the option even when the USAGE constant in src/cli/commands/work-item/new.command.ts is left unchanged, so the case passes with a stale usage line. In that case the WI-0058 pin in tests/cli-parse-failure.test.ts also stays green, so nothing else catches it.",
+      "fix": "In TC-NEW-DEPENDS-ON passCriteria, replace \"the help output contains `--depends-on`\" with \"the help output contains `[--depends-on <work-item-id>]`\", as WI-0072-10000000_TC-NEW-FRONT-MATTER asserts `[--priority <priority>]` (tests/work-item-new.test.ts line 382)."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 2,
+      "subject": "WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED",
+      "problem": "The scope limit \"Dependencies are never inferred from prose: only the declaration counts\" has a negative case for `work-item next` (TC-NEXT-UNPLANNED-DEPENDENCY) and for `work-item dispatch` (TC-DISPATCH-COMMAND-REQUEST-BLOCKED), but not for the interim script. The script reads the declaration with its own parser (requestPriority-style YAML read in .claude/scripts/sdlc-dispatch-preview.mjs), and it is the classifier that started WI-0141's planner, so the prose rule there goes untested.",
+      "fix": "Without adding a case: in step 1 of TC-DISPATCH-SCRIPT-REQUEST-BLOCKED, also commit a request-only work item whose body says it depends on WI-0001 and whose front matter declares nothing, and add to the pass criteria that its stage is `plan` in the first result."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "WI-0156_REQ_007_AC_001",
+      "problem": "src/core/work-item-new-edit.ts is a forbiddenFileWrites path. Its refusal message (invalidRequestDocument, line 58) says only a front matter \"with exactly a single-line title and a priority\" can be edited. After this change a front matter with `dependsOn` is valid and editable (frontMatterWithTitle keeps the other keys), so the message becomes inaccurate. Decisions records the analogous stale hook comment, but not this one.",
+      "fix": "Add one line to the planning commit's Decisions naming the new-edit message as a known stale text left to a later work item, as the hook comment is. Do not take ownership of the file."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0156_REQ_005_AC_001",
+      "problem": "\"Planning copies the declaration into `dependsOn` of `work-item.json`\" is proven only by inspection (TC-GUIDANCE). tests/agent-definitions.test.ts already pins rules of planner section 3 with executable checks (definitionSection(..., '3. Plan'), WI-0084-10000000_TC-PLANNER-PINNED-LIST), so an executable guard fits the existing pattern.",
+      "fix": "Optional: no new case is needed. In the implementation, guard the copy rule the way WI-0055-10000000_TC-SKILL-GUIDANCE guards its inspection-only points; otherwise leave the inspection as is."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-4"],
+    "2": ["SR-2"],
+    "3": ["SR-3"],
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "No test or build was run; behavior on master named in the pass criteria (\"read, not run\") was checked only by reading src/core/work-item-request.ts, src/core/work-item-next.ts, src/core/work-item-dispatch.ts and .claude/scripts/sdlc-dispatch-preview.mjs.",
+    "Whether readStewardState in the interim script reads anything outside the temporary repository was not traced; TC-DISPATCH-SCRIPT-REQUEST-BLOCKED uses dispatchWithCaps exactly as the existing WI-0073 cases do and asserts only planner start entries."
+  ]
+}

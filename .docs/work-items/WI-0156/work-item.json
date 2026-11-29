@@ -1,0 +1,271 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0156",
+  "status": "planned",
+  "title": "Let a request name the work items it depends on, and plan it only after they are planned",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Let a work-item-request.md declare the work items it depends on in an optional front-matter key `dependsOn`, a YAML sequence of distinct bare work-item identifiers (`^[A-Z]{1,10}-[0-9]+$`), which the request document rule (src/core/work-item-request.ts) accepts and the work-item-request/v1 schema documents, and which `sdlc work-item new` writes from a repeatable `--depends-on <work-item-id>` option. While a declared dependency has no work-item.json, `sdlc work-item next` does not select the request-only work item and reports it in `skipped` with those dependencies, and both dispatch classifiers (`sdlc work-item dispatch` and `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs) classify it `blocked` instead of `plan`, naming them; once every declared dependency has a work-item.json, whatever its status, the request is selected and planned in its normal priority order. The planner definition copies the declaration into `dependsOn` of work-item.json. A malformed declaration breaks the request document rule and is reported as `Invalid work-item request document: <path>`, as every other violation is. `work-item validate`, priorities, the response shapes, and requests without a declaration are unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0156-request-depends-on",
+      "created": false,
+      "rationale": "Isolates the request-document key, the `work-item new` option, the selection and dispatch rules, their tests, and the guidance from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nA request-only work item can state a dependency only in prose. Nothing reads the prose, so dispatch starts a\nplanner. The planner cannot write the plan: `work-item validate` rejects a `dependsOn` entry that names a\nrequest-only work item.\n\nOccurrences in the sdlc repository, from `<git-common-dir>/sdlc-orchestrator/events.jsonl` and the\ndispatcher's transcript:\n\n- WI-0073 (2026-11-29; process review of that date, second review, issue 5). Its request named WI-0072, which\n  was request-only. Two planner runs (13,294 and 16,797 output tokens) ended in a needs-user flag at 01:06:46Z.\n- WI-0141 (2026-11-29). Its request begins \"Depends on WI-0138\", and WI-0138 is request-only. WI-0141 has\n  priority `high` and WI-0138 `medium`, so dispatch started WI-0141's planner first (claim at 16:13:58Z). The\n  planner drafted for five minutes (30,861 output tokens), met the validation refusal, and flagged needs-user\n  at 16:19:08Z. The dispatcher's question about the flag stopped all dispatching from 16:19:54Z to 16:32:09Z:\n  16 finished agents were recorded, and 17 new agents started, only after the answer. The user decided that\n  WI-0141 stays flagged until WI-0138's planning is merged; the flag is then cleared by hand.\n\nThe process review that recorded the first occurrence set a second one as the condition for this request\n(watch item W20).\n\n## Required behavior\n\n- A request document can declare the work items it depends on, in a form the CLI reads (for example a\n  front-matter key), and `work-item new` can set the declaration.\n- `work-item next` and the dispatch classification do not select a request-only work item for planning while\n  a declared dependency has no `work-item.json` on the primary branch. They report it as blocked and name the\n  dependency, as they report blocked work items today. When every declared dependency is planned, the request\n  is planned in its normal order.\n- Planning copies the declaration into `dependsOn` of `work-item.json`.\n- A malformed declaration is reported like any other violation of the request document rule.\n\n## Scope limits\n\n`work-item validate` keeps rejecting a `dependsOn` entry that names a request-only work item. Dependencies on\nwork items in other repositories are WI-0142. Dependencies are never inferred from prose: only the declaration\ncounts. Priorities are unchanged: a dependency is selected at its own priority. Existing requests are not\nmigrated.",
+    "sha256": "814718e9c6e997fb1bf56554fc1dda9f9d18b8d6eb2f0f05ee76402040d00229"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "request-document-dependency-key",
+      "description": "In src/core/work-item-request.ts, the front matter of a request document may hold, besides `title` and `priority`, an optional `dependsOn`: a YAML sequence of distinct strings that each match `^[A-Z]{1,10}-[0-9]+$`. `parseRequestDocument` returns the declared identifiers in their order (none for a document without the key and for a `# Title` document) and returns undefined for a `dependsOn` that breaks the rule, so `work-item list`, `work-item summary` and `work-item next` report it through the existing `Invalid work-item request document: <path>` finding. `formatRequestDocument` writes `dependsOn` after `priority` only when identifiers are given. In schemas/work-item-request/v1/work-item-request.schema.json, add the optional property in place.",
+      "reason": "The request: \"A request document can declare the work items it depends on, in a form the CLI reads (for example a front-matter key)\" and \"A malformed declaration is reported like any other violation of the request document rule.\" The key name `dependsOn` matches work-item.json and WI-0163. Bare identifiers only, because \"Dependencies on work items in other repositories are WI-0142\". The key is optional because \"Existing requests are not migrated\"."
+    },
+    {
+      "name": "work-item-new-depends-on",
+      "description": "`sdlc work-item new` accepts `--depends-on <work-item-id>`, repeatable, and writes the identifiers in the given order as the front-matter `dependsOn`; it rejects, before anything is written, a value that is not a work-item identifier and an identifier given twice. Without the option the request is written exactly as today. The usage line names the option; the commit subject, the JSON report and the plain output are unchanged.",
+      "reason": "The request: \"`work-item new` can set the declaration.\""
+    },
+    {
+      "name": "work-item-next-waits",
+      "description": "In src/core/work-item-next.ts, a request-only work item takes its dependencies from its request's front-matter `dependsOn`; it is skipped, with `blockedBy` naming each declared dependency that is not discovered with a work-item.json (status `written`, or null when not discovered), while there is one, and is otherwise ready, whatever the statuses of its planned dependencies. Work items with a work-item.json keep the existing `complete` rule. The priority walk, the cli-work-item-next/v2 shape and the human output lines are unchanged; the v2 descriptions that define a skipped item and a blocker are updated in place.",
+      "reason": "The request: \"`work-item next` ... do not select a request-only work item for planning while a declared dependency has no `work-item.json` on the primary branch. They report it as blocked and name the dependency, as they report blocked work items today. When every declared dependency is planned, the request is planned in its normal order.\" and \"a dependency is selected at its own priority\"."
+    },
+    {
+      "name": "dispatch-classification-waits",
+      "description": "In `classifyWorkItem` of src/core/work-item-dispatch.ts (`sdlc work-item dispatch`) and in `classify` of .claude/scripts/sdlc-dispatch-preview.mjs, a request-only work item whose request declares a dependency without a committed work-item.json on the primary branch is `blocked` instead of `plan`, with `dependsOn` listing those dependencies in declaration order and a reason naming them; once each has one, whatever its status, the item is classified as today. The script's other planning stages (`plan-revise`, `strategy-review`, `plan-integrate`, `needs-user`), the start order, the caps and the cli-work-item-dispatch/v1 shape are unchanged; the v1 descriptions of `blocked` and `dependsOn` are updated in place. The script reads the declaration as the CLI rule defines it, without importing the CLI build, as it already duplicates the priority values.",
+      "reason": "The request: \"`work-item next` and the dispatch classification do not select a request-only work item for planning while a declared dependency has no `work-item.json` on the primary branch. They report it as blocked and name the dependency\". The script is what the dispatcher runs today (it started WI-0141's planner); `sdlc work-item dispatch` is the command that replaces it (WI-0119)."
+    },
+    {
+      "name": "planner-copies-declaration",
+      "description": "In step 2 (Dependencies) of section 3 of .claude/agents/sdlc-planner.md, tell the planner to include every work item that the request's front-matter `dependsOn` declares in the `dependsOn` of the work-item.json it writes.",
+      "reason": "The request: \"Planning copies the declaration into `dependsOn` of `work-item.json`.\" The planner definition is what plans a request."
+    },
+    {
+      "name": "guidance",
+      "description": "SKILL.md section 3.1 describes the optional `dependsOn` key, its rule, `--depends-on`, and that planning copies it; the `work-item next` table row and the `work-item next` paragraph of section 5 state that a request-only work item waits while a declared dependency has no work-item.json. The comment of src/core/work-item-request.ts describes the new key.",
+      "reason": "SKILL.md section 3.1 states that the front matter holds exactly `title` and `priority`, and section 5 that a request-only work item declares no dependencies in effect; both would be wrong after the change."
+    },
+    {
+      "name": "tests",
+      "description": "Extend tests/work-item-new.test.ts and tests/work-item-summary.test.ts (WI-0072), tests/work-item-next.test.ts (WI-0064, WI-0073), tests/work-item-dispatch.test.ts (WI-0070) and tests/claude-entry-dispatch.test.ts (WI-0073) with marked tests on their temporary-repository fixtures and helpers, and re-pin the expected `work-item new` usage line in tests/cli-parse-failure.test.ts (WI-0058), keeping its title and marker.",
+      "reason": "Repository test policy: temporary repositories only; these are the existing test files of the changed modules."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "validation-unchanged",
+      "description": "`work-item validate` keeps rejecting a `dependsOn` entry of work-item.json that names a request-only work item; do not change validation or dependency resolution.",
+      "reason": "Scope limit: \"`work-item validate` keeps rejecting a `dependsOn` entry that names a request-only work item.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/core/work-item-dependencies.ts",
+        "src/cli/commands/work-item/validate.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-repositories",
+      "description": "Do not accept global references or work items of other repositories in the request declaration or `--depends-on`, and do not change the work-item schemas, whose `dependsOn` already exists.",
+      "reason": "Scope limit: \"Dependencies on work items in other repositories are WI-0142.\" WI-0142 (active) changes the work-item/v4 `dependsOn`.",
+      "forbiddenFileWrites": [
+        "schemas/work-item/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-inference-no-priority-change",
+      "description": "Do not read dependencies from a request's body or title, from identifiers or from order; do not raise or lower the priority of a dependency or of the work items waiting on it, and do not change the priority walk or the dispatch start order.",
+      "reason": "Scope limits: \"Dependencies are never inferred from prose: only the declaration counts. Priorities are unchanged: a dependency is selected at its own priority.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-requests-not-migrated",
+      "description": "Do not rewrite any existing work-item-request.md or work-item.json, including WI-0141's, whose prose names WI-0138.",
+      "reason": "Scope limit: \"Existing requests are not migrated.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-hook-and-contracts",
+      "description": "Do not change `work-item new edit`, `work-item list`, `work-item summary` or `work-item start` code or output, the pre-commit hook, or the shape of any response schema; do not add `dependsOn` to command output.",
+      "reason": "The request asks only for the declaration, `work-item new`, selection, dispatch and planning. The hook checks only that a request has a title (WI-0072), which a declaration does not affect; list, summary and new edit read requests through the changed parser.",
+      "forbiddenFileWrites": [
+        "scripts/git_hooks.mjs",
+        "src/core/work-item-new-edit.ts",
+        "src/cli/commands/work-item/new-edit.command.ts",
+        "src/core/work-item-summary.ts",
+        "src/cli/commands/work-item/list.command.ts",
+        "src/cli/commands/work-item/summary.command.ts",
+        "src/core/work-item-start.ts",
+        "schemas/sdlc-cli-work-item-new/",
+        "schemas/sdlc-cli-work-item-new-edit/",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-summary/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-agent-definitions",
+      "description": "Do not change agent definitions other than sdlc-planner.md.",
+      "reason": "Only planning writes work-item.json from the request; the dispatcher already leaves `blocked` items unstarted.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0156_REQ_001",
+        "name": "request-dependency-declaration",
+        "description": "A work-item-request.md must be able to declare the work items it depends on in an optional front-matter `dependsOn`, a sequence of distinct work-item identifiers (`^[A-Z]{1,10}-[0-9]+$`) that the request document rule accepts and the work-item-request/v1 schema and SKILL.md document.",
+        "reason": "The request: \"A request document can declare the work items it depends on, in a form the CLI reads (for example a front-matter key)\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0156_REQ_001_AC_001",
+            "description": "For a request-only work item whose front matter holds `title`, `priority`, and a `dependsOn` listing two distinct work-item identifiers, `work-item list --json` exits 0 and lists it as `written` with its front-matter title and no finding, and `work-item summary --json` exits 0 and reports that title and, as `request`, the body below the closing `---` line, with no front-matter line in it."
+          },
+          {
+            "id": "WI-0156_REQ_001_AC_002",
+            "description": "schemas/work-item-request/v1/work-item-request.schema.json has an optional `dependsOn` property: an array of strings matching `^[A-Z]{1,10}-[0-9]+$`, with `uniqueItems: true`; `required` stays exactly `title` and `priority` and `additionalProperties` stays false. A front matter with a `dependsOn` of two distinct identifiers validates; one whose `dependsOn` is a string, holds an entry that does not match the pattern, or repeats an entry does not."
+          },
+          {
+            "id": "WI-0156_REQ_001_AC_003",
+            "description": "SKILL.md section 3.1 describes the optional `dependsOn` key and its rule, the `--depends-on` option of `work-item new`, and that planning copies the declaration into `dependsOn` of work-item.json; the SKILL.md `work-item next` table row and the `work-item next` paragraph of section 5, and the descriptions of schemas/sdlc-cli-work-item-next/v2 and schemas/sdlc-cli-work-item-dispatch/v1, state that a request-only work item waits while a declared dependency has no work-item.json."
+          }
+        ]
+      },
+      {
+        "id": "WI-0156_REQ_002",
+        "name": "work-item-new-depends-on",
+        "description": "`sdlc work-item new` must accept a repeatable `--depends-on <work-item-id>` and write the identifiers, in the given order, as the front-matter `dependsOn` of the request it commits.",
+        "reason": "The request: \"`work-item new` can set the declaration.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0156_REQ_002_AC_001",
+            "description": "`work-item new --title <title> --depends-on WI-0001 --depends-on WI-0003` exits 0 and commits a work-item-request.md whose front matter parses to exactly `{ title: <title>, priority: medium, dependsOn: [WI-0001, WI-0003] }` and validates against the work-item-request/v1 schema, followed by a blank line and the `--request` content unchanged; a request created without `--depends-on` has a front matter of exactly `title` and `priority`, as before; `work-item new --help` names `--depends-on` in its usage line."
+          },
+          {
+            "id": "WI-0156_REQ_002_AC_002",
+            "description": "A `--depends-on` value that does not match `^[A-Z]{1,10}-[0-9]+$` (for example `wi-1`, `WI-0001,WI-0002`, or an empty value), or an identifier given twice, exits 1 with one stderr line that names `--depends-on`; master does not move, `git status --porcelain` is unchanged, and no work-item directory is created."
+          }
+        ]
+      },
+      {
+        "id": "WI-0156_REQ_003",
+        "name": "work-item-next-waits-for-planned-dependencies",
+        "description": "`sdlc work-item next` must not select a request-only work item while a work item its request declares has no work-item.json, must report it in `skipped` naming those dependencies, and must select it in its normal priority order once every declared dependency has a work-item.json.",
+        "reason": "The request: \"`work-item next` and the dispatch classification do not select a request-only work item for planning while a declared dependency has no `work-item.json` on the primary branch. They report it as blocked and name the dependency, as they report blocked work items today. When every declared dependency is planned, the request is planned in its normal order.\" Scope limits: \"Dependencies are never inferred from prose\" and \"a dependency is selected at its own priority\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0156_REQ_003_AC_001",
+            "description": "For a high-priority request-only work item whose request declares a medium-priority request-only work item, a work item with status `planned`, and an identifier with no work-item directory, `work-item next --json` exits 0 with no findings, does not select it, and lists it in `skipped` with `blockedBy` naming exactly the request-only and the missing dependency, in declaration order, with status `written` and null, and not the planned one; the human output prints its `Skipped` line. The selection is the first ready work item of the priority walk: a high-priority request whose body names the dependency but whose front matter declares none is not skipped and is selected; without it, a ready medium-priority work item that precedes the declared dependency in discovery order is selected before the dependency, so the dependency keeps its own priority."
+          },
+          {
+            "id": "WI-0156_REQ_003_AC_002",
+            "description": "Once each declared dependency has a work-item.json with status `planned` (not `complete`), `work-item next --json` no longer skips the request and selects it by its own priority, as any ready request."
+          }
+        ]
+      },
+      {
+        "id": "WI-0156_REQ_004",
+        "name": "dispatch-waits-for-planned-dependencies",
+        "description": "The dispatch classification, in `sdlc work-item dispatch` and in `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, must classify a request-only work item `blocked` instead of `plan` while a work item its request declares has no work-item.json on the primary branch, naming those dependencies, and classify it as today once every declared dependency has one.",
+        "reason": "The request: \"`work-item next` and the dispatch classification do not select a request-only work item for planning while a declared dependency has no `work-item.json` on the primary branch. They report it as blocked and name the dependency, as they report blocked work items today. When every declared dependency is planned, the request is planned in its normal order.\" Scope limits: \"Dependencies are never inferred from prose\" and \"a dependency is selected at its own priority\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0156_REQ_004_AC_001",
+            "description": "For a request-only work item on the primary branch whose request declares a request-only work item, a work item with status `planned`, and an identifier with no work-item directory, `work-item dispatch --json` reports it with stage `blocked`, `dependsOn` listing exactly the request-only and the missing dependency in declaration order, and a reason naming both and not the planned one; after a work-item.json with status `planned` is committed on the primary branch for each, the item is `plan`; a request whose body names a work item but whose front matter declares none is `plan`; every report validates against cli-work-item-dispatch/v1."
+          },
+          {
+            "id": "WI-0156_REQ_004_AC_002",
+            "description": "`classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs reports the same work item `blocked` with the same `dependsOn` and never lists it in `start`, also when a declared dependency's work-item.json is committed only on that dependency's `<ID>-planning` branch; with a planner cap of 1, a high-priority request that declares a medium-priority request-only work item does not take the planner slot and the medium one does, as `plan` with `sdlc-planner`; after the dependency's work-item.json is committed on the primary branch with status `planned`, the high-priority request is `plan` and takes the planner slot."
+          }
+        ]
+      },
+      {
+        "id": "WI-0156_REQ_005",
+        "name": "planning-copies-declaration",
+        "description": "The planner definition must have the planner copy every work item that the request's front-matter `dependsOn` declares into the `dependsOn` of the work-item.json it writes.",
+        "reason": "The request: \"Planning copies the declaration into `dependsOn` of `work-item.json`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0156_REQ_005_AC_001",
+            "description": "Step 2 (Dependencies) of section 3 of .claude/agents/sdlc-planner.md says that every work item in the `dependsOn` of the request's front matter is included in the `dependsOn` of work-item.json, and keeps the rule that no dependency is derived from prose."
+          }
+        ]
+      },
+      {
+        "id": "WI-0156_REQ_006",
+        "name": "malformed-declaration-reported",
+        "description": "A front-matter `dependsOn` that is not a sequence of distinct work-item identifiers must break the request document rule and be reported as every other violation of that rule is.",
+        "reason": "The request: \"A malformed declaration is reported like any other violation of the request document rule.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0156_REQ_006_AC_001",
+            "description": "For a request-only document whose front-matter `dependsOn` is a string, holds an entry that is not a bare work-item identifier (for example `wi-0001`, or a global reference starting `sdlc://`), or repeats an entry: `work-item list --json` exits 1, does not list the work item, and reports the finding `Invalid work-item request document: <request path>`; `work-item summary` exits 1 with `Invalid work-item request document: .docs/work-items/<id>/work-item-request.md` on stderr and nothing on stdout; `work-item next --json` exits 1 with the finding `work-item list` reports and neither selects nor skips the work item."
+          }
+        ]
+      },
+      {
+        "id": "WI-0156_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, request intake, listing, summaries, selection, dispatch, validation and existing records must behave as before, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it also carries the scope limits \"`work-item validate` keeps rejecting a `dependsOn` entry that names a request-only work item\" and \"Existing requests are not migrated.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0156_REQ_007_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0156/; the diffs of the changed test files add tests and helpers but remove no existing test and change no existing assertion, except the expected `work-item new` usage line of WI-0058-10000000_TC-NEW-MISSING-AND-EMPTY-TITLE in tests/cli-parse-failure.test.ts, which is re-pinned with its title and marker kept; the existing tests pass, including WI-0055-10000000_TC-UNRESOLVED-TARGETS (validation rejects a dependency on a request-only work item) and the WI-0064, WI-0070, WI-0072 and WI-0073 cases; `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of the three changed schemas, and `node ./bin/cli.js work-item validate --work-item WI-0156 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0156/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an optional request front-matter key, a `work-item new` option, and a selection and dispatch rule for request-only work items that declare dependencies; existing requests, records, response shapes and commands without the new key behave as before.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract beyond this."
+  }
+}
