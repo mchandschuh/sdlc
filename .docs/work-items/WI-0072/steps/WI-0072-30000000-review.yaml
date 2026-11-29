@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0072
+taskUid: WI-0072-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0072-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the request priority
+objective: Independently review the WI-0072 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0072/work-item.json
+    - .docs/work-items/WI-0072/steps/WI-0072-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0072/steps/WI-0072-20000000-implementation.yaml
+    - src/core/discovery.ts
+    - src/core/work-item-summary.ts
+    - src/core/work-item-new.ts
+    - scripts/git_hooks.mjs
+    - schemas/work-item/v3/work-item.schema.json
+    - SKILL.md
+  informational:
+    - .claude/agents/sdlc-planner.md
+    - tests/cli.test.ts
+dependsOn:
+  - WI-0072-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0072/steps/WI-0072-30000000-review.yaml
+  commitSubject: "WI-0072: review(work-item): inspect request priority"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0072
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the request-document rule and its readers, the hook rule, work-item new's priority, the two schemas, the guidance, the scope of the diff, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0072-20000000
+      result:
+        ref: WI-0072-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "One rule reads front-matter documents (exactly `title` and `priority`, a closing `---` line, the body as the request) for work-item new, list, and summary; it rejects the documented violations with the existing message; heading documents are read as before; titles containing `: ` round-trip."
+        purpose: Verify the format and its readers.
+        required: true
+        evidenceRefs:
+          - WI-0072-20000000#result/implementation
+      - id: CRIT-002
+        statement: "`work-item new` defaults to `medium`, accepts exactly the five priorities, rejects others and a repeated option before any mutation, and keeps its commit subject, plain output, and JSON report."
+        purpose: Verify the command.
+        required: true
+        evidenceRefs:
+          - WI-0072-20000000#result/implementation
+      - id: CRIT-003
+        statement: The hook accepts a closed front-matter block with a title and blocks an unclosed or title-less block with one line, imports no package, and does not check priority; the heading rule is unchanged.
+        purpose: Verify the hook rule and the CLI-first rollout.
+        required: true
+        evidenceRefs:
+          - WI-0072-20000000#result/implementation
+      - id: CRIT-004
+        statement: The work-item-request/v1 schema and the v3 `priority` property list the same five values, pass schema-validate, and the v3 property is optional; SKILL.md and the planner definition describe the format and priority as implemented.
+        purpose: Verify the schemas and guidance.
+        required: true
+        evidenceRefs:
+          - WI-0072-20000000#result/implementation
+      - id: CRIT-005
+        statement: The diff is limited to the ownedPaths and WI-0072 records; tests/cli.test.ts is unchanged; no existing record, response schema, validate code, or other agent definition changes; each executable test case has exactly one marker; the inspection and operational cases have verification entries; tests use only temporary repositories; the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0072-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0072-20000000#result/implementation
+        purpose: Inspect the code, the schemas, the tests, and the guidance.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0072/steps/WI-0072-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

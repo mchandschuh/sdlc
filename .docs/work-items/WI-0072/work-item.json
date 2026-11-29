@@ -1,0 +1,250 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0072",
+  "status": "planned",
+  "title": "Add priority to work-item.json/work-item-request.md",
+  "type": "feature",
+  "objective": "Standardize work-item-request.md as YAML front matter holding `title` and `priority`, followed by a Markdown body that is the request; document that front matter in a new work-item-request/v1 schema and in SKILL.md; read it in `work-item list` and `work-item summary`, which reject an invalid front matter, and accept it in the pre-commit request-only check; make `sdlc work-item new` write it with priority `medium` by default and accept `--priority urgent|high|medium|low|nit`; and add an optional `priority` with the same five values to work-item/v3, which the planner copies from the request. Request documents that start with a `# Title` heading stay valid and have no stated priority.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0072-request-priority",
+      "created": false,
+      "rationale": "Isolates the request-document format, the new schema, the work-item v3 field, the readers, the hook rule, and the `work-item new` option from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nWe need to formalize/standardize the markdown schema required for work-item-request.md.\nIt supports a title, request, and with this work item, a priority. We can use yaml\nfrontmatter for title and priority and the body of the markdown can be the request body.\nWe require some form of schema documentation along w/ some validation. sdlc work-item new\nshould have a default priority to medium but support high/urgent priorities as well as low/nit.",
+    "sha256": "8c4e1e04547a582c1d9167bc520c81f75d905fdd40e96414d5d8fbd0f8d716ca"
+  },
+  "scope": [
+    {
+      "name": "request-document-format",
+      "description": "A work-item-request.md is either (a) a front-matter document: a first line `---`, a YAML mapping with exactly the keys `title` (a non-empty, single-line string) and `priority` (one of `urgent`, `high`, `medium`, `low`, `nit`, from highest to lowest), a closing `---` line, and a body that is the request; or (b) a legacy document whose first line is a level-one heading `# Title`, followed by the request, with no stated priority. One request-document module under src/core reads both forms and is used by src/core/discovery.ts (`work-item list`), src/core/work-item-summary.ts, and src/core/work-item-new.ts.",
+      "reason": "The request: work-item-request.md supports a title, a request and a priority, using YAML front matter for title and priority and the Markdown body as the request. Every existing request file uses the heading form, so that form stays readable."
+    },
+    {
+      "name": "request-schema-documentation",
+      "description": "Add schemas/work-item-request/v1/work-item-request.schema.json (new), `$id` `https://schemas.handschuh.dev/sdlc/work-item-request/v1`, a closed object schema of the front matter with descriptions and examples, and describe the format, the five priorities, the default, and the schema in SKILL.md section 3.1. The CLI checks the rule in code; the schema documents it, and a test keeps the two in step.",
+      "reason": "The request requires some form of schema documentation. Running schema-validate per request document inside `work-item list` would start one process per document."
+    },
+    {
+      "name": "request-validation",
+      "description": "`work-item list` reports a front-matter document that breaks the rule as its existing `Invalid work-item request document: <path>` finding, and `work-item summary` fails with the same message; `work-item new` rejects a priority outside the five values.",
+      "reason": "The request requires some validation; these are the commands that already read or write request documents."
+    },
+    {
+      "name": "hook-accepts-front-matter",
+      "description": "The request-only classification in scripts/git_hooks.mjs accepts a staged request that opens with a closed front-matter block containing a `title` key, as it accepts a level-one heading today, and blocks an unclosed block or a block without a title with one line naming the path. It does not check the priority or the full YAML.",
+      "reason": "A front-matter request would otherwise be blocked by the current heading-only rule whenever it is edited and committed. Following the repository's gate rollout practice (CLI first, hook wiring in a later dedicated work item), the hook gets only the equivalent of today's has-a-title rule, and no package import: the hook test fixture in tests/git-hooks.test.ts (createRepository) copies scripts/git_hooks.mjs into a temporary repository without node_modules."
+    },
+    {
+      "name": "work-item-new-priority",
+      "description": "`sdlc work-item new` writes a front-matter document with the title and a priority, `medium` unless `--priority <priority>` names one of the five values, followed by a blank line and the request content unchanged; its usage line gains `[--priority <priority>]`. The commit subject, the JSON report, and the plain output are unchanged.",
+      "reason": "The request: sdlc work-item new defaults the priority to medium and supports high/urgent and low/nit."
+    },
+    {
+      "name": "work-item-json-priority",
+      "description": "Add an optional `priority` property with the same five values to schemas/work-item/v3/work-item.schema.json in place, as WI-0055 added `dependsOn`, and tell the planner (.claude/agents/sdlc-planner.md) to copy the request's priority into work-item.json (`medium` when the request states none) and to take `request.text` from the body below the front matter.",
+      "reason": "The request title adds priority to work-item.json. The field is optional so every existing record stays valid, and planning is the step that writes work-item.json from the request."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "priority-ordering-and-output",
+      "description": "Do not order work by priority in `work-item next`, the dispatcher, or `work-item list`, and do not add priority to the output of `work-item list`, `work-item summary`, or `work-item new`, or to their response schemas.",
+      "reason": "Priority-based ordering is WI-0073, which depends on this item; WI-0078 and WI-0101 change list and summary output. The response schemas are closed v1 contracts that the request does not ask to change.",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/next.command.ts",
+        "src/cli/commands/work-item/list.command.ts",
+        "src/cli/commands/work-item/summary.command.ts",
+        "src/core/work-item-list-filter.ts",
+        ".claude/scripts/",
+        "schemas/sdlc-cli-work-item-list/",
+        "schemas/sdlc-cli-work-item-summary/",
+        "schemas/sdlc-cli-work-item-new/",
+        "schemas/sdlc-cli-work-item-next/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-records-and-migration",
+      "description": "Do not rewrite any existing work-item-request.md or work-item.json, and do not add `priority` to WI-0072's own work-item.json. Legacy heading documents are not migrated.",
+      "reason": "The request formalizes the format; it does not ask to migrate the existing requests, which other work items own.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "validate-and-hook-gates",
+      "description": "Do not change `work-item validate` behavior for request-only work items or its code, and do not make the pre-commit hook check the priority value or parse YAML; a hook gate for the full front-matter rule is a later, dedicated work item.",
+      "reason": "Validation of request documents ships in the CLI first; `work-item validate` keeps rejecting request-only work items (WI-0049, SKILL.md section 3.3).",
+      "forbiddenFileWrites": [
+        "src/core/work-item-validation.ts",
+        "src/cli/commands/work-item/validate.command.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-agent-definitions",
+      "description": "Do not change agent definitions other than sdlc-planner.md; agents that file work items keep using `work-item new` with the default priority.",
+      "reason": "Only planning writes work-item.json from the request.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-strategy-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-claude-entry.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy (WI-0056).",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0072_REQ_001",
+        "name": "front-matter-request-documents",
+        "description": "A work-item-request.md that starts with YAML front matter holding `title` and `priority` must be read with the title from the front matter and the request from the Markdown body below it; a document that starts with a `# Title` heading must still be read as today.",
+        "reason": "The request: \"It supports a title, request, and with this work item, a priority. We can use yaml frontmatter for title and priority and the body of the markdown can be the request body.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0072_REQ_001_AC_001",
+            "description": "For a request-only work item whose request is a valid front-matter document, `work-item list --json` lists it as `written` with the front-matter title, exactly, including a title that contains `: ` and `#`; `work-item summary` prints `<id>: <title>`, a blank line, and the body below the closing `---` line (normalized as summary normalizes request text today), and `--json` reports that body as `request`; no front-matter line appears in the summary request."
+          },
+          {
+            "id": "WI-0072_REQ_001_AC_002",
+            "description": "A request document that starts with a `# Title` heading is listed and summarized exactly as before this change."
+          }
+        ]
+      },
+      {
+        "id": "WI-0072_REQ_002",
+        "name": "request-schema-documentation",
+        "description": "The front matter must be documented by a schema, schemas/work-item-request/v1/work-item-request.schema.json, and by SKILL.md.",
+        "reason": "The request: \"We need to formalize/standardize the markdown schema required for work-item-request.md.\" and \"We require some form of schema documentation\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0072_REQ_002_AC_001",
+            "description": "schemas/work-item-request/v1/work-item-request.schema.json has `$id` `https://schemas.handschuh.dev/sdlc/work-item-request/v1`, `type: object`, `additionalProperties: false`, requires `title` and `priority`, restricts `priority` to exactly `urgent`, `high`, `medium`, `low`, `nit`, has examples that validate against it, and rejects an object with an extra key, without `title`, or with another priority; its priority values equal those that `work-item new` accepts and those of the work-item v3 `priority` property."
+          },
+          {
+            "id": "WI-0072_REQ_002_AC_002",
+            "description": "SKILL.md section 3.1 describes the front-matter format (`title`, `priority`, the body as the request), the five priorities, the `medium` default and the `--priority` option of `work-item new`, the schema path, and that `# Title` documents remain valid without a stated priority; the section 7 pre-commit bullet describes the request forms the hook accepts."
+          }
+        ]
+      },
+      {
+        "id": "WI-0072_REQ_003",
+        "name": "front-matter-validation",
+        "description": "`work-item list` and `work-item summary` must reject a front-matter request document that breaks the documented rule.",
+        "reason": "The request: \"along w/ some validation\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0072_REQ_003_AC_001",
+            "description": "For a request-only document that opens with `---` but has no closing `---` line, has no `title`, has a priority outside the five values, has no `priority`, or has a key other than `title` and `priority`: `work-item list --json` exits 1, as it does today for any finding, and its report does not list the work item and contains the finding `Invalid work-item request document: <request path>`; `work-item summary` exits 1 with `Invalid work-item request document: .docs/work-items/<id>/work-item-request.md` on stderr and nothing on stdout."
+          }
+        ]
+      },
+      {
+        "id": "WI-0072_REQ_004",
+        "name": "hook-accepts-front-matter",
+        "description": "The pre-commit request-only check must accept a request that opens with a closed front-matter block containing a `title` key, as it accepts a level-one heading, and must block a front-matter request without a closing line or without a title.",
+        "reason": "The request's front-matter format and \"some validation\": the current heading-only rule would block every commit of a front-matter request. The hook gets only the has-a-title rule; the full rule stays in the CLI, following the repository's CLI-first gate rollout.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0072_REQ_004_AC_001",
+            "description": "Through the installed hooks, a commit that adds or edits a request-only work item whose request is a front-matter document with a title succeeds, prints the request-only notice once, and does not run `work-item validate` for it; this includes a request written by the real `work-item new` with a title containing `: ` and an explicit `--priority`, then edited."
+          },
+          {
+            "id": "WI-0072_REQ_004_AC_002",
+            "description": "A commit whose staged request-only document opens with `---` and has no closing `---` line, or whose front matter has no `title`, is blocked with exactly one output line naming the request path, HEAD does not move, and the index and the file keep their content; requests without a heading or front matter stay blocked as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0072_REQ_005",
+        "name": "work-item-new-priority",
+        "description": "`sdlc work-item new` must write a front-matter request with priority `medium` by default and accept `--priority` with `urgent`, `high`, `medium`, `low`, or `nit`.",
+        "reason": "The request: \"sdlc work-item new should have a default priority to medium but support high/urgent priorities as well as low/nit.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0072_REQ_005_AC_001",
+            "description": "Without `--priority`, the committed work-item-request.md starts with a front-matter block whose YAML is exactly `{ title: <title>, priority: medium }`, where `<title>` equals the `--title` value (trimmed, as today) also when it contains `: ` and `#`, and the block is followed by a blank line and the `--request` content byte for byte; the commit subject stays `WI-####: request: <title>`; and `work-item new --help` shows `[--priority <priority>]` in its usage line."
+          },
+          {
+            "id": "WI-0072_REQ_005_AC_002",
+            "description": "With `--priority` set to each of `urgent`, `high`, `medium`, `low`, and `nit`, the front matter records that priority."
+          },
+          {
+            "id": "WI-0072_REQ_005_AC_003",
+            "description": "Any other `--priority` value (for example `critical`, `Medium`, or an empty value) exits 1 with one stderr line that names the five allowed values, and a repeated `--priority` exits 1 with `Duplicate --priority option.`; in both cases master does not move and no work-item directory is created."
+          }
+        ]
+      },
+      {
+        "id": "WI-0072_REQ_006",
+        "name": "work-item-json-priority",
+        "description": "work-item/v3 must allow an optional `priority` with the same five values, and the planner definition must copy the request's priority into the work-item.json it writes.",
+        "reason": "The request title: \"Add priority to work-item.json/work-item-request.md\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0072_REQ_006_AC_001",
+            "description": "`work-item validate` reports no schema finding for a v3 record with `priority` set to each of the five values or without `priority`, and reports the record invalid with a schema finding at `priority` (not an additional-property finding) for `Medium`, `critical`, or a number; the schema describes the property as optional, with `medium` meaning the default."
+          },
+          {
+            "id": "WI-0072_REQ_006_AC_002",
+            "description": ".claude/agents/sdlc-planner.md tells the planner to write `priority` in work-item.json from the request's front matter, `medium` when the request states no priority, and that `request.text` is the body below the front matter, or below the `# Title` line of a heading document."
+          }
+        ]
+      },
+      {
+        "id": "WI-0072_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from these changes, request intake, listing, summaries, the hook, validation, and existing records must behave as before, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0072_REQ_007_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0072/; tests/cli.test.ts is unchanged and passes; the diffs of tests/work-item-summary.test.ts, tests/git-hooks.test.ts, and tests/work-item-dependencies.test.ts add tests and helpers but remove no existing test and change no existing assertion, and those existing tests pass; `node ./bin/cli.js work-item list --json` over the repository exits 0 and lists every work item with no findings; and `yarn typecheck`, `yarn build`, `yarn test`, schema-validate of the new and the changed schema, and `node ./bin/cli.js work-item validate --work-item WI-0072 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0072/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a request-document format and schema, an optional work-item v3 field, and a `--priority` option; existing request documents, records, commands, and response schemas stay valid and unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
