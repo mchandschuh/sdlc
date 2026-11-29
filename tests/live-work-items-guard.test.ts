@@ -65,7 +65,7 @@ const CLI = 'tests/cli.test.ts';
 const DEPENDENCIES = 'tests/work-item-dependencies.test.ts';
 const dependencyCase = (name: string, title: string): InventoryTest => ({ file: DEPENDENCIES, title: `WI-0055-10000000_TC-${name} ${title}`, marker: `WI-0055-10000000_TC-${name}` });
 
-/** The closed WI-0056 inventory: every test that used the repository's own work-item data (41 definitions, 46 executions). */
+/** The closed WI-0056 inventory: every test that used the repository's own work-item data (38 definitions, 43 executions; WI-0050 removed three collection-list tests). */
 const INVENTORY: readonly InventoryTest[] = [
   // A: in-process commands that ran against the live checkout.
   { file: CLI, title: 'validates bare identity reference %s', executions: 4, parameters: "['WI-0001', 'https://schemas.handschuh.dev/sdlc/work-item-id/v1']" },
@@ -81,9 +81,6 @@ const INVENTORY: readonly InventoryTest[] = [
   { file: CLI, title: 'returns object identity and schema metadata for task envelopes' },
   { file: CLI, title: 'lists work items from the repository in deterministic order' },
   { file: CLI, title: 'lists selected work-item tasks from its declared steps path' },
-  { file: CLI, title: 'lists declarative work-item collections with human and lossless JSON projections' },
-  { file: CLI, title: 'lists declarative task collections and preserves plain-string dependencies' },
-  { file: CLI, title: 'reports collection selection failures without fabricating items' },
   { file: CLI, title: 'lists all work items without a selector in plain and JSON forms' },
   { file: CLI, title: 'reports malformed records and unknown work-item IDs without throwing from the CLI' },
   // B: direct reads of the live corpus.
@@ -311,8 +308,8 @@ describe('live work-item data guard', () => {
   it('WI-0056-10000000_TC-SUITE-GUARD-CLEAN keeps every inventory test enabled under the guard', async () => {
     // The guard's afterEach and afterAll fail any inventory test that touches live data during this very run;
     // this check proves none of them can be skipped, pending, or exclusively focused.
-    expect(INVENTORY).toHaveLength(41);
-    expect(INVENTORY.reduce((count, test) => count + (test.executions ?? 1), 0)).toBe(46);
+    expect(INVENTORY).toHaveLength(38);
+    expect(INVENTORY.reduce((count, test) => count + (test.executions ?? 1), 0)).toBe(43);
     for (const file of INVENTORY_FILES) {
       const source = await readFile(join(root, file), 'utf8');
       expect(source, file).not.toMatch(/\b(?:it|test|describe)\.(?:skip|todo|only|skipIf|runIf|fails)\b/u);

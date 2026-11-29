@@ -151,10 +151,7 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   use `blocked` or `deferred`.
 - Read trace data with whichever commands this sdlc build registers (check `sdlc task --help` and
   `sdlc work-item --help`): `sdlc work-item trace` if present; otherwise `sdlc task data` and
-  `sdlc work-item data`; otherwise the collection commands (`sdlc task test-case list`,
-  `sdlc task coverage list`, `sdlc task test-implementation list`,
-  `sdlc work-item acceptance-criterion list`). Confirm every test case has exactly one marker before you
-  record.
+  `sdlc work-item data`. Confirm every test case has exactly one marker before you record.
 
 ## Gates and commits
 - After the final edit, run every command that `STATE gates` prints, in order, then
