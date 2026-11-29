@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0122
+taskUid: WI-0122-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0122-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review re-reviewing a rebased work item only after a conflict
+objective: Independently review the WI-0122 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0122/work-item.json
+  - .docs/work-items/WI-0122/steps/WI-0122-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0122/steps/WI-0122-20000000-implementation.yaml
+  - .claude/agents/sdlc-integrator.md
+  - .claude/agents/sdlc-reviewer.md
+  - SKILL.md
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - tests/agent-definitions.test.ts
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/agents/sdlc-implementer.md
+dependsOn:
+- WI-0122-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0122/steps/WI-0122-30000000-review.yaml
+  commitSubject: 'WI-0122: review(agents): inspect re-reviews only after a conflicted rebase'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0122
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the integrator's new re-review and merge-message rules, the aligned guide, reviewer, state-script and classification texts, the new tests, the unchanged rest of the process, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0122-20000000
+      result:
+        ref: WI-0122-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: In stage `integrate`, a rebase that finished without stopping on a conflict goes on to every gate and the merge without `STATE rereview`, also when files are in both lists, and no remaining text makes a shared file alone a reason for a re-review; the classification lists such a work item `integrate`.
+      purpose: Verify WI-0122_REQ_001.
+      required: true
+      evidenceRefs:
+      - WI-0122-20000000#result/implementation
+    - id: CRIT-002
+      statement: The merge message names every file in both lists, between the subject and the trailer.
+      purpose: Verify WI-0122_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0122-20000000#result/implementation
+    - id: CRIT-003
+      statement: A rebase that stopped on a conflict, however resolved, is recorded with `STATE rereview` naming the files in both lists and any other file whose conflict was resolved, and is not merged; the classification lists it `review` with a reason naming the conflict.
+      purpose: Verify WI-0122_REQ_003.
+      required: true
+      evidenceRefs:
+      - WI-0122-20000000#result/implementation
+    - id: CRIT-004
+      statement: SKILL.md section 7, the reviewer's Re-review section, the state script's `rereview` usage text and refusal message, and the doc comment of `reReviewFiles` state the same rule as the integrator definition, and the reviewer's re-review checks are unchanged.
+      purpose: Verify WI-0122_REQ_004.
+      required: true
+      evidenceRefs:
+      - WI-0122-20000000#result/implementation
+    - id: CRIT-005
+      statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0122/, and no forbidden path; the implementer definition, the handoff, the gates, the round limits, `mergedOverlap` and the WI-0086 hold are unchanged; no existing test is removed or has an assertion changed; each executable WI-0122 test case has exactly one marker; the gates pass.
+      purpose: Verify WI-0122_REQ_005, the non-goals, and traceability.
+      required: true
+      evidenceRefs:
+      - WI-0122-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0122-20000000#result/implementation
+      purpose: Inspect the definition, guide, script and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0122/steps/WI-0122-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
