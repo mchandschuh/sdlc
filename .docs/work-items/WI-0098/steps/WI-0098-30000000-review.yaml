@@ -116,7 +116,7 @@ task:
   result:
     status: complete
     decision: accepted
-    summary: "Round 1 review of branch tip bfaf46f (WI-0098-complexity-ratings, merge base 01419c6; master 900ae28 at the time of review, 36 commits ahead, none of which changes a path this branch changes, and `git merge-tree --write-tree master HEAD` exits 0). The reviewer read the work item, the request, all three task records, and the whole `git diff master...HEAD` (9 files). The work-item/v3 schema gains an optional, closed root property `complexity` that requires `planning`, `implementation` and `testing`, each with enum `routine`, `moderate`, `high`, with descriptions and examples; the planner definition (section 3 step 3) tells the planner to write it and what each rating rates; the strategy-reviewer definition gains checklist item 9, which checks presence and fit and raises a finding naming the rating and the value it should have, under the unchanged severity rules. No command code changed. The reviewer's own full suite passed (yarn test via vitest JSON reporter: 100 suites, 591 tests, 590 passed, 0 failed, 1 opt-in skip, which the reviewer ran separately and which passed); all 6 WI-0098 tests passed. `work-item trace` exits 0 with 22 rows, 0 gaps, 0 unresolved; `work-item validate` is valid with 0 findings; task validate exits 0 for all three tasks; the documented schema gate passes over every schema. Nine mutations on a copy of the tree (schema closure, enums, required list, root required, property removed, start dropping the key, planner and reviewer wording) were each caught by at least one WI-0098 test. `work-item merge-check` is not registered. No high finding; decision accepted. Three lesser findings, none pursued; no work item filed."
+    summary: "Round 1 re-review of branch tip 7008154 (WI-0098-complexity-ratings, rebased onto master 32b5814; master tip a0089a4 at the time of review, which changes none of this branch's paths since 32b5814, and `git merge-tree --write-tree master HEAD` exits 0). The first round-1 review accepted tip bfaf46f (old base 01419c6). Integration then found a semantic conflict with WI-0085 (work-item/v4, merged to master as 573b8d8): its WI-0085-10000000_TC-V4-CONTRACT requires every v3 root property except baseline to be deep-equal in v4, and planners now write v4 records, so a v3-only `complexity` failed that test and would have made every rated record a planner commits invalid. The implementer rebased onto 32b5814, resolved the textual conflict in tests/work-item-dependencies.test.ts by keeping master's `work-item v4 schema` block whole with WI-0098's block after it, obtained the v4 path by an approved scope request (0f81d3f), added the byte-identical `complexity` property to schemas/work-item/v4/work-item.schema.json, and added TC-V4-COMPLEXITY. The merged content serves both work items: v3 and v4 `complexity` definitions are deep-equal, TC-V4-CONTRACT and TC-V4-REJECTS-BASELINE pass unchanged, and a v4 record with ratings validates. The reviewer's own full suite passed (vitest JSON: 34 files, 617 tests, 616 passed, 0 failed, 1 opt-in skip, which passed when run separately); all 7 WI-0098 tests passed. `work-item trace` exits 0 with 24 rows, 0 gaps, 0 unresolved; `work-item validate` is valid; task validate exits 0 for all three tasks; the schema gate passes over every schema. Four v4 mutations on a copy outside the worktree were each caught by TC-V4-COMPLEXITY and TC-V4-CONTRACT. `work-item merge-check` is not registered. No high finding; decision accepted. Prior FIND-001 is resolved; two lesser findings remain waived; one new lesser finding is not pursued; no work item filed."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -124,36 +124,35 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "schemas/work-item/v3/work-item.schema.json adds `complexity` between `priority` and `dependsOn`: type object, additionalProperties false, required [planning, implementation, testing], each a string with enum routine, moderate, high, each with a description and an example; the property has a description, two examples, and x-field-role authoritative, and is not in the root `required` list. The root additionalProperties stays false, so `complexity` is admitted only as declared. TC-COMPLEXITY-ACCEPTED (records without `complexity`, three rotated rated variants giving each rating each value, and a complete record with and without ratings having equal validity and findings) and TC-COMPLEXITY-REJECTED (`Moderate`, `low`, a number, a missing rating, an extra key, a string; each with a finding at /complexity or below and none at the root `$ [additionalProperties]`) passed. The examples validate: the schema gate passes, and adding an invalid example to a copy makes schema-validate report EXAMPLE_INVALID at $.properties.complexity.examples[2]. Existing records stay valid: the full suite, including every validation test over stored fixtures, passes unchanged. Mutations removing additionalProperties, adding `low`, dropping `high` from testing, dropping `testing` from required, adding `complexity` to the root required list, and removing the property were each caught (reviewer-mutation-run.log)."
+        summary: "schemas/work-item/v3/work-item.schema.json adds `complexity` between `priority` and `dependsOn`: type object, additionalProperties false, required [planning, implementation, testing], each a string with enum routine, moderate, high, each with a description and an example; the property has a description, two examples, and x-field-role authoritative, and is not in the root `required` list. schemas/work-item/v4/work-item.schema.json carries the same property in the same place; a parse of both files shows the two definitions deep-equal, and no other v4 line changed. TC-COMPLEXITY-ACCEPTED, TC-COMPLEXITY-REJECTED and TC-V4-COMPLEXITY passed in the reviewer's full run. TC-V4-COMPLEXITY was added during implementation: it is justified (WI-0085 made v4 the schema planners write, so REQ_002's ratings are usable only if v4 accepts them), in scope (v4 is the v3 contract without baseline, and REQ_001's criteria are applied to it), and covered (one testImplementations entry, one marker, in minimumRequiredTestCaseRefs, traced to REQ_001_AC_001 and AC_002). Mutations of the v4 copy only (property removed, `high` dropped from planning, `testing` not required, `low` added to planning) each failed TC-V4-COMPLEXITY and TC-V4-CONTRACT (rereviewer-mutation-run.log). The first round's v3 mutation evidence still holds: the v3 property and its tests are unchanged by the rebase. The schema gate passes for both schemas, so the examples validate."
         evidenceRefs:
           - WI-0098-20000000#result/implementation
           - EVID-001
           - EVID-002
           - EVID-004
           - EVID-005
-        findingRefs: []
+        findingRefs:
+          - "#finding/WI-0098-30000000_FIND-001"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "The planner sentence sits in section 3 step 3 after the `priority` sentence: write `complexity` in work-item.json with three ratings, each routine, moderate or high; `planning` is the tier classified in section 1 (section 1 is `Scope first`, which classifies high, moderate, routine); `implementation` rates the change the implementation task makes; `testing` rates the tests the test strategy defines. Strategy-reviewer item 9 checks that the three ratings are present and fit the plan on the planner's scale, by the same definitions, and raises a finding for each missing or unsupported rating that names the rating and the value it should have, with `the rules below decide its severity`. The diff adds only item 9; items 1 to 8 and the list of `required` findings are byte-identical. The checklist is recorded as an object keyed by item number (`## Record and commit`), and no script, schema, or definition pins the number of checklist items (`git grep` over .claude/scripts, scripts, src). TC-PLANNER-WRITES-COMPLEXITY and TC-STRATEGY-REVIEW-CHALLENGES passed; mutations replacing what `implementation` rates and removing the finding sentence were each caught."
+        summary: "Unchanged by the rebase: master has not changed .claude/agents/sdlc-planner.md or .claude/agents/sdlc-strategy-reviewer.md since 01419c6 (`git log 01419c6..master` over both is empty). The planner sentence in section 3 step 3 tells the planner to write `complexity` with the three ratings and what each rates; step 3 itself says the record is written in the latest work-item schema the repository uses, which is now v4 and now accepts the property. Strategy-reviewer item 9 checks presence and fit and raises a finding naming the rating and the value it should have, under the unchanged severity rules; items 1 to 8 and the list of `required` findings are unchanged. TC-PLANNER-WRITES-COMPLEXITY and TC-STRATEGY-REVIEW-CHALLENGES passed."
         evidenceRefs:
           - WI-0098-20000000#result/implementation
           - EVID-001
           - EVID-002
-          - EVID-004
         findingRefs:
           - "#finding/WI-0098-30000000_FIND-003"
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
-        summary: "src/core/work-item-start.ts copies the record and sets only `status` and `context.branch.created` before writing it, so every other field, `complexity` included, is kept. TC-START-KEEPS-COMPLEXITY commits `complexity` into the planned WI-0001 record of the startRepository fixture, starts it, and asserts `complexity` deep-equal on master's started record (status active) and in the worktree's record; a mutation deleting `complexity` in start was caught. A complete record with `complexity` has no schema finding and the same validity and findings as without it (TC-COMPLEXITY-ACCEPTED). TC-DATA-READS-COMPLEXITY reads `/complexity` and `/complexity/testing` of a complete rated record with exit 0, valid true, the expected data, and an sdlc-cli-data/v1-valid response, and reads `/complexity` of an unrated record with exit 1, valid false, no data, one finding containing /complexity, and an unchanged repository snapshot (files, git status, refs, HEAD, index). All three passed."
+        summary: "Unchanged by the rebase: src/core/work-item-start.ts and src/core/record-data.ts are not changed by this branch, and tests/work-item-start.test.ts and tests/data-command.test.ts only gain the WI-0098 blocks. TC-START-KEEPS-COMPLEXITY (started record on master and in the worktree keep `complexity`), TC-COMPLEXITY-ACCEPTED (complete record with ratings has no schema finding) and TC-DATA-READS-COMPLEXITY (reads `/complexity` and `/complexity/testing` in JSON; an unrated record exits 1 with a missing-path finding and an unchanged repository) passed in the reviewer's full run."
         evidenceRefs:
           - WI-0098-20000000#result/implementation
           - EVID-002
-          - EVID-004
         findingRefs:
           - "#finding/WI-0098-30000000_FIND-002"
       - criterionRef: "#criterion/CRIT-004"
         status: satisfied
-        summary: "`git diff --name-only master...HEAD` lists exactly the implementation task's seven ownedPaths and two WI-0098 step records; no forbiddenFileWrites path (.claude/scripts/, scripts/launch.mjs, response schemas, data/list/summary commands, record-data.ts, tests/fixtures/work-items/, .env) is touched, no src/ file changes, and WI-0098's own work-item.json carries no `complexity`. The four test-file diffs contain no removed line (206 insertions, 0 deletions), so existing tests are kept as written. Each of the 6 executable cases has exactly one testImplementations entry and exactly one `SDLC-TEST-CASE` marker directly above an `it(` whose title starts with the id and equals the recorded selector; `git grep` finds no other WI-0098 marker in tests, so none is orphaned or duplicated. The operational TC-SCOPE-AND-GATES has EXEC-002 with command, status, and result, which the reviewer reproduced: yarn typecheck 0, yarn build 0, yarn test 0, the documented schema gate 0, work-item validate valid. The implementer's change of the strategy task status to awaiting-review is a WI-0098 record, permitted by WI-0098_REQ_006_AC_001. Tests use temporary repositories built from stored fixtures and an empty HOME; the opt-in WI-0056 live-data guard (TC-SUITE-WITHOUT-LIVE-DATA) passed."
+        summary: "`git diff --name-only master...HEAD` lists the implementation task's eight ownedPaths (schemas/work-item/v4/work-item.schema.json added to both ownedPaths lists by the approved scope request 0f81d3f, which changes only the implementation record) and WI-0098's own records. No forbiddenFileWrites path is touched and no src/ file changes. The four test-file diffs only add lines (tests/work-item-dependencies.test.ts: 123 insertions, 0 deletions, after master's `work-item v4 schema` block, which is kept whole with its WI-0085 markers and titles). Each of the 7 executable cases has exactly one testImplementations entry and one `SDLC-TEST-CASE` marker directly above an `it(` whose title starts with the id and equals the recorded selector; `git grep 'SDLC-TEST-CASE: WI-0098' HEAD` finds no other marker in source. The operational TC-SCOPE-AND-GATES has EXEC-002 and EXEC-004; the reviewer reproduced its gates on 7008154: yarn typecheck 0, yarn build 0, yarn test 0, the schema gate 0, work-item validate valid. Tests use temporary repositories from stored fixtures; the opt-in WI-0056 live-data guard passed."
         evidenceRefs:
           - WI-0098-20000000#result/implementation
           - EVID-001
@@ -161,23 +160,26 @@ task:
           - EVID-003
           - EVID-005
         findingRefs:
-          - "#finding/WI-0098-30000000_FIND-001"
+          - "#finding/WI-0098-30000000_FIND-004"
     findings:
       - id: WI-0098-30000000_FIND-001
         severity: informational
-        status: waived
-        message: "Priority lesser; not pursued, flagged for the integrator. WI-0085 (accepted, tip 5ae69ad on WI-0085-work-item-schema-v4, not yet on master) adds schemas/work-item/v4/work-item.schema.json without `complexity`, and its test WI-0085-10000000_TC-V4-CONTRACT (tests/work-item-dependencies.test.ts on that branch) requires every v3 root property except baseline to be deep-equal in v4. Whichever of WI-0085 and WI-0098 lands second fails that test after its rebase and must add the identical `complexity` property to v4 (WI-0098 through a scope request for the v4 path, as its implementation step 2 plans; WI-0085 within its own ownedPaths). Not pursued as a separate work item: master has no v4 schema, this work item's criteria name v3 only, and the conflict is caught deterministically by an existing test, so no defect can land unnoticed."
-        requestedChange: "None in this work item; the integrator lands the second of the two with `complexity` in v4."
+        status: resolved
+        message: "Raised in the first round-1 review: WI-0085's v4 schema lacked `complexity`, and WI-0085-10000000_TC-V4-CONTRACT would fail for whichever of the two work items landed second. WI-0085 landed first (573b8d8). Resolved on this branch: schemas/work-item/v4/work-item.schema.json now has the deep-equal `complexity` property, obtained by an approved scope request, and TC-V4-CONTRACT and TC-V4-COMPLEXITY pass."
         criterionRefs:
+          - "#criterion/CRIT-001"
           - "#criterion/CRIT-004"
         affectedRefs:
-          - schemas/work-item/v3/work-item.schema.json
+          - schemas/work-item/v4/work-item.schema.json
+          - tests/work-item-dependencies.test.ts
         evidenceRefs:
           - EVID-001
+          - EVID-002
+          - EVID-004
       - id: WI-0098-30000000_FIND-002
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. TC-DATA-READS-COMPLEXITY passes with or without the schema change, as the implementer recorded, because `work-item data` reads any path without validating the record. It is not a test that cannot fail: it fails when the read of `/complexity` or the missing-path report breaks, which is what WI-0098_REQ_005 asks; acceptance by the schema is proven by TC-COMPLEXITY-ACCEPTED."
+        message: "Priority lesser; not pursued. TC-DATA-READS-COMPLEXITY passes with or without the schema change, because `work-item data` reads any path without validating the record. It fails when the read of `/complexity` or the missing-path report breaks, which is what WI-0098_REQ_005 asks; acceptance by the schema is proven by TC-COMPLEXITY-ACCEPTED and TC-V4-COMPLEXITY."
         requestedChange: "None."
         criterionRefs:
           - "#criterion/CRIT-003"
@@ -188,7 +190,7 @@ task:
       - id: WI-0098-30000000_FIND-003
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. SKILL.md section 3.1 says planning copies the request priority into work-item.json, but the guide does not mention that planning also writes `complexity`. Not pursued: SKILL.md is not in this work item's ownedPaths and the request does not ask for it; the planner definition, which governs planning, carries the instruction; the schema description documents the property; and the guide does not conflict with it, it only omits an optional field, as it omits other optional fields."
+        message: "Priority lesser; not pursued. SKILL.md does not mention that planning writes `complexity`. Not pursued: SKILL.md is not in this work item's ownedPaths and the request does not ask for it; the planner definition carries the instruction and the schema description documents the property; the guide omits an optional field without conflicting with it."
         requestedChange: "None."
         criterionRefs:
           - "#criterion/CRIT-002"
@@ -196,40 +198,53 @@ task:
           - SKILL.md
         evidenceRefs:
           - EVID-001
+      - id: WI-0098-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The body of rework commit 43cef36 names 6a2c0cc as the rebase base, while the actual base is 32b5814 (6a2c0cc is its ancestor). The implementer corrected the task record in 7008154. Not pursued: it is commit-message history that cannot be changed without rewriting the branch, and the authoritative record is correct."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0098/steps/WI-0098-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-001
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0098-20000000#result/implementation
-        claim: "The reviewer read the whole `git diff master...HEAD` at bfaf46f (9 files, 387 insertions, 6 deletions), the work item, the request, all three task records, src/core/work-item-start.ts, the test helpers createDependencyRepository, validate, repositorySnapshot, startRepository, and the strategy-reviewer `## Record and commit` section. `git diff --stat 01419c6 master` over the owned paths is empty, `git merge-tree --write-tree master HEAD` exits 0, and master has no schemas/work-item/v4. The implementation commit body has all eight required sections."
+        claim: "The reviewer read the whole `git diff master...HEAD` at 7008154 (12 files), the work item, the request, all three task records, the integrator's hand-off (.claude/.scratch/WI-0098/integrator-handoff-brief.md), the branch reflog (rebase of 682c35c onto 32b5814 at 51266ce), and WI-0085's v4 tests. `git log 01419c6..master` over the branch's source and test paths shows only 573b8d8 (WI-0085, v4 schema and its tests in tests/work-item-dependencies.test.ts) and 92892e0 (WI-0092, tests/agent-definitions.test.ts, not a named file and not in conflict); `git diff HEAD master` over those paths is exactly the reverse of the branch's additions, so master changed none of them since 32b5814. `git merge-tree --write-tree master HEAD` exits 0. The scope commit 0f81d3f changes only the implementation record. The v3 and v4 `complexity` definitions are deep-equal (parsed comparison)."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: test
         ref: .docs/work-items/WI-0098/steps/WI-0098-10000000-test-strategy.yaml
-        claim: "Reviewer's own run in the worktree at bfaf46f, load average below 1: `yarn typecheck` exit 0; `yarn build` exit 0; `npx vitest run --reporter=json` (package `test` script is `vitest run`) exit 0 with 100 suites, 591 tests, 590 passed, 0 failed, 1 pending (WI-0056 TC-SUITE-WITHOUT-LIVE-DATA, opt-in). All 6 WI-0098 tests passed. Results: .claude/.scratch/WI-0098/reviewer-suite-run-1.json and reviewer-typecheck.log. The opt-in case run with SDLC_TEST_WITHOUT_LIVE_DATA=1 passed (reviewer-live-data-guard.log)."
+        claim: "Reviewer's own run in the worktree at 7008154, load average 50 to 74: `yarn typecheck` exit 0; `yarn build` exit 0; `npx vitest run --reporter=json` (package `test` script is `vitest run`) exit 0 with 34 files, 104 suites, 617 tests, 616 passed, 0 failed, 1 pending (WI-0056 TC-SUITE-WITHOUT-LIVE-DATA, opt-in). All 7 WI-0098 tests, WI-0085-10000000_TC-V4-CONTRACT, TC-V4-REJECTS-BASELINE, TC-V4-BRANCH-POLICY and WI-0068-10000000_TC-HOSTILE-GUARD passed. Results: .claude/.scratch/WI-0098/rereviewer-suite-run-1.json. The opt-in case run with SDLC_TEST_WITHOUT_LIVE_DATA=1 passed in the worktree's test file (rereviewer-live-data-guard.log; the failure in that log is a copy of the tree the reviewer had placed under the scratch directory for mutation, which vitest also collected, and which was then moved outside the worktree)."
         tier: integration
         source: host
       - id: EVID-003
         kind: command
         ref: .docs/work-items/WI-0098/steps/WI-0098-20000000-implementation.yaml
-        claim: "`node ./bin/cli.js work-item trace --work-item WI-0098` exit 0: 22 rows, 0 gaps, 0 unresolved references, each executable case with implementations=1 and markers=1 (reviewer-trace.txt). `work-item validate --work-item WI-0098 --json` valid, no findings, 0 pending (reviewer-validate.json). `task validate` exit 0 for WI-0098-10000000, -20000000, -30000000. `git grep -n 'SDLC-TEST-CASE: WI-0098' HEAD` shows six markers in tests, one per case. `work-item merge-check` is not registered in this build."
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0098` exit 0: 24 rows, 0 gaps, 0 unresolved references, each executable case with implementations=1 and markers=1 (rereviewer-trace.txt). `work-item validate --work-item WI-0098 --json` exit 0, valid (rereviewer-validate.json). `task validate` exit 0 for WI-0098-10000000, -20000000, -30000000. `work-item merge-check` is not registered in this build."
         tier: cli-audit
         source: host
       - id: EVID-004
         kind: command
-        ref: .claude/.scratch/WI-0098/reviewer-mutation-run.log
-        claim: "Mutation spot-check on an isolated copy of the tree (reviewer-mutate.mjs, copy since deleted). Each mutation failed at least one WI-0098 test: open-additional-properties (ACCEPTED, REJECTED), enum-adds-low (both), enum-drops-high-testing (ACCEPTED), testing-not-required (both), complexity-root-required (ACCEPTED), complexity-removed (both), start-drops-complexity (START-KEEPS-COMPLEXITY), planner-implementation-swapped (PLANNER-WRITES-COMPLEXITY), reviewer-no-finding (STRATEGY-REVIEW-CHALLENGES). An invalid `complexity` example in the copy made schema-validate report EXAMPLE_INVALID."
+        ref: .claude/.scratch/WI-0098/rereviewer-mutation-run.log
+        claim: "Mutation spot-check of the v4 schema on a copy of the tree outside the worktree, running tests/work-item-dependencies.test.ts filtered to WI-0098 and WI-0085 v4 cases. Each mutation (v4 `complexity` removed, `high` dropped from v4 planning, `testing` not required in v4, `low` added to v4 planning) failed both WI-0098-10000000_TC-V4-COMPLEXITY and WI-0085-10000000_TC-V4-CONTRACT (2 failed, 4 passed each)."
         tier: unit
         source: host
       - id: EVID-005
         kind: command
-        ref: .claude/.scratch/WI-0098/reviewer-schema-validate.log
-        claim: "`HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)` exit 0, including PASS for schemas/work-item/v3/work-item.schema.json."
+        ref: .claude/.scratch/WI-0098/rereviewer-schema-validate.log
+        claim: "`HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort)` exit 0, with PASS for schemas/work-item/v3/work-item.schema.json and schemas/work-item/v4/work-item.schema.json."
         tier: cli-audit
         source: host
     limitations:
+      - "This is a re-review in round 1, after the integrator's rebase and the implementer's rework; it replaces the first round-1 result (tip bfaf46f), whose v3 mutation evidence it relies on for the unchanged v3 parts."
       - "`work-item merge-check` is not registered in this build, so no merge-check result exists."
-      - "The branch is 36 commits behind master 900ae28. Master changed none of this branch's paths and the textual merge is clean, but the suite was not run on the merged tree; the integrator's post-rebase gates cover it."
+      - "The branch is behind master a0089a4 by commits that change none of its paths, and the textual merge is clean, but the suite was not run on the merged tree; the integrator's post-rebase gates cover it."
+      - "TC-V4-COMPLEXITY checks only the `low` and missing-rating malformed shapes on v4; the remaining shapes are covered on v4 through TC-V4-CONTRACT's deep-equality with the v3 definition, which TC-COMPLEXITY-REJECTED tests."
       - "The agent-definition tests prove the instruction text only; whether planners write the ratings and strategy reviewers challenge them is shown by later work items."
       - "Scratch evidence under .claude/.scratch/WI-0098/ is deleted with the worktree; this record carries its results."
       - "The reproducibility digests are placeholders; no host computed them."
@@ -241,7 +256,7 @@ task:
       agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     executionReceipt:
-      executionId: WI-0098-30000000_EXEC-REVIEW-R1
+      executionId: WI-0098-30000000_EXEC-REREVIEW-R1
       status: succeeded
-      startedAt: 2026-11-29T16:20:00Z
-      finishedAt: 2026-11-29T16:45:00Z
+      startedAt: 2026-11-29T17:48:16Z
+      finishedAt: 2026-11-29T17:55:00Z
