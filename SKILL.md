@@ -117,6 +117,7 @@ The current command registry exposes these families:
 | `work-item list` | List complete work-item records and request-only intake entries. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item next` | Select the first discovered work item whose status is not `complete`. |
+| `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
 | `work-item start` | Create/select the declared context branch and commit `context.branch.created=true`. |
 | `work-item <collection> list` | Read a registered work-item collection such as requirements or acceptance criteria. |
