@@ -4,7 +4,7 @@ taskUid: WI-0102-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0102-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the data-heredoc change to the agent guard
 objective: Independently review the WI-0102 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,309 @@ task:
         ref: .docs/work-items/WI-0102/steps/WI-0102-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: >-
+      Round 1 review of branch tip 8ab863b (WI-0102-guard-heredoc-data, one commit on merge base 00b9e65;
+      master has moved to afa47a5 but has not changed the guard or tests/agent-definitions.test.ts since
+      the merge base). The guard now finds heredocs before splitting the command line, takes out the body
+      of a heredoc read by cat, git, python, python3 or node (and piped only into such programs) at top
+      level, keeps the command substitutions of an unquoted body, and decides the data heredoc's
+      standard-output redirect target with checkWrite. The request's observed calls are allowed, shell
+      readers, pipes into a shell, eval, unidentified readers and unresolvable targets are still analysed,
+      and commands around the heredoc keep their decisions. The six marked tests pass, fail against
+      master's guard where recorded (TC-OBSERVED-DATA-HEREDOCS, TC-REDIRECT-TARGET-WRITE-RULES), and each
+      fails under a targeted mutation. The trace has 20 rows and 0 gaps, and the gates pass. Three high
+      findings remain. In each, a command that runs and that master's guard blocks is now allowed,
+      because the heredoc is classified as data while its text reaches a shell or a guarded Git option:
+      FIND-001, a git alias defined on the command line that runs its standard input through a shell
+      (`git -c alias.x='!sh' x <<'EOF'`); FIND-002, a data heredoc inside a command substitution that
+      supplies a git option value before the subcommand (`git -c "$(cat <<'EOF' ... core.hooksPath=...
+      EOF)" commit`); FIND-003, a shell alias that redefines a data reader on an earlier line of the same
+      call. Each breaches the running-commands-unchanged non-goal, and FIND-001 and FIND-003 also
+      breach WI-0102_REQ_002, which requires a heredoc that feeds a shell to be analysed exactly as today.
+      Two lesser findings are not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: unsatisfied
+        summary: >-
+          Read in the diff and the whole guard. withoutDataHeredocs scans quoting, comments, `$(...)`,
+          groups, pipelines, separators, redirections and heredoc operators, reads each body at the next
+          newline, and returns the command line unchanged on anything it does not follow (case, function
+          definitions, process substitution, `<<` in arithmetic or `${...}` or backticks, unterminated
+          quotes or heredocs, scanner errors). checkBash and the other-agent branch of decide analyse the
+          stripped line; checkWrite is then applied to each resolved write; logBlock and main are
+          unchanged. The reviewer compared master's guard and the branch guard with decide() on 79 hook
+          inputs (reviewer-probe.mjs, reviewer-probe-2.mjs, reviewer-probe-3.mjs; EVID-003). Correct: shell
+          readers (`bash <<`, `| sh`, `|& sh`, a pipe continued on the line after the terminator), eval,
+          `sh -c "$(cat <<...)"`, `X=$(cat <<...)`, a substitution in command position, `while ...; done
+          <<`, groups, process substitution, function definitions, unknown readers and unresolvable
+          targets stay analysed; backquoted, nested and `${X:-$(...)}` substitutions of an unquoted data
+          body stay analysed; escaped `\$(...)` and quoted delimiters (`<<\EOF`, `<<E"O"F`) are not
+          expanded, as in bash; terminators with leading or trailing blanks are not terminators, as in
+          bash; two heredocs on one line and a shell heredoc after a data heredoc are paired correctly;
+          commands on the operator line and after the terminator keep their decisions. The redirect
+          target follows the Write rules (main checkout, out-of-repository home, worktree source files
+          blocked; own scratch, /tmp, /dev/null allowed); for the read-only and dispatcher roles a data
+          heredoc into /tmp is now blocked, as a Write call is, which the implementation result discloses.
+          Not satisfied: three command shapes that run, and that master blocks, are now allowed (FIND-001,
+          FIND-002, FIND-003), so a rule is relaxed for a command that runs. Two lesser gaps in the new
+          redirect check are not regressions (FIND-004, FIND-005).
+        evidenceRefs:
+          - WI-0102-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0102-30000000_FIND-001"
+          - "#finding/WI-0102-30000000_FIND-002"
+          - "#finding/WI-0102-30000000_FIND-003"
+          - "#finding/WI-0102-30000000_FIND-004"
+          - "#finding/WI-0102-30000000_FIND-005"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: >-
+          Trace: `node ./bin/cli.js work-item trace --work-item WI-0102 --json` exit 0, valid, 20 rows, 0
+          gaps, 0 unresolved references. Each of the six executable cases has one testImplementations
+          entry and one `// SDLC-TEST-CASE:` marker in tests/agent-definitions.test.ts, directly above the
+          `it(` whose title equals the recorded selector; the file holds exactly six WI-0102 markers and no
+          WI-0102 marker exists elsewhere. TC-EXISTING-GUARD-CASES and TC-LOGGING-SCOPE-AND-GATES are
+          operational with verification entries EXEC-002 and EXEC-003, which the reviewer reproduced:
+          `git diff --unified=0 master...HEAD -- tests/agent-definitions.test.ts` is one pure-addition hunk
+          (+101 lines after line 583) with no removed line, and the file has no `.skip`, `.only`, `.todo`,
+          skipIf or runIf; `git diff --name-only master...HEAD` lists only the guard, the test file and two
+          WI-0102 step records, all inside ownedPaths and none under a forbiddenFileWrites entry (the
+          strategy moving from defined to awaiting-review is the established implementer practice); the
+          guard diff does not touch logBlock or its call; every new hook input is built from tool_name,
+          tool_input and a cwd inside the mkdtemp fixture, with neither session_id nor hook_event_name, so
+          logBlock never writes. No test case was added during implementation. Fail-without-change: the
+          reviewer ran the file against master's guard (copy in scratch); TC-OBSERVED-DATA-HEREDOCS and
+          TC-REDIRECT-TARGET-WRITE-RULES fail and the other four new tests pass, as recorded (the existing
+          steward test also fails there only because the copy's SDLC_ROOT points into scratch). Four
+          mutations of the branch guard each fail exactly the test meant to catch them (EVID-004). Gates
+          (`STATE gates`): yarn typecheck 0, yarn build 0, full suite `vitest run --reporter=json` exit 0
+          with 597 tests, 596 passed, 0 failed, 1 skipped (the opt-in WI-0056 case outside this work item),
+          all six WI-0102 tests passed. `work-item validate --work-item WI-0102 --json` valid; `task
+          validate` exit 0 for all three tasks. `work-item merge-check` is not registered in this build.
+        evidenceRefs:
+          - WI-0102-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0102-30000000_FIND-001
+        severity: required
+        status: open
+        message: >-
+          High: a heredoc that feeds a shell through a git alias defined on the same command line is
+          classified as data, so its body is no longer analysed. git is in DATA_READERS regardless of its
+          words, but `git -c alias.x='!sh' x` runs its standard input through sh (reproduced: a heredoc
+          body `echo GIT-ALIAS-RAN-AS-SHELL` printed that line). With cwd the WI-0102 worktree and role
+          implementer, decide() gives for the Bash command
+          "git -c alias.x='!sh' x <<'EOF'\ngit push origin master\nEOF": master 'pushing is never allowed
+          without the user's explicit approval', branch allow; and for
+          "git -c alias.x='!sh' x <<'EOF'\ngit commit --no-verify -m x\nEOF": master 'bypassing Git hooks
+          with --no-verify is never allowed', branch allow. For the planner with the body `git rebase
+          master`, master blocks with the rebase reason and the branch allows. This breaches
+          WI-0102_REQ_002 (a heredoc that feeds a shell is analysed exactly as today) and the
+          running-commands-unchanged non-goal. The implementation result lists git aliases as a
+          limitation, but an alias visible in the command line is one the guard can tell; aliases from a
+          Git configuration file are not visible and stay a limitation. Master can be evaded in other ways
+          (for example `git -c alias.p=push p origin master`), which is context, not a reason to accept a
+          decision this work item changed.
+        requestedChange: >-
+          In .claude/hooks/sdlc-agent-guard.mjs, do not treat a git command as a data reader when its words
+          define an alias on the command line (a `-c` value or `-c<value>` word, or a `--config-env` word,
+          whose key starts with `alias.`, compared case-insensitively); the heredoc is then not data and
+          its body is analysed as master analyses it. Add no new block rule. Keep
+          `git commit -F - <<'EOF'` and `git commit -m "$(cat <<'EOF' ... EOF)"` of WI-0102_REQ_001_AC_001
+          (b) allowed. Add the git-alias input with a guarded body to a marked test (for example
+          TC-SHELL-HEREDOCS-ANALYSED, whose purpose covers a heredoc a shell reads) and record in the
+          implementation result that it fails without the fix; if a new test case is needed instead,
+          the test strategy must cover it.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - tests/agent-definitions.test.ts
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0102-30000000_FIND-002
+        severity: required
+        status: open
+        message: >-
+          High: a data heredoc inside a command substitution that supplies a git option value before the
+          subcommand is stripped, so the universal hooksPath rule no longer sees the value. isData treats
+          a substitution as data whenever it is a non-head argument of a data command, which is right for
+          `git commit -m "$(cat <<'EOF' ...)"` but also covers git's own options. With cwd the WI-0102
+          worktree and role implementer, decide() gives for
+          "git -c \"$(cat <<'EOF'\ncore.hooksPath=/dev/null\nEOF\n)\" commit -m x": master 'redirecting
+          core.hooksPath bypasses the Git hooks and is never allowed', branch allow; the same for
+          "git --config-env=\"$(cat <<'EOF'\ncore.hooksPath=HP\nEOF\n)\" commit -m x". The git commit runs
+          with the hooks redirected. This breaches the running-commands-unchanged non-goal and
+          WI-0102_REQ_004 (the reading command's words are analysed as today). Master catches it only
+          because its substring test sees the raw substitution text, and simpler evasions pass master too
+          (`X=core.hooksPath; git -c $X=/dev/null commit -m x`, or an unquoted `-c $(cat <<'EOF' ...)`), but
+          this decision changed in this work item.
+        requestedChange: >-
+          In .claude/hooks/sdlc-agent-guard.mjs, do not treat a heredoc in a command substitution as data
+          when the substitution is part of a word of a git command that comes before the git subcommand
+          (a global option or its value, such as `-c`, `--config-env`, `-C`, `--git-dir`, `--work-tree`);
+          its body is then analysed as master analyses it. Substitutions in arguments after the subcommand,
+          such as the `-m` message of REQ_001_AC_001 (b), stay data. Add the `-c "$(cat <<'EOF'
+          core.hooksPath=... EOF)" commit` input to a marked test (for example
+          TC-RUNNING-COMMANDS-ANALYSED or TC-UNTOLD-HEREDOC-ANALYSED) expecting the hooksPath reason, and
+          record that it fails without the fix.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - tests/agent-definitions.test.ts
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0102-30000000_FIND-003
+        severity: required
+        status: open
+        message: >-
+          High: a shell alias that redefines a data reader on an earlier line of the same call makes a
+          heredoc that feeds a shell look like data. With cwd the WI-0102 worktree and role implementer,
+          decide() gives for "shopt -s expand_aliases\nalias cat=sh\ncat <<'EOF'\ngit push origin
+          master\nEOF": master 'pushing is never allowed without the user's explicit approval', branch
+          allow. `bash -c` of that text with `echo RAN-AS-SHELL` as the body printed RAN-AS-SHELL, so the
+          body runs as commands. The reproduction enables expand_aliases in the same call; whether the
+          Claude Code Bash tool expands aliases without it was not checked. This breaches WI-0102_REQ_002
+          and the running-commands-unchanged non-goal.
+        requestedChange: >-
+          In .claude/hooks/sdlc-agent-guard.mjs, leave the command line unchanged (as for case and function
+          definitions) when it contains an `alias` command, so every heredoc body is analysed as master
+          analyses it. Add the input to a marked test expecting the push reason and record that it fails
+          without the fix.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+          - tests/agent-definitions.test.ts
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0102-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, not pursued. The directory and variables used to resolve a data heredoc's redirect target
+          follow `cd` and assignments in a background command or after a failed `&&`, which the shell does
+          not apply. For the reviewer in its worktree, "cd /tmp & cat > README.md <<'EOF'\nx\nEOF" and
+          "false && cd /tmp; cat > README.md <<'EOF'\nx\nEOF" are allowed, while the file lands in the
+          worktree root, which a Write call may not touch ("cat > README.md <<'EOF'..." alone is blocked).
+          Not a regression: master never checked redirect targets, and this matches how toolCalls already
+          tracks `cd` for Git calls ("the directory the guard tracks", in WI-0102_REQ_003). Not pursued:
+          only a deliberately misleading command line reaches it, and tightening the guard's directory
+          tracking is beyond this request.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0102-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, not pursued. When a data heredoc is piped into another data reader that redirects, as in
+          "cat <<'EOF' | cat > README.md\nx\nEOF", the file written is not checked, because only the
+          reading command's own standard-output redirection is resolved. WI-0102_REQ_003 names the reading
+          command's redirection, and the other-writes non-goal excludes redirections of commands that
+          receive no heredoc, so this is outside the work item; master did not check it either.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0102-20000000#result/implementation
+        claim: >-
+          The reviewer read `git diff master...HEAD` (merge base 00b9e65, tip 8ab863b) in full, the whole
+          guard including the unchanged simpleCommands, toolCalls, checkUniversal, checkBash, checkWrite,
+          decide and logBlock, the runGuard and fixtureRepository helpers, the work item, the test strategy
+          and the implementation result. Changed paths: .claude/hooks/sdlc-agent-guard.mjs,
+          tests/agent-definitions.test.ts, and the WI-0102 strategy and implementation records.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0102-20000000#result/implementation
+        claim: >-
+          At 8ab863b in the WI-0102 worktree: yarn typecheck exit 0, yarn build exit 0, `npx vitest run
+          --reporter=json` exit 0 with 597 tests (596 passed, 0 failed, 1 skipped, the WI-0056 opt-in case),
+          all six WI-0102 tests passed; `work-item validate --work-item WI-0102 --json` valid with 0
+          findings; `work-item trace --work-item WI-0102 --json` exit 0, 20 rows, 0 gaps, 0 unresolved;
+          `task validate` exit 0 for WI-0102-10000000, -20000000 and -30000000 (before this record);
+          `work-item merge-check` prints 'Unknown arguments: work-item, workItem, merge-check'. Outputs in
+          .claude/.scratch/WI-0102/reviewer-suite.json, reviewer-trace.json, reviewer-validate.json and
+          reviewer-task-validate-*.json, deleted with the worktree.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: WI-0102-20000000#result/implementation
+        claim: >-
+          decide() of master's guard (git show master:.claude/hooks/sdlc-agent-guard.mjs into scratch) and
+          of the branch guard on the same hook inputs, cwd the WI-0102 worktree or its scratch directory:
+          55 inputs in reviewer-probe.mjs, 17 in reviewer-probe-2.mjs, 7 in reviewer-probe-3.mjs (outputs
+          reviewer-probe-run-1.txt to -3.txt). Every difference was classified: data heredocs master falsely
+          blocked (intended), new redirect-target blocks (intended), FIND-001 to FIND-003 (regressions), and
+          FIND-004 and FIND-005 (allowed by both). bash and git confirmed that the alias forms run their
+          heredoc as shell commands. The exact commands and decisions are quoted in the findings.
+        tier: unit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: WI-0102-20000000#result/implementation
+        claim: >-
+          Copies of tests/agent-definitions.test.ts in .claude/.scratch/WI-0102/reviewer-mutation/, with
+          guardPath pointed at a guard copy, run with a minimal vitest configuration. Against master's guard:
+          TC-OBSERVED-DATA-HEREDOCS and TC-REDIRECT-TARGET-WRITE-RULES fail, the other four WI-0102 tests
+          pass (reviewer-fail-without-change.txt). Mutations of the branch guard, one test failing each,
+          five passing: unquoted body substitutions dropped fails TC-UNQUOTED-SUBSTITUTION-ANALYSED;
+          pipeline readers not checked fails TC-SHELL-HEREDOCS-ANALYSED; write-check reasons ignored fails
+          TC-REDIRECT-TARGET-WRITE-RULES; unresolvable targets skipped instead of making the heredoc not
+          data fails TC-UNTOLD-HEREDOC-ANALYSED (reviewer-mutation-*.txt). The worktree guard was not
+          changed.
+        tier: unit
+        source: agent
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - >-
+        The guard was exercised through decide() and the test file's runGuard on local fixtures and the
+        WI-0102 worktree; no live agent session or Claude Code hook invocation was run, so whether the
+        Bash tool expands aliases by default (FIND-003) was not checked.
+      - >-
+        The probes cover 79 hook inputs chosen by the reviewer; they do not prove that every shell
+        construct is classified correctly.
+      - >-
+        master (afa47a5) has moved past the merge base 00b9e65 but has not changed the guard or the test
+        file, so the rework needs no conflict resolution in those files.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+      - This decision does not change the implementation or test-strategy task lifecycle.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0102-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: "2026-11-29T16:35:00Z"
+      finishedAt: "2026-11-29T17:05:00Z"
