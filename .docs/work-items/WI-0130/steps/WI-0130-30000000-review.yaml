@@ -4,7 +4,7 @@ taskUid: WI-0130-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0130-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the uncommitted strategy-review record rule
 objective: Independently review the WI-0130 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,77 @@ task:
         ref: .docs/work-items/WI-0130/steps/WI-0130-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 81db283d (WI-0130-uncommitted-strategy-record, merge base 0175aabc, the start commit; one implementation commit 81db283d). The branch changes .claude/agents/sdlc-strategy-reviewer.md, tests/agent-definitions.test.ts, and the WI-0130 test-strategy and implementation records. The definition's precondition that round-<n>.json `does not exist yet` is replaced by `No record of round <n> is committed on the planning branch`, checked with `git ls-tree --name-only <ID>-planning -- .docs/work-items/<ID>/strategy-review/round-<n>.json`; a new Preconditions bullet says an uncommitted round-<n>.json is not a failed precondition, is not asked about, is replaced with the reviewer's own record after its own review and committed, and is never used as its record or as evidence; Record and commit says the Write overwrites an uncommitted file; the Report section says a blocked commit is reported with the record's path, that it is in the worktree and not committed, and why. Master moved 12 commits past the merge base (tip c08ba3aa) without touching either changed file. Gates rerun by the reviewer: yarn typecheck 0, yarn build 0, vitest with JSON results exit 0 (134 suites, 773 tests: 772 passed, 0 failed, 1 skipped, the pre-existing environment-gated WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); the four WI-0130 tests passed; work-item validate valid, 0 findings; work-item trace 9 rows, 0 gaps. The three definition tests fail against master's definition in a copy outside the worktree (3 failed, 1 passed), matching the recorded proof. No high finding; one lesser finding, not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "WI-0130_REQ_001_AC_001: the Preconditions section no longer contains `does not exist yet`; its stop condition is a committed record of round <n> on the planning branch, read with `git ls-tree` against `<ID>-planning`, and it says this is the only existing record that stops the reviewer. The reviewer ran the command against existing planning branches (WI-0132-planning, WI-0134-planning, WI-0139-planning): it prints the path for a committed round-1.json and nothing (exit 0) for an absent round-7.json, so the check works as written for a nested path with `--`; and the unchanged guard exits 0 for that command as the strategy-reviewer role in the WI-0132 planning worktree. WI-0130_REQ_001_AC_002: the next bullet says an uncommitted round-<n>.json (staged or not) is not a failed precondition, the user is not asked about it, the reviewer does its own review, replaces the file with its own record and commits it, and never uses it as its record or as evidence, reading it only if the Write tool requires that before overwriting; Record and commit refers back to it, and the introduction now says `one file` instead of `one new file` so it does not contradict the replacement. This matches the request's Required behavior, including `The user is not asked about an uncommitted strategy-review record`. The rule agrees with the dispatch classification, which reads only committed records on the planning branch (unchanged). WI-0130_REQ_002_AC_001: the Report section adds that a blocked commit is reported with the record in the worktree and not committed, its path, and why, quoting the error. The findings record JSON, the checklist, the severity rules, and the frontmatter (tools, guard hook) are unchanged."
+        evidenceRefs:
+          - WI-0130-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0130-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only .claude/agents/sdlc-strategy-reviewer.md, tests/agent-definitions.test.ts, and the WI-0130 test-strategy and implementation records; `git diff master...HEAD -- .claude/hooks .claude/scripts src schemas scripts` is empty, and no other agent definition changed, so every forbiddenFileWrites entry is respected; the two non-record paths are in the implementation task's ownedPaths, and the test-strategy status change (defined to awaiting-review) is the implementer's lifecycle step under .docs/work-items/WI-0130/, which WI-0130_REQ_003_AC_002 allows. Each of the four executable test cases has exactly one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker directly above an `it` whose title contains the id and equals the recorded selector (trace: markers count 1 each, lines 548, 561, 574 and 861). No existing test or pinned list was changed. The definition tests isolate one Preconditions bullet or one Report sentence, so text elsewhere cannot satisfy them; the reviewer reproduced the fail-without-change proof with master's definition (3 failed, 1 passed). TC-GUARD-ALLOWS-REPLACEMENT uses fixtureRepository and a linked planning worktree in a temporary directory and asserts the staged state, Write 0, add 0, commit 0, restore --staged 2; it pins the unchanged guard, which is what WI-0130_REQ_003_AC_001 asks, and would fail if the guard's decisions for that state changed. No test reads the repository's .docs data, HOME configuration, or the network. TC-SCOPE-AND-GATES has verification entry EXEC-002, which the reviewer reproduced (EVID-003, EVID-004). The implementation commit carries the commitSubject and the eight required body sections."
+        evidenceRefs:
+          - WI-0130-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+    findings:
+      - id: WI-0130-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. The new precondition tells the strategy reviewer to run `git ls-tree --name-only <ID>-planning -- <record>`, but no test pins that the guard allows that command for the strategy-reviewer role; TC-GUARD-ALLOWS-REPLACEMENT covers Write, add, commit and restore --staged only. The reviewer ran the unchanged guard for that command in the WI-0132 planning worktree: exit 0."
+        requestedChange: "Not pursued: the strategy did not plan such a case, the guard allows read-only Git commands for the role today, the guard is a non-goal of this work item, and a guard change that blocked it would surface at the first strategy review as a stopped precondition, not silently."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/agents/sdlc-strategy-reviewer.md
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0130-20000000#result/implementation
+        claim: "Reviewer read `git diff master...HEAD` at 81db283d in full: the strategy-reviewer definition (introduction, Preconditions, Record and commit, Report), four new tests in tests/agent-definitions.test.ts, the test strategy `defined` to `awaiting-review`, and the implementation record `planned` to `implemented` with its result. `git log 0175aabc..master` (12 commits, tip c08ba3aa) changes neither the definition nor the test file."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: repository-state
+        ref: .claude/agents/sdlc-strategy-reviewer.md
+        claim: "`git ls-tree --name-only WI-013x-planning -- .docs/work-items/WI-013x/strategy-review/round-1.json` printed the path and `round-7.json` printed nothing, both exit 0, for WI-0132, WI-0134 and WI-0139; the guard (`.claude/hooks/sdlc-agent-guard.mjs strategy-reviewer`) exited 0 for that command with cwd in the WI-0132 planning worktree. In a `git archive HEAD` copy outside the worktree with master's sdlc-strategy-reviewer.md, `npx vitest run tests/agent-definitions.test.ts -t WI-0130` gave 3 failed (TC-COMMITTED-RECORD-STOPS, TC-UNCOMMITTED-RECORD-REPLACED, TC-BLOCKED-COMMIT-REPORT), 1 passed (TC-GUARD-ALLOWS-REPLACEMENT)."
+        tier: integration
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: WI-0130-20000000#result/verification
+        claim: "Reviewer run at 81db283d: yarn typecheck exit 0 (.claude/.scratch/WI-0130/reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), `yarn test --reporter=json` exit 0: 134 suites, 773 tests, 772 passed, 0 failed, 1 skipped, the environment-gated WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (.claude/.scratch/WI-0130/reviewer-suite-run-1.json); all four WI-0130 tests passed. `STATE gates` prints exactly these three commands."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: validation
+        ref: WI-0130-20000000#result/verification
+        claim: "Before the review edit: `sdlc work-item trace --work-item WI-0130 --json` exit 0, valid, 9 rows, 0 gaps, 0 unresolved (.claude/.scratch/WI-0130/reviewer-trace.json); `sdlc work-item validate --work-item WI-0130 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json); `git diff --name-only master...HEAD` lists only the definition, the test file and two WI-0130 records. This build does not register `work-item merge-check`."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The definition tests and this review prove what the strategy-reviewer definition says, not that a strategy-review run follows it; no live strategy review with an uncommitted record was run."
+      - "The review covers the branch at 81db283d against merge base 0175aabc; master moved to c08ba3aa without touching the changed files, and the integrator's rebase is not reviewed here."
+    nonClaims:
+      - Acceptance does not authorize deployment or remote publication.
+    executionReceipt:
+      executionId: WI-0130-30000000_EXEC-REVIEW-1
+      status: succeeded
