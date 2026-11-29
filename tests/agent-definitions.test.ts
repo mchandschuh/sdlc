@@ -544,6 +544,24 @@ describe('sdlc agent definitions', () => {
     const forbids = (sentence: string, field: string): boolean => new RegExp(`\\b(?:do not|never)\\s+(?:write|record|add)\\b[^.;:]*\`${field}\``, 'iu').test(sentence);
     expect(sentences.some((sentence) => forbids(sentence, 'startedAt') && forbids(sentence, 'finishedAt')), sentences.join(' | ')).toBe(true);
   });
+
+  // SDLC-TEST-CASE: WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND
+  it('WI-0197-10000000_TC-AGENT-GATES-NAME-COMMAND The four context-worktree gates name STATE validate and no longer name sdlc work-item validate', async () => {
+    const integrator = await integratorBody();
+    const gates = {
+      'sdlc-implementer.md Gates and commits': markdownSection(await agentBody('sdlc-implementer.md'), '## Gates and commits'),
+      'sdlc-reviewer.md Review criteria': markdownSection(await agentBody('sdlc-reviewer.md'), '## Review criteria'),
+      'sdlc-integrator.md stage integrate Gate': markdownSection(integrator, '### Gate (in the work item\'s worktree)'),
+      'sdlc-scope-request-reviewer.md Approve': markdownSection(await agentBody('sdlc-scope-request-reviewer.md'), '## Approve'),
+    };
+    for (const [gate, section] of Object.entries(gates)) {
+      expect(section, `${gate} section`).not.toBe('');
+      expect(section, gate).toContain('`STATE validate --work-item <ID>`');
+      expect(section, gate).not.toContain('sdlc work-item validate');
+    }
+    const planIntegrate = markdownSection(integrator, '## Stage `plan-integrate`');
+    expect(planIntegrate, 'plan-integrate step 4 in the main checkout').toContain('4. `sdlc work-item validate --work-item <ID> --json` in the main checkout');
+  });
 });
 
 /** The guard roles whose definitions may run `sdlc work-item new`, and those the guard keeps read-only. */
