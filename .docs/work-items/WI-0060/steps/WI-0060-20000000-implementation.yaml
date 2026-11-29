@@ -4,7 +4,7 @@ taskUid: WI-0060-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: processing_in_progress
+processingStatus: processing_completed
 title: Standardize CLI help from per-command metadata without changing behavior
 objective: Add per-command help metadata and the sdlc help renderer, route every help surface and error-path usage line through it, and add the characterization and help test suites, the golden help files, and the SKILL.md help standard, leaving all non-help behavior unchanged.
 references:
@@ -107,7 +107,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -284,9 +284,9 @@ task:
     - 'Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0060-10000000_TC-* id; record verification entries for the operational and inspection cases.'
     - Run the gates, including `git diff --exit-code $(git merge-base HEAD master) HEAD -- package.json yarn.lock schemas/`; run schema-validate in git-archive exports of the final commit and of the implementation base, each with an empty temporary HOME, and record both failing-schema lists (WI-0071 owns the failures on master).
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: "Interim record before a scope request. Every owned command module declares its help metadata once and registers its options from it; src/cli/help.ts renders root, group, and command help and every error-path usage block; the runner routes every baseline help trigger through it and bare informational groups print their group help. The characterization suite, captured from and proven on the implementation base c463ed3, and the help suite with 70 golden help files are written. Not finished: `task data` and `work-item data`, which WI-0045 added to master after planning, have no help metadata because their modules are outside ownedPaths; a scope request asks for them."
+      summary: "Every command module, `task data` and `work-item data` included after the approved scope extension (b4933eb), declares its help metadata once and registers its options from it; src/cli/help.ts renders root, group, and command help and every error-path usage block; the runner routes every baseline help trigger through it and bare informational groups print their group help. The characterization suite, captured from and proven on the implementation base c463ed3, and the help suite with 70 golden help files pass, as do the full suite and the other gates."
       changes:
       - id: WI-0060-20000000_CHANGE-001
         type: production-code
@@ -339,6 +339,20 @@ task:
         - src/cli/commands/work-item/next.command.ts
         - src/cli/commands/work-item/start.command.ts
         - src/cli/commands/work-item/validate.command.ts
+      - id: WI-0060-20000000_CHANGE-010
+        type: production-code
+        summary: "After the approved scope extension (b4933eb), declared help metadata in the `task data` and `work-item data` modules that WI-0045 added: summary, description, the four registered options (--task or --work-item and --path required, --repository-root, --json with default false), examples, and exit statuses 0 and 1. The builders register the options through registerDocumentedOptions(argv, HELP.options) with the baseline types and default and no demandOption (the parser snapshot is unchanged), and the USAGE constants are replaced by renderUsage(HELP), whose generated synopsis equals the former constants byte for byte, so the missing-option messages (`Usage: ...` and `--path requires a non-empty JSON path. Usage: ...`) are unchanged. Regenerated the golden files task-data.txt and work-item-data.txt, and task.txt and work-item.txt, whose listings show the new summaries (task data's summary only gains a closing period)."
+        objectiveRefs:
+        - WI-0060-20000000_OBJ-001
+        - WI-0060-20000000_OBJ-002
+        - WI-0060-20000000_OBJ-004
+        paths:
+        - src/cli/commands/task/data.command.ts
+        - src/cli/commands/work-item/data.command.ts
+        - tests/fixtures/cli-help/task-data.txt
+        - tests/fixtures/cli-help/work-item-data.txt
+        - tests/fixtures/cli-help/task.txt
+        - tests/fixtures/cli-help/work-item.txt
       - id: WI-0060-20000000_CHANGE-005
         type: test-code
         summary: "Added tests/support/cli-command-fixture.ts (FIX-CLI-REPO, FIX-STAGED-MARKER and its undefined-marker variant, the inline WI-0903 records generated from collectionDefinitions(), the in-process runner with an isolated HOME and Git configuration, normalization and usage masking, repository snapshots and effects, the row table, the parser-configuration reader, and the captured literals PARSER_SNAPSHOT and CAPTURED_ROWS) and tests/cli-command-behavior.test.ts. Both were written and captured before any source file changed, and import only modules present at the implementation base."
@@ -482,7 +496,7 @@ task:
         selector: "WI-0060-10000000_TC-COVERAGE-GUARD-NEGATIVE reports paths without golden files or rows, and stale golden files or rows"
         traceMarker: "SDLC-TEST-CASE: WI-0060-10000000_TC-COVERAGE-GUARD-NEGATIVE"
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
       - WI-0060-20000000_OBJ-001
       - WI-0060-20000000_OBJ-002
@@ -497,16 +511,37 @@ task:
         type: operational
         testCaseRefs:
         - WI-0060-10000000#test-case/WI-0060-10000000_TC-CHARACTERIZATION-AT-BASELINE
-        command: "FIX-BASELINE-SOURCE: git archive c463ed3d3530bf7ff1519f0eee1158fc7c5ef85e | tar -x into a temporary directory, node_modules symlinked, the two new test files, the two new support files, and tests/fixtures/cli-help/ copied in, yarn build; then npx vitest run tests/cli-command-behavior.test.ts"
+        command: "FIX-BASELINE-SOURCE: git archive c463ed3d3530bf7ff1519f0eee1158fc7c5ef85e | tar -x into a scratch directory, node_modules symlinked from the worktree, tests/cli-command-behavior.test.ts, tests/cli-help.test.ts, tests/support/cli-command-fixture.ts, tests/support/cli-help-checks.ts, and tests/fixtures/cli-help/ copied in, yarn build; then GIT_CEILING_DIRECTORIES=<scratch directory> npx vitest run tests/cli-command-behavior.test.ts (the ceiling keeps the export outside the worktree's repository, as an export in a temporary directory would be)"
         status: passed
-        result: "Interim run (to be repeated after the final edit). Implementation base c463ed3d3530bf7ff1519f0eee1158fc7c5ef85e (git merge-base HEAD master). Exit 0: 1 file, 5 tests passed. sha256 tests/cli-command-behavior.test.ts 8f28470beb484b8fbb10368452c67cd3245511ab504cc1ce5d7ccb5d5842b894, tests/support/cli-command-fixture.ts af7be69a4a6d0170aba01c75d5ee5a37458c4b4384e1cc5078bf4dea8d3d315b, identical in the export and in the worktree."
+        result: "Run after the final edit, with the final golden files. Implementation base c463ed3d3530bf7ff1519f0eee1158fc7c5ef85e, which is `git merge-base HEAD master` (master has not changed src/cli/ or the characterized commands since). Exit 0: 1 file, 5 of 5 tests passed. sha256 tests/cli-command-behavior.test.ts 8f28470beb484b8fbb10368452c67cd3245511ab504cc1ce5d7ccb5d5842b894 and tests/support/cli-command-fixture.ts af7be69a4a6d0170aba01c75d5ee5a37458c4b4384e1cc5078bf4dea8d3d315b, identical in the export and in the final commit (neither file changed since a67e0d5)."
       - id: WI-0060-20000000_EXEC-002
         type: operational
         testCaseRefs:
         - WI-0060-10000000#test-case/WI-0060-10000000_TC-HELP-FAILS-AT-BASELINE
-        command: "FIX-BASELINE-SOURCE as in EXEC-001; npx vitest run tests/cli-help.test.ts"
+        command: "FIX-BASELINE-SOURCE as in EXEC-001; GIT_CEILING_DIRECTORIES=<scratch directory> npx vitest run tests/cli-help.test.ts"
         status: passed
-        result: "Interim run. Exit 1 with 13 failed and 6 passed of 19; the file loaded, and every failure is an AssertionError, none a missing module or import error. Failing: TC-METADATA-COMPLETE (no module declares group metadata: [] != [hook, hook precommit]), TC-NO-YARGS-HELP-TEXT (357 fragment matches, first 'root: [boolean]'), TC-ERROR-USAGE-MATCHES-HELP (47 usage blocks differ from the help usage block), TC-OPTIONS-MATCH-PARSER, TC-REQUIRED-MARKERS, and TC-EXAMPLES-VALID (no command metadata on 63, 61, and 63 paths), TC-COMMAND-LISTINGS (5 listing findings), TC-EXIT-STATUS-DOCUMENTED (172 findings, no Exit status section), TC-LAYOUT-SECTIONS (181 section-order findings, failing before its dynamic import), TC-WIDTH-INDEPENDENT (410 findings: trailing whitespace and lines over 120 characters in the 160-column yargs help), TC-HELP-TRIGGER-GOLDEN (335 help rows differ from their golden file), TC-BARE-GROUPS (bare task printed nothing where its group help was expected), TC-GOLDEN-HELP (70 of 70 differ). Passing either way, as intended: TC-METADATA-CHECK-NEGATIVE, TC-OPTION-DRIFT-NEGATIVE, and TC-COVERAGE-GUARD-NEGATIVE (synthetic descriptors only), TC-NO-NODEJS-COMMON-CLI (static scan; the baseline has no reference either), TC-COVERAGE-GUARD (golden files and rows exist in the export), and TC-HELP-WITHOUT-REPOSITORY (baseline help also prints outside a repository without side effects)."
+        result: "Run after the final edit. Exit 1 with 13 failed and 6 passed of 19; the file loaded, and every failure is an AssertionError, none a missing module or import error. Failing: TC-METADATA-COMPLETE (no module declares group metadata: [] != [hook, hook precommit]), TC-NO-YARGS-HELP-TEXT (357 yargs fragment matches, first 'root: [boolean]'), TC-ERROR-USAGE-MATCHES-HELP (47 usage blocks differ from the help usage block), TC-OPTIONS-MATCH-PARSER, TC-REQUIRED-MARKERS, and TC-EXAMPLES-VALID (no command metadata on 63, 61, and 63 paths), TC-COMMAND-LISTINGS (9 listing findings), TC-EXIT-STATUS-DOCUMENTED (172 findings, no Exit status section), TC-LAYOUT-SECTIONS (181 section-order findings, failing before its dynamic import), TC-WIDTH-INDEPENDENT (410 findings: trailing whitespace and lines over 120 characters in the 160-column yargs help), TC-HELP-TRIGGER-GOLDEN (335 help rows differ from their golden file), TC-BARE-GROUPS (bare task printed an empty line where its group help was expected), TC-GOLDEN-HELP (70 of 70 differ). Passing either way, as intended: TC-METADATA-CHECK-NEGATIVE, TC-OPTION-DRIFT-NEGATIVE, and TC-COVERAGE-GUARD-NEGATIVE (synthetic descriptors only), TC-NO-NODEJS-COMMON-CLI (static scan; the baseline has no reference either), TC-COVERAGE-GUARD (golden files and rows exist in the export), and TC-HELP-WITHOUT-REPOSITORY (baseline help also prints outside a repository without side effects)."
+      - id: WI-0060-20000000_EXEC-003
+        type: operational
+        testCaseRefs:
+        - WI-0060-10000000#test-case/WI-0060-10000000_TC-QUALITY-GATES
+        command: "yarn typecheck; yarn build; yarn test; schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort) in git-archive exports of the schemas/ tree of c463ed3 and of the branch, each with HOME and XDG_CONFIG_HOME set to an empty scratch directory; git diff --exit-code c463ed3 HEAD -- package.json yarn.lock schemas/; node ./bin/cli.js work-item validate --work-item WI-0060 --json"
+        status: passed
+        result: "Run after the final edit of every source, test, and golden file. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0: 25 files passed, 432 tests passed and 1 skipped of 433 (the skipped test is outside WI-0060). schema-validate exit 1 in both exports with identical output: 19 failing and 49 passing schemas, the same 19 failing (schemas/common/v1/sdlc-acceptance-criterion, sdlc-cli-dependency-linearization/v1, sdlc-cli-task-next/v1, sdlc-cli-work-item-next/v1, sdlc-collection-list/v1, sdlc-config/v1, sdlc-ref/v1 work-item-migration, sdlc-task-decision/v1, sdlc-task-decomposition/v1, sdlc-task-delivery/v1, sdlc-task-design/v1, sdlc-task-implementation/v1, sdlc-task-research/v1, sdlc-task-review/v1, sdlc-task-rework/v1, sdlc-task-test-strategy/v1 and v2, sdlc-task-validation/v1, sdlc-work-item-validation/v1); WI-0071 owns them. The branch export was taken at b4933eb; schemas/ is byte-identical to the implementation base there and in the final commit (the diff check). git diff --exit-code of package.json, yarn.lock, and schemas/ exit 0. work-item validate WI-0060: valid, exit 0."
+      - id: WI-0060-20000000_EXEC-004
+        type: inspection
+        testCaseRefs:
+        - WI-0060-10000000#test-case/WI-0060-10000000_TC-EXISTING-TESTS-HELP-ONLY
+        command: "git diff c463ed3 HEAD -- tests/ restricted to files that exist at c463ed3, every hunk read"
+        status: passed
+        result: "Only tests/cli.test.ts (6 hunks) and tests/cli-parse-failure.test.ts (1 hunk) changed among the pre-existing test files. Each changed line is an expected help or `Usage: sdlc ` string: the root usage line (`Usage: sdlc [options]` to `Usage: sdlc <command> [options]`, three tests), the ref validate and stat error-path usage lines (now ending `[--json]`), the ref resolve and ref migrate-task-local-up help usage lines, and the work-item list help usage line, now wrapped onto a continuation line `       [--limit <number>] [--json]`. No exit status, JSON, non-help stdout, or repository-state expectation changed; tests/command-discovery.test.ts, tests/data-command.test.ts, tests/work-item-new.test.ts, tests/hook-precommit-test-case.test.ts, and the synthetic-module tests of tests/cli-parse-failure.test.ts are unchanged; no SDLC-TEST-CASE marker was added, removed, or changed in a pre-existing file."
+      - id: WI-0060-20000000_EXEC-005
+        type: inspection
+        testCaseRefs:
+        - WI-0060-10000000#test-case/WI-0060-10000000_TC-SKILL-HELP-STANDARD
+        command: "git diff c463ed3 HEAD -- SKILL.md, and section 2 of SKILL.md read"
+        status: passed
+        result: "The diff adds one subsection, `### Command help standard`, at the end of section 2 and touches no other section and not the command table. It names the metadata a command declares (CommandHelp in src/cli/command-types.ts: summary, optional description, every registered option with placeholder and required, conditionally required, and default markers, examples, exit statuses), src/cli/help.ts as the renderer of all help and every error-path usage block, the golden file under tests/fixtures/cli-help/ and the characterization rows in tests/support/cli-command-fixture.ts that a new command needs, and that a work item that changes a command's output, options, or help updates the characterization literals and golden help files in the same commit."
     limitations:
-    - "Interim: `task data` and `work-item data` (src/cli/commands/task/data.command.ts and src/cli/commands/work-item/data.command.ts, added to master by WI-0045 after planning) are outside ownedPaths and have no help metadata, so TC-METADATA-COMPLETE, TC-ERROR-USAGE-MATCHES-HELP, TC-OPTIONS-MATCH-PARSER, TC-REQUIRED-MARKERS, TC-EXAMPLES-VALID, TC-EXIT-STATUS-DOCUMENTED, TC-LAYOUT-SECTIONS, and WI-0045-10000000_TC-COMMAND-DISCOVERY fail for those two paths only; a scope request asks for the two files."
-    - "TC-QUALITY-GATES, TC-EXISTING-TESTS-HELP-ONLY, and TC-SKILL-HELP-STANDARD are not yet recorded; they run after the final edit."
+    - "Evidence tiers: the characterization and help suites are cli-audit evidence from in-process main() runs in temporary repositories; they do not prove behavior of an installed package or of terminals other than the environment variables the width test varies."
+    - "The branch is 32 commits behind master; none of them changes src/cli/ or a characterized command (master changed only src/core/work-item-validation.ts and SKILL.md sections 1 and 3 there), so the implementation base stays c463ed3. SKILL.md changes on both sides in different sections."
