@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,32 +104,39 @@ task:
         required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1, second re-review of branch tip 82b96682 (WI-0104-git-hooks-test-limits) after the integrator rebased it onto merge base 6eb8e7c6. The first re-review had accepted tip 65977c6f at merge base a57b0578. Since a57b0578 the primary branch changed tests/git-hooks.test.ts in one commit, 1ccc49c1 (WI-0187, pre-commit validates staged records with the schemas of the tree being committed, now complete on master). It adds the helpers createTreeSchemasRepository, treeSchemasCommit, editJson, withoutRequired and noticeLines, and a new describe block 'WI-0187 pre-commit validates with the schemas of the tree being committed' with { timeout: 90_000 } and two marked tests, TC-BRANCH-SCHEMA-ACCEPTED and TC-BRANCH-SCHEMA-REFUSED. It also changes preCommit in scripts/git_hooks.mjs, which every hook test of the file runs. WI-0187's records give no measured reason for 90_000: its plan asks for 'an explicit test timeout like its neighbours', and its implementation result only names the value. So there is no competing demand. WI-0187 needs its two tests to run and pass, and WI-0104 needs every test of the file to have a limit at least 10 times its slowest duration under load. Both can be met by a larger describe option. The rebase did not touch WI-0104's edits: the diff is still 9 added and 3 removed lines. But the merged content does not serve WI-0104_REQ_001_AC_001. The reviewer timed the rebased file under load: 12 workers, 53 runs, load samples 38.2 to 73.58, and 36 runs qualified with every sample in their window at 43.36 or more. All 53 runs passed 37 of 37 tests. The two WI-0187 tests took at most 11485 ms and 12916 ms against their 90000 ms limit, 7.8x and 7.0x, both in qualified runs. That is below the 10x the criterion requires and below the 10x the WI-0104 comment in the file claims for every limit (FIND-004, high). Every other test is at 18.3x or more. The full suite passes on its first run, `yarn test --reporter=json`: 801 tests, 800 passed, 0 failed, 1 opt-in skip, and git-hooks 37 of 37. yarn typecheck and yarn build exit 0, `work-item trace` exits 0 with 6 rows and 0 gaps, and `work-item validate` is valid. The file keeps every title, marker, and `expect` line of 6eb8e7c6. `work-item merge-check` is not registered. Decision changes_requested. The work item goes back to active and the implementation task back to implemented."
+    decision: accepted
+    summary: "Round 2 review of branch tip 439a9948 (WI-0104-git-hooks-test-limits, merge base 6eb8e7c6), the rework for the round 1 second re-review's high finding WI-0104-30000000_FIND-004. The rework changes one line of tests/git-hooks.test.ts: the WI-0187 describe block's { timeout: 90_000 } becomes { timeout: HOOK_INTEGRATION_TEST_TIME_LIMIT_MS } (300000 ms), and the comment above that constant names the WI-0187 tests. It also re-records all 37 tests in the implementation result. No title, marker, `expect` line or test body changes. Against 6eb8e7c6, the branch diff of the test file is 11 added and 4 removed lines. The reviewer timed the file in two batches of its own under load. Batch A: 12 workers, 108 runs, load 25.2 to 54.89, 5 runs with every window sample at 45.59 or more. Batch B: 18 workers, 65 runs, load 44.53 to 137.3 after warm-up, 47 runs with every window sample at 44.53 or more. All 173 runs passed 37 of 37 tests. The smallest ratio of limit to slowest duration is 14.0x in batch B (TC-NEW-REQUEST-ONLY-DIRECTORY, 8555 ms against 120000 ms) and 19.0x in batch A. The WI-0187 tests are now at 20.5x or more, so FIND-004 and FIND-003 are resolved. The reviewer's own runs confirm the gates: yarn typecheck 0, yarn build 0, and `yarn test --reporter=json` 0 on the first run (801 tests, 800 passed, 1 opt-in skip, git-hooks 37 of 37). `work-item trace` exits 0 with 6 rows and 0 gaps. work-item validate is valid, and STATE validate exits 0. `work-item merge-check` is not registered. No high finding remains. Decision accepted, with four lesser findings not pursued."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
       authorityRef: repository-local-review-policy
     criteriaEvaluations:
     - criterionRef: "#criterion/CRIT-001"
-      status: unsatisfied
-      summary: "WI-0104_REQ_001_AC_001 is not met on the rebased branch. The implementation result (EXEC-001) records the 29 tests at merge base c57945a. The rebased file has 37 tests: the six WI-0146 tests (977cfc4c) and the two WI-0187 tests (1ccc49c1) were added on master after WI-0104's final edit. The reviewer's batch on 82b96682 (.claude/.scratch/WI-0104/reviewer-rereview2-after-manifest.json, reviewer-rereview2-after/run-*.json, reviewer-rereview2-after-analysis.txt, made with reviewer-rereview2-measure.mjs and reviewer-rereview2-analyze.mjs) covers all 37 tests. Each slowest duration below is the maximum over all 53 runs, against the test's limit. Below 10x: WI-0187 block (90000 ms): BRANCH-SCHEMA-ACCEPTED 11485 ms (7.8x) and BRANCH-SCHEMA-REFUSED 12916 ms (7.0x). Both maxima come from qualified runs (FIND-004). At 10x or more: Dispatcher block (120000 ms): routing 2898 ms (41.4x), staged work items 1935, NOOP-HOOKS-NO-DISPATCH 2016, REINSTALL-PREVIOUS-WRAPPERS 1582, wrapper execution 1436, and the other nine at 1129 ms or less. Start test (300000 ms): 16361 ms (18.3x). WI-0146 block (30000 ms): RELEASE-POLICY-OPT-OUT 1423 ms (21.1x), LIGHTWEIGHT-TAGS 1099, NO-TAGS 1015, ANNOTATED-TAG-PRECEDENCE 865, UNPARSABLE-PACKAGE-JSON 826, and NO-PACKAGE-JSON 553. Request-only block (120000 ms): EXTRA-FILES-NOT-EXEMPT 6413 ms (18.7x), HOOK-FRONT-MATTER-ACCEPTED 4099, NEW-REQUEST-ONLY-DIRECTORY 4066, REAL-CLI-REQUEST-EDIT 3883, HEADING-REJECTIONS 3200, and the other eight at 2249 ms or less. The file's shared limit of 120000 ms would give the WI-0187 tests only 9.3x (12916 ms), so moving them under HOOK_TEST_TIME_LIMIT_MS would not be enough."
+      status: satisfied
+      summary: "WI-0104_REQ_001_AC_001 is met at 439a9948. The limits were read from the file at that tip, not from the result. The 'unified Git hook dispatcher' block has { timeout: HOOK_TEST_TIME_LIMIT_MS } (120000 ms), and its start-and-branch-enforcement test has the only per-test argument in the file, HOOK_INTEGRATION_TEST_TIME_LIMIT_MS (300000 ms, line 475). The WI-0146 block keeps { timeout: 30_000 }, from master. The request-only block has HOOK_TEST_TIME_LIMIT_MS, and the WI-0187 block now has HOOK_INTEGRATION_TEST_TIME_LIMIT_MS. A describe option is inherited by every test in the block that sets no limit of its own, and the WI-0187 tests set none. Round 1's limit-applies proof showed that the constants govern the tests (EXEC-001). So the round 2 edit takes effect, and by reasoning the 90000 ms limit no longer applies; no mutation was needed. After the final edit, EXEC-001 records every one of the 37 tests with its limit and its slowest duration over 53 runs (41 qualified at 40.61 or more), with a smallest ratio of 13.8x. The reviewer recomputed that table from the implementer's raw reports and got the same figures (EVID-008). The reviewer's batches give independent figures (EVID-006, EVID-007). The minimum over each batch's runs, with the qualified-run value in parentheses, follows. Batch B, the heavier one: NEW-REQUEST-ONLY-DIRECTORY 8555 ms (14.0x), QUALIFIED-STILL-VALIDATED 6885 (17.4x), INDEX-CLASSIFICATION 6856 (17.5x), VALIDATION-SKIPPED 6797 (17.7x), HEADING-REJECTIONS 6727 (17.8x), start test 16381 (18.3x), BRANCH-SCHEMA-ACCEPTED 14655 (20.5x), BRANCH-SCHEMA-REFUSED 13770 (21.8x), EXTRA-FILES-NOT-EXEMPT 5022 (23.9x), routing 4450 (27.0x), and every other test at 27.3x or more. In the WI-0146 block (30000 ms) the slowest is LIGHTWEIGHT-TAGS at 742 ms (40.4x). Batch A: start test 15799 ms (19.0x), BRANCH-SCHEMA-REFUSED 12212 (24.6x), EXTRA-FILES-NOT-EXEMPT 4634 (25.9x), BRANCH-SCHEMA-ACCEPTED 10294 (29.1x), and every other test at 33.5x or more. Merge-base half: for the 29 tests present at c57945a, EXEC-001 keeps the base2 and base3 tables and names the 16 tests under 10x. For the 8 tests added on master since, the 6 WI-0146 tests and the 2 WI-0187 tests, WI-0104 had not changed their limits when the reviewer's batch ran on 82b96682 (EVID-005). Their durations and limits in that batch are therefore those of 6eb8e7c6. WI-0187 BRANCH-SCHEMA-REFUSED 12916 ms and BRANCH-SCHEMA-ACCEPTED 11485 ms against 90000 ms (7.0x and 7.8x, the two named under 10x). WI-0146 RELEASE-POLICY-OPT-OUT 1423 ms, LIGHTWEIGHT-TAGS 1099, NO-TAGS 1015, ANNOTATED-TAG-PRECEDENCE 865, UNPARSABLE-PACKAGE-JSON 826 and NO-PACKAGE-JSON 553, all against 30000 ms (21.1x or more). The implementation result cites that batch for those tests instead of tabulating them (FIND-005)."
       evidenceRefs:
       - WI-0104-20000000#result/implementation
       - EVID-005
+      - EVID-006
+      - EVID-007
+      - EVID-008
       findingRefs:
       - "#finding/WI-0104-30000000_FIND-004"
       - "#finding/WI-0104-30000000_FIND-003"
+      - "#finding/WI-0104-30000000_FIND-005"
+      - "#finding/WI-0104-30000000_FIND-006"
     - criterionRef: "#criterion/CRIT-002"
       status: satisfied
-      summary: "WI-0104_REQ_002_AC_001. In the batch on 82b96682, all 53 runs exited 0 and reported numTotalTests 37, numPassedTests 37, and 0 failed, pending, or todo. 36 of them, at least eight, qualified with every 2-second load sample in their window at 43.36 or more (.claude/.scratch/WI-0104/reviewer-rereview2-after-analysis.txt). The WI-0187 tests passed at 7.0x their limit, so the file passes today. The 10x margin that AC_001 requires for them is missing, which is FIND-004 under CRIT-001. Earlier batches: the first re-review passed 39 of 39 runs on the 35-test file, round 1 passed 33 of 33, and the implementer's after batch passed 63 of 63, both on the 29-test file."
+      summary: "WI-0104_REQ_002_AC_001 is met at 439a9948. In the reviewer's batch B, all 65 runs exited 0 and reported numTotalTests 37, numPassedTests 37, and 0 failed, pending or todo. 47 of them ran with every 2-second load sample in their window at 44.53 or more, and samples reached 137.3 (EVID-007). In batch A all 108 runs passed 37 of 37: 5 qualified at 45.59 or more under the strict rule, and 41 started at 40 or more (EVID-006). The implementer's rework2-after batch, recomputed by the reviewer, passed 53 of 53 runs, 41 of them qualified (EVID-008). The full suite also passed git-hooks 37 of 37 (EVID-003)."
       evidenceRefs:
       - WI-0104-20000000#result/implementation
-      - EVID-005
+      - EVID-006
+      - EVID-007
+      - EVID-008
       findingRefs: []
     - criterionRef: "#criterion/CRIT-003"
       status: satisfied
-      summary: "WI-0104_REQ_003_AC_001, checked against the new merge base 6eb8e7c6 (.claude/.scratch/WI-0104/reviewer-rereview2-diff-checks.txt). `git diff --name-only master...HEAD` lists tests/git-hooks.test.ts, the WI-0104 work-item.json, and the three WI-0104 task records. scripts/, src/, vitest.config.ts, tests/cli.test.ts, and tests/claude-entry-dispatch.test.ts have no diff. The diff of the test file is the round 1 diff: 9 added and 3 removed lines. A grep of the added lines for retry, skip, todo, runIf, skipIf, .only, fails, concurrent, catch, try, and bail matches only 'concurrent' in the WI-0104 comment. No test body is wrapped. Compared with 6eb8e7c6, the describe and it title lines are equal once the describe options are removed. Both commits have 37 it( calls, the 224 `expect` lines are equal as a multiset, and the 26 SDLC-TEST-CASE marker lines are identical. Trace: `work-item trace --work-item WI-0104 --json` exits 0, valid, with 6 rows, 0 gaps, and 0 unresolved references (reviewer-rereview2-trace.json). All four test cases are operational, and each has a verification.tests entry (EXEC-001 to EXEC-004), which this re-review reproduces on the rebased tip (EVID-003, EVID-005). No marker is added or removed. The full suite ran every marked test of the file, including both WI-0187 tests, and all passed. The start test is modified only in its limit argument and is unmarked (FIND-001). Gates (EVID-003): yarn typecheck 0, yarn build 0, yarn test 0 on the first run, work-item validate valid, and `STATE validate --work-item WI-0104` exits 0."
+      summary: "WI-0104_REQ_003_AC_001 is met at 439a9948 against merge base 6eb8e7c6 (.claude/.scratch/WI-0104/reviewer-r2-diff-checks.txt). `git diff --name-only master...HEAD` lists tests/git-hooks.test.ts and the three WI-0104 task records. scripts/, src/, vitest.config.ts, tests/cli.test.ts and tests/claude-entry-dispatch.test.ts have no diff, so the non-goals and forbiddenFileWrites hold. Every changed path is inside the ownedPaths of its task. The test file's diff is 11 added and 4 removed lines: the two constants with their comments, the three describe options, and the start test's limit argument. A grep of the added lines for retry, skip, todo, runIf, skipIf, .only, fails, concurrent, catch, try, bail and passWithNoTests matches only 'concurrent' in the WI-0104 comment. No test body is wrapped. Compared with 6eb8e7c6, the 41 describe and it title lines are equal once the describe options are removed. Both trees have 37 it( calls, the 224 `expect` lines are equal as a sorted multiset, and the 26 SDLC-TEST-CASE marker lines are identical. Trace gate: `work-item trace --work-item WI-0104 --json` exits 0, valid, with 6 rows, 0 gaps and 0 unresolved references. Every acceptance criterion has a passing test case. All four test cases are operational, with no testImplementations entry and no marker. Each has a verification.tests entry (EXEC-001 to EXEC-004), and this review reproduces each one (EVID-001, EVID-003, EVID-006, EVID-007). No marker is added, removed or orphaned. The only modified test, the unmarked start test, changes only its limit argument (FIND-001). The describe-option edits change no it call, and the WI-0187 tests in the rework's block keep their WI-0187 markers and titles. Gates (EVID-003): every STATE gates command passes. STATE validate --work-item WI-0104 exits 0, work-item validate is valid with 0 findings and 0 pending, and task validate exits 0 for all three tasks."
       evidenceRefs:
       - WI-0104-20000000#result/implementation
       - EVID-001
@@ -140,9 +147,9 @@ task:
     findings:
     - id: WI-0104-30000000_FIND-004
       severity: required
-      status: open
-      message: "Priority high: an acceptance criterion is unmet. WI-0104_REQ_001_AC_001 requires that, after the final edit, every test of tests/git-hooks.test.ts has a time limit of at least 10 times its slowest duration under load. The WI-0104 comment in the file claims the same for every limit. After the rebase onto 6eb8e7c6, the file holds the WI-0187 describe block 'WI-0187 pre-commit validates with the schemas of the tree being committed' with { timeout: 90_000 }. Its two tests take at most 11485 ms (TC-BRANCH-SCHEMA-ACCEPTED, 7.8x) and 12916 ms (TC-BRANCH-SCHEMA-REFUSED, 7.0x) under load of 43.36 or more (EVID-005). Each one builds a real-CLI repository, runs `work-item start` into a linked worktree, and makes two or three commits through the installed hooks with the real CLI. That is the same weight as the WI-0104 start test, which this batch puts at 16361 ms. WI-0187's records give no measured basis for 90_000 ('an explicit test timeout like its neighbours'), so raising it serves both work items. The tests still pass, so this is not a present failure. But the criterion is unmet, and the margin is the one the request asks for: the same load that stretched the start test from 12180 to 16361 ms between the two re-reviews would bring these tests within 7x of a timeout."
-      requestedChange: "In tests/git-hooks.test.ts, change only the describe option of the WI-0187 block to a limit of at least 10 times its tests' slowest duration under load. By this batch that means at least 130000 ms. HOOK_INTEGRATION_TEST_TIME_LIMIT_MS (300000 ms, about 23x) fits, and its comment can name these tests too. HOOK_TEST_TIME_LIMIT_MS (120000 ms) is only 9.3x and does not fit. Keep every title, marker, `expect` line and test body. Then time the whole file, all 37 tests, in at least eight runs with the one-minute load average at 40 or more. Update the implementation result (EXEC-001, EXEC-002) so that it records every test of the current file with its limit and slowest duration, and every limit is at least 10 times that duration. Rerun yarn typecheck, yarn build, yarn test, and work-item validate."
+      status: resolved
+      message: "Priority high in the round 1 second re-review; resolved in round 2. WI-0104_REQ_001_AC_001 was unmet after the rebase onto 6eb8e7c6: the WI-0187 describe block's { timeout: 90_000 } gave TC-BRANCH-SCHEMA-REFUSED 7.0x (12916 ms) and TC-BRANCH-SCHEMA-ACCEPTED 7.8x (11485 ms) under load (EVID-005). Commit 439a9948 sets that block to HOOK_INTEGRATION_TEST_TIME_LIMIT_MS (300000 ms), the value the finding named, and changes nothing else in the block. Under load the two tests now take at most 14655 ms (20.5x) and 13770 ms (21.8x) in the reviewer's batch B, at loads up to 137.3. In batch A they take 10294 ms (29.1x) and 12212 ms (24.6x), and in the implementer's batch 13515 ms (22.2x) and 9833 ms (30.5x). The WI-0187 work item keeps what it needs: both of its tests run and pass with their titles, markers and assertions unchanged."
+      requestedChange: "None; done in 439a9948."
       criterionRefs:
       - "#criterion/CRIT-001"
       affectedRefs:
@@ -150,10 +157,24 @@ task:
       - .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml
       evidenceRefs:
       - EVID-005
+      - EVID-006
+      - EVID-007
+      - EVID-008
+    - id: WI-0104-30000000_FIND-003
+      severity: informational
+      status: resolved
+      message: "Priority lesser; resolved with FIND-004. The implementation result now records all 37 tests of the current file after the final edit, each with its limit and slowest duration (EXEC-001, round 2 table). The merge-base side of the 8 tests added on master is covered as CRIT-001 and FIND-005 describe."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml
+      evidenceRefs:
+      - EVID-008
     - id: WI-0104-30000000_FIND-001
       severity: informational
       status: waived
-      message: "Priority lesser; not pursued; unchanged by either rebase. The trace gate expects every test the diff modifies to be marked, and the diff changes the time-limit argument of the unmarked test 'exercises work-item start and task-processing branch enforcement through installed hooks' (`}, 30_000);` becomes `}, HOOK_INTEGRATION_TEST_TIME_LIMIT_MS);`). The two describe-option edits change no `it` call. The reviewer decides this is not high. A marker requires the test-case id in the test title, and WI-0104_REQ_003_AC_001 requires every title to match the merge base, so marking the test would break an acceptance criterion. The accepted strategy deliberately makes all four cases operational, with no marker, and proves them through recorded runs. The test's body and assertions are unchanged, and the limit-applies proof shows its new limit takes effect. The change FIND-004 asks for is also a describe option, and its block's tests are already marked under WI-0187."
+      message: "Priority lesser; not pursued; unchanged since round 1. The trace gate expects every test the diff modifies to be marked. The diff changes the time-limit argument of the unmarked test 'exercises work-item start and task-processing branch enforcement through installed hooks' (`}, 30_000);` becomes `}, HOOK_INTEGRATION_TEST_TIME_LIMIT_MS);`. A marker needs the test-case id in the test title, and WI-0104_REQ_003_AC_001 requires every title to stay as it is at the merge base. The accepted strategy proves all four cases operationally. The test's body and assertions are unchanged, and round 1's limit-applies proof shows the new limit takes effect. The three describe-option edits, including round 2's, change no it call."
       requestedChange: "None."
       criterionRefs:
       - "#criterion/CRIT-003"
@@ -164,7 +185,7 @@ task:
     - id: WI-0104-30000000_FIND-002
       severity: informational
       status: waived
-      message: "Priority lesser; predates this work item; not pursued; observed in round 1 only. Round 1's first full-suite run (.claude/.scratch/WI-0104/reviewer-suite-run-1.json, tip d878293) failed tests/git.test.ts 'cleans the temporary index when isolated client setup fails': `expected [ 'git-index-MXgrzT' ] to deeply equal []`. That test compares git-index-* entries in the shared system temp directory. WI-0105 covers it, so nothing was filed. Both re-reviews' first full-suite runs passed."
+      message: "Priority lesser; it predates this work item, was observed in round 1 only, and is not pursued. Round 1's first full-suite run failed tests/git.test.ts 'cleans the temporary index when isolated client setup fails' on a shared system temp directory entry. WI-0105 covers it. Every later first full-suite run passed, including this round's."
       requestedChange: "None in this work item."
       criterionRefs:
       - "#criterion/CRIT-003"
@@ -172,54 +193,84 @@ task:
       - tests/git.test.ts
       evidenceRefs:
       - EVID-003
-    - id: WI-0104-30000000_FIND-003
+    - id: WI-0104-30000000_FIND-005
       severity: informational
       status: waived
-      message: "Priority lesser; not pursued on its own, and now part of FIND-004's requested change. WI-0104_REQ_001_AC_001 says the implementation result records every test of tests/git-hooks.test.ts. The result (EXEC-001) records the 29 tests at merge base c57945a. The file now has 37 tests: six from WI-0146 (977cfc4c, { timeout: 30_000 }) and two from WI-0187 (1ccc49c1, { timeout: 90_000 }). The first re-review waived this because the criterion held in substance on the 35-test file. On the 37-test file it does not hold, and the rework for FIND-004 must re-record all 37 tests in any case. The six WI-0146 tests are at 21.1x or more in this batch (EVID-005)."
-      requestedChange: "None beyond FIND-004."
+      message: "Priority lesser; not pursued. For the 8 tests that landed on master after round 1, the 6 WI-0146 and 2 WI-0187 tests, the implementation result's merge-base side gives per-test durations only for the two WI-0187 tests. For the six WI-0146 tests it says '21.1x or more' and cites the reviewer's batch on 82b96682 (review EVID-005). That batch's limits for those 8 tests were the 6eb8e7c6 limits, and the per-test figures are kept in this result (CRIT-001). The tests under 10x at the merge base are named (the two WI-0187 tests). Not pursued: the numbers are in a committed record, and a further rework round would add no evidence."
+      requestedChange: "None."
       criterionRefs:
       - "#criterion/CRIT-001"
       affectedRefs:
       - .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml
       evidenceRefs:
       - EVID-005
+    - id: WI-0104-30000000_FIND-006
+      severity: informational
+      status: waived
+      message: "Priority lesser; documentation nit in a record; not pursued. Two passages of the implementation result are stale. CHANGE-002 says round 2 leaves 'the strategy awaiting-review', but the test strategy record at 439a9948 is `complete` (from round 1). The first entry of limitations gives only the round 1 after-change load ('37 to 59, 12 runs qualified at 48 and more'), and the round 2 loads appear only in EXEC-001 and the second limitation. No check or reader acts on either passage. The strategy status is correct in its own record."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - .docs/work-items/WI-0104/steps/WI-0104-20000000-implementation.yaml
+      evidenceRefs:
+      - EVID-001
     evidence:
     - id: EVID-001
       kind: diff
       ref: WI-0104-20000000#result/implementation
-      claim: "Second re-review. The reviewer read `git diff master...HEAD` at 82b96682 (merge base 6eb8e7c6). It read the primary-branch change to tests/git-hooks.test.ts since the first re-review's base (`git log a57b0578..6eb8e7c6 -- tests/git-hooks.test.ts`: only 1ccc49c1, WI-0187), with its diff and commit message. It searched WI-0187's work-item and task records for statements about time limits: the strategy asks for an explicit timeout 'like its neighbours', and the implementation result names 90 s. It compared the 6eb8e7c6 and HEAD copies of the file for titles, `expect` lines, and markers, and grepped the added lines (.claude/.scratch/WI-0104/reviewer-rereview2-diff-checks.txt, reviewer-rereview2-base-git-hooks.ts, reviewer-rereview2-head-git-hooks.ts). Round 1 made the same inspection at d878293 (reviewer-diff-checks.txt), and the first re-review at 65977c6f (reviewer-rereview-diff-checks.txt)."
+      claim: "Round 2. The reviewer read `git diff master...HEAD` at 439a9948 (merge base 6eb8e7c6), the rework diff 9204d5c7..439a9948 (the test file and the implementation record), the rework commit message, and all three task records. It compared the 6eb8e7c6 and HEAD copies of the test file for titles, `expect` lines, markers and it( counts, grepped the added lines, and listed every describe and per-test limit in the file (.claude/.scratch/WI-0104/reviewer-r2-diff-checks.txt, reviewer-r2-base-git-hooks.ts, reviewer-r2-head-git-hooks.ts). `git log 6eb8e7c6..master` shows that master has changed vitest.config.ts (b504ef6e, WI-0107) since the merge base. It has not changed tests/git-hooks.test.ts or scripts/git_hooks.mjs, and WI-0104 does not change vitest.config.ts."
       tier: inspection
       source: repository
     - id: EVID-002
       kind: test
       ref: .claude/.scratch/WI-0104/reviewer-after-manifest.json
-      claim: "Round 1, tip d878293, 29 tests: the reviewer's batch of 12 workers ran 33 runs at load 58.38 to 134.48. All 33 passed 29 of 29, 21 qualified, and the slowest durations were 17211 ms for the start test and 6585 ms for the routing test (reviewer-after-analysis.txt). reviewer-analyze.mjs also recomputed the implementer's base2, base3, and after batches, which match the recorded figures."
+      claim: "Round 1, tip d878293, 29 tests: 33 runs at load 58.38 to 134.48, all passing 29 of 29, 21 qualified; the slowest durations were 17211 ms for the start test and 6585 ms for the routing test (reviewer-after-analysis.txt)."
       tier: cli-audit
       source: host
     - id: EVID-003
       kind: command
-      ref: .claude/.scratch/WI-0104/reviewer-rereview2-suite-run-1.json
-      claim: "Second re-review on 82b96682. Every `STATE gates` command passes. yarn typecheck exits 0 (reviewer-rereview2-typecheck.txt) and yarn build exits 0 (reviewer-rereview2-build.txt). `yarn test --reporter=json` exits 0 on the first run at one-minute load 39.24 at its start and 46.12 at its end (reviewer-rereview2-suite-run-1-load.txt), with 801 tests: 800 passed, 0 failed, and 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA. The git-hooks file passed 37 of 37. `node ./bin/cli.js work-item validate --work-item WI-0104 --json` exits 0, valid, with 0 findings and 0 pending (reviewer-rereview2-validate.json). `node ./bin/cli.js work-item trace --work-item WI-0104 --json` exits 0, valid, with 6 rows, 0 gaps, and 0 unresolved references (reviewer-rereview2-trace.json). `STATE validate --work-item WI-0104` exits 0."
+      ref: .claude/.scratch/WI-0104/reviewer-r2-suite-run-1.json
+      claim: "Round 2 on 439a9948. `STATE gates` prints yarn typecheck, yarn build and yarn test, and all pass. yarn build exits 0 (reviewer-r2-build.txt) and yarn typecheck exits 0 (reviewer-r2-typecheck.txt). `yarn test --reporter=json` exits 0 on the first run, at one-minute load 21.07 at its start and 29.31 at its end (reviewer-r2-suite-run-1-load.txt). It reports 41 files and 801 tests: 800 passed, 0 failed, and 1 skipped, the opt-in it.runIf WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA. git-hooks passed 37 of 37. `node ./bin/cli.js work-item validate --work-item WI-0104 --json` exits 0, valid, with 0 findings and 0 pending (reviewer-r2-validate.json). `node ./bin/cli.js work-item trace --work-item WI-0104 --json` exits 0, valid, with 6 rows, 0 gaps and 0 unresolved references (reviewer-r2-trace.json). `STATE validate --work-item WI-0104` exits 0 (reviewer-r2-state-validate.txt). `task validate` exits 0 for WI-0104-10000000, WI-0104-20000000 and WI-0104-30000000."
       tier: cli-audit
       source: host
     - id: EVID-004
       kind: test
       ref: .claude/.scratch/WI-0104/reviewer-rereview-after-manifest.json
-      claim: "First re-review batch on 65977c6f, 35 tests, before WI-0187 reached master: 39 runs, all passing 35 of 35, 27 qualified at 42.92 or more, and smallest ratio 24.0x (reviewer-rereview-after-analysis.txt)."
+      claim: "Round 1 first re-review batch on 65977c6f, 35 tests: 39 runs, all passing, 27 qualified at 42.92 or more, smallest ratio 24.0x (reviewer-rereview-after-analysis.txt)."
       tier: cli-audit
       source: host
     - id: EVID-005
       kind: test
       ref: .claude/.scratch/WI-0104/reviewer-rereview2-after-manifest.json
-      claim: "Second re-review batch on 82b96682, after `yarn build`, from 2026-11-29T21:22:34Z to 21:27:13Z. reviewer-rereview2-measure.mjs, a copy of reviewer-measure.mjs, ran `npx vitest run tests/git-hooks.test.ts --reporter=json` in 12 looping workers. It sampled the one-minute load average every 2 s and at each run's start and end; samples ranged from 38.2 to 73.58. 53 runs: all exited 0 and passed 37 of 37 tests with 0 failed, skipped, or todo. 36 runs qualified with every sample in their window at 40 or more (minimum 43.36). reviewer-rereview2-analyze.mjs maps each test to its limit and takes its slowest duration over all runs (reviewer-rereview2-after-analysis.txt). Two tests are under 10x: WI-0187 TC-BRANCH-SCHEMA-REFUSED at 7.0x (12916 ms against 90000 ms) and TC-BRANCH-SCHEMA-ACCEPTED at 7.8x (11485 ms). The next smallest ratios are the start test at 18.3x (16361 ms against 300000 ms) and TC-EXTRA-FILES-NOT-EXEMPT at 18.7x (6413 ms against 120000 ms)."
+      claim: "Round 1 second re-review batch on 82b96682, 37 tests, with the WI-0146 and WI-0187 limits as at 6eb8e7c6: 53 runs, all passing 37 of 37, and 36 qualified at 43.36 or more. WI-0187 BRANCH-SCHEMA-REFUSED was at 12916 ms (7.0x of 90000 ms) and BRANCH-SCHEMA-ACCEPTED at 11485 ms (7.8x). The six WI-0146 tests took at most 1423 ms against 30000 ms (reviewer-rereview2-after-analysis.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-006
+      kind: test
+      ref: .claude/.scratch/WI-0104/reviewer-r2-after-manifest.json
+      claim: "Round 2 batch A on 439a9948, after yarn build, from 2026-11-29T21:45:00Z to 21:52:28Z. It used reviewer-r2-measure.mjs, a copy of reviewer-rereview2-measure.mjs, which runs `npx vitest run tests/git-hooks.test.ts --reporter=json` in looping workers and samples the one-minute load average every 2 s and at each run's start and end. It had 12 workers and 108 runs. All 108 exited 0 and passed 37 of 37, with 0 failed, skipped or todo. Samples ranged from 25.2 to 54.89, and 37.21 to 54.89 after the warm-up. 41 runs started at load 40 or more, and 5 had every sample in their window at 40 or more (minimum 45.59). reviewer-r2-analyze.mjs takes each test's slowest duration over all runs against the limits in the file at 439a9948 (reviewer-r2-after-analysis.txt). The smallest ratio is 19.0x, the start test at 15799 ms."
+      tier: cli-audit
+      source: host
+    - id: EVID-007
+      kind: test
+      ref: .claude/.scratch/WI-0104/reviewer-r2-after-b-manifest.json
+      claim: "Round 2 batch B on 439a9948, from 2026-11-29T21:52:54Z to 21:57:08Z, with the same script and 18 workers. It made 65 runs. All 65 exited 0 and passed 37 of 37, with 0 failed, skipped or todo. Samples ranged from 44.53 to 137.3 after the warm-up, which ended at once at load 103.82. 47 runs qualified, with every window sample at 44.53 or more (reviewer-r2-after-b-analysis.txt). The smallest ratio is 14.0x, TC-NEW-REQUEST-ONLY-DIRECTORY at 8555 ms against 120000 ms. In the WI-0146 block the largest duration is 742 ms (40.4x), and in the WI-0187 block 14655 ms (20.5x)."
+      tier: cli-audit
+      source: host
+    - id: EVID-008
+      kind: test
+      ref: .claude/.scratch/WI-0104/implementer-rework2-after-manifest.json
+      claim: "reviewer-r2-analyze.mjs, run on the implementer's raw rework2-after reports, reproduces EXEC-001 and EXEC-002 (reviewer-r2-recompute-implementer.txt). It gives 53 runs, 53 exit 0, 53 passing 37 of 37, 41 qualified at 40.61 or more, and a smallest ratio of 13.8x (WI-0146 TC-LIGHTWEIGHT-TAGS, 2168 ms). It also gives the start test at 19791 ms (15.2x) and the WI-0187 tests at 13515 ms (22.2x) and 9833 ms (30.5x)."
       tier: cli-audit
       source: host
     limitations:
-    - "`work-item merge-check` is not registered in this build. `work-item --help` (.claude/.scratch/WI-0104/reviewer-rereview2-work-item-help.txt) lists data, dispatch, list, new, new edit, next, start, summary, trace, update-priority, and validate, so no merge-check result exists."
-    - "The load runs prove the margins only at the loads observed, not at every possible load. The qualified runs of this batch had every window sample at 43.36 or more. The load was host-wide and came partly from other agents."
-    - "No batch ran at merge base 6eb8e7c6. FIND-004 concerns limits that WI-0104 did not set, so no before-and-after comparison was needed to establish it. The fail-without-change proof for WI-0104's own edits rests on round 1."
+    - "`work-item merge-check` is not registered in this build. `work-item --help` (.claude/.scratch/WI-0104/reviewer-r2-work-item-help.txt) lists no merge-check command, so no merge-check result exists."
+    - "The load runs prove the margins only at the loads observed. The host-wide load came partly from other agents. Batch A reached 40 slowly, so only 5 of its runs qualified under the strict every-sample rule; batch B supplies 47 qualified runs."
+    - "Master is 27 commits ahead of merge base 6eb8e7c6. None of them changes tests/git-hooks.test.ts or scripts/git_hooks.mjs, but some change src/, and the real-CLI tests copy the built CLI, so durations after integration may differ from those measured here. This review measured the branch as it is."
+    - "No round 2 batch ran at merge base 6eb8e7c6 itself. The merge-base figures for the 8 tests added on master come from EVID-005, whose limits for those tests were those of 6eb8e7c6."
     nonClaims:
-    - "This review is not an approval to deploy or publish, and it does not accept the branch for integration."
+    - "This review is not an approval to deploy or publish."
     executionReceipt:
-      executionId: WI-0104-30000000_EXEC-REVIEW-R1-REREVIEW-2
+      executionId: WI-0104-30000000_EXEC-REVIEW-R2
       status: succeeded
