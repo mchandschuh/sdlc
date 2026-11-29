@@ -4,7 +4,7 @@ taskUid: WI-0067-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Make the implementer mark its work item active
 objective: Add the active-status rule and the work item's lifecycle to the sdlc-implementer definition, and add the marked definition tests.
 references:
@@ -63,7 +63,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -91,6 +91,7 @@ task:
           - WI-0067-20000000_INPUT-REQ-001
         testCaseRefs:
           - WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE
+          - WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
       - id: WI-0067-20000000_OBJ-002
         statement: The never-complete rule stays, only the implementer definition and its test change, and the gates pass.
         inputRefs:
@@ -111,4 +112,84 @@ task:
       - Edit .claude/agents/sdlc-implementer.md to add the rule and the work item's lifecycle entry; keep the sentence that the implementer never sets a task or the work item to `complete`.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0067-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope check, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: The Record section's Lifecycle bullet of the implementer definition now lists the work item's lifecycle (planned, then active) and says that the first commit the implementer makes on the context branch, in every stage (implement, resume, or rework), sets work-item.json `status` to `active` unless it is already `active` or `complete`; only a `planned` work item changes, and a `complete` one (a branch the integrator handed back) stays `complete`. The never-complete sentence is unchanged. Three marked tests in the `sdlc agent definitions` describe block assert the rule, the `complete` exemption, and the kept never-complete sentence. Round 2 addresses review finding WI-0067-30000000_FIND-001.
+      changes:
+        - id: WI-0067-20000000_CHANGE-001
+          type: documentation
+          summary: ".claude/agents/sdlc-implementer.md, Record section, Lifecycle bullet: adds 'work item planned, then active' and the rule 'The first commit you make on the context branch, in every stage (`implement`, `resume`, or `rework`), sets work-item.json `status` to `active` unless it is already `active` or `complete`: only a `planned` work item changes, and a `complete` one, such as a branch the integrator handed back, stays `complete`'. Round 2 (FIND-001): the round-1 rule's only exception was `already active`, so a handoff rework, which starts from a `complete` work item, would have moved it back to `active`, against invariant WI-0067-10000000_INV-001 and the dispatcher's re-review routing for a `complete` work item. The exemption is placed before the clause's first `;`, so it is part of the rule clause the tests read, and AC_001's own wording (`status` to `active` unless it is already `active`) is kept. It adds that in stage `implement` this is the first commit after the one `work-item start` made, and that work-item.json is staged in that commit and needs no scope request, because work-item.json is never in an implementation task's ownedPaths. The rest of the bullet (implementation task and test strategy lifecycles, never `complete`, no `blocked` or `deferred`) is kept word for word; only its line wrapping moved. The rule sits in the Record bullet rather than in the Start, Resume, or Rework sections so that one stage-independent place covers every stage, including a first commit that is a scope-request commit."
+          objectiveRefs:
+            - WI-0067-20000000_OBJ-001
+            - WI-0067-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-implementer.md
+        - id: WI-0067-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: two tests at the end of the `sdlc agent definitions` describe block read the implementer body through loadAgents and collapse whitespace, because the definition is hard-wrapped. TC-IMPLEMENTER-MARKS-ACTIVE asserts, with one labelled expect each: the lifecycle names the work item ('work item planned, then active', not followed by ', then', so the implementation task's 'planned, then active, then implemented' cannot satisfy it); a rule clause starting 'The first commit you make on the context branch' and running to the next ';' exists; inside that clause, work-item.json `status` to `active`, `resume`, `rework`, and 'unless it is already `active`'. TC-IMPLEMENTER-NEVER-COMPLETE asserts 'You never set a task or the work item to `complete`; the reviewer does.' Round 2 adds TC-IMPLEMENTER-KEEPS-COMPLETE, which takes the same rule clause (not the whole body, whose never-complete sentence also names `complete`) and asserts, with one labelled expect each, that the clause exists, that it reads 'unless it is already `active` or `complete`', and that it says 'only a `planned` work item changes'. The two round-1 tests are unchanged."
+          objectiveRefs:
+            - WI-0067-20000000_OBJ-001
+            - WI-0067-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0067-20000000_CHANGE-003
+          type: documentation
+          summary: "Task records: the test strategy moves from defined to awaiting-review and this implementation task from planned to implemented. WI-0067's own work-item.json status is left `planned`: this run follows master's definition, which has no such rule."
+          objectiveRefs:
+            - WI-0067-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0067/steps/WI-0067-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0067/steps/WI-0067-20000000-implementation.yaml
+        - id: WI-0067-20000000_CHANGE-004
+          type: documentation
+          summary: "Round 2 strategy addition (FIND-001, INV-001): the test strategy gains WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE (purpose 'Added during implementation: Negative case: ...'; executable), coverage entry COV-003 (REQ-001, REQ-001-AC-001, INV-001, OBJ-001), and an entry in minimumRequiredTestCaseRefs. Reason: no existing case constrained what the rule does to a `complete` work item, so the round-1 rule could demote a handed-back work item without any test failing. No existing test case was changed. This task's intent objective WI-0067-20000000_OBJ-001 also lists the new case in its testCaseRefs, so the objective names every test case that proves it. WI-0067's work-item.json is still left `planned` (review finding FIND-002, waived)."
+          objectiveRefs:
+            - WI-0067-20000000_OBJ-001
+          paths:
+            - .docs/work-items/WI-0067/steps/WI-0067-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0067/steps/WI-0067-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE has the implementer mark its work item active in its first branch commit
+          traceMarker: "SDLC-TEST-CASE: WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE"
+        - testCaseRef: WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE keeps the implementer from setting a task or the work item to complete
+          traceMarker: "SDLC-TEST-CASE: WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE"
+        - testCaseRef: WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE leaves a complete work item complete when the implementer marks it active
+          traceMarker: "SDLC-TEST-CASE: WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0067-20000000_OBJ-001
+        - WI-0067-20000000_OBJ-002
+      tests:
+        - id: WI-0067-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE
+            - WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE
+            - WI-0067-10000000#test-case/WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
+          target: tests/agent-definitions.test.ts in the WI-0067 worktree
+          command: npx vitest run tests/agent-definitions.test.ts -t WI-0067
+          status: passed
+          result: "Both tests pass on the changed definition. Fail without the change: with the tests added and .claude/agents/sdlc-implementer.md still at master, TC-IMPLEMENTER-MARKS-ACTIVE fails (first failing expect: work-item lifecycle) and TC-IMPLEMENTER-NEVER-COMPLETE passes either way, by design: it is a regression guard for a sentence master already has. Because vitest stops at the first failed expect, a scratch script (.claude/.scratch/WI-0067/implementer-assertion-proof.mjs, output in implementer-assertion-proof.txt) evaluated every assertion on its own: all six MARKS-ACTIVE assertions fail on the master definition; each fails when its clause is removed from the changed definition (the work-item lifecycle; the every-stage list replaced by 'in stage `implement`', which fails the resume and rework assertions; 'The first commit you make on the context branch' replaced; the work-item.json status edit replaced; 'unless it is already `active`' removed); and the NEVER-COMPLETE assertion fails when 'or the work item' is removed. This also covers strategy-review finding SR-1: the lifecycle assertion is tied to the work item, and dropping the first-commit or unless-already-active clause fails the test. Round 2 (FIND-001): all three tests pass on the round-2 definition (.claude/.scratch/WI-0067/implementer-r2-with-change.txt: 3 passed). With TC-IMPLEMENTER-KEEPS-COMPLETE added and the definition still at the round-1 tip 2af17d1, it fails (first failing expect: 'exempts a complete work item') while MARKS-ACTIVE and NEVER-COMPLETE pass (.claude/.scratch/WI-0067/implementer-r2-fail-without-change.txt: 1 failed, 2 passed). The per-assertion script .claude/.scratch/WI-0067/implementer-r2-assertion-proof.mjs (output implementer-r2-assertion-proof.txt) shows: on master every MARKS-ACTIVE and KEEPS-COMPLETE assertion fails and NEVER-COMPLETE passes; on 2af17d1 both KEEPS-COMPLETE content assertions fail and every round-1 assertion passes; on the round-2 definition every assertion passes, so no round-1 assertion was weakened; removing ' or `complete`' fails only 'exempts a complete work item'; replacing 'only a `planned` work item changes' fails only 'changes only a planned work item'; moving the exemption after the clause's `;` fails both KEEPS-COMPLETE content assertions."
+        - id: WI-0067-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0067-10000000#test-case/WI-0067-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0067 context branch worktree after the final edit
+          command: git diff --name-only master...HEAD && yarn typecheck && yarn build && yarn test && node ./bin/cli.js work-item validate --work-item WI-0067 --json && node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Round 2, run after the final code edit (.claude/.scratch/WI-0067/implementer-r2-gates.txt, implementer-r2-validate.json): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 24 test files passed, 427 tests passed and 1 skipped (428; the skipped test is the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); work-item validate exit 0 (valid true, 0 findings, 0 pending references), rerun after this record was updated; hook precommit testCase exit 0 with no findings on the staged round-2 change (it lists the added KEEPS-COMPLETE marker). git diff --name-only master...HEAD plus the staged paths lists only .claude/agents/sdlc-implementer.md, tests/agent-definitions.test.ts, and .docs/work-items/WI-0067/ paths (work-item.json from the start commit, the three step records). Round 1: typecheck, build, and test exit 0 (426 passed, 1 skipped), validate and hook exit 0."
+    limitations:
+      - The tests prove what the definition says, not that an implementer run follows it.
+      - WI-0067's own work-item.json stays `planned` on this branch; the rule takes effect for implementer runs that use the merged definition.
+      - The rule is placed only in the Record section's Lifecycle bullet; the Start, Resume, and Rework sections do not repeat it.
+      - "Reading of WI-0067_REQ_001_AC_001: it says the rule sets `status` to `active` when it is not already `active`. Round 2 also exempts `complete`, reading AC_001 together with the strategy's required invariant WI-0067-10000000_INV-001 (planned to active only; complete stays the reviewer's), which COV-001 pairs with AC_001. The rule text still contains AC_001's wording, and the AC_001 behavior for a `planned` work item is unchanged. A plan correction that adds `or complete` to AC_001 and the work-item objective would remove the literal mismatch."
+      - "The FIND-001 routing fix (a handed-back `complete` work item stays on the dispatcher's re-review path) is shown by the definition text only; the dispatcher and integrator are forbidden paths here and were not run end to end."
+      - "Work-item statuses other than planned, active, and complete (for example accepted, blocked, or deferred) are not named by the rule; the clause says only a `planned` work item changes."

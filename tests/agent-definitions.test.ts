@@ -202,6 +202,39 @@ describe('sdlc agent definitions', () => {
     expect(integrator).toContain('Do not send the plan back');
     expect(integrator).not.toContain('--status revise-requested');
   });
+
+  // SDLC-TEST-CASE: WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE
+  it('WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE has the implementer mark its work item active in its first branch commit', async () => {
+    const implementer = (await loadAgents()).find((agent) => agent.file === 'sdlc-implementer.md');
+    const body = (implementer?.body ?? '').replace(/\s+/gu, ' ');
+    // The lifecycle entry names the work item, so the implementation task's "planned, then active, then implemented" cannot satisfy it.
+    expect(body, 'work-item lifecycle').toMatch(/\bwork item `?planned`?, then `?active`?(?!, then)/u);
+    // The rule runs from its opening words to the end of its clause.
+    const rule = /The first commit you make on the context branch[^;]*;/u.exec(body)?.[0] ?? '';
+    expect(rule, 'first commit on the context branch').not.toBe('');
+    expect(rule, 'sets work-item.json status to active').toMatch(/work-item\.json `status` to `active`/u);
+    expect(rule, 'applies when resuming').toContain('`resume`');
+    expect(rule, 'applies when reworking').toContain('`rework`');
+    expect(rule, 'unless already active').toMatch(/unless it is already `active`/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE
+  it('WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE keeps the implementer from setting a task or the work item to complete', async () => {
+    const implementer = (await loadAgents()).find((agent) => agent.file === 'sdlc-implementer.md');
+    const body = (implementer?.body ?? '').replace(/\s+/gu, ' ');
+    expect(body).toMatch(/You never set a task or the work item to `complete`; the reviewer does\./u);
+  });
+
+  // SDLC-TEST-CASE: WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
+  it('WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE leaves a complete work item complete when the implementer marks it active', async () => {
+    const implementer = (await loadAgents()).find((agent) => agent.file === 'sdlc-implementer.md');
+    const body = (implementer?.body ?? '').replace(/\s+/gu, ' ');
+    // Only the rule clause counts: the never-complete sentence elsewhere in the body also names `complete`.
+    const rule = /The first commit you make on the context branch[^;]*;/u.exec(body)?.[0] ?? '';
+    expect(rule, 'first commit on the context branch').not.toBe('');
+    expect(rule, 'exempts a complete work item').toMatch(/unless it is already `active` or `complete`/u);
+    expect(rule, 'changes only a planned work item').toMatch(/only a `planned` work item changes/u);
+  });
 });
 
 describe('sdlc agent guard', () => {

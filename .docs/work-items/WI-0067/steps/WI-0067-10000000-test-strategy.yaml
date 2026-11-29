@@ -47,7 +47,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -166,6 +166,23 @@ task:
         fixtureRefs:
           - FIX-AGENT-DEFINITIONS
         limitations: []
+      - id: WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
+        title: The implementer's active-status rule leaves a complete work item complete
+        type: unit
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: covers WI-0067_REQ_001_AC_001 together with invariant WI-0067-10000000_INV-001. A work item the integrator hands back to an implementer (stage `rework` with a handoff brief) is `complete`; the active-status rule must not move it back to `active`, or the dispatcher no longer routes the handed-off branch to re-review (review finding WI-0067-30000000_FIND-001)."
+        procedure:
+          executionMode: executable
+          target: the body of .claude/agents/sdlc-implementer.md as returned by loadAgents in tests/agent-definitions.test.ts
+          steps:
+            - Read the implementer definition body, take the active-status rule clause (from `The first commit you make on the context branch` to the next `;`), and check that it exempts a `complete` work item and changes only a `planned` one.
+        expectedOutcome: The rule clause says the status is not changed when it is already `complete`, and that only a `planned` work item changes.
+        passCriteria: The test passes on the changed definition and fails on the round-1 definition (2af17d1), whose only exception is `already active`; the assertions read the rule clause only, so the never-complete sentence elsewhere in the body cannot satisfy them. The fail-without-change run is recorded in the implementation result.
+        evidenceTier: static
+        fixtureRefs:
+          - FIX-AGENT-DEFINITIONS
+        limitations:
+          - Proves the definition text, not that an agent run or the dispatcher follows it.
       - id: WI-0067-10000000_TC-SCOPE-AND-GATES
         title: Change only the implementer definition and its test, and pass the gates
         type: operational
@@ -223,9 +240,21 @@ task:
           - WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE
           - WI-0067-10000000_TC-SCOPE-AND-GATES
         rationale: The kept never-complete rule is asserted; diff scope and gates are a recorded run.
+      - id: COV-003
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0067-10000000_INV-001
+        objectiveRefs:
+          - WI-0067-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
+        rationale: "Added during implementation: the active-status rule moves only a `planned` work item, so a `complete` work item handed back by the integrator stays `complete` (INV-001)."
     minimumRequiredTestCaseRefs:
       - WI-0067-10000000_TC-IMPLEMENTER-MARKS-ACTIVE
       - WI-0067-10000000_TC-IMPLEMENTER-NEVER-COMPLETE
+      - WI-0067-10000000_TC-IMPLEMENTER-KEEPS-COMPLETE
       - WI-0067-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
