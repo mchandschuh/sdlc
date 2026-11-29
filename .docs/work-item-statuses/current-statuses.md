@@ -161,7 +161,12 @@ To choose a per-item stage the classification reads:
 
 To build the `start` list from the stages it also reads the role caps, the
 integrator lock, `START_ORDER` (closest to done first, then numeric
-identifier), and for the steward `stewardEvery` and the steward state file.
+identifier; within one priority `plan-integrate` and `integrate` share one
+place and start the work item that has waited longest first, oldest tip author
+date first, with equal dates in `START_ORDER` and then numeric identifier), the
+author date of the commit at the tip of the planning branch of each
+`plan-integrate` candidate and of the context branch of each `integrate`
+candidate, and for the steward `stewardEvery` and the steward state file.
 
 ## Other readers outside the agents
 

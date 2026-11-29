@@ -137,10 +137,16 @@ free capacity under its configured cap, candidates are taken in this order:
 
 1. priority, `urgent` first and `nit` last;
 2. within one priority, the status closest to done first, as today's
-   `START_ORDER` does: `plan-accepted` and `approved`, then `in-review`,
-   `plan-review` and `scope-review`, then `rework`, then `in-progress`, then
-   `ready`, then `plan-revision`, then `requested`;
-3. within one status, the lower work-item identifier (numeric order).
+   `START_ORDER` does: `plan-accepted` and `approved` sharing one place, then
+   `in-review`, `plan-review` and `scope-review`, then `rework`, then
+   `in-progress`, then `ready`, then `plan-revision`, then `requested`;
+3. within `plan-accepted` and `approved`, the candidate that has waited
+   longest first, as `START_ORDER` does since WI-0188: the oldest author date
+   of the commit at the tip of the branch the integrator lands (the planning
+   branch for `plan-accepted`, the context branch for `approved`), so that
+   neither status keeps the other from starting; equal dates keep
+   `plan-accepted` before `approved`, then the lower work-item identifier; within
+   any other status, the lower work-item identifier (numeric order).
 
 Priority comes before closeness to done because it is the user's explicit
 statement of what matters; closeness to done keeps its value as the tie-breaker
