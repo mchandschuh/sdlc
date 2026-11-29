@@ -2182,6 +2182,7 @@ async function countIdentityLookups<T>(callback: () => Promise<T>): Promise<{ re
   const realGit = (await execFileAsync('sh', ['-c', 'command -v git'], { encoding: 'utf8' })).stdout.trim();
   expect(isAbsolute(realGit)).toBe(true);
   const shim = await mkdtemp(join(tmpdir(), 'sdlc-identity-git-shim-'));
+  temporaryDirectories.push(shim);
   const log = join(shim, 'git.log');
   await writeFile(log, '');
   await writeFile(join(shim, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
