@@ -1,0 +1,39 @@
+{
+  "workItemId": "WI-0095",
+  "round": 1,
+  "commit": "222dd9142ba74dcb78b3106cec164b012330f474",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 3,
+      "subject": "nonGoals/other-tests-and-commands",
+      "problem": "The non-goal says \"Do not ... pin configuration keys other than the round limits\", but both mechanisms the plan offers replace every other key with DEFAULT_CONFIG: loadConfig(root) merges the fixture's sdlc-orchestrator/config.json over DEFAULT_CONFIG, not over the live file (.claude/scripts/sdlc-orchestrator-lib.mjs:136-138), and classifyRepository(root, { config }) uses the whole object passed (sdlc-dispatch-preview.mjs:399). The caps then change from the live 3/2/4/3 (planner/strategyReviewer/implementer/reviewer) to the default 2/1/2/1. The planner's 18/18 feasibility run shows no existing assertion depends on that, but an implementer or reviewer reading the non-goal literally could treat the recommended mechanism as a violation.",
+      "fix": "Reword the non-goal to: tests do not assert on configuration keys other than reviewRounds and strategyRounds; other keys taking their DEFAULT_CONFIG values through the fixture configuration is expected."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0095-10000000_TC-NO-LIVE-LIMITS",
+      "problem": "The pass criteria say the case fails \"if any classification can fall back to the live file\". The state script that state() runs as a subprocess calls classifyRepository(root) without a configuration (sdlc-orchestrator-state.mjs:210, 278, 299, 340), so it falls back to the live file whenever the implementer picks only the classifyRepository(root, { config }) mechanism. It reads only primaryBranch and completed there, which do not depend on the round limits, so the suite is unaffected, but a literal inspection would fail. The criteria also do not check that the restored planning tests pin strategyRounds to 3: with any pin of 2 or more they pass, which only the inspection would catch.",
+      "fix": "In TC-NO-LIVE-LIMITS, limit the check to the classifications whose stage or round a test asserts (or recommend the fixture sdlc-orchestrator/config.json mechanism, which the state subprocess reads too), and add that the four restored tests are supplied reviewRounds 3 and strategyRounds 3."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2"],
+    "2": "pass",
+    "3": ["SR-1"],
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "The intent behind 42944f4 (\"tests: Fix failing tests\"), which deleted the four named tests: the plan restores them, a reading the Decisions section supports with request sentences, but whether the author meant the deletion to be final could not be verified.",
+    "The planner's feasibility runs (.claude/.scratch/WI-0095/planner-feasibility-run.txt, planner-limit-one-run.txt, planner-loadconfig-check.out) were read, not re-run; the reported results match the code paths read in sdlc-dispatch-preview.mjs (lines 192, 237, 245, 258) and sdlc-orchestrator-lib.mjs (loadConfig, mergeConfig).",
+    "Whether WI-0091, which owns sdlc-orchestrator-lib.mjs and sdlc-dispatch-preview.mjs, keeps loadConfig preferring <git-common-dir>/sdlc-orchestrator/config.json; the implementation step's rebase note covers the overlap."
+  ]
+}
