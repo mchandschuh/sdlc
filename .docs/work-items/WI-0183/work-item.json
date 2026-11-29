@@ -1,0 +1,154 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0183",
+  "status": "planned",
+  "title": "Support --file for work-item new",
+  "priority": "high",
+  "type": "feature",
+  "objective": "Add `--file <file-path>` to `sdlc work-item new`, so a request can be created from a complete work-item-request.md document. The file must be a front-matter request document that satisfies the request document rule in full (the rule of schemas/work-item-request/v1 that `work-item list` and `work-item summary` check with parseRequestDocument); any other file, including a legacy `# Title` document, is refused before anything is written. Because the file supplies the title, the priority, and the body, `--title` is not required with `--file`, and `--file` cannot be combined with `--title`, `--request`, or `--priority`. A conforming file is committed unchanged as the new request, through the same identifier allocation, commit, and report as every other `work-item new` invocation, and `--file` itself is validated as the other options are. Invocations without `--file` behave as before.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0183-work-item-new-file",
+      "created": false,
+      "rationale": "Isolates the `work-item new --file` option, its help, and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n# Details\n\nAdd support for sdlc work-item new --file <file-path>\n\nThe file provided must 100% fully conform to the work-item-request.md schema specifications, including\nyaml frontmatter requirements/etc. --file needs to be validated the same as other sdlc work-item new\ninvocations",
+    "sha256": "db0fdcdb067e50b1ee8f206e143822e3006e37807b1b9291c76e83fee3bcd7c9"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "file-option",
+      "description": "Add a `--file <file-path>` option to `work-item new` in src/cli/commands/work-item/new.command.ts, registered `global: false` like `--title` and `--priority` so the nested `work-item new edit` does not accept it. Make `--title` required only when `--file` is not given (`requiredWhen` in the help metadata, checked in the handler instead of by yargs demandOption), keeping the `Missing required argument: title` message for an invocation with neither. Refuse a repeated or empty `--file`, and `--file` together with `--title`, `--request`, or `--priority`.",
+      "reason": "The request: \"Add support for sdlc work-item new --file <file-path>\" and \"--file needs to be validated the same as other sdlc work-item new invocations\"."
+    },
+    {
+      "name": "file-request-core",
+      "description": "In src/core/work-item-new.ts, read the file named by `--file` (it must be an existing regular file), check it with parseRequestDocument from src/core/work-item-request.ts and require a front-matter document, take the title for the commit subject from its front matter, and commit the file content unchanged through the existing allocation, write, commit, and cleanup path of createWorkItemNew, before which nothing is written when the file is refused.",
+      "reason": "The request: \"The file provided must 100% fully conform to the work-item-request.md schema specifications, including yaml frontmatter requirements/etc.\""
+    },
+    {
+      "name": "help-and-guide",
+      "description": "Update the golden help file tests/fixtures/cli-help/work-item-new.txt and the `work-item new` characterization rows in tests/support/cli-command-fixture.ts for the new option and the conditional `--title`, the usage lines pinned in tests/work-item-new.test.ts, tests/cli-parse-failure.test.ts, and tests/work-item-new-edit.test.ts, the `work-item new` parser assertion in tests/cli-command-behavior.test.ts, and the `work-item new` invocation of SKILL.md section 3.1.",
+      "reason": "The coverage guard of tests/cli-help.test.ts and tests/cli-command-behavior.test.ts pin the help and parser configuration of every command, and SKILL.md section 3.1 documents the `work-item new` options agents use."
+    },
+    {
+      "name": "file-tests",
+      "description": "Extend tests/work-item-new.test.ts with the WI-0183 test cases, using its fixture repository helpers.",
+      "reason": "The behavior must be proven against temporary repositories."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "request-format-unchanged",
+      "description": "Do not change the request document rule, the work-item-request/v1 schema, the cli-work-item-new/v1 response schema, parseRequestDocument, or the pre-commit hook. `--file` uses the rule as it is.",
+      "reason": "The request asks for a new input to `work-item new` that must conform to the existing request format, not for a change of that format.",
+      "forbiddenFileWrites": [
+        "schemas/",
+        "src/core/work-item-request.ts",
+        "scripts/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-commands-unchanged",
+      "description": "Do not add `--file` to `work-item new edit` or any other command, and do not change the agent definitions that file requests with `--title` and `--request`.",
+      "reason": "The request names `sdlc work-item new --file` only.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-new-edit.ts",
+        "src/cli/commands/work-item/new-edit.command.ts",
+        ".claude/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0183_REQ_001",
+        "name": "create-from-file",
+        "description": "`sdlc work-item new` must accept `--file <file-path>` naming a work-item-request.md document, without `--title`. It allocates the next WI-#### as every `work-item new` invocation does, commits the file content unchanged as `.docs/work-items/<id>/work-item-request.md` to master in one commit that changes only that path, with the subject `<id>: request: <title>` where `<title>` is the front-matter `title`, and reports the result as other invocations do: the `Created <id> in <path> (<commit>).` line, or the cli-work-item-new/v1 response with `--json`. The command help names `--file`.",
+        "reason": "The request: \"Add support for sdlc work-item new --file <file-path>\". Writing the file unchanged follows from \"The file provided must 100% fully conform to the work-item-request.md schema specifications\": a conforming file already is the request document.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0183_REQ_001_AC_001",
+            "description": "Run from a checkout of a branch other than master, `work-item new --file <path> --json` with a front-matter document whose priority is `high` and whose body has several Markdown lines exits 0; the response validates against schemas/sdlc-cli-work-item-new/v1/sdlc-cli-work-item-new.schema.json and names the next free identifier; the request at that path on master is byte-identical to the file; the commit subject is `<id>: request: <front-matter title>` and the commit changes only that path; and the checkout's `git status --porcelain` output is unchanged. A front-matter document with an empty body is accepted the same way, and a run without `--json` prints the `Created <id> in <path> (<commit>).` line."
+          },
+          {
+            "id": "WI-0183_REQ_001_AC_002",
+            "description": "`sdlc work-item new --help` exits 0, names `--file`, and marks `--title` as required only when `--file` is not given."
+          }
+        ]
+      },
+      {
+        "id": "WI-0183_REQ_002",
+        "name": "conforming-file-only",
+        "description": "The file must be a front-matter request document that satisfies the request document rule in full, as parseRequestDocument checks it: a first line `---`, a YAML mapping with exactly the keys `title` (a non-empty, single-line string) and `priority` (one of `urgent`, `high`, `medium`, `low`, `nit`), and a closing `---` line. Any other file, including a legacy `# Title` document, must be refused with exit 1 and a message naming the file, before anything is written or committed.",
+        "reason": "The request: \"The file provided must 100% fully conform to the work-item-request.md schema specifications, including yaml frontmatter requirements/etc.\" A legacy `# Title` document has no front matter, so it does not meet the front-matter requirement the request names.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0183_REQ_002_AC_001",
+            "description": "For each of these files: a legacy `# Title` document, a Markdown document without front matter, an unclosed front-matter block, front matter with a key other than `title` and `priority`, front matter without `priority`, an unknown `priority`, and an empty `title`, `work-item new --file <path>` exits 1, prints nothing on stdout, prints on stderr a message containing the file path, leaves the master tip unchanged, creates no work-item directory, and leaves the checkout's `git status --porcelain` output unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0183_REQ_003",
+        "name": "file-option-validated",
+        "description": "`--file` must be validated as the other `work-item new` options are: a repeated `--file`, an empty `--file` value, a path that is not an existing regular file, and `--file` given together with `--title`, `--request`, or `--priority` (which the file's front matter and body supply) must be refused with exit 1 before anything is written or committed.",
+        "reason": "The request: \"--file needs to be validated the same as other sdlc work-item new invocations\". `work-item new` refuses repeated options, an empty `--request`, and an existing `--request` path that is not a regular file; the combination rule follows from the file supplying the title, priority, and body.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0183_REQ_003_AC_001",
+            "description": "`--file a.md --file b.md`, an empty `--file` value, `--file` naming a missing path, `--file` naming a directory, and a conforming `--file` combined with `--title`, with `--request`, and with `--priority` each exit 1 with empty stdout and a non-empty stderr, and leave the master tip, the work-item directories, and the checkout's `git status --porcelain` output unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0183_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from the new option, the conditional `--title` requirement, and the usage line, `work-item new` and `work-item new edit` must behave as they do today, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0183_REQ_004_AC_001",
+            "description": "`work-item new` with neither `--file` nor `--title` exits 1 with the stderr line `Missing required argument: title` and commits nothing, and `work-item new edit --work-item <id> --title <title> --file <path>` exits 1 with `Unknown option: --file` and commits nothing."
+          },
+          {
+            "id": "WI-0183_REQ_004_AC_002",
+            "description": "On the context branch, the existing tests in tests/work-item-new.test.ts, tests/cli-parse-failure.test.ts, tests/work-item-new-edit.test.ts, tests/cli-command-behavior.test.ts, tests/support/cli-command-fixture.ts, and tests/fixtures/cli-help/work-item-new.txt change only in the `work-item new` usage line, help text, parser assertion, and characterization rows that describe `--file` and the conditional `--title`; `git diff --name-only master...HEAD` lists only the implementation task's owned paths and paths under .docs/work-items/WI-0183/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0183 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0183/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a backward-compatible option to a public command; invocations without `--file`, the request format, and the cli-work-item-new/v1 response are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
