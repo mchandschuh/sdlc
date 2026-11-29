@@ -1,0 +1,126 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0196
+taskUid: WI-0196-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Keep unquoted command substitutions inside their word in the agent guard's command splitter
+objective: Change the agent guard's command splitter so an unquoted `$(...)` or backquoted command that is part of a word stays part of that word and the Git call keeps its subcommand and arguments, keep analysing the substitution as its own command line, and add the marked guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0196/work-item.json
+    - .docs/work-items/WI-0196/steps/WI-0196-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0126/work-item.json
+    - .docs/work-items/WI-0102/work-item.json
+dependsOn:
+  - WI-0196-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0196/steps/WI-0196-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0196: fix(agents): keep command substitutions inside guard words"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0196
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The guard's `simpleCommands` keeps an unquoted `$(...)` or backquoted command inside the word it is part of, so a Git call with such a `-C` value keeps its subcommand and arguments for every rule, while every Git call inside the substitution, nested ones included, is still analysed; three marked tests in the existing `sdlc agent guard` describe block prove the push rule, the shared-configuration rule, and the substitution analysis.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0196-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0196#work-item.json#requirement/WI-0196_REQ_001
+        purpose: Keep an unquoted command substitution inside its word.
+        required: true
+      - id: WI-0196-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0196#work-item.json#requirement/WI-0196_REQ_002
+        purpose: Keep analysing the substitution as its own command line.
+        required: true
+      - id: WI-0196-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0196#work-item.json#requirement/WI-0196_REQ_003
+        purpose: Only the splitter and the guard tests change; existing behavior is otherwise unchanged.
+        required: true
+    objectives:
+      - id: WI-0196-20000000_OBJ-001
+        statement: For every role, a Git call whose `-C` value is an unquoted `$(...)` or backquoted command is blocked by the rule that blocks pushing and by the shared-configuration rule as the double-quoted form is, and a configuration read in that form stays allowed.
+        inputRefs:
+          - WI-0196-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0196-10000000#test-case/WI-0196-10000000_TC-UNQUOTED-PUSH-BLOCKED
+          - WI-0196-10000000#test-case/WI-0196-10000000_TC-UNQUOTED-SHARED-CONFIG
+      - id: WI-0196-20000000_OBJ-002
+        statement: Every Git call inside an unquoted substitution, including one that contains a nested substitution, is still found and decided.
+        inputRefs:
+          - WI-0196-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0196-10000000#test-case/WI-0196-10000000_TC-SUBSTITUTION-ANALYSED
+      - id: WI-0196-20000000_OBJ-003
+        statement: Every other guard decision stays as it is; the existing guard tests pass unchanged, only the guard and its test file change, and the gates pass.
+        inputRefs:
+          - WI-0196-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0196-10000000#test-case/WI-0196-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not evaluate a substitution's output, change heredoc handling (WI-0102), change how `${...}` parameter expansions or command groups in braces are split (WI-0198), or change any guard rule, reason, role, or the block logging; do not change the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.
+      - Do not change, remove, or skip any existing assertion of the `sdlc agent guard` describe block.
+      - Do not edit other work items' records.
+    steps:
+      - "Precondition: WI-0126 is complete on master (this work item's dependsOn). TC-UNQUOTED-SHARED-CONFIG and part of TC-SUBSTITUTION-ANALYSED decide its shared-configuration rule, whose block reason contains `Git configuration` and `shared repository`."
+      - "Ordering: WI-0102 (active) also owns .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts and takes data heredoc bodies out of the command line before the guard splits it; WI-0110, WI-0114 and WI-0165 (active) and WI-0131, WI-0133, WI-0135, WI-0143 and WI-0171 (planned) also own both files, and WI-0198 (written) will change the same splitter for `${...}`. If any has landed on master first, rebase the context branch onto master (never merge master into it), keep both changes, and use the guard helpers of the describe block as they are then."
+      - Add the three executable tests to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, deciding through runGuard in repositories built by fixtureRepository, run them against the unchanged guard, and record which assertions fail.
+      - Change `simpleCommands` in .claude/hooks/sdlc-agent-guard.mjs so an unquoted `$(...)` or backquoted command stays part of the word it occurs in and does not end the simple command, and make sure every Git call inside the substitution is still analysed as its own command line, including a substitution with another nested in it. Every other separator the splitter honours today keeps separating commands.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0196-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
+  result: null
