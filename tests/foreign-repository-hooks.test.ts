@@ -115,6 +115,20 @@ async function install(layout: Layout, options: { cwd?: string; installer?: stri
   return JSON.parse(stdout) as { repositoryRoot: string; hooks: string[] };
 }
 
+// WI-0138: run the installer and report its exit status and output instead of throwing on failure.
+async function installResult(layout: Layout, options: { home?: string } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [join(layout.sdlc, 'scripts/install.mjs'), '--hooks'], {
+      cwd: layout.consumer,
+      env: { ...process.env, HOME: options.home ?? layout.home },
+    });
+    return { code: 0, stdout, stderr };
+  } catch (error) {
+    const failure = error as { code?: number; stdout?: string; stderr?: string };
+    return { code: typeof failure.code === 'number' ? failure.code : 1, stdout: failure.stdout ?? '', stderr: failure.stderr ?? '' };
+  }
+}
+
 function hookPath(layout: Layout, name: string): string {
   return join(layout.consumer, '.git/hooks', name);
 }
@@ -377,7 +391,7 @@ describe('WI-0053 hooks installed into a foreign repository', () => {
       expect(snapshots[0]![index], name).not.toContain(unrelated);
       expect(snapshots[0]![index], name).not.toContain(join(layout.consumer, 'scripts'));
     }
-    expect(await readFile(join(configHome, '.sdlc/config.json'), 'utf8')).toBe(configBefore);
+    expect(JSON.parse(await readFile(join(configHome, '.sdlc/config.json'), 'utf8'))).toEqual({ ...JSON.parse(configBefore), repositories: { consumer: layout.consumer } });
 
     // The dispatcher resolves the same CLI regardless of HOME and configuration.
     await stageWorkItem(layout);
@@ -406,5 +420,57 @@ describe('WI-0053 hooks installed into a foreign repository', () => {
       { path: join(layout.sdlc, 'bin/cli.js'), args: ['work-item', 'validate', '--work-item', WORK_ITEM_ID, '--json'], cwd: layout.sdlc },
       { path: join(layout.sdlc, 'bin/cli.js'), args: ['hook', 'precommit', 'testCase'], cwd: layout.sdlc },
     ]);
+  });
+});
+
+describe('WI-0138 installer repository registry', () => {
+  const CONFIG_SCHEMA = 'https://schemas.handschuh.dev/sdlc/config/v1';
+
+  // SDLC-TEST-CASE: WI-0138-10000000_TC-INSTALL-CREATES-REGISTRY
+  it('WI-0138-10000000_TC-INSTALL-CREATES-REGISTRY creates ~/.sdlc/config.json with the repository registry entry', async () => {
+    const layout = await createLayout();
+    const result = await installResult(layout);
+    expect(result.code, result.stderr).toBe(0);
+    const config = JSON.parse(await readFile(join(layout.home, '.sdlc/config.json'), 'utf8')) as unknown;
+    expect(config).toEqual({ schema: CONFIG_SCHEMA, repositories: { consumer: layout.consumer } });
+  });
+
+  // SDLC-TEST-CASE: WI-0138-10000000_TC-INSTALL-KEEPS-CONFIG
+  it('WI-0138-10000000_TC-INSTALL-KEEPS-CONFIG adds the entry to an existing config, keeps the rest, and is idempotent', async () => {
+    const layout = await createLayout();
+    const configPath = join(layout.home, '.sdlc/config.json');
+    const earlier = {
+      schema: CONFIG_SCHEMA,
+      schemaRegistryRoot: join(layout.parent, 'registry'),
+      unknownToTheCli: { nested: [1, 'two'] },
+      repositories: { other: join(layout.parent, 'other-repository') },
+    };
+    await mkdir(join(layout.home, '.sdlc'), { recursive: true });
+    await writeFile(configPath, `${JSON.stringify(earlier)}\n`);
+
+    const first = await installResult(layout);
+    expect(first.code, first.stderr).toBe(0);
+    const afterFirst = await readFile(configPath, 'utf8');
+    expect(JSON.parse(afterFirst)).toEqual({ ...earlier, repositories: { ...earlier.repositories, consumer: layout.consumer } });
+
+    const second = await installResult(layout);
+    expect(second.code, second.stderr).toBe(0);
+    expect(await readFile(configPath, 'utf8')).toBe(afterFirst);
+  });
+
+  // SDLC-TEST-CASE: WI-0138-10000000_TC-INSTALL-INVALID-CONFIG
+  it('WI-0138-10000000_TC-INSTALL-INVALID-CONFIG refuses a config that is not valid JSON and leaves it unchanged', async () => {
+    const layout = await createLayout();
+    const configPath = join(layout.home, '.sdlc/config.json');
+    const invalid = '{ "schema": "https://schemas.handschuh.dev/sdlc/config/v1",\n  not json\n';
+    await mkdir(join(layout.home, '.sdlc'), { recursive: true });
+    await writeFile(configPath, invalid);
+
+    const result = await installResult(layout);
+    expect(result.code).not.toBe(0);
+    const lines = result.stderr.replace(/\n$/u, '').split('\n');
+    expect(lines, result.stderr).toHaveLength(1);
+    expect(lines[0]).toContain(configPath);
+    expect(await readFile(configPath, 'utf8')).toBe(invalid);
   });
 });
