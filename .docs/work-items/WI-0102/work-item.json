@@ -1,0 +1,194 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0102",
+  "status": "planned",
+  "title": "BUG: the agent guard blocks heredoc text that is written to a file, not run",
+  "type": "bug",
+  "objective": "Stop the agent guard, .claude/hooks/sdlc-agent-guard.mjs, from applying its command rules to the body of a heredoc that is data: one redirected into a file, or read by a program that is not a shell. Today the guard splits the whole Bash command line, heredoc bodies included, into simple commands, so text that only names a guarded Git command is blocked as if it ran; the request lists four such blocks (planner, reviewer, planner, steward) on 2026-11-28 and 2026-11-29, and the third moved a planner to `git commit-tree` and `git update-ref`, which the guard does not inspect. A heredoc that feeds a shell, whose text the shell evaluates, or whose kind the guard cannot tell is analysed as today, the role's write rules are applied to the file a data heredoc is redirected into, and no rule is relaxed for a command that runs.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0102-guard-heredoc-data",
+      "created": false,
+      "rationale": "Isolates the agent-guard change and its guard tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by the process reviews of 2026-11-28 and 2026-11-29 in the sdlc repository, from the `guard-block`\nevents of the orchestrator event log (`<git-common-dir>/sdlc-orchestrator/events.jsonl`) and the agent\ntranscripts of those calls.\n\nThe agent guard (`.claude/hooks/sdlc-agent-guard.mjs`) applies its command rules to the whole text of a\nBash call, including the body of a heredoc that is only written to a file or handed to a program as data.\nText that mentions a guarded command is blocked as if the command ran:\n\n| Time (UTC) | Agent | What the heredoc held | Reason given |\n| --- | --- | --- | --- |\n| 2026-11-28T17:20:32Z | planner | a Python file that contained the words `git worktree` | \"the planner creates only its planning worktree, on a branch named <ID>-planning\" |\n| 2026-11-28T19:17:13Z | reviewer | a commit message that described the integrator's rebase | \"the reviewer reviews the branch as it is; it never merges, rebases, or cherry-picks\" |\n| 2026-11-29T00:20:02Z | planner (WI-0069) | a reproduction script written to `.claude/.scratch/WI-0069/`, containing `git commit` | \"the planner runs git commit only in its planning worktree\" |\n| 2026-11-29T00:48:04Z | steward | a script that corrected the process-review record, whose text quoted the `--no-verify` flag | \"bypassing Git hooks with --no-verify is never allowed\" |\n\nEach block cost a retry. After the third, the planner rewrote its script to make the commit with\n`git commit-tree` and `git update-ref`, which the guard's commit rules do not look at, so a false block\nmoved an agent to commands the guard cannot see. The last review recorded the first two as a watch item,\nto be acted on when the count doubled.\n\n## Required behavior\n\nThe guard does not apply its command rules to the body of a heredoc that is data: one that is redirected\ninto a file, or read by a program that is not a shell (for example `cat > file <<EOF`, an interpreter\nreading a script from standard input, or a commit message read from standard input).\n\nA heredoc that feeds a shell, or whose text is evaluated by the shell, is analysed as commands exactly as\ntoday. When the guard cannot tell which kind a heredoc is, it analyses the body.\n\nThe rules for where an agent may write still apply to the file a heredoc is redirected into.\n\n## Scope limits\n\nNo rule is removed or relaxed for a command that runs: the decision for every existing guard test case\nstays the same. `--help` on mutating sdlc commands and Git plumbing commands are not part of this work\nitem. Block logging is unchanged. Tests run the guard with fixture input and never write to the live\nevent log.",
+    "sha256": "0e7ebb9678c5eb3aaeb05c62bff3f69dbe03bcb25b0596269e455dc08f3f82ea"
+  },
+  "scope": [
+    {
+      "name": "heredoc-data-classification",
+      "description": "Change how .claude/hooks/sdlc-agent-guard.mjs reads a Bash command line so that it recognises heredocs: the body of a heredoc that is data is not analysed as commands, a heredoc that feeds or is evaluated by the shell, or whose kind the guard cannot tell, is analysed as today, the command substitutions in the body of a heredoc with an unquoted delimiter are analysed, and every command word outside a heredoc body is analysed as today. Update the guard's header comment to say what it now analyses.",
+      "reason": "The request's Required behavior, first and second paragraphs; the guard is the file the request names."
+    },
+    {
+      "name": "heredoc-redirect-target",
+      "description": "Apply the role's write rules, the ones the guard applies to a Write tool call, to the file a data heredoc is redirected into.",
+      "reason": "The request's Required behavior, third paragraph: the rules for where an agent may write still apply to the file a heredoc is redirected into."
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its runGuard and fixtureRepository helpers, with the marked tests of the test strategy.",
+      "reason": "The existing guard tests live there; the request requires that the decision for every existing guard test case stays the same, and that tests run the guard with fixture input."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "running-commands-unchanged",
+      "description": "Do not remove or relax any guard rule for a command that runs, and do not change, remove, or skip any existing assertion of the `sdlc agent guard` describe block.",
+      "reason": "The request's Scope limits: no rule is removed or relaxed for a command that runs; the decision for every existing guard test case stays the same.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "help-and-plumbing",
+      "description": "Do not change how the guard treats `--help` on mutating sdlc commands, and do not add rules for Git plumbing commands such as `git commit-tree` or change the rules for `git update-ref`.",
+      "reason": "The request's Scope limits: `--help` on mutating sdlc commands and Git plumbing commands are not part of this work item.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "block-logging",
+      "description": "Do not change how or when the guard records a `guard-block` event (its logBlock function), and do not let a test add an event to a live orchestrator event log.",
+      "reason": "The request's Scope limits: block logging is unchanged; tests run the guard with fixture input and never write to the live event log.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-writes",
+      "description": "Do not analyse redirections of commands that receive no heredoc, files written by programs themselves (for example `tee <file>` or a script's own writes), or the commands a script run by an interpreter executes; the guard stays a best-effort backstop for those, as its header says today.",
+      "reason": "The request asks only that the write rules apply to the file a heredoc is redirected into.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-guard-bugs-and-files",
+      "description": "Do not address the other reported guard bugs (WI-0114, rebase conflicts on a detached HEAD; WI-0126, changes to the shared Git configuration), and do not change the agent definitions, the orchestrator scripts, the CLI, schemas, or Git hooks.",
+      "reason": "Those requests are separate work items; this request concerns only how the guard reads heredocs.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/",
+        ".docs/work-items/WI-0114/",
+        ".docs/work-items/WI-0126/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0102_REQ_001",
+        "name": "data-heredoc-body-not-analysed",
+        "description": "The guard must not apply its command rules to the body of a heredoc that is data: one redirected into a file, or read by a program that is not a shell, such as `cat > file <<EOF`, an interpreter reading a script from standard input, or a commit message read from standard input. A heredoc is data when the program that reads it, and every program its output is piped into, is one the guard recognises as not running its input as shell commands (at least `cat`, `git`, `python3`, and `node`), and the heredoc is not inside a command substitution whose output the shell runs.",
+        "reason": "Required behavior, first paragraph: \"The guard does not apply its command rules to the body of a heredoc that is data: one that is redirected into a file, or read by a program that is not a shell (for example `cat > file <<EOF`, an interpreter reading a script from standard input, or a commit message read from standard input).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0102_REQ_001_AC_001",
+            "description": "Hook input that reconstructs each observed call of the request's table in a fixture repository is allowed (exit 0) by the changed guard, while master's guard blocks it with the reason the table gives: (a) the planner, in its planning worktree, running `cat > <own scratch directory>/x.py <<'EOF'` whose body has a line naming `git worktree add` for a branch not named <ID>-planning; (b) the reviewer, in its context worktree, writing a commit message whose body names `git rebase master` with `cat > <own scratch directory>/msg.txt <<'EOF'`, with `git commit -F - <<'EOF'`, and with `git commit -m \"$(cat <<'EOF' ... EOF)\"`; (c) the planner, with the main checkout as its working directory, running `S=<absolute path of its planning worktree's scratch directory>; cat > $S/planner-repro.sh <<'EOF'` whose body has the line `git commit -m x`; (d) the steward running `python3 - <<'EOF'` whose body quotes `git commit --no-verify` in a comment line and inside backticks."
+          },
+          {
+            "id": "WI-0102_REQ_001_AC_002",
+            "description": "The plain lines of a data heredoc with an unquoted delimiter are not analysed either: the planner's `cat > <own scratch directory>/x.txt <<EOF` whose body is the line `git rebase master` is allowed, while master's guard blocks it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0102_REQ_002",
+        "name": "shell-heredoc-analysed",
+        "description": "A heredoc that feeds a shell, or whose text the shell evaluates, must be analysed as commands exactly as today, and so must a heredoc whose kind the guard cannot tell. With an unquoted delimiter the shell evaluates the command substitutions in the body, so those are analysed even when the heredoc is data.",
+        "reason": "Required behavior, second paragraph: \"A heredoc that feeds a shell, or whose text is evaluated by the shell, is analysed as commands exactly as today. When the guard cannot tell which kind a heredoc is, it analyses the body.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0102_REQ_002_AC_001",
+            "description": "For the planner in its planning worktree, a heredoc whose body is the line `git rebase master` is blocked with the planner's rebase reason, as master's guard blocks it, when it is read by a shell (`bash <<'EOF'`), piped into a shell (`cat <<'EOF' | sh`), or evaluated through `eval \"$(cat <<'EOF' ... EOF)\"`."
+          },
+          {
+            "id": "WI-0102_REQ_002_AC_002",
+            "description": "The planner's `cat > <own scratch directory>/x.txt <<EOF` whose body holds `$(git push origin master)` is blocked with the push reason."
+          },
+          {
+            "id": "WI-0102_REQ_002_AC_003",
+            "description": "A heredoc whose reading program the guard cannot identify (`$RUNNER <<'EOF'`), with the body `git rebase master`, is blocked for the planner with the rebase reason."
+          }
+        ]
+      },
+      {
+        "id": "WI-0102_REQ_003",
+        "name": "redirect-target-write-rules",
+        "description": "The guard must apply the role's write rules, the ones it applies to a Write tool call, to each file a data heredoc is redirected into: the target of the reading command's standard-output redirection (`>` or `>>`), resolved against the directory the guard tracks for that command (following `cd`), also when named through a variable assigned a literal value earlier in the same command line. `/dev/null` is not a file write. When the guard cannot resolve the target, it cannot apply the write rules, and it analyses the body as today.",
+        "reason": "Required behavior, third paragraph: \"The rules for where an agent may write still apply to the file a heredoc is redirected into.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0102_REQ_003_AC_001",
+            "description": "For the planner in its planning worktree, a data heredoc with a harmless body redirected into a file of the main checkout is blocked with the reason a Write tool call to that file gets (the planner writes only inside a linked worktree), and one redirected into a source file of its planning worktree is blocked with the reason a Write tool call to that file gets (the planner writes only under .docs/work-items/<ID>/); master's guard allows both. Redirected into its own scratch directory, into a file of a temporary directory outside any repository after `cd` into it, or to `/dev/null`, the call is allowed."
+          },
+          {
+            "id": "WI-0102_REQ_003_AC_002",
+            "description": "A data heredoc redirected into a target the guard cannot resolve (`cat > $TARGET/x.txt <<'EOF'` with TARGET not assigned in the command line), with the body `git rebase master`, is blocked for the planner with the rebase reason, as today."
+          }
+        ]
+      },
+      {
+        "id": "WI-0102_REQ_004",
+        "name": "running-commands-unchanged",
+        "description": "No guard rule may be removed or relaxed for a command that runs: every command word outside a heredoc body, including the command that reads the heredoc, is analysed as today, and the decision for every existing guard test case stays the same.",
+        "reason": "Scope limits: \"No rule is removed or relaxed for a command that runs: the decision for every existing guard test case stays the same.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0102_REQ_004_AC_001",
+            "description": "For the planner, `git push origin master` on the line of a data heredoc's operator (`cat > <own scratch directory>/x.txt <<'EOF' && git push origin master`) or on a line after its terminator is blocked with the push reason, and `git commit -F - <<'EOF'` run in the main checkout is blocked with the planner's commit reason."
+          },
+          {
+            "id": "WI-0102_REQ_004_AC_002",
+            "description": "Every test of the `sdlc agent guard` describe block that exists on master passes with its assertions unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0102_REQ_005",
+        "name": "logging-and-test-isolation",
+        "description": "Block logging must stay as it is, the tests must run the guard with fixture input and never write to the live event log, and the change must stay within the guard and its test with the gates passing.",
+        "reason": "Scope limits: \"Block logging is unchanged. Tests run the guard with fixture input and never write to the live event log.\" The gate clause is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0102_REQ_005_AC_001",
+            "description": "`git diff master...HEAD` on the context branch leaves the guard's logBlock function and its call unchanged and lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0102/; the hook input of every new guard test carries neither `session_id` nor `hook_event_name` and names a cwd in a temporary fixture repository; and `yarn typecheck`, `yarn build`, `yarn test`, and `sdlc work-item validate --work-item WI-0102 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0102/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: data heredocs are no longer blocked, and the write rules reach their redirect targets; no command, option, schema, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
