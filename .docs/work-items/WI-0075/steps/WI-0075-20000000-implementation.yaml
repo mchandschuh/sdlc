@@ -62,7 +62,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -108,4 +108,45 @@ task:
     - No executable test case is planned, so add no test and no `// SDLC-TEST-CASE:` marker; set `testImplementations` to an empty list.
     - Record the result with one documentation change for the lifecycle of the task records (this task from planned to implemented, and the strategy's status change, as WI-0077 and WI-0081 recorded theirs), plus one schema change per approved annotation fix if any.
     - Re-run the gate and the quality gates after the final edit and record verification.tests entries for TC-SCHEMA-TREE-PASSES (exit status, PASS, FAIL, and schema-file counts, and the saved output path) and TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, work-item validate for WI-0075, and the `git diff --name-status master...HEAD` listing).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Ran the schema gate documented in SKILL.md section 8 over every `*.schema.json` file under schemas/ from the root of the WI-0075 context-branch worktree. The branch sits at its start commit 9f130b1, the master tip when work began; master has since moved to 986132a with only work-item records (WI-0110 planning, WI-0140 and WI-0141 requests) and no schema change, so no rebase was performed or needed. The gate exits 0 with a PASS line for each of the 74 schema files and no FAIL line, so no schema needed an annotation fix, no scope request was made, no failure was raised to the user, and no source or schema file changed. The only changes are the lifecycle and result of this work item's task records."
+      changes:
+        - id: WI-0075-20000000_CHANGE-001
+          type: documentation
+          summary: "Lifecycle and result: the implementation task WI-0075-20000000 moved from planned to implemented with this result, and the test strategy WI-0075-10000000 moved from defined to awaiting-review (its file is outside this task's ownedPaths; the task's steps direct the change, as WI-0077 and WI-0081 recorded theirs). No test case was added to the strategy and no schema, source, test, or configuration file changed."
+          objectiveRefs:
+            - WI-0075-20000000_OBJ-001
+            - WI-0075-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0075/steps/WI-0075-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0075/steps/WI-0075-20000000-implementation.yaml
+      testImplementations: []
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0075-20000000_OBJ-001
+        - WI-0075-20000000_OBJ-002
+      tests:
+        - id: WI-0075-20000000_EXEC-001
+          type: cli-audit
+          testCaseRefs:
+            - WI-0075-10000000#test-case/WI-0075-10000000_TC-SCHEMA-TREE-PASSES
+          target: the WI-0075 context-branch worktree at start commit 9f130b1 after the final edit; `git diff --name-only HEAD master -- schemas/` against master 986132a is empty, so no rebase was needed
+          command: "HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort), run from the worktree root with schema-validate 1.0.0; then counted `^PASS` and `FAIL` lines, counted `find schemas -type f -name '*.schema.json'`, and diffed the sorted PASS file names against the sorted file list."
+          status: passed
+          result: "Exit status 0; 74 PASS lines, 0 FAIL lines, 74 `*.schema.json` files under schemas/; the PASS file set equals the file set, so no schema was skipped. The other output lines are only `unknown format \"uri\"` and `unknown format \"date-time\" ignored` warnings, which do not affect the result. The directory .schema-validate-home does not exist, so the operator's home registry was not loaded. Output: .claude/.scratch/WI-0075/implementer-schema-gate-run-2.txt (worktree scratch, not committed)."
+        - id: WI-0075-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0075-10000000#test-case/WI-0075-10000000_TC-QUALITY-GATES
+          target: the WI-0075 context-branch worktree after the final edit, and its diff against master
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0075 --json; node ./bin/cli.js task validate --task WI-0075-20000000 --json; with the two records staged, node ./bin/cli.js hook precommit testCase and git diff --cached --name-status $(git merge-base master HEAD), which is what `git diff --name-status master...HEAD` lists after the commit (dependencies installed with yarn install --frozen-lockfile --offline)."
+          status: passed
+          result: "In one sequence after the final edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 test files passed, 584 tests passed, 1 skipped, 0 failed; work-item validate WI-0075 exit 0 with valid true; task validate WI-0075-20000000 exit 0; hook precommit testCase exit 0 with no findings. The diff lists only `M .docs/work-items/WI-0075/steps/WI-0075-10000000-test-strategy.yaml` and `M .docs/work-items/WI-0075/steps/WI-0075-20000000-implementation.yaml`: no schema file is listed, so the annotation-only check has nothing to inspect, and no constraint, rule, gate invocation, test, or configuration changed. Output: .claude/.scratch/WI-0075/implementer-final-gates.txt (worktree scratch, not committed)."
+    limitations:
+      - "The gate run is on the context branch at 9f130b1 (master plus this record change); the run on master after the merge is the integrator's. Schemas that open work items add on their own branches are not on master and are not covered."
+      - "The run proves the gate with the locally installed schema-validate 1.0.0; it does not prove other validator versions."
+      - "No executable test case exists, so there is no test that fails without the change; the fail-without-change proof does not apply. The gate's failure on a non-conforming schema is proven by the WI-0071 test TC-REGRESSION-DETECTED, which yarn test runs."
+      - "A first yarn test run before the final edit (.claude/.scratch/WI-0075/implementer-test-run-1.txt) had one failure, a 5000 ms timeout in tests/claude-entry-dispatch.test.ts (scope requests: refuses the whole request when any path fails a deterministic check) at a system load average near 30; the file passed 24 of 24 when run alone (.claude/.scratch/WI-0075/implementer-entry-dispatch-rerun.txt). No source changed, so the timeout is load-induced."
