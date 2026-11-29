@@ -12,34 +12,43 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
+const expectedCommandFiles = [
+  'cli/commands/hook.command.ts',
+  'cli/commands/hook/precommit-test-case.command.ts',
+  'cli/commands/hook/precommit.command.ts',
+  'cli/commands/ref/migrate-task-local-up.command.ts',
+  'cli/commands/ref/migrate-work-item-up.command.ts',
+  'cli/commands/ref/resolve.command.ts',
+  'cli/commands/ref/validate.command.ts',
+  'cli/commands/repository/info.command.ts',
+  'cli/commands/stat.command.ts',
+  'cli/commands/task/collection-list.command.ts',
+  'cli/commands/task/data.command.ts',
+  'cli/commands/task/linearize.command.ts',
+  'cli/commands/task/list.command.ts',
+  'cli/commands/task/next.command.ts',
+  'cli/commands/task/validate.command.ts',
+  'cli/commands/work-item/collection-list.command.ts',
+  'cli/commands/work-item/data.command.ts',
+  'cli/commands/work-item/list.command.ts',
+  'cli/commands/work-item/new.command.ts',
+  'cli/commands/work-item/next.command.ts',
+  'cli/commands/work-item/start.command.ts',
+  'cli/commands/work-item/summary.command.ts',
+  'cli/commands/work-item/validate.command.ts',
+];
+
 describe('dynamic command discovery', () => {
+  // SDLC-TEST-CASE: WI-0044-10000000_TC-COMMAND-DISCOVERY
+  it('WI-0044-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically', async () => {
+    const files = await enumerateCommandFiles(new URL('../src/cli/main.ts', import.meta.url).href);
+    expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual(expectedCommandFiles);
+  });
+
   // SDLC-TEST-CASE: WI-0045-10000000_TC-COMMAND-DISCOVERY
   it('WI-0045-10000000_TC-COMMAND-DISCOVERY enumerates current command modules deterministically and exposes both data commands through help', async () => {
     const files = await enumerateCommandFiles(new URL('../src/cli/main.ts', import.meta.url).href);
-    expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual([
-      'cli/commands/hook.command.ts',
-      'cli/commands/hook/precommit-test-case.command.ts',
-      'cli/commands/hook/precommit.command.ts',
-      'cli/commands/ref/migrate-task-local-up.command.ts',
-      'cli/commands/ref/migrate-work-item-up.command.ts',
-      'cli/commands/ref/resolve.command.ts',
-      'cli/commands/ref/validate.command.ts',
-      'cli/commands/repository/info.command.ts',
-      'cli/commands/stat.command.ts',
-      'cli/commands/task/collection-list.command.ts',
-      'cli/commands/task/data.command.ts',
-      'cli/commands/task/linearize.command.ts',
-      'cli/commands/task/list.command.ts',
-      'cli/commands/task/next.command.ts',
-      'cli/commands/task/validate.command.ts',
-      'cli/commands/work-item/collection-list.command.ts',
-      'cli/commands/work-item/data.command.ts',
-      'cli/commands/work-item/list.command.ts',
-      'cli/commands/work-item/new.command.ts',
-      'cli/commands/work-item/next.command.ts',
-      'cli/commands/work-item/start.command.ts',
-      'cli/commands/work-item/validate.command.ts',
-    ]);
+    expect(files.map((file) => file.replaceAll('\\', '/').split('/src/').at(-1))).toEqual(expectedCommandFiles);
 
     const commands = await discoverCommands(new URL('../src/cli/main.ts', import.meta.url).href, { schemaRegistryRoot: process.cwd() });
     const paths = commands.map((command) => command.command);
