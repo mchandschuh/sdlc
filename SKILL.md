@@ -1164,6 +1164,37 @@ The important active handlers are:
     validate` blocks it (section 3.3). A modified or deleted task record in such a
     directory blocks the commit with one line naming the missing `work-item.json`.
 
+  The staged work items are validated with the CLI beside the hook dispatcher,
+  which every worktree shares with the main checkout; the schemas it validates
+  with depend on the repository:
+  - In the sdlc repository, an index that holds a `package.json` with the
+    `name` of the installed sdlc package and holds files under `schemas/`, they
+    are validated with the schemas in the index: the schemas of the tree being
+    committed, read from the index Git hands the hook, never from the working
+    tree. When those differ from the main checkout's `schemas/` (the directory
+    beside the dispatcher), the hook copies them into a temporary registry,
+    selects it for the `work-item validate` runs through an `SDLC_CONFIG`
+    configuration layer that sets `schemaRegistryRoot`, and prints one line
+    saying that it validates with the schemas of the tree being committed. When
+    they are the same, it prints nothing about schemas. If the index's schemas
+    cannot be read or copied, the commit is blocked with one line; validation is
+    never skipped. A record that does not conform to the tree's schemas is
+    refused with the same findings as before.
+  - In every other repository (a consumer), also one with a `schemas/`
+    directory of its own, they are validated with the installed CLI's schemas;
+    the hook sets no `SDLC_CONFIG` for it.
+  - A branch cut before a schema change reached the primary branch is
+    validated with its own older schemas until it is brought up to date
+    (section 7, rebasing a context branch).
+  - A branch can make an invalid record pass the hook by loosening a schema,
+    even in the same commit: the hook then checks only that the tree's records
+    and schemas agree. What keeps such a change off the primary branch is the
+    review of the schema change before the branch is merged: the reviewer
+    checks that every changed path is inside the task's `ownedPaths` and
+    outside every `forbiddenFileWrites`, and that the change satisfies the work
+    item's requirements and stays within its scope. No hook or merge-time check
+    inspects a schema change.
+
   When a task record or a line containing `SDLC-TEST-CASE:` is staged, it also
   runs `sdlc hook precommit testCase` (the test-case trace rules in section 6)
   and blocks the commit on findings. Read the emitted report and switch/repair the
