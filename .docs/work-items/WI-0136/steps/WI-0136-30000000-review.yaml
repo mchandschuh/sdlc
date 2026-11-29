@@ -4,7 +4,7 @@ taskUid: WI-0136-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0136-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item names of dispatched agents
 objective: Independently review the WI-0136 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,103 @@ task:
         ref: .docs/work-items/WI-0136/steps/WI-0136-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 95580ca3 (WI-0136-name-agents-by-work-item, merge base 3a1bfdb6, one implementation commit), with master at b07f2113 during the review; the master commits since the merge base change neither sdlc-claude-entry.md nor tests/agent-definitions.test.ts. Step 2b of the dispatch cycle in .claude/agents/sdlc-claude-entry.md now names the agent of a work item's entry `<workItemId>-<agent>` (example `WI-1234-sdlc-planner`), passes it as the Agent tool's `name` and uses it as the description, exempts the steward entry (workItemId `steward`, the only start entry without a work item, sdlc-dispatch-preview.mjs:851), and keeps the subagent type, exact prompt, model rule and the claim and agent-finished `--agent <agent>`. Two marked tests pin the instruction and the kept identifiers; both fail on master's definition and each kills the reviewer's mutants. Gates: yarn typecheck 0, yarn build 0; full suite run 1 exited 1 on 9 load-induced timeouts in files the branch does not touch (load average 56-64 on 18 CPUs), all of which passed on rerun; full suite run 2 exited 0 (771 tests: 770 passed, 0 failed, 1 skipped). work-item validate valid with 0 findings; work-item trace 3 rows, 0 gaps. No high finding; two lesser findings, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Step 2b (sdlc-claude-entry.md lines 60-68 at 95580ca3) reads: Name the agent of a work item's entry `<workItemId>-<agent>`, for example `WI-1234-sdlc-planner`: pass that name as the Agent tool's `name` and use it as the agent's description. That is the name form, an example of the form `WI-<digits>-sdlc-<role>`, the `name` parameter and the description that WI-0136_REQ_001_AC_001 asks for. The claims already allow only one agent per work item, so the names are unique among running agents. WI-0136-10000000_TC-ENTRY-NAMES-AGENTS asserts each of these phrases in step 2b, extracted by the new dispatchCycleSteps helper, which returns empty text, and so fails, when the section or step is missing. The recorded fail-without-change run (.claude/.scratch/WI-0136/implementer-fail-without-change.txt) fails at `name form`; the reviewer's mutants (EVID-003) show the test fails when the name is reversed or the description instruction is dropped, and finds none of its three new phrases in master's definition."
+        evidenceRefs:
+          - WI-0136-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "The diff to the definition is one re-wrapped line plus five added lines in step 2b (numstat 6 1). Steps 2a and 3 and the earlier sentences of 2b are unchanged, so the subagent type stays `agent`, the prompt stays exactly the entry's `prompt`, the model rule is unchanged, and claim and the agent-finished event keep `--agent <agent>`. The added text says so, and states that the steward entry is started without a work-item prefix, with `<agent>` as its name and description. WI-0136-10000000_TC-ENTRY-KEEPS-IDENTIFIERS pins each kept phrase, the absence of `--agent <workItemId>` and of a work-item subagent type in the section, and the steward exemption. The mutants in EVID-003 that pass the work-item name as the claim or event `--agent` or as the subagent type, that prefix the steward, or that always pass a model each fail this test. `git diff --name-only master...HEAD` lists only .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts and two WI-0136 step records, all inside the implementation and test-strategy ownedPaths and none under a forbiddenFileWrites entry. The test file diff is additions only (numstat 49 0): no existing test, assertion, marker or title changed. The classification script, the state script, the guard and the other definitions are untouched (non-goal no-classification-or-state-change)."
+        evidenceRefs:
+          - WI-0136-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0136-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "work-item trace: 3 rows, 0 gaps, 0 unresolved references. Each executable case has exactly one testImplementations entry and one `SDLC-TEST-CASE` marker (tests/agent-definitions.test.ts lines 236 and 245), directly above an `it` whose title contains the id; each recorded selector equals the vitest fullName in the reviewer's JSON results. `git grep` finds no other WI-0136 marker. The operational case WI-0136-10000000_TC-SCOPE-AND-GATES has verification entry WI-0136-20000000_EXEC-002, which the reviewer reproduced (EVID-002, EVID-004). The tests read only the repository's .claude/agents through loadAgents (agentsDirectory is repositoryRoot/.claude/agents), with no .docs data, HOME, live state, network or ordering dependence. Gates: yarn typecheck and yarn build exit 0. The first full run exited 1 on load timeouts in other files (FIND-001); a second full run exited 0, with both WI-0136 tests and the two marked tests that had timed out in run 1 all passing. `STATE gates` prints exactly yarn typecheck, yarn build and yarn test. `sdlc work-item merge-check` is not registered in this build."
+        evidenceRefs:
+          - WI-0136-20000000#result/verification
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0136-30000000_FIND-001"
+    findings:
+      - id: WI-0136-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. Full suite run 1 (.claude/.scratch/WI-0136/reviewer-test-results.json) exited 1: 9 tests timed out at 5000 ms or 30000 ms, in tests/agent-definitions.test.ts (the guard symlink test), claude-entry-dispatch.test.ts, cli.test.ts, foreign-repository-hooks.test.ts, git-hooks.test.ts and test-case-correlation.test.ts. The one-minute load average was 56 to 64 on 18 CPUs, with other worktrees' vitest runs active. The branch changes none of these tests or anything they execute. The six files rerun together passed except one git-hooks test (reviewer-test-rerun-failed-files.json), which passed alone (reviewer-test-rerun-git-hooks.json). Full run 2 exited 0 (reviewer-test-results-2.json)."
+        requestedChange: "Not pursued: a pre-existing problem already filed. WI-0104 (git-hooks tests time out under load) and WI-0106 (cli and claude-entry-dispatch tests time out under load) cover three of the files; WI-0108 (limit concurrent suite runs) and WI-0137 (work items for groups of concurrency offenders) cover the pattern across the suite."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+          - tests/cli.test.ts
+          - tests/claude-entry-dispatch.test.ts
+          - tests/foreign-repository-hooks.test.ts
+          - tests/test-case-correlation.test.ts
+          - tests/agent-definitions.test.ts
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0136-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. The agent guard applies role rules only when the hook input's `agent_type` matches its `--agent` (.claude/hooks/sdlc-agent-guard.mjs:10 and :359). The change relies on Claude Code continuing to report the subagent type, not the new Agent tool `name`, as `agent_type`. If it reported the name, every dispatched agent's role rules would silently stop applying. No local test can observe this."
+        requestedChange: "Not pursued: the work item's strategy evidenceLimitations, the implementation result's limitations and this review task's NON-001 already scope it out. It is observable in the first live dispatch: guard-block events record `agent_type`. It is carried as a limitation of this review."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/agents/sdlc-claude-entry.md
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0136-20000000#result/implementation
+        claim: "Reviewer read `git diff master...HEAD` at 95580ca3 in full, the complete sdlc-claude-entry.md, the new tests and their dispatchCycleSteps, markdownSection, flat, agentBody and loadAgents helpers, the steward start entry in .claude/scripts/sdlc-dispatch-preview.mjs:849-851, and the guard's agent_type handling."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: repository-state
+        ref: WI-0136-20000000#result/verification
+        claim: "`git diff --name-only master...HEAD` (merge base 3a1bfdb6, master b07f2113) lists only .claude/agents/sdlc-claude-entry.md, the WI-0136 test-strategy and implementation records, and tests/agent-definitions.test.ts; numstat 6 1 for the definition and 49 0 for the test file. The master commits since the merge base change neither file (.claude/.scratch/WI-0136/reviewer-scope.txt)."
+        tier: static
+        source: repository
+      - id: EVID-003
+        kind: test
+        ref: WI-0136-10000000#test-case/WI-0136-10000000_TC-ENTRY-KEEPS-IDENTIFIERS
+        claim: "Mutation spot check (.claude/.scratch/WI-0136/reviewer-mutation-check.mjs, output reviewer-mutation-check.txt): the two tests' assertions, replayed with the same helpers, pass on the branch definition and fail on master's definition and on each of seven mutants. The mutants are claim `--agent` set to the work-item name, event `--agent` set to the work-item name, the subagent type set to the work-item name, the name reversed, the description instruction dropped, the steward prefixed, and a model always passed."
+        tier: unit
+        source: agent
+      - id: EVID-004
+        kind: test
+        ref: WI-0136-20000000#result/verification
+        claim: "Reviewer gate runs at 95580ca3: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt). Full suite run 1 (`yarn test --reporter=json`) exited 1 on 9 load-induced timeouts: 771 tests, 761 passed, 9 failed, 1 skipped (reviewer-test-results.json). Full suite run 2 exited 0: 41 files, 771 tests, 770 passed, 0 failed, 1 skipped, the environment-gated WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (reviewer-test-results-2.json). Both WI-0136 tests passed in both runs. work-item validate: valid, 0 findings, 0 pending (reviewer-validate.json). work-item trace: valid, 3 rows, 0 gaps (reviewer-trace.json). All files are under .claude/.scratch/WI-0136/."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "`sdlc work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The tests prove the dispatcher's instructions, not what Claude Code displays for a named agent. They do not prove that the running Claude Code version accepts the Agent tool's `name` parameter, or that its hook input keeps reporting the definition name as `agent_type` for a named agent (FIND-002). Both are observable only in a live dispatcher session."
+      - "The clean full suite run is the second of two. The first failed only on timeouts under concurrent load in files this branch does not touch (FIND-001)."
+    nonClaims:
+      - This review does not prove what Claude Code displays or its hook input for a named agent.
+      - Acceptance does not authorize deployment or remote publication.
+    executionReceipt:
+      executionId: WI-0136-30000000_EXEC-REVIEW-1
+      status: succeeded
