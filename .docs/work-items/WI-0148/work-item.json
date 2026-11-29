@@ -1,0 +1,219 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0148",
+  "status": "planned",
+  "title": "Installer help, option checking, and preflight checks for consumer repositories",
+  "type": "feature",
+  "objective": "Make scripts/install.mjs safe to run by hand or by an agent in a consumer repository, and make scripts/launch.mjs refuse or warn about a repository that the orchestrator cannot work in safely. install.mjs gains `-h`/`--help` usage that changes nothing, rejects an unknown option or a stray argument with one line before changing anything, and, when it installs hooks (`--hooks`), fails before changing anything with one actionable line when `<sdlc>/dist` is not built or the sdlc CLI `<sdlc>/bin/cli.js` cannot run. The launch.mjs preflight reports an error when the target repository lacks the sdlc managed block in pre-commit, post-merge or pre-push, naming `node <sdlc>/scripts/install.mjs --hooks`, warns when those blocks call a dispatcher other than this checkout's, and warns, without running any gate, when a gate starts with a package manager whose lockfile is absent while another manager's lockfile is present, or when its executable is not on PATH. Which hooks are installed and what they run does not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0148-installer-preflight",
+      "created": false,
+      "rationale": "Isolates the installer argument and prerequisite checks, the launch preflight checks and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound while installing sdlc into ~/src/github/llm.\n\n- `scripts/install.mjs` has no help: `node install.mjs --help` performs a full install and prints its\n  JSON report.\n- Unknown options are ignored: `node install.mjs --hook` (typo for `--hooks`) exits 0 and installs no\n  hooks, which an agent or user reads as success.\n- The installed hooks run `node <sdlc>/scripts/git_hooks.mjs`, which runs `<sdlc>/bin/cli.js` and\n  needs `<sdlc>/dist`, but install.mjs checks none of that. Only `scripts/launch.mjs` checks `dist/` and\n  the `yaml` package, and only at launch time.\n- `launch.mjs` preflight does not check that the target repository has the sdlc-managed hooks\n  installed, so agents can work in a repository where no hook enforces work-item validation or\n  test-case markers.\n- `launch.mjs` accepts gates that cannot work in the repository: the default `yarn typecheck`,\n  `yarn build`, `yarn test` in llm, which has `package-lock.json` and no yarn setup. Nothing warns.\n\n## Required behavior\n\n- `install.mjs -h|--help` prints usage (every option, what each does, what it changes) and changes\n  nothing.\n- An unknown option or a stray argument exits non-zero with one line naming it, before anything is\n  changed.\n- install.mjs fails before changing anything, with one actionable line, when the sdlc prerequisites\n  the hooks need are missing (`dist/` not built, CLI not runnable).\n- `launch.mjs` preflight reports an error when the target repository's hooks directory lacks the sdlc\n  managed blocks for the dispatching hooks (`pre-commit`, `post-merge`, `pre-push`), naming the install\n  command to run, and a warning when the dispatcher path in those blocks is not this sdlc checkout.\n- `launch.mjs` preflight warns when a gate's first word is a package manager whose lockfile is absent\n  while another manager's lockfile is present (for example `yarn` gates with only `package-lock.json`),\n  or when the gate's executable is not on PATH.\n\n## Scope limits\n\n- No change to which hooks are installed or what they run.\n- Gate commands are not executed by preflight.",
+    "sha256": "e46b30f177a5dd60d3ff152691971414bdfdc083e2edafc16655d26cd84e6373"
+  },
+  "scope": [
+    {
+      "name": "installer-help",
+      "description": "scripts/install.mjs prints usage for `-h` and `--help` and exits 0 without changing anything.",
+      "reason": "Request, \"Required behavior\": \"`install.mjs -h|--help` prints usage (every option, what each does, what it changes) and changes nothing.\""
+    },
+    {
+      "name": "installer-argument-checking",
+      "description": "scripts/install.mjs rejects an unknown option or a stray argument with one line naming it before it changes anything.",
+      "reason": "Request, \"Required behavior\": \"An unknown option or a stray argument exits non-zero with one line naming it, before anything is changed.\""
+    },
+    {
+      "name": "installer-prerequisites",
+      "description": "With `--hooks`, scripts/install.mjs checks that `<sdlc>/dist` exists and that `<sdlc>/bin/cli.js` runs before it changes anything, and fails with one actionable line otherwise.",
+      "reason": "Request, \"Required behavior\": \"install.mjs fails before changing anything, with one actionable line, when the sdlc prerequisites the hooks need are missing (`dist/` not built, CLI not runnable).\""
+    },
+    {
+      "name": "launch-hook-check",
+      "description": "The preflight of scripts/launch.mjs reports an error for a dispatching hook (pre-commit, post-merge, pre-push) without the sdlc managed block, naming the install command, and a warning when a block calls a dispatcher other than this checkout's scripts/git_hooks.mjs.",
+      "reason": "Request, \"Required behavior\": \"`launch.mjs` preflight reports an error when the target repository's hooks directory lacks the sdlc managed blocks for the dispatching hooks (`pre-commit`, `post-merge`, `pre-push`), naming the install command to run, and a warning when the dispatcher path in those blocks is not this sdlc checkout.\""
+    },
+    {
+      "name": "launch-gate-check",
+      "description": "The preflight of scripts/launch.mjs warns, without running any gate, when a gate starts with a package manager whose lockfile is absent while another manager's lockfile is present, or when the gate's executable is not on PATH.",
+      "reason": "Request, \"Required behavior\": \"`launch.mjs` preflight warns when a gate's first word is a package manager whose lockfile is absent while another manager's lockfile is present (for example `yarn` gates with only `package-lock.json`), or when the gate's executable is not on PATH.\" and \"Scope limits\": \"Gate commands are not executed by preflight.\""
+    },
+    {
+      "name": "tests",
+      "description": "Installer cases in tests/foreign-repository-hooks.test.ts, launch preflight cases in a new tests/launch-preflight.test.ts, and the hook-installing fixtures of tests/git-hooks.test.ts, tests/foreign-repository-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts and tests/install-agents.test.ts given the prerequisites that `--hooks` now checks.",
+      "reason": "Every requirement needs a test; the fixtures of these five files run `install.mjs --hooks` from an sdlc copy without `dist/`, which the prerequisite check would refuse."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hooks-unchanged",
+      "description": "Do not change which hooks install.mjs installs, the content of the managed blocks, or what the hooks run: ALL_GIT_HOOKS, DISPATCHING_GIT_HOOKS, the dispatcher and its handlers stay as they are.",
+      "reason": "Request, \"Scope limits\": \"No change to which hooks are installed or what they run.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "gates-not-executed",
+      "description": "The launch preflight never runs a gate command, not even with a probe argument such as `--version`.",
+      "reason": "Request, \"Scope limits\": \"Gate commands are not executed by preflight.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "neighbouring-requests",
+      "description": "Do not add a scratch ignore rule to the target repository (WI-0140), a repository registry in ~/.sdlc/config.json (WI-0138), per-repository orchestrator configuration (WI-0149), or change the steward baseline (WI-0147) or the agent definitions.",
+      "reason": "Separate requests found during the same installation into ~/src/github/llm; this request does not ask for them.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its hooks, the user's HOME or configuration, the network, or a real `claude`; they use temporary repositories, a temporary HOME and stub executables. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0148_REQ_001",
+        "name": "installer-help",
+        "description": "`install.mjs -h` and `install.mjs --help` must print usage that names every option, what each does and what it changes, and must change nothing.",
+        "reason": "Request, \"Required behavior\": \"`install.mjs -h|--help` prints usage (every option, what each does, what it changes) and changes nothing.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0148_REQ_001_AC_001",
+            "description": "`install.mjs -h` and `install.mjs --help`, each run in a repository with a temporary HOME, exit 0 and print usage that names `-h`/`--help`, `--hooks`, `--skill <dir>` and `--no-agents` with what each does, and names what the installer changes: the Git hooks of the repository it runs in, `~/.sdlc/config.json`, the `SKILL.md` link and the `~/.claude/agents` link. Afterwards the HOME has neither `.sdlc/config.json` nor `.claude/agents`, and no hook of the repository has an sdlc managed block."
+          }
+        ]
+      },
+      {
+        "id": "WI-0148_REQ_002",
+        "name": "installer-rejects-unknown-arguments",
+        "description": "An unknown option or a stray argument must make install.mjs exit non-zero with one line naming it, before anything is changed.",
+        "reason": "Request, \"Required behavior\": \"An unknown option or a stray argument exits non-zero with one line naming it, before anything is changed.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0148_REQ_002_AC_001",
+            "description": "`install.mjs --hook` exits non-zero, writes exactly one line to stderr, which names `--hook`, and changes nothing: no `~/.sdlc/config.json`, no `~/.claude/agents` link, no hook with an sdlc managed block."
+          },
+          {
+            "id": "WI-0148_REQ_002_AC_002",
+            "description": "`install.mjs --hooks extra` exits non-zero, writes exactly one line to stderr, which names `extra`, and changes nothing, as in WI-0148_REQ_002_AC_001."
+          }
+        ]
+      },
+      {
+        "id": "WI-0148_REQ_003",
+        "name": "installer-checks-hook-prerequisites",
+        "description": "When it installs hooks, install.mjs must fail before changing anything, with one actionable line, when the sdlc prerequisites the hooks need are missing: `<sdlc>/dist` not built, or the sdlc CLI `<sdlc>/bin/cli.js` not runnable.",
+        "reason": "Request, \"Required behavior\": \"install.mjs fails before changing anything, with one actionable line, when the sdlc prerequisites the hooks need are missing (`dist/` not built, CLI not runnable).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0148_REQ_003_AC_001",
+            "description": "`install.mjs --hooks`, run from an sdlc checkout without `dist/`, exits non-zero, writes exactly one line to stderr, which names the missing `<sdlc>/dist` and `yarn build`, and changes nothing, as in WI-0148_REQ_002_AC_001."
+          },
+          {
+            "id": "WI-0148_REQ_003_AC_002",
+            "description": "`install.mjs --hooks`, run from an sdlc checkout that has `dist/` but whose `bin/cli.js` exits non-zero on every invocation, exits non-zero, writes exactly one line to stderr, which names `<sdlc>/bin/cli.js`, `yarn install` and `yarn build`, and changes nothing, as in WI-0148_REQ_002_AC_001."
+          },
+          {
+            "id": "WI-0148_REQ_003_AC_003",
+            "description": "With `dist/` present and a runnable `bin/cli.js`, `install.mjs --hooks` exits 0, its JSON report lists every hook of ALL_GIT_HOOKS, and pre-commit, post-merge and pre-push each hold the managed block that calls `<sdlc>/scripts/git_hooks.mjs dispatch`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0148_REQ_004",
+        "name": "launch-checks-managed-hooks",
+        "description": "The launch.mjs preflight must report an error when the target repository's hooks directory lacks the sdlc managed block of pre-commit, post-merge or pre-push, naming the install command to run, and a warning when the dispatcher path in those blocks is not this sdlc checkout's.",
+        "reason": "Request, \"Required behavior\": \"`launch.mjs` preflight reports an error when the target repository's hooks directory lacks the sdlc managed blocks for the dispatching hooks (`pre-commit`, `post-merge`, `pre-push`), naming the install command to run, and a warning when the dispatcher path in those blocks is not this sdlc checkout.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0148_REQ_004_AC_001",
+            "description": "For each of pre-commit, post-merge and pre-push: with a repository whose hooks directory (the one Git uses and `install.mjs --hooks` writes) has the sdlc managed block in the other two dispatching hooks and not in that one, `launch.mjs --dry-run --repository <repo>` exits non-zero and lists under `cannot launch:` an error that names that hook and `node <sdlc>/scripts/install.mjs --hooks`, where `<sdlc>` is the checkout launch.mjs runs from, and no error that names either of the other two hooks."
+          },
+          {
+            "id": "WI-0148_REQ_004_AC_002",
+            "description": "For a repository whose three dispatching hooks hold the managed block calling this checkout's scripts/git_hooks.mjs, the preflight output has neither a hook error nor a dispatcher warning."
+          },
+          {
+            "id": "WI-0148_REQ_004_AC_003",
+            "description": "For a repository whose three dispatching hooks hold the managed block, with post-merge calling an existing git_hooks.mjs of another directory and pre-commit and pre-push calling this checkout's, the preflight prints a `launch: warning:` line that names that other dispatcher path, and reports no hook error."
+          }
+        ]
+      },
+      {
+        "id": "WI-0148_REQ_005",
+        "name": "launch-checks-gates-without-running-them",
+        "description": "The launch.mjs preflight must warn when a gate's first word is a package manager whose lockfile is absent while another manager's lockfile is present, or when the gate's executable is not on PATH, and must not execute gate commands.",
+        "reason": "Request, \"Required behavior\": \"`launch.mjs` preflight warns when a gate's first word is a package manager whose lockfile is absent while another manager's lockfile is present (for example `yarn` gates with only `package-lock.json`), or when the gate's executable is not on PATH.\" and \"Scope limits\": \"Gate commands are not executed by preflight.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0148_REQ_005_AC_001",
+            "description": "With the gate `yarn test` and a repository whose root has `package-lock.json` and no `yarn.lock`, the preflight prints a `launch: warning:` line that names the gate and `package-lock.json`."
+          },
+          {
+            "id": "WI-0148_REQ_005_AC_002",
+            "description": "With the gate `yarn test`, the preflight prints no lockfile warning for a repository whose root has `yarn.lock`, nor for one whose root has no lockfile."
+          },
+          {
+            "id": "WI-0148_REQ_005_AC_003",
+            "description": "The executable of a gate is its first whitespace-separated word. A gate whose first word names no executable on PATH gets a `launch: warning:` line naming the gate and that executable; a gate whose first word is an executable on PATH gets no such warning."
+          },
+          {
+            "id": "WI-0148_REQ_005_AC_004",
+            "description": "`launch.mjs --dry-run` invokes no gate executable: an executable on PATH that records every invocation, used as the first word of a gate, records none."
+          }
+        ]
+      },
+      {
+        "id": "WI-0148_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: install.mjs with valid options installs the same hooks with the same blocks, links and report, launch.mjs keeps its other checks, only the owned files change, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the scope limit \"No change to which hooks are installed or what they run.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0148_REQ_006_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only scripts/install.mjs, scripts/launch.mjs, tests/launch-preflight.test.ts, tests/foreign-repository-hooks.test.ts, tests/git-hooks.test.ts, tests/planning-branch-commits.test.ts, tests/precommit-trace-enforcement.test.ts, tests/install-agents.test.ts and paths under .docs/work-items/WI-0148/; in the five existing test files the diff removes no test, and their existing tests change only in fixture setup that supplies the prerequisites, with no existing assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0148 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "priority": "urgent",
+  "stepsPath": ".docs/work-items/WI-0148/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "install.mjs gains help and refuses unknown arguments and missing prerequisites that it used to ignore; the launch preflight gains a new error and new warnings. No sdlc CLI command, schema or hook behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
