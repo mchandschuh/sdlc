@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -156,4 +156,84 @@ task:
       - "Add the five executable tests in a new describe block of tests/cli.test.ts, using createReferenceFixtureRepository, removeFixtureRepository, FIXTURE_GLOBAL_REPOSITORY_ID, and the file's inReferenceFixture pattern; add lines only, and put new imports on new lines. Count identity-lookup git processes so that a git process started by any route is counted, with a control that registers a direct lookup, and keep any counting pass-through so the file's existing tests run as before. For the separate-process case, tests/support/live-work-items-guard.ts refuses a child process that runs the package's CLI only when its working directory or `-C`/`--repository-root` target is inside this repository, so a child running the CLI with its working directory in a temporary fixture is allowed (read while planning, not run); tests/install-skill.test.ts shows the `execFileAsync(process.execPath, [...], { cwd })` form. Vitest runs with this repository as its working directory, so an empty or wrong `-C` path lands on the real repository: before every `git config` write or unset, the test asserts that the target is a non-empty absolute fixture root whose `git rev-parse --show-toplevel` is that root itself. Take expected roots, Git directories, and identifiers from the fixtures (their paths, `git rev-parse` run by the test, the origins the test configured), not from sdlc code. Mark each test with exactly one `// SDLC-TEST-CASE: <canonical id>` line for its WI-0090-10000000_TC-* id and put the id in the test title."
       - "Measure after the final source edit with the request's procedure and write .docs/work-items/WI-0090/performance-report.md. Rebuild the X-TRACE git shim and preload from the description in the Diagnostic experiments section of .docs/work-items/WI-0062/test-performance-report.md; keep them, the reporters, and raw output in .claude/.scratch/WI-0090/. Report the identity-lookup count of `CLI interface validates every root example from every marked reference schema` per lookup command before (60, 60, 58, from the request) and after. Because the new tests are added to tests/cli.test.ts, also report their own median duration so that file's row can be read against its baseline."
       - Run the gates and record verification.tests entries for TC-MEMBER-TESTS-KEPT, TC-MEASUREMENT, and TC-SCOPE-AND-GATES (operational).
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "resolveRepositoryRoot (src/core/repository-root.ts) and repositoryIdentifier (src/core/global-reference.ts) now keep what they looked up for the life of the process: the repository root and Git directory by starting directory, and the origin URL by repository root. Repeated in-process ref and stat calls on one repository start the identity-lookup git processes once instead of on every call; the X-TRACE count of `CLI interface validates every root example from every marked reference schema` falls from 183 (unchanged code at this branch's base) to 3. Five marked tests were added in a new describe block at the end of tests/cli.test.ts, with additions only. Pending: the suite measurement against the request's baseline medians and .docs/work-items/WI-0090/performance-report.md; three runs without another vitest process on the machine could not yet be made, because other agents' suites ran on the machine almost continuously."
+      changes:
+        - id: WI-0090-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/repository-root.ts: a module-level Map from starting directory (after the existing stat that turns a file into its directory) to the in-flight or finished lookup of { repositoryRoot, gitDirectory }. resolveRepositoryRoot still stats the requested path on every call, so `Path not found` is unchanged, and it still builds `No Git repository found from path: <requested path>` per call from that call's requested path. Only successful lookups stay in the map: a failed lookup removes itself, so a directory that later becomes a repository is resolved again. On a hit, the cached Git directory is checked with fs.stat; if it no longer exists the directory is looked up with git again and fails as before. Each call returns a new object with its own startingPath. Nothing is written outside the process."
+          objectiveRefs:
+            - WI-0090-20000000_OBJ-001
+            - WI-0090-20000000_OBJ-002
+          paths:
+            - src/core/repository-root.ts
+        - id: WI-0090-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/global-reference.ts: repositoryIdentifier reads the origin through a module-level Map from repository root to the in-flight or finished `git config --get remote.origin.url` lookup. An unset origin (git exits 1) is kept as '' and still yields `local/<root directory name>`; any other git failure is returned as '' for that call, as before, but removed from the map, so the next call asks git again. The normalisation of the origin into the identifier is unchanged. Within one process an origin changed after the first lookup is not seen (the one difference the plan permits); a new process reads the current origin."
+          objectiveRefs:
+            - WI-0090-20000000_OBJ-001
+            - WI-0090-20000000_OBJ-002
+          paths:
+            - src/core/global-reference.ts
+        - id: WI-0090-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/cli.test.ts, additions only (0 deleted lines): two import lines after the existing imports, and at the end of the file the helpers countIdentityLookups (a temporary `git` shim first on PATH that logs every git invocation and execs the real git found with `command -v git`; PATH is restored in finally), configureFixtureOrigin (asserts an absolute fixture root outside the package that git reports as its own top level before every `git config` write or unset), gitIdentity (expected root and Git directory from `git rev-parse` run by the test), and refValidateInSeparateProcess (runs `node --import <package>/node_modules/tsx/dist/loader.mjs --input-type=module --eval` importing <package>/src/cli/main.ts, so the child runs the working tree's TypeScript source, not dist/, with cwd in the fixture, a temporary HOME and XDG_CONFIG_HOME, and SDLC_CONFIG removed), and the describe block `repository identity lookups (WI-0090)` with the five marked tests. No existing test, helper, or setup changed; the shim exists only inside the WI-0090 tests' counting windows."
+          objectiveRefs:
+            - WI-0090-20000000_OBJ-001
+            - WI-0090-20000000_OBJ-002
+          paths:
+            - tests/cli.test.ts
+      testImplementations:
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-REF-FEWER-LOOKUPS
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-REF-FEWER-LOOKUPS runs three ref calls in one repository with fewer than nine identity-lookup git processes
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-REF-FEWER-LOOKUPS"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-STAT-FEWER-LOOKUPS
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-STAT-FEWER-LOOKUPS runs three stat calls in one repository with fewer than six identity-lookup git processes
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-STAT-FEWER-LOOKUPS"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY reports each repository's own root, Git directory, and global resource identifier in one process
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES follows an origin change between separate CLI processes
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES"
+        - testCaseRef: WI-0090-10000000#test-case/WI-0090-10000000_TC-OUTSIDE-REPOSITORY
+          path: tests/cli.test.ts
+          selector: repository identity lookups (WI-0090) WI-0090-10000000_TC-OUTSIDE-REPOSITORY still fails outside a Git repository after a repository was resolved in the same process
+          traceMarker: "SDLC-TEST-CASE: WI-0090-10000000_TC-OUTSIDE-REPOSITORY"
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0090-20000000_OBJ-001
+        - WI-0090-20000000_OBJ-002
+        - WI-0090-20000000_OBJ-003
+        - WI-0090-20000000_OBJ-004
+      tests:
+        - id: WI-0090-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-REF-FEWER-LOOKUPS
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-STAT-FEWER-LOOKUPS
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-IDENTITY-PER-REPOSITORY
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-ORIGIN-CHANGE-SEPARATE-PROCESSES
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-OUTSIDE-REPOSITORY
+          target: tests/cli.test.ts and tests/repository-root.test.ts in the WI-0090 worktree
+          command: node node_modules/vitest/vitest.mjs run tests/cli.test.ts tests/repository-root.test.ts
+          status: passed
+          result: "2 files, 119 tests passed, including the five WI-0090 tests (.claude/.scratch/WI-0090/implementer-cli-after.txt). Fail-without-change proof: the tests were written first and run against the unchanged src/core/repository-root.ts and src/core/global-reference.ts (`vitest run tests/cli.test.ts -t WI-0090`, .claude/.scratch/WI-0090/implementer-fail-without-change.txt and .json): TC-REF-FEWER-LOOKUPS failed with `expected 9 to be less than 9` and TC-STAT-FEWER-LOOKUPS with `expected 6 to be less than 6`, the counts the plan predicted, and both controls registered exactly one lookup. TC-IDENTITY-PER-REPOSITORY, TC-ORIGIN-CHANGE-SEPARATE-PROCESSES, and TC-OUTSIDE-REPOSITORY passed either way: they guard that the cache changes no reported root, Git directory, identifier, or error, which unchanged code already satisfies. After the change all five pass."
+        - id: WI-0090-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0090-10000000#test-case/WI-0090-10000000_TC-MEASUREMENT
+          target: X-TRACE count of `CLI interface validates every root example from every marked reference schema`
+          command: .claude/.scratch/WI-0090/implementer-trace.sh before|after (tests/cli.test.ts run alone with a logging git shim first on PATH and a reporter recording each test's start time and duration; git processes starting in the test's window are counted by command)
+          status: inconclusive
+          result: "Identity lookups in the test's window: before (unchanged code at this branch's base caf79ff) 183 = 61 `rev-parse --show-toplevel`, 62 `rev-parse --absolute-git-dir`, 60 `config --get remote.origin.url` (the request's 178 = 60/60/58 was counted at b59eac9); after 3 = 1/1/1 (.claude/.scratch/WI-0090/implementer-trace-before/count.json, implementer-trace-after/count.json). The suite medians are pending: measurement attempt 1 was discarded (WI-0092's measurement started in the same second, and the run exited 1 on 5 s timeouts under load)."
+    limitations:
+      - "Within one process, an origin changed after repositoryIdentifier first read it is not seen, and a path resolved before a nested `git init` below its repository root keeps the outer repository. A new process sees both."
+      - Pending at this commit: the suite measurement, the performance report, and the final gate run.
