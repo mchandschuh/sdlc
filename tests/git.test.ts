@@ -456,6 +456,70 @@ describe('standalone Git library', () => {
     await expect(gitCommand(repository.path, ['status', '--short'])).resolves.toBe('M README.md\n?? unrelated.txt');
   });
 
+  // SDLC-TEST-CASE: WI-0093-10000000_TC-COMMIT-UNCHANGED
+  it('WI-0093-10000000_TC-COMMIT-UNCHANGED creates the same commit fields on a checked-out and a not checked-out branch', async () => {
+    const repository = await temporaryRepository();
+    const home = await temporaryHome({ globalIdentity: false });
+    const identity = {
+      GIT_AUTHOR_NAME: 'env author',
+      GIT_AUTHOR_EMAIL: 'env-author@example.invalid',
+      GIT_COMMITTER_NAME: 'env committer',
+      GIT_COMMITTER_EMAIL: 'env-committer@example.invalid',
+    };
+    const git = Git.fromRepository(repository.path);
+    const commitFields = async (commit: string): Promise<Record<string, string>> => {
+      const raw = await gitCommand(repository.path, ['cat-file', 'commit', commit]);
+      return {
+        parents: await gitCommand(repository.path, ['rev-list', '--parents', '--max-count=1', commit]),
+        changes: await gitCommand(repository.path, ['diff-tree', '--no-commit-id', '--no-renames', '--name-status', '-r', `${commit}^`, commit]),
+        message: raw.slice(raw.indexOf('\n\n') + 2),
+        identities: await commitIdentities(repository.path, commit),
+      };
+    };
+    const expectedIdentities = 'env author <env-author@example.invalid>|env committer <env-committer@example.invalid>';
+
+    await writeFile(join(repository.path, 'target.txt'), 'target content\n');
+    const targetMessage = 'Add target file\n\nThe body of the target commit.';
+    const target = await withEnvironment({ ...home, ...identity }, () => git.commitToBranch({ branch: 'target', files: ['target.txt'], message: targetMessage }));
+    await expect(gitCommand(repository.path, ['rev-parse', 'target'])).resolves.toBe(target);
+    await expect(commitFields(target)).resolves.toEqual({
+      parents: `${target} ${repository.parent}`,
+      changes: 'A\ttarget.txt',
+      message: targetMessage,
+      identities: expectedIdentities,
+    });
+    await expect(gitCommand(repository.path, ['show', 'target:target.txt'])).resolves.toBe('target content');
+    await expect(gitCommand(repository.path, ['show', 'target:README.md'])).resolves.toBe('fixture');
+
+    const workParent = await gitCommand(repository.path, ['rev-parse', 'work']);
+    await writeFile(join(repository.path, 'work.txt'), 'work content\n');
+    const workMessage = 'Add work file';
+    const work = await withEnvironment({ ...home, ...identity }, () => git.commitToBranch({ branch: 'work', files: ['work.txt'], message: workMessage }));
+    await expect(gitCommand(repository.path, ['rev-parse', 'HEAD'])).resolves.toBe(work);
+    await expect(commitFields(work)).resolves.toEqual({
+      parents: `${work} ${workParent}`,
+      changes: 'A\twork.txt',
+      message: workMessage,
+      identities: expectedIdentities,
+    });
+    await expect(gitCommand(repository.path, ['show', 'work:work.txt'])).resolves.toBe('work content');
+    await expect(gitCommand(repository.path, ['ls-files', '--', 'work.txt'])).resolves.toBe('work.txt');
+    await expect(gitCommand(repository.path, ['status', '--porcelain'])).resolves.toBe('?? target.txt');
+  });
+
+  // SDLC-TEST-CASE: WI-0093-10000000_TC-FAILURE-REPORTED
+  it('WI-0093-10000000_TC-FAILURE-REPORTED reports a failing git command of commitToBranch and leaves the branch unchanged', async () => {
+    const repository = await temporaryRepository();
+    const home = await temporaryHome({ globalIdentity: false });
+    const git = Git.fromRepository(repository.path);
+
+    const result = withEnvironment(home, () => git.commitToBranch({ branch: 'target', files: ['missing.txt'], message: 'Add missing file' }));
+
+    await expect(result).rejects.toThrow(/pathspec 'missing\.txt' did not match any files/u);
+    await expect(gitCommand(repository.path, ['rev-parse', 'target'])).resolves.toBe(repository.parent);
+    await expect(gitCommand(repository.path, ['rev-list', '--all', '--count'])).resolves.toBe('1');
+  });
+
   it('publishes additions-only changes inside a parameterized scope', async () => {
     const fake = fakeGit(['', 'A\0docs/a.md\0', '', 'commit-2']);
     const git = new Git('/repository', fake.client);

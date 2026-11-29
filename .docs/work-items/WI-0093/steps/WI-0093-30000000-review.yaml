@@ -4,7 +4,7 @@ taskUid: WI-0093-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0093-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the removal of the simple-git wait after silent git commands
 objective: Independently review the WI-0093 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -118,4 +118,180 @@ task:
         ref: .docs/work-items/WI-0093/steps/WI-0093-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review (round 1) of branch WI-0093-silent-git-wait at tip 75d89851 after the integrator rebased it from master 31c9688 onto master 88e88c5 (merge of WI-0092); the decision stays accepted, with no high finding. The primary branch changed src/git/git.ts in 7a9e329 (WI-0051, `work-item new edit`): it added the read-only Git.readFileAtRef (ls-tree plus binary cat-file) and Git.hasLocalChanges (status --porcelain), which src/core/work-item-new-edit.ts uses for WI-0051_REQ_002 (existence and qualification read from master only), WI-0051_REQ_004 and WI-0051_REQ_005 (byte-exact rewrites computed from master's bytes), and WI-0051_REQ_007 (refusal of local changes to the request on a master checkout). `git range-diff` shows the three WI-0093 commits' patches unchanged by the rebase, so the merged file is WI-0051's addition plus the already reviewed WI-0093 patch. The demands do not compete: both new methods run on the Git class's default client, which WI-0093 wraps, and WI-0051 needs exact bytes, unchanged results, and unchanged errors, which the wrapper keeps (an empty Buffer chunk joins Buffer.concat of the stdout chunks; nothing reaches stderr). A reviewer spot-check at this tip shows identical readFileAtRef bytes (a 70004-byte binary file, an empty blob whose cat-file is a silent command, CRLF text, an absent path) and identical hasLocalChanges results and bad-ref errors through the wrapped and plain simple-git clients, with a silent hasLocalChanges at a median of 5.9 ms against 56.2 ms. Gates at 75d8985: yarn typecheck 0, yarn build 0, yarn test 0 in one full run (34 files, 604 tests, 603 passed, 1 skipped, 0 failed), including both WI-0093 tests, every test of the three member files, and all 27 tests of tests/work-item-new-edit.test.ts; work-item validate 0, work-item trace 0 gaps, task validate 0 for all three tasks, task linearize 0. No new finding; statuses stay complete. Earlier text follows. Round 1 review of branch WI-0093-silent-git-wait at tip 1078dd84ad5eb72b799fcbf32ea4beddcb334707 (two implementation commits on master base 31c96882badb381e7dc4643edf6f8fb56f70324b). The decision is accepted: no high finding. src/git/git.ts wraps the Git class's default simple-git clients (constructor client, isolated-index clientFactory, createRepository) with an output handler that emits one zero-length stdout `data` event on the next tick, which makes simple-git 4.1.0's completion plugin skip its fixed 50 ms wait; the reviewer confirmed both internals in the simple-git 4.1.0 source (git-executor-chain.ts calls the output handler before the `spawn.after` plugin subscribes; completion-detection.plugin.ts waits `delay(50)` only when no stdout/stderr `data` was seen) and that the empty chunk adds no bytes to stdout and no chunk to stderr, which decides rejection. A direct reviewer timing shows commitToBranch at a median of 62.0 ms with the new default clients against 211.4 ms with plain simple-git clients on the same repository. The two new marked tests pin the commit fields and the failure report; tests/git.test.ts only gains lines and no other test file changed. The implementer's measurement report was cross-checked against its raw files: the gap counts (38/47/8 before, 0/0/0 after) and the member medians recompute exactly. Gates rerun by the reviewer: yarn typecheck 0, yarn build 0, work-item validate 0, work-item trace 0 gaps, task validate 0 for all three tasks, task linearize 0; yarn test 0 in reviewer run 6 (33 files, 556 passed, 1 skipped); earlier runs under heavy foreign load failed only in pre-existing, already filed flaky tests the diff does not reach (FIND-003), one of which the reviewer traced to the WI-0105 temp-directory race. Three lesser findings, none pursued. The strategy, implementation, and review tasks and the work item are set complete."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Re-review at 75d8985: satisfied. The patch is unchanged by the rebase (range-diff, EVID-008). WI-0051's readFileAtRef and hasLocalChanges, added to src/git/git.ts on master, use the wrapped default client: their results, bytes, and errors are identical to those of plain simple-git clients, and a silent hasLocalChanges no longer waits (median 5.9 ms against 56.2 ms); commitToBranch takes a median of 33.2 ms with the default clients against 184.5 ms with plain simple-git clients (EVID-010). Earlier text follows. The default clients of the Git class (constructor `client`, `clientFactory` for the isolated index, and `createRepository`) come from simpleGitWithoutSilentCommandWait; every `raw` call, the allowEnvironment list, isolatedIndexEnvironment, and error handling are unchanged in the diff. The factory forwards its arguments to simpleGit unchanged (object form and string-plus-options form). The reviewer read simple-git 4.1.0's git-executor-chain.ts and completion-detection.plugin.ts from the package source map: the output handler runs synchronously before `spawn.after`, the plugin subscribes its `data` listeners synchronously in its action, so the next-tick empty chunk is seen and `deferClose` is cleared; the empty Buffer joins the collected stdout (Buffer.concat leaves the bytes unchanged) and nothing is pushed to stderr, whose chunk count decides whether a non-zero exit rejects. Every simple-git client is created in src/git/git.ts; no other src file uses simple-git. Reviewer timing: commitToBranch median 62.0 ms (new defaults) against 211.4 ms (plain simple-git clients); a silent `update-index --refresh` on a plain client takes a median of 56.6 to 61.4 ms. Mutations of the wrapper that change stdout bytes or drop the factory options fail 12 and 11 tests of tests/git.test.ts, including both new tests."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+          - EVID-004
+          - EVID-008
+          - EVID-010
+        findingRefs:
+          - "#finding/WI-0093-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Re-review at 75d8985: satisfied. The two tests are unchanged by the rebase, and both passed in the reviewer's full run at this tip (TC-COMMIT-UNCHANGED 540 ms, TC-FAILURE-REPORTED 255 ms), as did every test of tests/git.test.ts (45), tests/work-item-new.test.ts (19), and tests/cli-parse-failure.test.ts (26), and all 27 tests of tests/work-item-new-edit.test.ts, which commit request edits through commitToBranch and read them through readFileAtRef on the wrapped client (EVID-009). Earlier text follows. TC-COMMIT-UNCHANGED commits to the not-checked-out `target` and the checked-out `work` branch of a temporary repository with an environment identity and asserts the single parent equal to the prior tip, the name-status diff against the parent (only the added file), the exact full message including a body, author and committer, file content, branch ref, and for the checked-out branch that the file is in the index and the status shows only the other untracked file. TC-FAILURE-REPORTED asserts the rejection carries git's `pathspec 'missing.txt' did not match any files` message, the branch is unmoved, and no other commit exists. The existing commitToBranch, identity, index-isolation, and fake-client tests and every tests/work-item-new.test.ts test pass unchanged in the reviewer's runs. By design both new tests also pass without the change (they pin behavior that must not change); the reviewer's mutations show they fail when the wrapper alters stdout or drops the isolated-index options."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-009
+        findingRefs:
+          - "#finding/WI-0093-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Re-review at 75d8985: satisfied. `git diff --numstat master...HEAD -- tests` is still 64 added, 0 removed lines in tests/git.test.ts only; master changed none of the three member files between the old base 31c9688 and 88e88c5; the three member tests keep their full names and passed in the reviewer's full run at this tip (EVID-008, EVID-009). Earlier text follows. `git diff master...HEAD -- tests` has 0 removed lines; tests/work-item-new.test.ts and tests/cli-parse-failure.test.ts are unchanged; the 64 added lines of tests/git.test.ts contain no `.skip`, `.only`, or `.todo`. The three member tests keep their full names and pass in the reviewer's runs, as do the fake-client tests."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-008
+          - EVID-009
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "Re-review at 75d8985: satisfied, unchanged. The report is unchanged by the rebase; its trace and runs were made on the old base, and the three member files and the WI-0093 patch did not change in the rebase, so they were not repeated (see limitations). Earlier text follows. The report lists three non-overlapped `npm run test` runs with their ps sampling and the discard rule, the six member medians beside the baselines with ratios to tests/data-path.test.ts (which doubled, so the ratios are reported), and the per-file gap counts before and after beside the request's 32, 23, and 4. The reviewer recomputed from the implementer's raw files: the three member test durations per run, the four file durations per run (setupDuration + collectDuration + result.duration), and the 45 to 70 ms gap counts after simple-git-marked git processes (38, 47, 8 before; 0, 0, 0 after) all match the report. The one member test above its baseline in absolute time (cli-parse-failure positive control, 938.4 against 761.7 ms) is reported, not hidden, and the request treats the comparison as a report, not a gate."
+        evidenceRefs:
+          - EVID-005
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "Re-review at 75d8985: satisfied. `git diff --name-only master...HEAD` lists src/git/git.ts, tests/git.test.ts, .docs/work-items/WI-0093/measurement-report.md, work-item.json, and the three WI-0093 task records; nothing under a forbiddenFileWrites path. Trace gate rerun: `work-item trace` exit 0 with 14 rows, 0 gaps, 0 unresolved references; the only WI-0093 markers in the tree are tests/git.test.ts:459 and :510, each directly above the `it(` whose title equals its testImplementations selector; both tests passed in the full run. Gates: yarn typecheck 0, yarn build 0, yarn test 0, work-item validate 0 (valid, 0 findings, 0 pending), task validate 0 for all three tasks, task linearize 0. `work-item merge-check` is still not registered in this build (EVID-009, EVID-011). Earlier text follows. `git diff --name-only master...HEAD` lists src/git/git.ts, tests/git.test.ts, .docs/work-items/WI-0093/measurement-report.md, and the strategy and implementation records; all are inside the implementation task's ownedPaths except the strategy record, whose status change to awaiting-review sdlc-implementer.md prescribes. Nothing under node_modules, scripts, schemas, bin, src/cli, package.json, or yarn.lock. Trace gate: 6 test cases, 2 executable, each with exactly one testImplementations entry and one marker directly above a test whose title equals the selector and contains the id; no other WI-0093 marker in the tree; the 4 operational and inspection cases have verification entries; `work-item trace` reports 14 rows and 0 gaps; every acceptance criterion has a passing case. The new tests use temporaryRepository and temporaryHome only. `sdlc work-item merge-check` is not registered in this build."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-006
+          - EVID-009
+          - EVID-011
+        findingRefs:
+          - "#finding/WI-0093-30000000_FIND-003"
+    findings:
+      - id: WI-0093-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. No automated test fails if the 50 ms wait returns: the fix relies on two simple-git 4.1.0 internals (output handler before the completion plugin subscribes; the wait is skipped once a `data` event was seen), and package.json allows `^4.1.0`, so a lockfile refresh to a later 4.x could restore the wait without any test failing. The strategy deliberately proves the wait by operational trace and timing (TC-SILENT-GAP-TRACE, TC-MEASUREMENT), the doc comment and the implementation limitations name both internals, and correctness would be unaffected. Not pursued because a timing assertion would be nondeterministic on this shared host (this review saw 5000 ms timeouts at load averages above 30) and the risk is a performance regression only."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/git/git.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0093-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A mutation that also emits bytes on the child's stderr survives all 45 tests of tests/git.test.ts, because TC-FAILURE-REPORTED matches git's message as a substring and a zero exit ignores stderr. The implementation emits nothing on stderr (read in the diff and in the simple-git executor), WI-0093_REQ_002_AC_002 asks only that the error contains git's message, and no Git class command relies on a silent non-zero exit. Not pursued: the gap is in a hypothetical mutation, not in the code."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git.test.ts
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0093-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; already filed. Reviewer full-suite runs 1 to 5 under foreign vitest load failed only in tests the diff does not reach: 5000 ms timeouts in tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts, tests/cli.test.ts, and tests/git-hooks.test.ts (filed as WI-0104 and WI-0106; .claude/scripts and scripts/ do not use the Git class), and WI-0068-10000000_TC-HOSTILE-GUARD, whose child report is deleted (WI-0115). The reviewer ran the guard child command by hand with the report kept: alone it passed 100 of 100; run concurrently with a full suite it failed exactly one test, `standalone Git library cleans the temporary index when isolated client setup fails` (tests/git.test.ts:246-256, a fake-client test the change does not reach), which lists `git-index-*` entries in the shared system temp directory and saw one created by the concurrent suite: the race already filed as WI-0105. The five timed-out files passed together on rerun (180 of 180), and run 6 passed in full. Not pursued here: each cause is covered by an existing work item."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+          - tests/git.test.ts
+        evidenceRefs:
+          - EVID-002
+          - EVID-007
+    evidence:
+      - id: EVID-008
+        kind: diff
+        ref: src/git/git.ts
+        claim: "Re-review: `git range-diff 31c9688..5558d1b 88e88c5..75d8985` reports all three WI-0093 commits as identical patches (c6cd400 = e177281, 1078dd8 = c47ffeb, 5558d1b = 75d8985). `git log 31c9688..88e88c5 -- src/git/git.ts` names one commit, 7a9e329 (WI-0051), whose diff only adds Git.readFileAtRef and Git.hasLocalChanges; its records (WI-0051-20000000 implementation steps and changes, WI-0051-30000000 review) tie them to WI-0051_REQ_002, REQ_004, REQ_005, and REQ_007. Master changed none of tests/git.test.ts, tests/work-item-new.test.ts, or tests/cli-parse-failure.test.ts between the two bases. Master has moved 16 commits past 88e88c5 since the rebase; they change no file of this work item."
+        tier: inspection
+        source: repository
+      - id: EVID-009
+        kind: test
+        ref: tests/git.test.ts
+        claim: "Re-review full suite at 75d8985 after yarn build: `yarn test --reporter=default --reporter=json` (scratch .claude/.scratch/WI-0093/rereviewer-suite-run-1.json and .txt; load average 51.9 at start, 54.6 at end) exit 0, 34 files, 604 tests, 603 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). Passed: both WI-0093 tests, the three member tests, every test of tests/git.test.ts (45), tests/work-item-new.test.ts (19), tests/cli-parse-failure.test.ts (26), and tests/work-item-new-edit.test.ts (27)."
+        tier: unit
+        source: host
+      - id: EVID-010
+        kind: command
+        ref: src/git/git.ts
+        claim: "Re-review spot-checks against the rebuilt dist/git/git.js in temporary repositories with a temporary HOME. .claude/.scratch/WI-0093/rereviewer-wi0051-methods.mjs (output rereviewer-wi0051-methods.txt): readFileAtRef through the default (wrapped) client and through `new Git(dir, simpleGit(dir), simpleGit)` returns identical bytes for a 70004-byte binary file (also equal to the committed bytes), an empty file, and a CRLF file, and undefined for an absent path; hasLocalChanges returns false clean and true dirty for both; a bad ref rejects with the identical `fatal: Not a valid object name no-such-ref` for both; a silent hasLocalChanges takes a median of 5.9 ms wrapped against 56.2 ms plain. .claude/.scratch/WI-0093/rereviewer-timing.mjs (the round-1 timing script with its temporary directory renamed; output rereviewer-timing.txt): commitToBranch median 33.2 ms with the default clients against 184.5 ms with plain simple-git clients."
+        tier: integration
+        source: host
+      - id: EVID-011
+        kind: command
+        ref: .docs/work-items/WI-0093/work-item.json
+        claim: "Re-review at 75d8985: yarn typecheck 0 and yarn build 0 (rereviewer-typecheck.txt, rereviewer-build.txt); `work-item validate --work-item WI-0093 --json` 0, valid, 0 findings, 0 pending (rereviewer-validate.json); `work-item trace --work-item WI-0093 --json` 0, 14 rows, 0 gaps, 0 unresolved (rereviewer-trace.json); task validate 0 for WI-0093-10000000, -20000000, -30000000; task linearize 0. `work-item merge-check` is not registered in this build (absent from `work-item --help`)."
+        tier: cli-audit
+        source: host
+      - id: EVID-001
+        kind: diff
+        ref: WI-0093-20000000#result/implementation
+        claim: The reviewer read `git diff master...HEAD` at 1078dd8 (5 files) and the changed code and tests in full, and the simple-git 4.1.0 sources of the executor chain and the completion plugin from node_modules/simple-git/dist/index.cjs.map (scratch .claude/.scratch/WI-0093/reviewer-simple-git-src.txt).
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: test
+        ref: tests/git.test.ts
+        claim: "Reviewer full-suite runs at 1078dd8 with `yarn test --reporter=json` (scratch .claude/.scratch/WI-0093/reviewer-suite-run-{1..6}.json and .txt). Run 6, started with no other vitest process on the host (load average 26.6 at start, 47.6 at end, other agents started suites during it): exit 0, 33 files, 557 tests, 556 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); both WI-0093 tests, the three member tests, and every test of tests/git.test.ts, tests/work-item-new.test.ts, and tests/cli-parse-failure.test.ts passed. Runs 1 to 5, under load averages of about 20 to 66 with up to 58 foreign vitest processes, failed only in tests the diff does not reach (FIND-003): 5000 ms timeouts in tests/agent-definitions, claude-entry-dispatch, cli, and git-hooks, and WI-0068-10000000_TC-HOSTILE-GUARD in runs 1, 2, and 5."
+        tier: unit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: src/git/git.ts
+        claim: "Reviewer timing script (.claude/.scratch/WI-0093/reviewer-timing.mjs, output reviewer-timing.txt) against the built dist/git/git.js in a temporary repository: plain simple-git `update-index --refresh` median 61.4 ms; Git.commitToBranch to a non-checked-out branch median 62.0 ms with the default clients against 211.4 ms with `new Git(dir, simpleGit(dir), simpleGit)`."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: test
+        ref: tests/git.test.ts
+        claim: "Mutation spot-check on a scratch copy (since removed; results .claude/.scratch/WI-0093/reviewer-mutant-*.json): baseline 45 passed; emitting `x` instead of the empty chunk fails 12 tests including both WI-0093 tests; dropping the factory options (isolated index and identity environment) fails 11 including both WI-0093 tests; additionally emitting `noise` on stderr fails none (FIND-002)."
+        tier: unit
+        source: host
+      - id: EVID-005
+        kind: artifact
+        ref: .docs/work-items/WI-0093/measurement-report.md
+        claim: The reviewer recomputed the report's per-run member test durations and file durations from implementer-measure-run-{1,2,3}.json and -files.json, and the 45 to 70 ms gap counts from implementer-trace-{before,after}-*.tsv; every value matches the report.
+        tier: inspection
+        source: agent
+      - id: EVID-006
+        kind: command
+        ref: .docs/work-items/WI-0093/work-item.json
+        claim: "At 1078dd8: yarn typecheck 0; yarn build 0; `node ./bin/cli.js work-item validate --work-item WI-0093 --json` 0 (valid, 0 findings, 0 pending); `work-item trace --work-item WI-0093 --json` 0 (14 rows, 0 gaps, 0 unresolved); task validate 0 for WI-0093-10000000, -20000000, -30000000; task linearize 0. `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: host
+      - id: EVID-007
+        kind: command
+        ref: tests/git-config-isolation.test.ts
+        claim: Reviewer reproduction of the TC-HOSTILE-GUARD child run with the report kept (.claude/.scratch/WI-0093/reviewer-hostile-child.sh; reviewer-hostile-child-1.json passed 100/100 alone; reviewer-hostile-child-2.json, run at nice 10 beside a full suite, 99/100 with only `cleans the temporary index when isolated client setup fails` failing on a foreign `git-index-*` entry).
+        tier: integration
+        source: host
+    limitations:
+      - "Re-review: the branch was reviewed at tip 75d8985 on master 88e88c5, which includes WI-0051's readFileAtRef and hasLocalChanges; the combined file was built and the full suite passed there. Master has moved 16 commits past 88e88c5 (none changing a file of this work item); the branch was not reviewed against that later master."
+      - "Re-review: the implementer's process trace and the three measured suite runs were made on the old base 31c9688 and were not repeated at 75d8985, because the WI-0093 patch and the three member files did not change in the rebase; the re-review's own timings (EVID-010) are single-host direct measurements. The trace does not cover readFileAtRef or hasLocalChanges, which the three member files do not call; their silent-command timing is covered only by EVID-010."
+      - The reviewer did not repeat the implementer's process trace or the three measured suite runs; it recomputed their values from the raw files and made its own direct timing.
+      - Timings are local measurements on a shared host; they do not prove the same savings on another machine, Git version, or simple-git version.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+      - This re-review does not verify the branch after any rebase beyond master 88e88c5.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0093-30000000_EXEC-REVIEW-R1-REREVIEW
+      status: succeeded
+      startedAt: 2026-11-29T16:45:00Z
+      finishedAt: 2026-11-29T17:05:00Z
