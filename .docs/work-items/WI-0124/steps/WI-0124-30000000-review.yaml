@@ -1,0 +1,110 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0124
+taskUid: WI-0124-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0124-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the release of an ended dispatcher session's claims
+objective: Independently review the WI-0124 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0124/work-item.json
+  - .docs/work-items/WI-0124/steps/WI-0124-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0124/steps/WI-0124-20000000-implementation.yaml
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/agents/sdlc-claude-entry.md
+  - scripts/launch.mjs
+  - tests/claude-entry-dispatch.test.ts
+  - tests/agent-definitions.test.ts
+  informational:
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+dependsOn:
+- WI-0124-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0124/steps/WI-0124-30000000-review.yaml
+  commitSubject: 'WI-0124: review(orchestrator): inspect the release of ended-session claims'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0124
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review `release-ended`, its event records, the dispatcher's start step and report line, the launch message, the kept claims, flags and locks, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0124-20000000
+      result:
+        ref: WI-0124-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`release-ended` removes every claim whose entry session has ended, logs one `release-ended` event per claim with `workItemId`, `stage`, `agent` and `endedSession`, and prints the released claims; the dispatcher runs it first at session start without a question and names the released claims in one line of its first cycle report.'
+      purpose: Verify the requested release, log and report.
+      required: true
+      evidenceRefs:
+      - WI-0124-20000000#result/implementation
+    - id: CRIT-002
+      statement: Claims of the running session, needs-user flags, locks and their stale handling, the classification, and the configuration are unchanged; the command writes no claim or item state; the launch message no longer says the claims will be raised as needs-user; src/, schemas/, the lib, the preview script and the hooks are untouched.
+      purpose: Verify the scope limits and non-goals.
+      required: true
+      evidenceRefs:
+      - WI-0124-20000000#result/implementation
+    - id: CRIT-003
+      statement: The two test files have exactly one marker per executable WI-0124 test case, the tests use only temporary repositories and pass their configuration explicitly, no existing assertion changed, and the gates pass.
+      purpose: Verify tests, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0124-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0124-20000000#result/implementation
+      purpose: Inspect the script, definition, launch and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0124/steps/WI-0124-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
