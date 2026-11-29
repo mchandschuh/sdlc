@@ -1,0 +1,152 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0188",
+  "status": "planned",
+  "title": "BUG: the dispatch start order never starts an integration while planning merges of the same priority keep arriving",
+  "type": "bug",
+  "priority": "high",
+  "objective": "The dispatch start list of .claude/scripts/sdlc-dispatch-preview.mjs stops putting every `plan-integrate` work item before every `integrate` work item of the same priority, so neither integrator stage can keep the other from ever starting. Within one priority, `plan-integrate` and `integrate` share one place in the stage order, and between them the work item that has waited longest starts first: it waits since the author date of the commit at the tip of the branch the integrator lands (the planning branch for `plan-integrate`, the context branch for `integrate`). Equal author dates keep today's order: `plan-integrate` before `integrate`, then the lower work-item id. Priority still decides first and the order of the other stages is unchanged. The comment above `START_ORDER`, the SKILL.md sentence on the start order, and the start order as .docs/work-item-statuses/current-statuses.md and .docs/work-item-statuses/recommended-statuses.md state it say what the rule is, and a test with the integrator cap of 1 shows integrations started while planning merges of the same priority remain and planning merges still started. If `sdlc work-item dispatch` carries a start order when this is implemented, it follows the same rule.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0188-integrator-start-order",
+      "created": false,
+      "rationale": "Isolates the start-order change of the dispatch script, its tests and the documents that state the order from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Evidence: the orchestrator event log (`<git-common-dir>/sdlc-orchestrator/events.jsonl`)\nof 2026-11-29; all times are UTC.\n\nThe dispatch start list sorts its candidates by priority, then by `START_ORDER`, then by work-item id\n(`.claude/scripts/sdlc-dispatch-preview.mjs`). `START_ORDER` puts `plan-integrate` before `integrate`, and one\nintegrator serves both stages. While requests keep arriving, a planning merge of a priority is always ready,\nso an accepted work item of the same priority is never started.\n\n- The last integration of a `medium` work item that the start list began is WI-0097, claimed at 17:30:24.\n  From then to 19:20:00 there are 33 `plan-integrate` claims (25 `medium`, 4 `high`, 4 `urgent`) and 16\n  `integrate` claims: 11 `urgent`, 4 `high`, and one `medium` (WI-0060, 18:05:20) made by a session the user\n  started in that work item's worktree.\n- Work items in stage `integrate`: 6 at 17:04, 13 at 18:14, 21 at 19:10, 22 at 19:20 (20 of them `medium`).\n- The oldest have waited since their review was accepted: WI-0100 (16:37), WI-0103 (16:50), WI-0101 (16:58),\n  WI-0099 (17:11), WI-0105 (17:17), WI-0104 (17:19).\n- From 18:49:25 to 19:02:03 the integrator slot went to nine planning-merge runs of `medium` work items and\n  one integration (WI-0142, `high`), while 12 or more `medium` work items waited in `integrate`.\n\nWhat it costs:\n\n- WI-0149 (`urgent`) is `blocked` on WI-0099 (`medium`), which waits in `integrate`.\n- WI-0119, which replaces this script, is `blocked` on WI-0097, WI-0099, WI-0110 and WI-0111, which all wait\n  in `integrate`.\n- WI-0104 to WI-0107 remove false suite failures that every agent still meets; they have waited since 17:17\n  to 18:13.\n- A branch that waits falls behind the primary branch. Each landing in between can turn its rebase into a\n  conflict and a re-review: the event log has 5 `rereview` events from 18:13 to 19:05.\n\nThe comment above `START_ORDER` says the order \"finishes what is closest to done first so worktrees and caps\nare freed early\". By that rule `integrate` is closer to done than `plan-integrate`: it completes a work item\nand removes a context worktree, and a planning merge adds a work item to the `implement` queue (25 at 19:20).\n\nThe process review of 18:13 recorded this as watch item W46; the queue has grown by nine since.\n\n## Required behavior\n\n- Within one priority, a work item in stage `integrate` is started although work items of that priority keep\n  arriving in `plan-integrate`: neither stage can keep the other from ever starting.\n- Priority still decides first, as WI-0073 requires, and the order of the other stages is unchanged.\n- The comment in the script, and any document that states the stage order, say what the rule is.\n- A test on a fixture with an integrator cap of 1 and work items of one priority in both stages shows that\n  `integrate` items are started while `plan-integrate` items remain, and that `plan-integrate` items are\n  still started.\n- If `sdlc work-item dispatch` carries a start order when this is implemented, it follows the same rule\n  (WI-0119 requires that command to reproduce the script's start order).\n\n## Scope limits\n\n- The integrator cap and the priorities of waiting work items are the user's; this work item changes neither.\n- No priority inheritance: a dependency of an `urgent` work item keeps its own priority.\n- The re-review rule (WI-0122) and the repeated gates after a record-only landing (WI-0128) are separate\n  work items.\n- The choice between the possible rules (integrations first, alternating, or by waiting time) is for the plan.\n",
+    "sha256": "5331ece90b88d6a89405c08aa9624048c4f2b511767c1ffed07316b4cbb16de8"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "integrator-start-order",
+      "description": "In .claude/scripts/sdlc-dispatch-preview.mjs, order the start candidates by priority, then by the stage order, in which `plan-integrate` and `integrate` share one place before `review`, then, between those two stages, by waiting time (the author date of the tip commit of the planning branch or context branch, oldest first), then by today's order of the two stages, then by work-item id. Rewrite the comment above `START_ORDER` to state the rule.",
+      "reason": "Request: \"Within one priority, a work item in stage `integrate` is started although work items of that priority keep arriving in `plan-integrate`: neither stage can keep the other from ever starting.\" and \"The choice between the possible rules (integrations first, alternating, or by waiting time) is for the plan.\""
+    },
+    {
+      "name": "documents",
+      "description": "State the rule in the SKILL.md sentence that gives the dispatch start list's order (section 5, `### Dependencies, references, and ordering`) in the sentence of .docs/work-item-statuses/current-statuses.md that says the start list reads `START_ORDER` (closest to done first, then numeric identifier), and in the candidate order of .docs/work-item-statuses/recommended-statuses.md, whose item 2 says it follows today's `START_ORDER` and whose item 3 orders one status by work-item id.",
+      "reason": "Request: \"The comment in the script, and any document that states the stage order, say what the rule is.\""
+    },
+    {
+      "name": "tests",
+      "description": "Add marked tests to tests/claude-entry-dispatch.test.ts, beside the WI-0073 start-order tests and the WI-0086 integrator-cap helper: a sequence of classifications with the integrator cap of 1 and work items of one priority in both stages, and priority before waiting time.",
+      "reason": "Request: \"A test on a fixture with an integrator cap of 1 and work items of one priority in both stages shows that `integrate` items are started while `plan-integrate` items remain, and that `plan-integrate` items are still started.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "caps-and-priorities",
+      "description": "Do not change the integrator cap or any cap, the configuration or its validation, or the priority of any work item; do not inherit priority from a dependent work item.",
+      "reason": "Request scope limits: \"The integrator cap and the priorities of waiting work items are the user's; this work item changes neither.\" and \"No priority inheritance: a dependency of an `urgent` work item keeps its own priority.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "rereview-and-record-only-landings",
+      "description": "Do not change the re-review rule, the hold on integrations during a re-review, or the gates the integrator repeats after a record-only landing.",
+      "reason": "Request scope limit: \"The re-review rule (WI-0122) and the repeated gates after a record-only landing (WI-0128) are separate work items.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "stage-classification",
+      "description": "Do not change how a work item is classified into a stage, the stages, the rounds, the prompts, or any other key of the classification report; only the order of the start candidates changes.",
+      "reason": "Request: \"Priority still decides first, as WI-0073 requires, and the order of the other stages is unchanged.\"",
+      "forbiddenFileWrites": [
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0188_REQ_001",
+        "name": "integrator-stages-by-waiting-time",
+        "description": "Within one priority, neither `plan-integrate` nor `integrate` may keep the other from ever starting: Within one priority, `plan-integrate` and `integrate` share one place in the stage order, and between them the work item that has waited longest starts first: it waits since the author date of the commit at the tip of the branch the integrator lands (the planning branch for `plan-integrate`, the context branch for `integrate`). Equal author dates keep today's order: `plan-integrate` before `integrate`, then the lower work-item id.",
+        "reason": "Request: \"Within one priority, a work item in stage `integrate` is started although work items of that priority keep arriving in `plan-integrate`: neither stage can keep the other from ever starting.\" and \"A test on a fixture with an integrator cap of 1 and work items of one priority in both stages shows that `integrate` items are started while `plan-integrate` items remain, and that `plan-integrate` items are still started.\" Scope limit: \"The choice between the possible rules (integrations first, alternating, or by waiting time) is for the plan.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0188_REQ_001_AC_001",
+            "description": "With the integrator cap of 1 and work items of one priority in `integrate` and `plan-integrate` whose tip author dates interleave, each classification starts exactly one integrator entry: the waiting work item with the oldest tip author date, whatever its stage. After each started work item leaves its stage and a newer `plan-integrate` work item arrives, the next classification starts the next oldest, so a newer arrival never starts before an older waiting work item of either stage. The sequence starts an `integrate` work item while `plan-integrate` work items remain, and a `plan-integrate` work item while an `integrate` work item remains."
+          }
+        ]
+      },
+      {
+        "id": "WI-0188_REQ_002",
+        "name": "priority-first-other-stages-unchanged",
+        "description": "Priority must still decide before the stage order and the waiting time, and the order of the other stages, and everything else the classification reports, must be unchanged.",
+        "reason": "Request: \"Priority still decides first, as WI-0073 requires, and the order of the other stages is unchanged.\" Scope limits: \"The integrator cap and the priorities of waiting work items are the user's; this work item changes neither.\" and \"No priority inheritance\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0188_REQ_002_AC_001",
+            "description": "With the integrator cap of 1, a `high` `plan-integrate` work item whose tip is newer starts before a `medium` `integrate` work item whose tip is older, and a `high` `integrate` work item whose tip is newer starts before a `medium` `plan-integrate` work item whose tip is older."
+          },
+          {
+            "id": "WI-0188_REQ_002_AC_002",
+            "description": "Every existing test of tests/claude-entry-dispatch.test.ts, including the WI-0073 start-order tests, the WI-0086 integrator-cap tests and the WI-0091 characterization, passes with its expected values unchanged; `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and .docs/work-items/WI-0188/; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0188 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0188_REQ_003",
+        "name": "rule-documented",
+        "description": "The comment in the script and every document that states the stage order must say what the rule is.",
+        "reason": "Request: \"The comment in the script, and any document that states the stage order, say what the rule is.\" and: \"The comment above `START_ORDER` says the order \\\"finishes what is closest to done first so worktrees and caps are freed early\\\".\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0188_REQ_003_AC_001",
+            "description": "The comment at the start-order rule (when this plan was written, the comment above `START_ORDER` in .claude/scripts/sdlc-dispatch-preview.mjs), the SKILL.md sentence that gives the dispatch start list's order, the `START_ORDER` sentence of .docs/work-item-statuses/current-statuses.md, and the candidate order in .docs/work-item-statuses/recommended-statuses.md (items 2 and 3) each say that, within one priority, `plan-integrate` and `integrate` (in the recommended-statuses names, `plan-accepted` and `approved`) start the work item that has waited longest first, and none of them still says or implies that `plan-integrate` always comes before `integrate` or that the work-item id decides between two work items of these stages whose waiting times differ."
+          }
+        ]
+      },
+      {
+        "id": "WI-0188_REQ_004",
+        "name": "dispatch-command-same-rule",
+        "description": "If `sdlc work-item dispatch` carries a start order when this work item is implemented, it must follow the same rule.",
+        "reason": "Request: \"If `sdlc work-item dispatch` carries a start order when this is implemented, it follows the same rule (WI-0119 requires that command to reproduce the script's start order).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0188_REQ_004_AC_001",
+            "description": "The implementation result records whether any command under src/ computes a start list or start order when the implementation starts. If none does (as on master when this plan was written: src/core/work-item-dispatch.ts classifies stages only), the result says so and cites the search. If one does (for example the command WI-0119 adds), it applies the rule of WI-0188_REQ_001, proven by the WI-0188 tests running through `classifyRepository`."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0188/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Bug fix in the orchestrator's dispatch script: the order of start candidates within one priority changes between the two integrator stages; no CLI command, option, schema or response contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
