@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3",
+  "title": "SDLC CLI Work-Item Next v3",
+  "description": "Closed JSON response envelope for priority- and dependency-aware work-item selection: among the non-complete work items whose declared dependsOn work items are all complete, the one with the highest priority (urgent, high, medium, low, nit; medium when none is stated), the first in discovery order among equal priorities; and every non-complete work item passed over before it with the dependencies that blocked it, each as declared in dependsOn (a bare work-item ID or a global work-item reference), with its status and the reason it blocks. A dependency on the current repository is evaluated by the status discovered in its working tree; a dependency on another repository's work item by that work item's work-item.json on the primary branch of the checkout the repositories registry of the sdlc configuration names for that repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "selection", "workItem", "skipped", "findings"],
+  "properties": {
+    "schema": {
+      "const": "https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3",
+      "description": "The versioned response contract used by work-item next.",
+      "examples": ["https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3"]
+    },
+    "selection": {
+      "enum": ["selected", "none"],
+      "description": "selected when a work item is ready; none when no non-complete work item exists or every remaining one is waiting on dependencies.",
+      "examples": ["selected", "none"]
+    },
+    "workItem": {
+      "anyOf": [{"$ref": "#/$defs/WorkItem"}, {"type": "null"}],
+      "description": "The selected work item, or null when selection is none.",
+      "examples": [{"workItemId":"WI-0045","status":"planned","title":"Add work-item dependsOn","path":".docs/work-items/WI-0045/work-item.json"}, null]
+    },
+    "skipped": {
+      "type": "array",
+      "description": "Every non-complete work item passed over before the selection, in the selection order (priority, highest first, then discovery order), with the dependencies that blocked it; every blocked work item when nothing is selected. Skipped items are not findings and do not change the exit code.",
+      "items": {"$ref": "#/$defs/SkippedWorkItem"},
+      "examples": [[], [{"workItemId":"WI-0050","status":"planned","title":"Remove collection list commands","path":".docs/work-items/WI-0050/work-item.json","blockedBy":[{"workItemId":"WI-0045","dependency":"WI-0045","status":"planned","reason":"incomplete"}]}]]
+    },
+    "findings": {
+      "type": "array",
+      "description": "Non-fatal discovery findings, and one finding for each work item that is not selected because its dependsOn holds an entry that is neither a bare work-item ID nor a global work-item reference; a non-empty array causes a non-zero CLI exit code. A dependency on another repository's work item is a blocker, never a finding.",
+      "items": {"type": "string", "minLength": 1},
+      "examples": [[], ["Invalid work-item record: /repository/.docs/work-items/WI-0006/work-item.json"]]
+    }
+  },
+  "$defs": {
+    "WorkItem": {
+      "type": "object",
+      "description": "A complete work-item record or a request-only intake entry, as discovered.",
+      "examples": [{"workItemId":"WI-0045","status":"planned","title":"Add work-item dependsOn","path":".docs/work-items/WI-0045/work-item.json"}],
+      "additionalProperties": false,
+      "required": ["workItemId", "status", "title", "path"],
+      "properties": {
+        "workItemId": {"type":"string","pattern":"^[A-Z]{1,10}-[0-9]+$","description":"The work-item directory identifier.","examples":["WI-0045"]},
+        "status": {"type":"string","minLength":1,"description":"The work-item lifecycle status, or written for a request-only intake entry.","examples":["planned","written"]},
+        "title": {"type":"string","minLength":1,"description":"The complete record title or the first level-one Markdown heading from work-item-request.md.","examples":["Add work-item dependsOn"]},
+        "path": {"type":"string","minLength":1,"description":"The repository-relative source path for the item.","examples":[".docs/work-items/WI-0045/work-item.json"]}
+      }
+    },
+    "SkippedWorkItem": {
+      "type": "object",
+      "description": "A non-complete work item that was not selected because at least one work item in its dependsOn is not complete.",
+      "examples": [{"workItemId":"WI-0050","status":"planned","title":"Remove collection list commands","path":".docs/work-items/WI-0050/work-item.json","blockedBy":[{"workItemId":"WI-0045","dependency":"WI-0045","status":"planned","reason":"incomplete"}]}],
+      "additionalProperties": false,
+      "required": ["workItemId", "status", "title", "path", "blockedBy"],
+      "properties": {
+        "workItemId": {"type":"string","pattern":"^[A-Z]{1,10}-[0-9]+$","description":"The skipped work-item directory identifier.","examples":["WI-0050"]},
+        "status": {"type":"string","minLength":1,"description":"The skipped work item's lifecycle status.","examples":["planned"]},
+        "title": {"type":"string","minLength":1,"description":"The skipped work item's title.","examples":["Remove collection list commands"]},
+        "path": {"type":"string","minLength":1,"description":"The repository-relative source path for the skipped item.","examples":[".docs/work-items/WI-0050/work-item.json"]},
+        "blockedBy": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One entry per declared dependency that is not complete, in declaration order, each entry listed once.",
+          "items": {"$ref": "#/$defs/Blocker"},
+          "examples": [[{"workItemId":"WI-0045","dependency":"WI-0045","status":"planned","reason":"incomplete"},{"workItemId":"WI-0099","dependency":"WI-0099","status":null,"reason":"missing"}]]
+        }
+      }
+    },
+    "Blocker": {
+      "type": "object",
+      "description": "A declared dependency that is not complete: the entry as declared, the work item it names, its status, and why it blocks.",
+      "examples": [
+        {"workItemId":"WI-0045","dependency":"WI-0045","status":"planned","reason":"incomplete"},
+        {"workItemId":"WI-0099","dependency":"WI-0099","status":null,"reason":"missing"},
+        {"workItemId":"WI-0140","dependency":"sdlc://repo/github.com%2Fexample%2Fother/WI-0140#work-item.json%23work-item/WI-0140","status":"active","reason":"incomplete"},
+        {"workItemId":"WI-0141","dependency":"sdlc://repo/github.com%2Fexample%2Fother/WI-0141#work-item.json%23work-item/WI-0141","status":null,"reason":"unavailable"}
+      ],
+      "additionalProperties": false,
+      "required": ["workItemId", "dependency", "status", "reason"],
+      "properties": {
+        "workItemId": {"type":"string","pattern":"^[A-Z]{1,10}-[0-9]+$","description":"The work-item identifier the entry names: the bare ID itself, or the work item of a global work-item reference.","examples":["WI-0045"]},
+        "dependency": {"type":"string","minLength":1,"description":"The dependsOn entry exactly as declared: a bare work-item ID, a global work-item reference to the current repository, or a global work-item reference to another repository.","examples":["WI-0045","sdlc://repo/github.com%2Fexample%2Fother/WI-0140#work-item.json%23work-item/WI-0140"]},
+        "status": {
+          "anyOf": [{"type":"string","minLength":1}, {"type":"null"}],
+          "description": "The dependency's status: for the current repository the status discovered in its working tree, for another repository the status of its work-item.json on the primary branch (master, otherwise main) of the registered checkout; written for a request-only work item; null when no record was found (missing, unreadable, or rejected by discovery), when the repository is not available, or when another repository's record has no status (reason incomplete).",
+          "examples": ["planned", "written", null]
+        },
+        "reason": {
+          "enum": ["incomplete", "missing", "unavailable"],
+          "description": "Why the dependency blocks. incomplete: its record exists and is not complete, including a request-only work item. missing: no record was found for it, in the current repository's working tree or on the primary branch of the registered checkout. unavailable: it names another repository's work item and no registered checkout that exists and has a master or main branch has that repository ID; nothing is fetched.",
+          "examples": ["incomplete", "missing", "unavailable"]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema":"https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3",
+      "selection":"selected",
+      "workItem":{"workItemId":"WI-0045","status":"planned","title":"Add work-item dependsOn","path":".docs/work-items/WI-0045/work-item.json"},
+      "skipped":[],
+      "findings":[]
+    },
+    {
+      "schema":"https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3",
+      "selection":"none",
+      "workItem":null,
+      "skipped":[{"workItemId":"WI-0050","status":"planned","title":"Remove collection list commands","path":".docs/work-items/WI-0050/work-item.json","blockedBy":[{"workItemId":"WI-0099","dependency":"sdlc://repo/github.com%2Fexample%2Fother/WI-0099#work-item.json%23work-item/WI-0099","status":null,"reason":"unavailable"}]}],
+      "findings":[]
+    }
+  ]
+}

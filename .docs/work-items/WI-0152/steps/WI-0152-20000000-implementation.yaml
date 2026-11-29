@@ -4,7 +4,7 @@ taskUid: WI-0152-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Block work-item next and dispatch on dependencies in other repositories
 objective: Evaluate other repositories' dependencies in `work-item next` and in both dispatch classifiers from the primary branches of their registered checkouts, report blockers as declared in the new `sdlc-cli-work-item-next/v3` contract, block dispatch with the declared entries and causes, read foreign records with a bounded number of git processes, reword the dispatch/v1 descriptions, document the behavior in SKILL.md, and add the marked tests.
 references:
@@ -96,7 +96,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -210,4 +210,179 @@ task:
       - "Re-pin the existing assertions the v3 contract changes, keeping every test title and marker: in tests/work-item-next.test.ts the v2 schema id (the WI-0064 TC-RESPONSE-SCHEMA-V2 test keeps proving that the v2 schema accepts v2-shaped responses and rejects its mutations), the `dependency` and `reason` of each expected blocker, and in the WI-0142 tests the foreign entry as a blocker instead of a finding and the current-repository global entry as its declared `dependency`; the next schema id in tests/cli.test.ts, in the `json : work-item next --json` row of tests/support/cli-command-fixture.ts, and in tests/fixtures/cli-help/work-item-next.txt. Change no assertion of the existing tests of tests/work-item-dispatch.test.ts or tests/claude-entry-dispatch.test.ts."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0152-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff-scope and network checks, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`work-item next` and both dispatch classifiers now evaluate a work-item/v4 `dependsOn` entry that names another repository's work item. `work-item next` reads it from the primary branch of the checkout that the `repositories` registry of the sdlc configuration names for that repository (the WI-0151 reader), never its working tree, and treats it as satisfied only when that work-item.json is `complete`; an incomplete, request-only, missing or unavailable dependency blocks. Current-repository statuses are still read from the working tree. The command emits the new closed `sdlc-cli-work-item-next/v3` response, whose blockers carry `workItemId`, `dependency` (the entry as declared), `status` and `reason` (`incomplete`, `missing`, `unavailable`); human output prints each blocker as declared. The WI-0142 finding for a foreign entry is replaced by the blocker; an invalid entry keeps its finding. `work-item dispatch` (src/core/work-item-dispatch.ts) and `.claude/scripts/sdlc-dispatch-preview.mjs` classify every entry before reading anything, never build a path from an unparsed entry, read a global reference to the current repository as its bare ID, read foreign entries from the registered checkout's primary branch, block `implement` and `rework` with the blocking entries as declared in `dependsOn`, keep the bare-ID reason text and add `<entry> (<cause>)` for every other entry (`incomplete`, `missing`, `repository unavailable`, `invalid`). Each foreign repository is read with a fixed number of local git processes (identity lookup, branch choice, one `git cat-file --batch`), and the registry and repository IDs are read only when some entry is not a bare ID. The dispatch/v1 descriptions and SKILL.md describe the behavior. Eleven marked tests; the existing next tests and three CLI fixtures are re-pinned for v3."
+      changes:
+        - id: WI-0152-20000000_CHANGE-001
+          type: production-code
+          summary: "src/core/foreign-work-items.ts: `ForeignWorkItemReader.readMany(repositoryId, workItemIds)` reads several work items of one repository together: after the existing lookup (registry order, existing directory, `repositoryIdentifier`, `master` otherwise `main`), it reads `<ref>:.docs/work-items/<WI>/work-item.json` and `<ref>:.docs/work-items/<WI>/work-item-request.md` of every work item with one local `git cat-file --batch` process (spawned with the repository-locating Git variables removed, as the reader's other commands), and maps each answer to the same `ForeignWorkItem` result `read` gives (record, request-only, missing, unreadable). Results are cached per reader like `read`; a failed batch falls back to `read` per work item. The single-record `read` used by validation is unchanged."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-005
+          paths:
+            - src/core/foreign-work-items.ts
+        - id: WI-0152-20000000_CHANGE-002
+          type: production-code
+          summary: "src/core/work-item-next.ts and src/cli/commands/work-item/next.command.ts: `WORK_ITEM_NEXT_SCHEMA` is v3. `nextWorkItem(root, { repositories })` classifies entries with WI-0142's `declaredDependencies`; entries of the current repository (bare or global) are evaluated by the statuses discovery reads from the working tree; foreign entries are read per repository with `readMany` and mapped to a status (record status; `written` for request-only; null for missing, unreadable or unavailable). `selectNextWorkItem` takes evaluated dependencies (a string is still evaluated by discovered status) and gives every blocker `workItemId`, `dependency` (the entry as declared, each entry once), `status` and `reason` (`unavailable` for an unavailable repository, `missing` for no record, `incomplete` otherwise). Only invalid entries make a work item unselectable and produce the WI-0142 finding; a foreign entry is a blocker. The command passes the `repositories` map of the configuration its command context resolves; human output prints `<entry> (<status>)`, `<entry> (missing)` or `<entry> (repository unavailable)`; the `--json` help names v3. The help description is unchanged."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-001
+            - WI-0152-20000000_OBJ-002
+            - WI-0152-20000000_OBJ-007
+          paths:
+            - src/core/work-item-next.ts
+            - src/cli/commands/work-item/next.command.ts
+        - id: WI-0152-20000000_CHANGE-003
+          type: production-code
+          summary: "New schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json, from v2: `$id`, `title` and `schema` const v3; the closed Blocker requires `workItemId`, `dependency` (non-empty string, the entry as declared), `status` and `reason` (enum `incomplete`, `missing`, `unavailable`); descriptions and examples updated for foreign dependencies, the findings rule, and a foreign record without a status (status null, reason incomplete). v1 and v2 are not changed."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-002
+          paths:
+            - schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json
+        - id: WI-0152-20000000_CHANGE-004
+          type: production-code
+          summary: "src/core/work-item-dispatch.ts and src/cli/commands/work-item/dispatch.command.ts: `classifyWorkItems(root, { repositories })` reads every primary-branch record first (one `git show` each, as before), then builds a dependency context only when some entry of a planned or active record is not a bare ID: the current repository's `repositoryIdentifier` and every foreign work item read per repository with `readMany`. Each entry is classified with `classifyDependency` before anything is read: a bare ID is read from the primary branch as before and keeps its reason text; a global reference to the current repository is read from the primary branch as its bare ID; a foreign one comes from the context; anything else is `invalid`. `dependsOn` lists the blocking entries as declared (a non-string entry as JSON), and the reason adds `<entry> (<cause>)` for each entry that is not a bare ID. The command passes the configuration's `repositories` map; its help is unchanged."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-003
+            - WI-0152-20000000_OBJ-005
+            - WI-0152-20000000_OBJ-007
+          paths:
+            - src/core/work-item-dispatch.ts
+            - src/cli/commands/work-item/dispatch.command.ts
+        - id: WI-0152-20000000_CHANGE-005
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: the same classification for the interim script. Prefetching names a path only for bare IDs, as before; once `dependencyContext` has classified the entries, the records and directories of the global references to the current repository are prefetched with one more batch, so no path is built from an entry before it is classified. `dependencyContext` runs only when some entry is not a bare ID: it computes the current repository ID as `repositoryIdentifier` does (normalized origin URL, otherwise `local/<basename>`), reads the `repositories` map synchronously at call time from the package `.config/config.json`, `$HOME/.sdlc/config.json` and `$SDLC_CONFIG/config.json` (later files win; unreadable files add nothing), finds each foreign repository's checkout as the CLI reader does, and reads the branch choice and every record of one repository with one CommittedObjects batch. Blocked items carry the declared entries and the same reason text and causes as the CLI."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-003
+            - WI-0152-20000000_OBJ-005
+            - WI-0152-20000000_OBJ-007
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0152-20000000_CHANGE-006
+          type: documentation
+          summary: "schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json: description and example text only. The top description names the registered checkouts' primary branches; the `blocked` stage says a dependency is not complete on the primary branch of its own repository; an item's `dependsOn` holds the entries as declared (bare work-item IDs or global work-item references) that are not complete on the primary branch of the dependency's own repository; the `reason` description names the causes; examples add a global entry. `$id` and every validation keyword are unchanged."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-004
+          paths:
+            - schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json
+        - id: WI-0152-20000000_CHANGE-007
+          type: documentation
+          summary: "SKILL.md: the `work-item next` command-table row says a dependency on another repository's work item must be `complete` on that repository's primary branch. Section 5 names the v3 response, adds a paragraph on how `work-item next` reads foreign dependencies through the registry from the registered checkout's primary branch while local statuses come from the working tree, the blocker fields and human output, and that v2 is unchanged; the WI-0142 paragraph now says a global reference to the current repository counts as its bare ID and keeps the `findings` sentence for invalid entries only; a new paragraph describes dispatch blocking, the declared entries and causes, the git-process bound and that nothing is fetched. Every phrase the WI-0055, WI-0142 and WI-0151 SKILL tests assert is kept."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-006
+          paths:
+            - SKILL.md
+        - id: WI-0152-20000000_CHANGE-008
+          type: test-code
+          summary: "New marked tests: five in a WI-0152 describe block of tests/work-item-next.test.ts (helpers v4Item, writeUncommitted, referenceTo, nextJsonWith, foreignCompleteRun, foreignBlockedRuns, flatText; runNext gains an optional registry written to the temporary HOME), four in tests/work-item-dispatch.test.ts (foreignRepository, dispatchWith, addDependents, recordGitProcesses: a `git` wrapper first on PATH that logs each process's arguments) and two in tests/claude-entry-dispatch.test.ts (wi0152Foreign, wi0152Classify with HOME and SDLC_CONFIG restored, wi0152RecordGit). Re-pins in tests/work-item-next.test.ts, keeping every title and marker: the v3 schema id in the response equalities, the `dependency` and `reason` of each expected blocker (helper `blocker`), the WI-0064 TC-RESPONSE-SCHEMA-V2 test validating the v2 shape of each v3 response against v2 (and its mutations), the WI-0073 TC-NEXT-PRIORITY-ORDER schema check against v3, and in the WI-0142 tests the foreign entry as an `unavailable` blocker instead of a finding and the current-repository global entry as its declared `dependency`. The next schema id in tests/cli.test.ts, tests/support/cli-command-fixture.ts and tests/fixtures/cli-help/work-item-next.txt. No assertion of the existing tests of tests/work-item-dispatch.test.ts or tests/claude-entry-dispatch.test.ts changed."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-001
+            - WI-0152-20000000_OBJ-002
+            - WI-0152-20000000_OBJ-003
+            - WI-0152-20000000_OBJ-004
+            - WI-0152-20000000_OBJ-005
+            - WI-0152-20000000_OBJ-006
+            - WI-0152-20000000_OBJ-007
+          paths:
+            - tests/work-item-next.test.ts
+            - tests/work-item-dispatch.test.ts
+            - tests/claude-entry-dispatch.test.ts
+            - tests/cli.test.ts
+            - tests/support/cli-command-fixture.ts
+            - tests/fixtures/cli-help/work-item-next.txt
+        - id: WI-0152-20000000_CHANGE-009
+          type: documentation
+          summary: "Task records: this implementation result; test strategy WI-0152-10000000 moved from `defined` to `awaiting-review`. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0152-20000000_OBJ-007
+          paths:
+            - .docs/work-items/WI-0152/steps/WI-0152-20000000-implementation.yaml
+            - .docs/work-items/WI-0152/steps/WI-0152-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-FOREIGN-COMPLETE
+          path: tests/work-item-next.test.ts
+          selector: WI-0152-10000000_TC-NEXT-FOREIGN-COMPLETE is satisfied by a foreign dependency complete on its primary branch, and reads local statuses from the working tree
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-FOREIGN-COMPLETE"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-FOREIGN-BLOCKED
+          path: tests/work-item-next.test.ts
+          selector: WI-0152-10000000_TC-NEXT-FOREIGN-BLOCKED blocks on an incomplete, missing or unavailable foreign dependency with a reason and no finding
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-FOREIGN-BLOCKED"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-RESPONSE-SCHEMA-V3
+          path: tests/work-item-next.test.ts
+          selector: WI-0152-10000000_TC-NEXT-RESPONSE-SCHEMA-V3 conforms to the closed v3 contract, which carries each blocker as declared
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-RESPONSE-SCHEMA-V3"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-DECLARED-OUTPUT
+          path: tests/work-item-next.test.ts
+          selector: WI-0152-10000000_TC-NEXT-DECLARED-OUTPUT names each blocker as declared, and an invalid entry keeps its finding
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-DECLARED-OUTPUT"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-SKILL-GUIDANCE
+          path: tests/work-item-next.test.ts
+          selector: WI-0152-10000000_TC-SKILL-GUIDANCE documents how work-item next and dispatch handle dependencies on other repositories
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-SKILL-GUIDANCE"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-FOREIGN
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0152-10000000_TC-DISPATCH-FOREIGN blocks on a foreign dependency that is not complete on its repository's primary branch
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-DISPATCH-FOREIGN"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-ENTRY-FORMS
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0152-10000000_TC-DISPATCH-ENTRY-FORMS reads a global reference to the current repository as its bare ID and blocks an invalid entry as invalid
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-DISPATCH-ENTRY-FORMS"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-CONTRACT-WORDING
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0152-10000000_TC-DISPATCH-CONTRACT-WORDING says where a dependency must be complete in the dispatch/v1 descriptions
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-DISPATCH-CONTRACT-WORDING"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-GIT-PROCESSES
+          path: tests/work-item-dispatch.test.ts
+          selector: WI-0152-10000000_TC-DISPATCH-GIT-PROCESSES reads a foreign repository with a number of git processes that does not grow with the records read, and never fetches
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-DISPATCH-GIT-PROCESSES"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-PREVIEW-FOREIGN
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0152-10000000_TC-PREVIEW-FOREIGN blocks on foreign, current-repository global and invalid entries as work-item dispatch does
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-PREVIEW-FOREIGN"
+        - testCaseRef: WI-0152-10000000#test-case/WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES reads a foreign repository with a number of git processes that does not grow with the records read, and never fetches
+          traceMarker: "SDLC-TEST-CASE: WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0152-20000000_OBJ-001
+        - WI-0152-20000000_OBJ-002
+        - WI-0152-20000000_OBJ-003
+        - WI-0152-20000000_OBJ-004
+        - WI-0152-20000000_OBJ-005
+        - WI-0152-20000000_OBJ-006
+        - WI-0152-20000000_OBJ-007
+      tests:
+        - id: WI-0152-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-FOREIGN-COMPLETE
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-FOREIGN-BLOCKED
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-RESPONSE-SCHEMA-V3
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-NEXT-DECLARED-OUTPUT
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-SKILL-GUIDANCE
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-FOREIGN
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-ENTRY-FORMS
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-CONTRACT-WORDING
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-DISPATCH-GIT-PROCESSES
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-PREVIEW-FOREIGN
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES
+          target: tests/work-item-next.test.ts, tests/work-item-dispatch.test.ts, tests/claude-entry-dispatch.test.ts
+          command: npx vitest run tests/work-item-next.test.ts tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts
+          status: passed
+          result: "With the change: the three files pass, 27 + 13 + 74 tests, including every existing test (.claude/.scratch/WI-0152/implementer-suite-run-final.txt has the full suite). Fail-without-change: with the eleven tests added and src/, the preview script, the schemas and SKILL.md as on master, `npx vitest run tests/work-item-next.test.ts tests/work-item-dispatch.test.ts tests/claude-entry-dispatch.test.ts -t WI-0152` ran 11 tests and all 11 failed (.claude/.scratch/WI-0152/implementer-prechange-run.txt, .claude/.scratch/WI-0152/implementer-prechange-run-next.txt after a fixture fix that created WI-0001 before setItem rewrote it): NEXT-FOREIGN-COMPLETE and NEXT-FOREIGN-BLOCKED exited 1 (the WI-0142 finding), NEXT-RESPONSE-SCHEMA-V3 got the v2 schema id, NEXT-DECLARED-OUTPUT exited 1, SKILL-GUIDANCE found no foreign-dependency text in the command-table row, DISPATCH-FOREIGN, DISPATCH-ENTRY-FORMS, DISPATCH-GIT-PROCESSES, PREVIEW-FOREIGN and PREVIEW-GIT-PROCESSES each found a dependent `blocked` that must be `implement` (a path was built from the global entry), and DISPATCH-CONTRACT-WORDING found no 'as declared' in the dependsOn description. No new test passes either way. Mutation check of the git-process bound (.claude/.scratch/WI-0152/implementer-git-process-mutation.txt): reading each foreign record with its own reader.read in the CLI and dropping the preview's foreign batch made DISPATCH-GIT-PROCESSES fail (4 git processes in B for one record, 8 for three) and PREVIEW-GIT-PROCESSES fail (3 against 5); both pass again with the sources restored."
+        - id: WI-0152-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0152-10000000#test-case/WI-0152-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0152-foreign-dependency-blocking worktree after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD (the dispatch schema, the three pinned files, the existing tests, and every added line read for network commands); yarn typecheck; yarn build; yarn test; HOME="$PWD/.schema-validate-home" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0152 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "Run after the final edit of code, tests, schemas, SKILL.md and both task records, in the WI-0152-foreign-dependency-blocking worktree, and again on the committed branch. Diff scope: `git diff --name-only master...HEAD` lists .claude/scripts/sdlc-dispatch-preview.mjs, SKILL.md, schemas/sdlc-cli-work-item-dispatch/v1/sdlc-cli-work-item-dispatch.schema.json, schemas/sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json (new), src/cli/commands/work-item/dispatch.command.ts, src/cli/commands/work-item/next.command.ts, src/core/foreign-work-items.ts, src/core/work-item-dispatch.ts, src/core/work-item-next.ts, tests/claude-entry-dispatch.test.ts, tests/cli.test.ts, tests/fixtures/cli-help/work-item-next.txt, tests/support/cli-command-fixture.ts, tests/work-item-dispatch.test.ts, tests/work-item-next.test.ts and the two WI-0152 task records: only ownedPaths and .docs/work-items/WI-0152/ (the start commit is on master). The dispatch schema diff changes only `description` strings and `examples` arrays; `$id` and every validation keyword are unchanged. tests/cli.test.ts, tests/support/cli-command-fixture.ts and tests/fixtures/cli-help/work-item-next.txt each change one line, the next schema id v2 to v3. The existing tests of tests/work-item-dispatch.test.ts and tests/claude-entry-dispatch.test.ts are unchanged (only new code appended, plus the `basename`, `chmod` and `realpath` imports); in tests/work-item-next.test.ts the existing tests change only in the v3 schema id, the `dependency` and `reason` of expected blockers, the v2-shape validation of TC-RESPONSE-SCHEMA-V2, the v3 schema check of TC-NEXT-PRIORITY-ORDER and the two WI-0142 tests, with every title and marker kept. Network: the added lines run only `git cat-file --batch` (CLI reader and preview batch), the existing reader lookup, `git config --get remote.origin.url` (preview `repositoryIdentifier`) and the existing primary-branch reads; no fetch, pull, ls-remote, push, clone or other network command; the only URLs added are schema IDs and origin URLs under example.invalid that the preview test configures and never contacts. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 40 test files, 762 tests: 761 passed, 1 skipped (the pre-existing opt-in live-data guard), 0 failed (.claude/.scratch/WI-0152/implementer-suite-run-final.txt). Schema gate of SKILL.md section 8 exit 0 with 76 PASS lines and no FAIL (.claude/.scratch/WI-0152/implementer-gate-schema.txt). `node ./bin/cli.js work-item validate --work-item WI-0152 --json` exit 0, valid, no findings (.claude/.scratch/WI-0152/implementer-gate-validate.json). `node ./bin/cli.js hook precommit testCase` exit 0 with no findings. Fresh-process smoke check in the worktree with the real configuration (CLI audit, read-only): `work-item next --json` exit 0 with the v3 schema id and bare-ID blockers carrying `dependency` and `reason`; `work-item dispatch --json` and `node .claude/scripts/sdlc-dispatch-preview.mjs --repository .` exit 0 with the bare-ID reason text unchanged; `git status` unchanged by the runs (.claude/.scratch/WI-0152/implementer-smoke-next.json, implementer-smoke-dispatch.json, implementer-smoke-preview.json)."
+    limitations:
+      - "A foreign work-item.json that exists on the primary branch but is not valid JSON is reported like a missing one: `work-item next` gives status null and reason `missing`, dispatch the cause `missing`, as a local record that discovery rejects is reported. A foreign record without a string status blocks with status null and reason `incomplete`, printed as `<entry> (incomplete)`; the v3 `status` description names this case, the SKILL.md human-output sentence does not. A global reference to a current-repository work item whose record is not valid JSON on the primary branch also gets the cause `missing` in dispatch."
+      - "The interim script reads the configuration files tolerantly: a file that is missing or not valid JSON, and an entry whose path is not an absolute string, add nothing, while the CLI rejects an invalid configuration with an error. Both read the same three files in the same order."
+      - "`repositoryIdentifier` (src/core/global-reference.ts, a forbidden path) runs `git config` with the inherited environment and memoizes origins per process; in a Git hook of a linked worktree GIT_DIR would make a registered checkout unrecognizable (the WI-0151 limitation). Neither `work-item next` nor dispatch runs in a hook. For a repository without an origin, the `local/<basename>` ID differs between a main checkout and its linked worktrees, so a global reference written with one does not name the current repository in the other (the WI-0142 note)."
+      - "The `work-item next` and `work-item dispatch` help descriptions are unchanged: the plan allows only the schema id to change in the golden help file, so the `--json` option names v3 and the description keeps its wording."
+      - The git-process bound is proven by counts in temporary fixtures (the count per foreign repository is the same for one and three records), not by latency; nothing proves behavior against a real registered checkout or a hosted remote, and no network is used.

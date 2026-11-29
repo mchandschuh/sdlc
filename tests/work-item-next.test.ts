@@ -24,6 +24,9 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NEXT_SCHEMA_V1 = 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v1';
 const NEXT_SCHEMA_V2 = 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v2';
 const NEXT_RESPONSE_SCHEMA = 'sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json';
+// WI-0152: `work-item next` emits v3, whose blockers also carry the entry as declared and the reason it blocks.
+const NEXT_SCHEMA_V3 = 'https://schemas.handschuh.dev/sdlc/cli-work-item-next/v3';
+const NEXT_RESPONSE_SCHEMA_V3 = 'sdlc-cli-work-item-next/v3/sdlc-cli-work-item-next.schema.json';
 
 /** One fixture work item: a work-item.json record, a request-only directory, or raw work-item.json text. */
 type ItemSpec =
@@ -94,10 +97,17 @@ interface RunResult {
   readonly stdout: string[];
 }
 
-/** Run `sdlc work-item next` through main() inside the fixture with an empty HOME and no SDLC_CONFIG. */
-async function runNext(root: string, args: readonly string[] = []): Promise<RunResult> {
+/**
+ * Run `sdlc work-item next` through main() inside the fixture with an empty HOME and no SDLC_CONFIG. WI-0152: with a
+ * `registry`, HOME holds a `.sdlc/config.json` whose `repositories` map is that registry (FIX-REGISTRY-HOME).
+ */
+async function runNext(root: string, args: readonly string[] = [], registry?: Readonly<Record<string, string>>): Promise<RunResult> {
   const stdout: string[] = [];
   const home = await temporaryDirectory('sdlc-work-item-next-home-');
+  if (registry !== undefined) {
+    await mkdir(join(home, '.sdlc'), { recursive: true });
+    await writeFile(join(home, '.sdlc', 'config.json'), `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositories: registry }, null, 2)}\n`);
+  }
   const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
   const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { stdout.push(values.join(' ')); });
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -122,7 +132,9 @@ async function runNext(root: string, args: readonly string[] = []): Promise<RunR
 
 interface Blocker {
   readonly workItemId: string;
+  readonly dependency?: string;
   readonly status: string | null;
+  readonly reason?: string;
 }
 
 interface Summary {
@@ -158,6 +170,11 @@ async function nextLines(root: string): Promise<{ code: number; lines: string[] 
 
 function summary(workItemId: string, status: string): Summary {
   return { workItemId, status, title: `Fixture ${workItemId}`, path: `.docs/work-items/${workItemId}/work-item.json` };
+}
+
+/** WI-0152: a v3 blocker for a bare-ID entry: the entry is the ID, and the reason follows from the status. */
+function blocker(workItemId: string, status: string | null, dependency: string = workItemId): Blocker {
+  return { workItemId, dependency, status, reason: status === null ? 'missing' : 'incomplete' };
 }
 
 function requestSummary(workItemId: string): Summary {
@@ -244,17 +261,17 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     expect(first.response.workItem?.workItemId).toBe('WI-0002');
     expect(first.code).toBe(0);
     expect(first.response).toEqual({
-      schema: NEXT_SCHEMA_V2,
+      schema: NEXT_SCHEMA_V3,
       selection: 'selected',
       workItem: summary('WI-0002', 'planned'),
-      skipped: [{ ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0002', status: 'planned' }] }],
+      skipped: [{ ...summary('WI-0001', 'planned'), blockedBy: [blocker('WI-0002', 'planned')] }],
       findings: [],
     });
 
     await setItem(root, 'WI-0002', { status: 'complete' });
     const second = await nextJson(root);
     expect(second.code).toBe(0);
-    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0001', 'planned'), skipped: [], findings: [] });
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: summary('WI-0001', 'planned'), skipped: [], findings: [] });
   });
 
   // SDLC-TEST-CASE: WI-0064-10000000_TC-NOT-COMPLETE-STATUSES
@@ -272,7 +289,7 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
       const { code, response } = await nextJson(root);
       expect(response.selection, variant.name).toBe('selected');
       expect(response.workItem, variant.name).toEqual(variant.selected);
-      expect(response.skipped, variant.name).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0002', status: variant.status }] }]);
+      expect(response.skipped, variant.name).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: [blocker('WI-0002', variant.status)] }]);
       if (variant.discoveryFinding) {
         const discovered = await discoverWorkItems(root);
         expect(discovered.findings, variant.name).toHaveLength(1);
@@ -291,7 +308,7 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     });
     const first = await nextJson(root);
     expect(first.response.workItem?.workItemId).toBe('WI-0004');
-    expect(first.response.skipped).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0004', status: 'planned' }] }]);
+    expect(first.response.skipped).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: [blocker('WI-0004', 'planned')] }]);
     await setItem(root, 'WI-0004', { status: 'complete' });
     const second = await nextJson(root);
     expect(second.response.workItem).toEqual(summary('WI-0001', 'planned'));
@@ -315,9 +332,9 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
   // SDLC-TEST-CASE: WI-0064-10000000_TC-SELF-AND-CYCLE
   it('WI-0064-10000000_TC-SELF-AND-CYCLE blocks self dependencies and cycles and still terminates', async () => {
     const blocked = [
-      { ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0001', status: 'planned' }] },
-      { ...summary('WI-0002', 'planned'), blockedBy: [{ workItemId: 'WI-0003', status: 'planned' }] },
-      { ...summary('WI-0003', 'planned'), blockedBy: [{ workItemId: 'WI-0002', status: 'planned' }] },
+      { ...summary('WI-0001', 'planned'), blockedBy: [blocker('WI-0001', 'planned')] },
+      { ...summary('WI-0002', 'planned'), blockedBy: [blocker('WI-0003', 'planned')] },
+      { ...summary('WI-0003', 'planned'), blockedBy: [blocker('WI-0002', 'planned')] },
     ];
     const root = await createNextRepository(selfAndCycleItems(true));
     const first = await nextJson(root);
@@ -329,7 +346,7 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     await git(root, ['commit', '--quiet', '-m', 'remove WI-0004']);
     const second = await nextJson(root);
     expect(second.code).toBe(0);
-    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'none', workItem: null, skipped: blocked, findings: [] });
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'none', workItem: null, skipped: blocked, findings: [] });
   }, 10_000);
 
   // SDLC-TEST-CASE: WI-0064-10000000_TC-DECLARED-EDGES
@@ -371,7 +388,7 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     if (blockers.length === 0) {
       expect(response.skipped).toEqual([]);
     } else {
-      expect(response.skipped).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: blockers.map((workItemId) => ({ workItemId, status: 'planned' })) }]);
+      expect(response.skipped).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: blockers.map((workItemId) => blocker(workItemId, 'planned')) }]);
     }
     expect(response.skipped.flatMap((item) => item.blockedBy.map((blocker) => blocker.workItemId))).toEqual(fromDeclared);
   });
@@ -381,10 +398,10 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     const root = await createNextRepository(skippedReportItems());
     const first = await nextJson(root);
     expect({ schema: first.response.schema, skipped: first.response.skipped }).toEqual({
-      schema: NEXT_SCHEMA_V2,
+      schema: NEXT_SCHEMA_V3,
       skipped: [
-        { ...summary('WI-0002', 'planned'), blockedBy: [{ workItemId: 'WI-0009', status: null }, { workItemId: 'WI-0003', status: 'implemented' }] },
-        { ...summary('WI-0003', 'implemented'), blockedBy: [{ workItemId: 'WI-0004', status: 'planned' }] },
+        { ...summary('WI-0002', 'planned'), blockedBy: [blocker('WI-0009', null), blocker('WI-0003', 'implemented')] },
+        { ...summary('WI-0003', 'implemented'), blockedBy: [blocker('WI-0004', 'planned')] },
       ],
     });
     expect(first.code).toBe(0);
@@ -398,8 +415,8 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     expect(second.response.selection).toBe('none');
     expect(second.response.workItem).toBeNull();
     expect(second.response.skipped.map((item) => item.workItemId)).toEqual(['WI-0002', 'WI-0003', 'WI-0004', 'WI-0005']);
-    expect(second.response.skipped[2]).toEqual({ ...summary('WI-0004', 'active'), blockedBy: [{ workItemId: 'WI-0003', status: 'implemented' }] });
-    expect(second.response.skipped[3]).toEqual({ ...summary('WI-0005', 'planned'), blockedBy: [{ workItemId: 'WI-0002', status: 'planned' }] });
+    expect(second.response.skipped[2]).toEqual({ ...summary('WI-0004', 'active'), blockedBy: [blocker('WI-0003', 'implemented')] });
+    expect(second.response.skipped[3]).toEqual({ ...summary('WI-0005', 'planned'), blockedBy: [blocker('WI-0002', 'planned')] });
     for (const item of second.response.skipped) expect(item.blockedBy.length).toBeGreaterThan(0);
   });
 
@@ -513,13 +530,20 @@ describe('work-item next honors work-item dependsOn', { timeout: 120_000 }, () =
     expect(responses.find(([name]) => name === 'nothing selected')![1].selection).toBe('none');
     expect(responses.find(([name]) => name === 'discovery finding')![1].findings).toHaveLength(1);
 
+    // WI-0152: the command emits v3; the v2 schema still accepts the v2 shape of each response (the v2 schema id, and
+    // blockers without the v3 `dependency` and `reason`) and rejects its mutations.
+    const v2Shape = (response: NextResponse): NextResponse => ({
+      ...response,
+      schema: NEXT_SCHEMA_V2,
+      skipped: response.skipped.map((item) => ({ ...item, blockedBy: item.blockedBy.map(({ workItemId, status }) => ({ workItemId, status })) })),
+    });
     for (const [name, response] of responses) {
-      expect(response.schema, name).toBe(NEXT_SCHEMA_V2);
-      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA, response, packageRoot), name).toEqual([]);
+      expect(response.schema, name).toBe(NEXT_SCHEMA_V3);
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA, v2Shape(response), packageRoot), name).toEqual([]);
     }
 
     const mutate = (change: (copy: Record<string, any>) => void): unknown => {
-      const copy = structuredClone(skippedReport) as unknown as Record<string, any>;
+      const copy = structuredClone(v2Shape(skippedReport)) as unknown as Record<string, any>;
       change(copy);
       return copy;
     };
@@ -559,7 +583,7 @@ describe('work-item next selects by priority (WI-0073)', { timeout: 120_000 }, (
       expect(code, `run ${run + 1}`).toBe(0);
       expect(response.skipped, `run ${run + 1}`).toEqual([]);
       expect(response.findings, `run ${run + 1}`).toEqual([]);
-      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA, response, packageRoot), `run ${run + 1}`).toEqual([]);
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA_V3, response, packageRoot), `run ${run + 1}`).toEqual([]);
       if (response.selection === 'none') {
         expect(response.workItem).toBeNull();
         break;
@@ -603,22 +627,22 @@ describe('work-item next selects by priority (WI-0073)', { timeout: 120_000 }, (
       'WI-0004': { status: 'planned', priority: 'low' },
     });
     const blocked = (status: string) => [
-      { ...summary('WI-0002', 'planned'), blockedBy: [{ workItemId: 'WI-0004', status }] },
-      { ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0004', status }] },
+      { ...summary('WI-0002', 'planned'), blockedBy: [blocker('WI-0004', status)] },
+      { ...summary('WI-0001', 'planned'), blockedBy: [blocker('WI-0004', status)] },
     ];
     const first = await nextJson(root);
     expect(first.code).toBe(0);
-    expect(first.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0003', 'planned'), skipped: blocked('planned'), findings: [] });
+    expect(first.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: summary('WI-0003', 'planned'), skipped: blocked('planned'), findings: [] });
 
     await setItem(root, 'WI-0003', { status: 'complete' });
     const second = await nextJson(root);
     expect(second.code).toBe(0);
-    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0004', 'planned'), skipped: blocked('planned'), findings: [] });
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: summary('WI-0004', 'planned'), skipped: blocked('planned'), findings: [] });
 
     await setItem(root, 'WI-0004', { status: 'complete', priority: 'low' });
     const third = await nextJson(root);
     expect(third.code).toBe(0);
-    expect(third.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0002', 'planned'), skipped: [], findings: [] });
+    expect(third.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: summary('WI-0002', 'planned'), skipped: [], findings: [] });
   });
 });
 
@@ -636,31 +660,229 @@ describe('work-item next with global dependsOn entries', { timeout: 120_000 }, (
     for (const entry of ['not-a-work-item', globalWorkItemReference(OTHER_REPOSITORY, 'WI-0001')]) {
       const root = await createNextRepository({ 'WI-0001': { status: 'planned', dependsOn: [entry] } });
       const { code, response } = await nextJson(root);
-      expect(code, entry).toBe(1);
       expect(response.selection, entry).toBe('none');
       expect(response.workItem, entry).toBeNull();
-      expect(response.skipped, entry).toEqual([]);
-      expect(response.findings.filter((finding) => finding.includes('WI-0001') && finding.includes(entry)), response.findings.join('\n')).toHaveLength(1);
+      if (entry === 'not-a-work-item') {
+        expect(code, entry).toBe(1);
+        expect(response.skipped, entry).toEqual([]);
+        expect(response.findings.filter((finding) => finding.includes('WI-0001') && finding.includes(entry)), response.findings.join('\n')).toHaveLength(1);
+      } else {
+        // WI-0152: a dependency on another repository's work item is a blocker, unavailable without a registry, not a finding.
+        expect(code, entry).toBe(0);
+        expect(response.skipped, entry).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0001', dependency: entry, status: null, reason: 'unavailable' }] }]);
+        expect(response.findings, entry).toEqual([]);
+      }
     }
   });
 
   // SDLC-TEST-CASE: WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY
   it('WI-0142-10000000_TC-NEXT-CURRENT-REPOSITORY treats a global reference to the current repository as the bare ID', async () => {
     const root = await createNextRepository({ 'WI-0001': { status: 'planned' }, 'WI-0002': { status: 'planned' } });
-    await setItem(root, 'WI-0001', { status: 'planned', dependsOn: [globalWorkItemReference(await repositoryIdentifier(root), 'WI-0002')] });
+    const entry = globalWorkItemReference(await repositoryIdentifier(root), 'WI-0002');
+    await setItem(root, 'WI-0001', { status: 'planned', dependsOn: [entry] });
     const first = await nextJson(root);
     expect(first.code).toBe(0);
     expect(first.response).toEqual({
-      schema: NEXT_SCHEMA_V2,
+      schema: NEXT_SCHEMA_V3,
       selection: 'selected',
       workItem: summary('WI-0002', 'planned'),
-      skipped: [{ ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0002', status: 'planned' }] }],
+      // WI-0152: the blocker reports the entry as declared.
+      skipped: [{ ...summary('WI-0001', 'planned'), blockedBy: [blocker('WI-0002', 'planned', entry)] }],
       findings: [],
     });
 
     await setItem(root, 'WI-0002', { status: 'complete' });
     const second = await nextJson(root);
     expect(second.code).toBe(0);
-    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V2, selection: 'selected', workItem: summary('WI-0001', 'planned'), skipped: [], findings: [] });
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: summary('WI-0001', 'planned'), skipped: [], findings: [] });
+  });
+});
+
+// WI-0152: dependencies on other repositories' work items, read from the primary branch of the checkout that the
+// `repositories` registry of the configuration names, and the v3 response that reports every blocker as declared.
+const WORK_ITEM_V4 = 'https://schemas.handschuh.dev/sdlc/work-item/v4';
+
+/** A work-item/v4 record with the given dependsOn, written as raw text so it carries its schema. */
+function v4Item(workItemId: string, status: string, dependsOn: readonly unknown[]): ItemSpec {
+  return { raw: `${JSON.stringify({ schema: WORK_ITEM_V4, workItemId, status, title: `Fixture ${workItemId}`, dependsOn }, null, 2)}\n` };
+}
+
+/** Write one work item's record into the working tree without committing it. */
+async function writeUncommitted(root: string, workItemId: string, spec: ItemSpec): Promise<void> {
+  for (const [path, content] of Object.entries(itemFiles(workItemId, spec))) await writeFile(join(root, path), content);
+}
+
+/** The global work-item reference to `workItemId` of the fixture repository at `root`. */
+async function referenceTo(root: string, workItemId: string): Promise<string> {
+  return globalWorkItemReference(await repositoryIdentifier(root), workItemId);
+}
+
+/** `work-item next --json` through main() with the registry in HOME, checked against the core selection given the same registry. */
+async function nextJsonWith(root: string, registry: Readonly<Record<string, string>>): Promise<{ code: number; response: NextResponse }> {
+  const result = await runNext(root, ['--json'], registry);
+  const response = JSON.parse(result.stdout.join('\n')) as NextResponse;
+  const core = await nextWorkItem(root, { repositories: registry });
+  expect(response, 'main() response equals the core selection').toEqual(JSON.parse(JSON.stringify(core)));
+  return { code: result.code, response };
+}
+
+/** TC-NEXT-FOREIGN-COMPLETE: B's WI-0002 complete on master and active in B's working tree; A's WI-0003 complete only in A's working tree. */
+async function foreignCompleteRun(): Promise<{ code: number; response: NextResponse }> {
+  const foreign = await createNextRepository({ 'WI-0002': { status: 'complete' } });
+  await writeUncommitted(foreign, 'WI-0002', { status: 'active' });
+  const root = await createNextRepository({
+    'WI-0001': v4Item('WI-0001', 'planned', [await referenceTo(foreign, 'WI-0002'), 'WI-0003']),
+    'WI-0003': { status: 'active' },
+  });
+  await writeUncommitted(root, 'WI-0003', { status: 'complete' });
+  return nextJsonWith(root, { other: foreign });
+}
+
+/** TC-NEXT-FOREIGN-BLOCKED: the three runs, with the entry each run declares. */
+async function foreignBlockedRuns(): Promise<Array<{ name: string; entry: string; code: number; response: NextResponse }>> {
+  const runs: Array<{ name: string; entry: string; code: number; response: NextResponse }> = [];
+
+  const incomplete = await createNextRepository({ 'WI-0002': { status: 'active' } });
+  await writeUncommitted(incomplete, 'WI-0002', { status: 'complete' });
+  const incompleteEntry = await referenceTo(incomplete, 'WI-0002');
+  const first = await createNextRepository({ 'WI-0001': v4Item('WI-0001', 'planned', [incompleteEntry]) });
+  runs.push({ name: 'incomplete', entry: incompleteEntry, ...await nextJsonWith(first, { other: incomplete }) });
+
+  const missing = await createNextRepository({ 'WI-0009': { status: 'complete' } });
+  const missingEntry = await referenceTo(missing, 'WI-0002');
+  const second = await createNextRepository({ 'WI-0001': v4Item('WI-0001', 'planned', [missingEntry]) });
+  runs.push({ name: 'missing', entry: missingEntry, ...await nextJsonWith(second, { other: missing }) });
+
+  const unregistered = await createNextRepository({ 'WI-0002': { status: 'complete' } });
+  const unavailableEntry = await referenceTo(unregistered, 'WI-0002');
+  const third = await createNextRepository({ 'WI-0001': v4Item('WI-0001', 'planned', [unavailableEntry]) });
+  runs.push({ name: 'unavailable', entry: unavailableEntry, ...await nextJsonWith(third, { self: third }) });
+  return runs;
+}
+
+/** Collapse runs of whitespace, so assertions on SKILL.md prose do not depend on line wrapping. */
+function flatText(text: string): string {
+  return text.replace(/\s+/gu, ' ');
+}
+
+describe('work-item next with dependencies on other repositories (WI-0152)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-FOREIGN-COMPLETE
+  it('WI-0152-10000000_TC-NEXT-FOREIGN-COMPLETE is satisfied by a foreign dependency complete on its primary branch, and reads local statuses from the working tree', async () => {
+    const { code, response } = await foreignCompleteRun();
+    expect(code).toBe(0);
+    expect(response.selection).toBe('selected');
+    expect(response.workItem).toEqual(summary('WI-0001', 'planned'));
+    expect(response.skipped).toEqual([]);
+    expect(response.findings).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-FOREIGN-BLOCKED
+  it('WI-0152-10000000_TC-NEXT-FOREIGN-BLOCKED blocks on an incomplete, missing or unavailable foreign dependency with a reason and no finding', async () => {
+    const expected: Record<string, { status: string | null; reason: string }> = {
+      incomplete: { status: 'active', reason: 'incomplete' },
+      missing: { status: null, reason: 'missing' },
+      unavailable: { status: null, reason: 'unavailable' },
+    };
+    for (const { name, entry, code, response } of await foreignBlockedRuns()) {
+      expect(code, name).toBe(0);
+      expect(response.selection, name).toBe('none');
+      expect(response.workItem, name).toBeNull();
+      expect(response.findings, name).toEqual([]);
+      expect(response.skipped, name).toEqual([{ ...summary('WI-0001', 'planned'), blockedBy: [{ workItemId: 'WI-0002', dependency: entry, ...expected[name] }] }]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-RESPONSE-SCHEMA-V3
+  it('WI-0152-10000000_TC-NEXT-RESPONSE-SCHEMA-V3 conforms to the closed v3 contract, which carries each blocker as declared', async () => {
+    const responses: Array<[string, NextResponse]> = [['foreign complete', (await foreignCompleteRun()).response]];
+    for (const run of await foreignBlockedRuns()) responses.push([`foreign ${run.name}`, run.response]);
+
+    const foreign = await createNextRepository({ 'WI-0004': { status: 'planned' } });
+    const root = await createNextRepository({ 'WI-0001': { status: 'planned' }, 'WI-0002': { status: 'active' }, 'WI-0003': { status: 'active' } });
+    const entries = ['WI-0002', await referenceTo(root, 'WI-0003'), await referenceTo(foreign, 'WI-0004')];
+    await setItem(root, 'WI-0001', v4Item('WI-0001', 'planned', entries));
+    const declared = (await nextJsonWith(root, { other: foreign })).response;
+    responses.push(['declared entries', declared]);
+
+    for (const [name, response] of responses) {
+      expect(response.schema, name).toBe(NEXT_SCHEMA_V3);
+      expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA_V3, response, packageRoot), name).toEqual([]);
+    }
+    const blockers = declared.skipped.find((item) => item.workItemId === 'WI-0001')!.blockedBy as unknown as Array<Record<string, unknown>>;
+    expect(blockers.map((blocker) => blocker.dependency)).toEqual(entries);
+    expect(blockers.map((blocker) => blocker.workItemId)).toEqual(['WI-0002', 'WI-0003', 'WI-0004']);
+
+    const mutate = (change: (copy: Record<string, any>) => void): unknown => {
+      const copy = structuredClone(declared) as unknown as Record<string, any>;
+      change(copy);
+      return copy;
+    };
+    const index = declared.skipped.findIndex((item) => item.workItemId === 'WI-0001');
+    const mutations: Array<[string, unknown]> = [
+      ['blocker without dependency', mutate((copy) => { delete copy.skipped[index].blockedBy[0].dependency; })],
+      ['blocker with an unknown reason', mutate((copy) => { copy.skipped[index].blockedBy[0].reason = 'blocked'; })],
+      ['blocker with an extra property', mutate((copy) => { copy.skipped[index].blockedBy[0].extra = true; })],
+      ['v2 schema id', mutate((copy) => { copy.schema = NEXT_SCHEMA_V2; })],
+    ];
+    for (const [name, value] of mutations) {
+      expect((await validateAgainstSchema(NEXT_RESPONSE_SCHEMA_V3, value, packageRoot)).length, name).toBeGreaterThan(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0152-10000000_TC-NEXT-DECLARED-OUTPUT
+  it('WI-0152-10000000_TC-NEXT-DECLARED-OUTPUT names each blocker as declared, and an invalid entry keeps its finding', async () => {
+    const foreign = await createNextRepository({ 'WI-0009': { status: 'complete' } });
+    const root = await createNextRepository({ 'WI-0001': { status: 'planned' }, 'WI-0002': { status: 'active' }, 'WI-0003': { status: 'active' } });
+    const current = await referenceTo(root, 'WI-0003');
+    const unregistered = globalWorkItemReference(OTHER_REPOSITORY, 'WI-0007');
+    const absent = await referenceTo(foreign, 'WI-0008');
+    await setItem(root, 'WI-0001', v4Item('WI-0001', 'planned', ['WI-0002', current, unregistered, absent]));
+    const human = await runNext(root, [], { other: foreign });
+    expect(human.code).toBe(0);
+    const line = human.stdout.join('\n').split('\n').find((text) => text.startsWith('Skipped WI-0001'));
+    expect(line, human.stdout.join('\n')).toBeDefined();
+    for (const token of ['WI-0002 (active)', `${current} (active)`, `${unregistered} (repository unavailable)`, `${absent} (missing)`]) {
+      expect(line).toContain(token);
+    }
+
+    const taskReference = `sdlc://repo/${encodeURIComponent(OTHER_REPOSITORY)}/WI-0009-20000000#task/WI-0009-20000000`;
+    const invalid = await createNextRepository({
+      'WI-0001': v4Item('WI-0001', 'planned', [taskReference]),
+      'WI-0005': v4Item('WI-0005', 'planned', [unregistered]),
+    });
+    const { code, response } = await nextJsonWith(invalid, { other: foreign });
+    expect(code).toBe(1);
+    expect(response.selection).toBe('none');
+    expect(response.findings).toHaveLength(1);
+    expect(response.findings[0]).toContain('WI-0001');
+    expect(response.findings[0]).toContain(taskReference);
+    expect(response.findings.filter((finding) => finding.includes('WI-0005'))).toEqual([]);
+    expect(response.skipped.map((item) => item.workItemId)).toEqual(['WI-0005']);
+  });
+
+  // SDLC-TEST-CASE: WI-0152-10000000_TC-SKILL-GUIDANCE
+  it('WI-0152-10000000_TC-SKILL-GUIDANCE documents how work-item next and dispatch handle dependencies on other repositories', async () => {
+    const skill = await readFile(join(packageRoot, 'SKILL.md'), 'utf8');
+    const row = flatText(skill.split('\n').find((text) => text.startsWith('| `work-item next` |')) ?? '');
+    expect(row).toMatch(/another repository's work item must be `complete` on that repository's primary branch/u);
+    const section = flatText(skill.slice(skill.indexOf('### Dependencies, references, and ordering'), skill.indexOf('## 6. Task processing')));
+    for (const statement of [
+      '`work-item next` reads a dependency on another repository\'s work item through the `repositories` registry',
+      'from the primary branch of the registered checkout, not its working tree',
+      'the statuses of the current repository\'s work items are read from its working tree',
+      'a missing work item or an unavailable repository blocks',
+      'the `cli-work-item-next/v3` response',
+      'the entry as declared, its status and its reason',
+      '`cli-work-item-next/v2` is unchanged',
+      'Dispatch classifies a work item `blocked` while any `dependsOn` entry is not complete on the primary branch of its own repository',
+      'lists the blocking entries as declared',
+      'with its cause',
+      'A global reference to the current repository counts as its bare ID',
+      'Nothing is fetched',
+    ]) {
+      expect(section, statement).toContain(statement);
+    }
+    expect(section).toMatch(/`work-item next` does not select a work item whose `dependsOn` holds an entry it cannot evaluate[^.]*`findings`/u);
+    expect(section).not.toContain('cli-work-item-next/v2` JSON response');
   });
 });

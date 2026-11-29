@@ -3,6 +3,9 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
+import { ForeignWorkItemReader, type ForeignWorkItem, type RepositoryRegistry } from './foreign-work-items.js';
+import { repositoryIdentifier } from './global-reference.js';
+import { classifyDependency } from './work-item-dependencies.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -223,11 +226,109 @@ function dispatchItem(item: DispatchItem): DispatchItem {
   ) as unknown as DispatchItem;
 }
 
-/** Classify one work-item directory of the primary branch; undefined when it is complete or holds no record. */
-async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string): Promise<DispatchItem | undefined> {
+/** Why a dependsOn entry that is not a bare ID blocks. */
+type DependencyCause = 'incomplete' | 'missing' | 'repository unavailable' | 'invalid';
+
+/**
+ * What the dependsOn entries of the classified work items need beyond the primary branch: the current repository's ID
+ * and the records of other repositories' work items. It is built only when some entry is not a bare ID.
+ */
+interface DependencyContext {
+  readonly currentRepositoryId: string;
+  /** Foreign work items by the JSON key of [repository ID, work-item ID]. */
+  readonly foreign: ReadonlyMap<string, ForeignWorkItem>;
+}
+
+/** The dependsOn entries of a record whose dependencies are evaluated: planned or active, with an array. */
+function evaluatedEntries(record: unknown): readonly unknown[] {
+  const status = property(record, 'status');
+  const declared = property(record, 'dependsOn');
+  return (status === 'planned' || status === 'active') && Array.isArray(declared) ? declared : [];
+}
+
+/**
+ * The dependency context of the classified records, or undefined when every entry is a bare ID: then the registry is
+ * not read and no repository ID is computed. Otherwise every entry naming another repository is read from the primary
+ * branch of the checkout `registry` names for that repository, the records of one repository together.
+ */
+async function dependencyContext(root: string, records: readonly unknown[], registry: RepositoryRegistry | undefined): Promise<DependencyContext | undefined> {
+  const entries = records.flatMap((record) => [...evaluatedEntries(record)]);
+  if (entries.every((entry) => typeof entry === 'string' && WORK_ITEM_ID.test(entry))) return undefined;
+  const currentRepositoryId = await repositoryIdentifier(root);
+  const wanted = new Map<string, Set<string>>();
+  entries.forEach((entry, index) => {
+    const dependency = classifyDependency(entry, index, currentRepositoryId);
+    if (dependency.kind !== 'foreign') return;
+    const ids = wanted.get(dependency.repositoryId) ?? new Set<string>();
+    ids.add(dependency.workItemId);
+    wanted.set(dependency.repositoryId, ids);
+  });
+  const reader = new ForeignWorkItemReader(registry ?? {});
+  const foreign = new Map<string, ForeignWorkItem>();
+  for (const [repositoryId, ids] of wanted) {
+    for (const [workItemId, read] of await reader.readMany(repositoryId, [...ids])) foreign.set(JSON.stringify([repositoryId, workItemId]), read);
+  }
+  return { currentRepositoryId, foreign };
+}
+
+/** Why a foreign work item blocks, or undefined when it is complete on its repository's primary branch. */
+function foreignCause(foreign: ForeignWorkItem | undefined): DependencyCause | undefined {
+  switch (foreign?.status) {
+    case undefined:
+    case 'unavailable':
+      return 'repository unavailable';
+    case 'missing':
+    case 'unreadable':
+      return 'missing';
+    case 'request-only':
+      return 'incomplete';
+    case 'record':
+      return property(foreign.record, 'status') === 'complete' ? undefined : 'incomplete';
+  }
+}
+
+/**
+ * The dependsOn entries of `record` that are not complete, as declared, each with the reason text it adds. A bare ID
+ * is read from `primary` as before and adds only itself; every other entry is classified first, never used as a path,
+ * and adds `<entry> (<cause>)`: a global reference to the current repository is read from `primary` as its bare ID,
+ * one to another repository from the dependency context, and anything else is invalid.
+ */
+async function incompleteDependencies(root: string, primary: string, record: unknown, context: DependencyContext | undefined): Promise<Array<{ entry: string; text: string }>> {
+  const incomplete: Array<{ entry: string; text: string }> = [];
+  const entries = evaluatedEntries(record);
+  for (const [index, entry] of entries.entries()) {
+    if (typeof entry === 'string' && WORK_ITEM_ID.test(entry)) {
+      if (property(await readJson(root, primary, `${WORK_ITEMS}/${entry}/work-item.json`), 'status') !== 'complete') incomplete.push({ entry, text: entry });
+      continue;
+    }
+    const declared = typeof entry === 'string' ? entry : JSON.stringify(entry) ?? String(entry);
+    // The context exists whenever an entry is not a bare ID; without it the entry cannot be evaluated.
+    const dependency = context === undefined ? undefined : classifyDependency(entry, index, context.currentRepositoryId);
+    let cause: DependencyCause | undefined;
+    if (dependency === undefined || dependency.kind === 'invalid') {
+      cause = 'invalid';
+    } else if (dependency.kind === 'foreign') {
+      cause = foreignCause(context!.foreign.get(JSON.stringify([dependency.repositoryId, dependency.workItemId])));
+    } else {
+      const directory = `${WORK_ITEMS}/${dependency.workItemId}`;
+      const dependencyRecord = await readJson(root, primary, `${directory}/work-item.json`);
+      if (dependencyRecord === undefined) {
+        cause = (await listNames(root, primary, directory)).includes('work-item-request.md') ? 'incomplete' : 'missing';
+      } else if (dependencyRecord === null) {
+        cause = 'missing';
+      } else if (property(dependencyRecord, 'status') !== 'complete') {
+        cause = 'incomplete';
+      }
+    }
+    if (cause !== undefined) incomplete.push({ entry: declared, text: `${declared} (${cause})` });
+  }
+  return incomplete;
+}
+
+/** Classify one work-item directory of the primary branch, given its record there; undefined when it is complete or holds no record. */
+async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string, record: unknown, context: DependencyContext | undefined): Promise<DispatchItem | undefined> {
   const base = `${WORK_ITEMS}/${workItemId}`;
   const fallbackRef = branchRef(fallbackPrimary);
-  const record = await readJson(root, fallbackRef, `${base}/work-item.json`);
   if (record === undefined) {
     if ((await listNames(root, fallbackRef, base)).includes('work-item-request.md')) {
       return dispatchItem({ workItemId, stage: 'plan', reason: 'work item is written (request only)' });
@@ -246,12 +347,10 @@ async function classifyWorkItem(root: string, fallbackPrimary: string, workItemI
     return dispatchItem({ workItemId, title, stage: 'other', reason: `status ${String(status)} is outside the dispatch lifecycle` });
   }
 
-  const declared = property(record, 'dependsOn');
-  const dependsOn = Array.isArray(declared) ? declared.map(String) : [];
-  const incomplete: string[] = [];
-  for (const dependency of dependsOn) {
-    if (property(await readJson(root, primary, `${WORK_ITEMS}/${dependency}/work-item.json`), 'status') !== 'complete') incomplete.push(dependency);
-  }
+  const dependsOn = evaluatedEntries(record);
+  const blocking = await incompleteDependencies(root, primary, record, context);
+  const incomplete = blocking.map((dependency) => dependency.entry);
+  const reasons = blocking.map((dependency) => dependency.text).join(', ');
 
   const branchName = property(record, 'context', 'branch', 'name');
   const branch = typeof branchName === 'string' && branchName.length > 0 ? branchName : undefined;
@@ -259,13 +358,13 @@ async function classifyWorkItem(root: string, fallbackPrimary: string, workItemI
   if (ref !== undefined && await refExists(root, ref) && (await git(root, ['rev-list', '--count', `${primary}..${ref}`]))?.trim() !== '0') {
     const classified = await classifyBranch(root, primary, workItemId, record, ref);
     if (classified.stage === 'rework' && incomplete.length > 0) {
-      return dispatchItem({ workItemId, title, branch, stage: 'blocked', dependsOn: incomplete, reason: `rework waits on dependencies: ${incomplete.join(', ')}` });
+      return dispatchItem({ workItemId, title, branch, stage: 'blocked', dependsOn: incomplete, reason: `rework waits on dependencies: ${reasons}` });
     }
     return dispatchItem({ workItemId, title, branch, ...classified });
   }
   if (status !== 'planned') return dispatchItem({ workItemId, title, stage: 'in-progress', reason: `status is ${status} with no branch commits` });
   if (incomplete.length > 0) {
-    return dispatchItem({ workItemId, title, stage: 'blocked', dependsOn: incomplete, reason: `dependencies not complete: ${incomplete.join(', ')}` });
+    return dispatchItem({ workItemId, title, stage: 'blocked', dependsOn: incomplete, reason: `dependencies not complete: ${reasons}` });
   }
   return dispatchItem({ workItemId, title, stage: 'implement', reason: dependsOn.length === 0 ? 'planned; no dependencies' : 'planned; dependencies complete' });
 }
@@ -300,6 +399,14 @@ async function mapWithLimit<T, R>(values: readonly T[], limit: number, map: (val
   return results;
 }
 
+export interface ClassifyWorkItemsOptions {
+  /**
+   * The `repositories` registry of the sdlc configuration, which names the checkouts of other repositories whose work
+   * items dependsOn entries name. Without it nothing is registered, so every such repository is unavailable.
+   */
+  readonly repositories?: RepositoryRegistry;
+}
+
 /**
  * Classify every work item of the repository at `root` into the stage that needs an agent next.
  *
@@ -307,12 +414,17 @@ async function mapWithLimit<T, R>(values: readonly T[], limit: number, map: (val
  * context branch, never from a working tree or the index. The stage rules are those of `classifyRepository`
  * and `classifyBranch` of .claude/scripts/sdlc-dispatch-preview.mjs with empty orchestrator state, except
  * that every request-only item is `plan`, a complete branch is `integrate` without a re-review check, the
- * review limit is fixed at three rounds, and an in-progress item stays `in-progress`. Nothing is written.
+ * review limit is fixed at three rounds, and an in-progress item stays `in-progress`. A dependency on another
+ * repository's work item is read from the primary branch of the checkout the registry names for that repository,
+ * never fetched; the records of one repository are read with a fixed number of git processes. Nothing is written.
  */
-export async function classifyWorkItems(root: string): Promise<WorkItemDispatchReport> {
+export async function classifyWorkItems(root: string, options: ClassifyWorkItemsOptions = {}): Promise<WorkItemDispatchReport> {
   const primaryBranch = await refExists(root, branchRef('master')) ? 'master' : 'main';
   const workItemIds = (await listNames(root, branchRef(primaryBranch), WORK_ITEMS)).filter((name) => WORK_ITEM_ID.test(name)).sort();
-  const classified = await mapWithLimit(workItemIds, CONCURRENCY, (workItemId) => classifyWorkItem(root, primaryBranch, workItemId));
+  const records = await mapWithLimit(workItemIds, CONCURRENCY, (workItemId) => readJson(root, branchRef(primaryBranch), `${WORK_ITEMS}/${workItemId}/work-item.json`));
+  const context = await dependencyContext(root, records, options.repositories);
+  const classified = await mapWithLimit(workItemIds.map((workItemId, index) => [workItemId, records[index]] as const), CONCURRENCY,
+    ([workItemId, record]) => classifyWorkItem(root, primaryBranch, workItemId, record, context));
   const common = (await git(root, ['rev-parse', '--git-common-dir']))?.trim();
   const commonDirectory = common ? resolve(root, common) : undefined;
   return {
