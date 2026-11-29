@@ -1,0 +1,170 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0069",
+  "status": "planned",
+  "title": "BUG: REQUIRED_MARKER_REMOVED ignores non-executable test cases",
+  "type": "bug",
+  "objective": "Make the `REQUIRED_MARKER_REMOVED` rule of the pre-commit trace check (`sdlc hook precommit testCase`, src/core/test-case-correlation.ts) accept a commit that deletes the only marker of a minimum required test case when the strategy in the index defines that case with `procedure.executionMode` `operational`, `inspection`, `manual`, or `provider`, and keep blocking it when the staged case is `executable`, so the rule agrees with `REQUIRED_MARKER_MISSING`, which demands markers only for executable cases. The finding's remediation names restoring the marker, or reclassifying or removing the case in the same commit, and SKILL.md section 6 describes the rule. Today the only accepted route is renaming the test-case identifier, which blocks the WI-0042 correction (retype TC-QUALITY-GATES as operational and delete its marked test).",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0069-non-executable-marker-removal",
+      "created": false,
+      "rationale": "Isolates the REQUIRED_MARKER_REMOVED rule change, its hook tests, and the SKILL.md update from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nThe pre-commit trace check (`sdlc hook precommit testCase`, src/core/test-case-correlation.ts) blocks a\ncommit that deletes the only marker of a minimum required test case with `REQUIRED_MARKER_REMOVED`,\nwhatever that case's `procedure.executionMode` is. The transition rule in the same module\n(`REQUIRED_MARKER_MISSING`) only demands a marker for `executable` cases, and SKILL.md section 6 says cases\nproven by a command run, inspection, or manual step use `operational`, `inspection`, or `manual` and need\nno marker. The two rules disagree once a marker has been committed.\n\nFound in the WI-0042 review (round 1, finding WI-0042-30000000_FIND-001). WI-0042's strategy typed\nTC-QUALITY-GATES as `executable`, so its implementer added a marked test that does not run the gates. The\ncorrection is to retype the case as `operational` and record the gate runs in the implementation result's\nverification.tests. Reproduced in a temporary copy of commit aac0e8f: with the case changed to\n`executionMode: operational`, the marked test and its testImplementations entry deleted, and all three\nfiles staged, the hook exited 1 with\n`finding REQUIRED_MARKER_REMOVED WI-0042-10000000_TC-QUALITY-GATES tests/work-item-list-filter.test.ts:350`.\nThe only route the hook accepts today is renaming the test-case identifier in the same commit. WI-0056\nand WI-0058 on master carry the same pattern, so the same correction is blocked for them.\n\n## Required behavior\n\nDeleting the only marker of a minimum required test case is accepted when the staged strategy defines that\ncase with a non-executable `procedure.executionMode` (`operational`, `inspection`, `manual`, or `provider`).\nIt stays blocked when the staged case is `executable`. The finding's remediation text names both options:\nrestore the marker, or reclassify or remove the case in the same commit. SKILL.md section 6 describes the\nrule as implemented.\n\n## Scope limits\n\nOnly the `REQUIRED_MARKER_REMOVED` rule and its guidance. No change to the other findings, to the hook\ndispatcher trigger, to any schema, or to existing work-item records. Retyping the WI-0056 and WI-0058 cases\nis not part of this request. Tests use temporary repositories, never the repository's own .docs/work-items\ndata.",
+    "sha256": "0354dae518bd560936bb58fb8b065205980f09ffbaa9318a99321f22761f0e84"
+  },
+  "scope": [
+    {
+      "name": "required-marker-removed-rule",
+      "description": "In correlateStagedTestCaseMarkers (src/core/test-case-correlation.ts), report `REQUIRED_MARKER_REMOVED` for a deleted only marker of a minimum required test case only when the index's test-strategy definition of that case does not have `procedure.executionMode` `operational`, `inspection`, `manual`, or `provider`; change its remediation text to name restoring the marker, or reclassifying the case to a non-executable executionMode or removing it from the strategy, in the same commit.",
+      "reason": "The request's required behavior: accept the deletion for the four non-executable modes, keep blocking executable cases, and name both remediation options."
+    },
+    {
+      "name": "hook-tests",
+      "description": "Add marked tests to tests/precommit-trace-enforcement.test.ts that commit through the installed pre-commit hook in temporary repositories, using its existing strategyRecord, hookedRepository, expectBlocked, and expectCommitted helpers.",
+      "reason": "The bug is a blocked `git commit`; the WI-0059 hook test file is where commits through the installed hook are proven, and the request requires temporary repositories."
+    },
+    {
+      "name": "guidance",
+      "description": "Update the marker bullet of SKILL.md section 6 that describes deleting the only marker of a minimum required test case.",
+      "reason": "The request: SKILL.md section 6 describes the rule as implemented."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-findings-and-dispatcher",
+      "description": "Do not change the other findings (`TEST_CASE_UNDEFINED`, `TEST_CASE_AMBIGUOUS`, `DUPLICATE_MARKER`, `MARKER_ORPHANED`, `MALFORMED_MARKER`, `REQUIRED_MARKER_MISSING`), the staged-marker scan, the CLI command, or the hook dispatcher and the conditions under which it runs the trace check.",
+      "reason": "The request's scope limit: only the REQUIRED_MARKER_REMOVED rule and its guidance; no change to the other findings or to the hook dispatcher trigger.",
+      "forbiddenFileWrites": [
+        "scripts/",
+        "src/core/staged-test-case-markers.ts",
+        "src/cli/commands/hook/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "schemas",
+      "description": "Do not change any schema, including the cli-hook-precommit-test-case v3 response schema and its description of REQUIRED_MARKER_REMOVED, or the test-strategy schemas.",
+      "reason": "The request's scope limit: no change to any schema. The finding code and the response shape stay the same.",
+      "forbiddenFileWrites": [
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "existing-work-item-records",
+      "description": "Do not edit any other work item's records. Retyping the WI-0042, WI-0056, and WI-0058 test cases, and deleting their marked tests, is not part of this work item.",
+      "reason": "The request's scope limit: no change to existing work-item records; retyping the WI-0056 and WI-0058 cases is not part of the request.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0042/",
+        ".docs/work-items/WI-0056/",
+        ".docs/work-items/WI-0058/",
+        ".docs/work-items/WI-0048/",
+        ".docs/work-items/WI-0059/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data; they build task records in temporary repositories.",
+      "reason": "The request's scope limit: tests use temporary repositories, never the repository's own .docs/work-items data.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0069_REQ_001",
+        "name": "non-executable-deletion-accepted",
+        "description": "Deleting the only marker of a minimum required test case must be accepted when the staged strategy defines that case with `procedure.executionMode` `operational`, `inspection`, `manual`, or `provider`.",
+        "reason": "The request: deleting the only marker of a minimum required test case is accepted when the staged strategy defines that case with a non-executable procedure.executionMode.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0069_REQ_001_AC_001",
+            "description": "In a repository with the hooks installed, where HEAD holds the only marker of a minimum required test case, `git commit` of a change that deletes that marker succeeds without a `REQUIRED_MARKER_REMOVED` finding when the index's strategy defines the case with executionMode `operational`, `inspection`, `manual`, or `provider`: for each of the four modes when the same commit retypes the case from `executable` to that mode, and for a case that was already non-executable at HEAD."
+          }
+        ]
+      },
+      {
+        "id": "WI-0069_REQ_002",
+        "name": "executable-deletion-blocked",
+        "description": "Deleting the only marker of a minimum required test case must stay blocked when the staged case is `executable`.",
+        "reason": "The request: it stays blocked when the staged case is executable.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0069_REQ_002_AC_001",
+            "description": "`git commit` of a change that deletes the only marker of a minimum required test case is blocked with a `REQUIRED_MARKER_REMOVED` finding naming the case, and HEAD does not move, when the index's strategy defines the case as `executable`: both when the strategy is unchanged and when the same commit retypes the case from a non-executable mode to `executable`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0069_REQ_003",
+        "name": "remediation-options",
+        "description": "The `REQUIRED_MARKER_REMOVED` remediation must name both options: restore the marker, or reclassify or remove the case in the same commit.",
+        "reason": "The request: the finding's remediation text names both options: restore the marker, or reclassify or remove the case in the same commit.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0069_REQ_003_AC_001",
+            "description": "The remediation of a `REQUIRED_MARKER_REMOVED` finding names the test case and its strategy task and offers restoring a marker for the case, reclassifying the case by setting its `procedure.executionMode` to a non-executable mode, and removing the case from the strategy, the latter two in the same commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0069_REQ_004",
+        "name": "guidance",
+        "description": "SKILL.md section 6 must describe the rule as implemented.",
+        "reason": "The request: SKILL.md section 6 describes the rule as implemented.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0069_REQ_004_AC_001",
+            "description": "The SKILL.md section 6 bullet on deleting the only marker of a minimum required test case says that the deletion is blocked when the staged strategy defines the case as `executable`, unless the marker is restored or the case is reclassified or removed in the same commit, and that it is accepted when the staged case's executionMode is `operational`, `inspection`, `manual`, or `provider`; the rule for removing a test case whose marker remains is still described."
+          }
+        ]
+      },
+      {
+        "id": "WI-0069_REQ_005",
+        "name": "existing-behavior-unchanged",
+        "description": "Apart from that rule and its guidance, the other findings, the hook dispatcher trigger, the schemas, and existing work-item records must stay unchanged, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, taken from the request's scope limits.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0069_REQ_005_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only src/core/test-case-correlation.ts, tests/precommit-trace-enforcement.test.ts, SKILL.md, and paths under .docs/work-items/WI-0069/; the diff of tests/precommit-trace-enforcement.test.ts deletes no line, so the existing WI-0059 tests and the unmodified tests/test-case-correlation.test.ts still pass as written; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0069 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0069/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix: the pre-commit trace check accepts commits it wrongly blocked and its remediation text changes; no command, option, schema, finding code, or response shape changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
