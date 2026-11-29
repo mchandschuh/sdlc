@@ -4,7 +4,7 @@ taskUid: WI-0180-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0180-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the removal of the review receipt timestamps
 objective: Independently review the WI-0180 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -110,4 +110,90 @@ task:
         ref: .docs/work-items/WI-0180/steps/WI-0180-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip b94db3f (merge base ab66751, the start commit; implementation commit b94db3f). No high finding; two lesser findings, neither pursued. The task-review/v1 execution receipt no longer requires `startedAt` and `finishedAt`: /$defs/ExecutionReceipt/required is exactly [executionId, status], both property definitions stay in the closed receipt with descriptions saying they are optional, kept only for records written before WI-0180, and omitted by new review results, and the five receipt examples no longer carry them. The reviewer definition's Decide and record section tells the reviewer not to write them. The reviewer ran typecheck, build, the full suite (738 tests, 737 passed, 0 failed, 1 env-gated skip), the schema gate, work-item validate and trace (21 rows, 0 gaps), confirmed the implementer's fail-without-change capture, and killed two further schema mutants on a copy outside the worktree. This result's own execution receipt still carries the two timestamps: the pre-commit hook validates with the main checkout's (master's) schema, which requires them until this branch is merged (see limitations)."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Code: the schema diff removes only `startedAt` and `finishedAt` from /$defs/ExecutionReceipt/required (now [executionId, status]); both property definitions (string, date-time) and `additionalProperties: false` stay, `executionReceipt` stays in /$defs/ReviewResult/required, and no x-sdlc-task-lifecycle list changed. Tests: TC-RECEIPT-WITHOUT-TIMESTAMPS validates the stored WI-0082 fixture with a complete review whose receipt holds exactly executionId and status (valid, no finding); TC-TIMESTAMPED-RECEIPT-VALID asserts the fixture receipt really carries both timestamps, then validates it; TC-RECEIPT-ID-STILL-REQUIRED rejects a receipt holding only `status` with a finding naming executionId and no timestamp line other than Ajv's unknown-format notices (FIND-001); TC-RECEIPT-SCHEMA pins the two-field required set, the closed receipt and both definitions. All pass in the reviewer's suite run; four of the five fail against the unchanged schema (implementer capture, EVID-003); mutant m1 (required = [status]) fails TC-RECEIPT-ID-STILL-REQUIRED and TC-RECEIPT-SCHEMA, mutant m2 (startedAt definition removed) fails TC-TIMESTAMPED-RECEIPT-VALID, TC-RECEIPT-SCHEMA and TC-SCHEMAS-WITHOUT-TIMESTAMPS (EVID-003)."
+        evidenceRefs:
+          - WI-0180-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0180-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`git grep` finds `startedAt` or `finishedAt` in schemas/ only in schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, at the two retained property definitions; the five receipt examples (/examples/0/result/executionReceipt, /properties/result/examples/0/executionReceipt, /$defs/ReviewResult/properties/executionReceipt/examples/0, /$defs/ReviewResult/examples/0/executionReceipt, /$defs/ExecutionReceipt/examples/0) keep executionId and status and no longer carry either key. Both descriptions read \"Optional UTC timestamp at which the review invocation began|ended. It is kept only so review records written before WI-0180 stay valid; new review results omit it.\" (FIND-002 on the work-item id). The Decide and record section of .claude/agents/sdlc-reviewer.md now says: Do not write `startedAt` or `finishedAt` in the review result's `executionReceipt` either, even when earlier review records carry them. TC-SCHEMAS-WITHOUT-TIMESTAMPS walks every *.schema.json in the scanned locations (at least one file each) and expects exactly the two retained pointers; TC-REVIEWER-OMITS-TIMESTAMPS requires a negation governing both fields in one sentence of that section; both fail on the unchanged files (EVID-003)."
+        evidenceRefs:
+          - WI-0180-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0180-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists only .claude/agents/sdlc-reviewer.md, schemas/sdlc-task-review/v1/sdlc-task-review.schema.json, tests/agent-definitions.test.ts, tests/task-review-schema.test.ts and two WI-0180 task records; every non-record path is in the implementation's ownedPaths (the test-strategy status step is the implementer's lifecycle step, as in earlier work items). No forbiddenFileWrites path, no other schema, no schema version, no file under .docs/work-items/ outside WI-0180, no stored fixture (tests/fixtures diff empty), and none of src/, scripts/, .claude/hooks/, .claude/scripts/, the other agent definitions or SKILL.md changed. The schema diff touches no intent field, no other result or receipt field (`reproducibility`, requestRef, responseRef, failureCode unchanged) and no lifecycle list."
+        evidenceRefs:
+          - WI-0180-20000000#result/implementation
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "`sdlc work-item trace --work-item WI-0180` exits 0 with 21 rows, 0 gaps and 0 unresolved references: each of the six executable cases has one testImplementations entry and exactly one committed marker (tests/task-review-schema.test.ts:227, 239, 251, 273, 287; tests/agent-definitions.test.ts:537), directly above an `it` whose title equals the recorded selector and contains the id; the operational TC-SCOPE-AND-GATES has the passed EXEC-002, which the reviewer reproduced. The WI-0109 tests and markers in tests/task-review-schema.test.ts are unchanged (the diff removes only two import lines, re-added with more names, and adds a header paragraph). The new tests use mkdtemp repositories holding the stored WI-0082 fixture and read only the package's schema and agent-definition files; no test reads .docs data, HOME or the network, and the suite's live-work-items guard passed. The gates pass (EVID-002)."
+        evidenceRefs:
+          - WI-0180-20000000#result/implementation
+        findingRefs: []
+    findings:
+      - id: WI-0180-30000000_FIND-001
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. TC-RECEIPT-ID-STILL-REQUIRED's pass criterion in the test strategy says no finding names `startedAt` or `finishedAt`, which cannot hold literally: validateDocumentInProcess of src/core/work-item-validation.ts deliberately reproduces the schema-validate CLI's output, so every failure finding embeds Ajv's `unknown format \"date-time\" ignored in schema at path \"#/properties/startedAt\"` notices for the two retained definitions. The test excludes exactly those notice lines by an anchored regular expression, so a timestamp reported as required, or named anywhere else, still fails it; the implementer recorded the deviation in its limitations. The test serves the criterion's intent (fails without the change and on mutant m1), and only the strategy wording is imprecise; rewording a strategy that is being completed adds no protection. The notices in findings are intended behavior, not a defect."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0180/steps/WI-0180-10000000-test-strategy.yaml
+          - tests/task-review-schema.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0180-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: "Lesser, not pursued. The new descriptions of /$defs/ExecutionReceipt/properties/startedAt and /finishedAt name an internal work-item id (\"written before WI-0180\") in a published schema, where a reader outside this repository has no way to resolve it. The description still states the requirement (optional, new results omit it), which is what the acceptance criterion asks; replacing the id with a plain phrase is cosmetic and would reopen a changed schema for no behavioral gain."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - schemas/sdlc-task-review/v1/sdlc-task-review.schema.json
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0180-20000000#result/implementation
+        claim: "Reviewer read `git diff master...HEAD` at b94db3f in full: the schema, the reviewer definition, both test files and the two WI-0180 task records, and the full tests/task-review-schema.test.ts helpers (createReviewRepository, setReviewTask, validate, allFindings). `git grep` for startedAt and finishedAt over schemas/, src/, .claude/agents/ and SKILL.md finds only the retained review-schema definitions and the new reviewer sentence. src/core/work-item-validation.ts (validateDocumentInProcess, captureValidatorConsoleOutput) prepends captured Ajv console output to a FAIL report by design. `git diff --name-only ab66751 master` touches none of the four non-record paths this branch changes, so the integration has no overlap to re-review."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0180-20000000#result/implementation
+        claim: "At b94db3f, files under .claude/.scratch/WI-0180/: yarn typecheck exit 0 (reviewer-typecheck.txt), yarn build exit 0 (reviewer-build.txt), `npx vitest run --reporter=json` (the `yarn test` script is `vitest run`) exit 0: 738 tests, 737 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, env-gated), with all six WI-0180 and all six WI-0109 tests passed (reviewer-suite-run-1.json). `STATE gates` prints yarn typecheck, yarn build and yarn test, all passing. Schema gate of SKILL.md section 8 exit 0, 75 PASS (reviewer-schema-gate.txt). work-item validate --work-item WI-0180 --json exit 0, valid true, 0 findings, 0 pending (reviewer-validate.json). work-item trace exit 0, 21 rows, 0 gaps, 0 unresolved (reviewer-trace.txt). `sdlc work-item merge-check` is not registered in this build. The worktree stayed clean after the suite."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0180-20000000#result/implementation
+        claim: "The implementer's capture .claude/.scratch/WI-0180/implementer-fail-without-change-2.txt shows five of six WI-0180 tests failing against the unchanged schema and definition (TC-TIMESTAMPED-RECEIPT-VALID passing, as a regression guard should). On a copy of src/, tests/ and schemas/ outside the worktree, two schema mutants were run against the WI-0180 tests: m1, /$defs/ExecutionReceipt/required = [status], failed TC-RECEIPT-ID-STILL-REQUIRED and TC-RECEIPT-SCHEMA; m2, the startedAt property definition removed from the closed receipt, failed TC-TIMESTAMPED-RECEIPT-VALID, TC-RECEIPT-SCHEMA and TC-SCHEMAS-WITHOUT-TIMESTAMPS. The copy was deleted afterwards."
+        tier: unit
+        source: host
+    limitations:
+      - The review proves that the schema no longer requires or shows the timestamps and that the reviewer definition tells reviewers not to write them; no deterministic check rejects a new receipt that carries them, so compliance rests on the definition, and the definition reaches reviewers only once this branch is merged into the checkout ~/.claude/agents links to.
+      - Mutants were run on a file copy, not a git-archive of the tip; the copied files were byte-identical to the worktree at b94db3f, which was clean.
+      - "The pre-commit hook runs /home/michael/src/github/sdlc/scripts/git_hooks.mjs from the main checkout and validates task records against master's schemas, not the branch's. A first commit attempt of this review with a receipt of only executionId and status was blocked with `/result/executionReceipt [required] must have required property 'startedAt'` (and 'finishedAt'), so this receipt carries both timestamps, which both schemas accept. Until WI-0180 is merged, reviewers on other branches still need them; after the merge, the hook uses the relaxed schema. This is how the hook resolves schemas, not a defect of WI-0180."
+    nonClaims:
+      - This review is not an approval for deployment or remote publication, and does not claim production readiness.
+    executionReceipt:
+      executionId: WI-0180-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: "2026-11-29T19:35:00Z"
+      finishedAt: "2026-11-29T19:58:00Z"

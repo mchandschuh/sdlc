@@ -3,11 +3,15 @@
  * command computes. These tests validate review results in a temporary repository holding the stored
  * WI-0082 fixture (a completed work item whose review record carries the four all-zero digests that existing
  * records hold), and read the review schema's required lists, examples and descriptions.
+ *
+ * WI-0180: the review result's execution receipt no longer requires `startedAt` and `finishedAt`. The same
+ * fixture, whose receipt carries both timestamps as existing records do, is validated with the receipt varied,
+ * and the work-item and task schemas are scanned for the two fields.
  */
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
@@ -167,6 +171,139 @@ describe('task-review/v1 reproducibility digests (WI-0109)', { timeout: 120_000 
     for (const [pointer, description] of Object.entries(descriptions)) {
       expect(description, `${pointer} says optional`).toMatch(/optional/iu);
       expect(description, `${pointer} says new results omit it`).toMatch(/omit/iu);
+    }
+  });
+});
+
+const RECEIPT_TIMESTAMPS = ['startedAt', 'finishedAt'] as const;
+const RECEIPT_REQUIRED_FIELDS = ['executionId', 'status'] as const;
+const REVIEW_SCHEMA_FILE = 'schemas/sdlc-task-review/v1/sdlc-task-review.schema.json';
+/** The schema locations WI-0180 reviewed: the work-item schemas, the shared definitions, and every task schema but the CLI response sdlc-task-next. */
+const RECORD_SCHEMA_LOCATIONS = ['schemas/work-item', 'schemas/work-item-request', 'schemas/work-item-requirements', 'schemas/work-item-assessment', 'schemas/common'];
+/** The JSON Pointers of the five execution-receipt examples of the review schema. */
+const RECEIPT_EXAMPLE_POINTERS = [
+  '/examples/0/result/executionReceipt',
+  '/properties/result/examples/0/executionReceipt',
+  '/$defs/ReviewResult/properties/executionReceipt/examples/0',
+  '/$defs/ReviewResult/examples/0/executionReceipt',
+  '/$defs/ExecutionReceipt/examples/0',
+] as const;
+
+/** Every *.schema.json file below `directory`, as repository-relative paths. */
+async function schemaFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(join(packageRoot, directory), { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.schema.json'))
+    .map((entry) => relative(packageRoot, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    .sort();
+}
+
+/** The value at a JSON Pointer of `document` (numeric segments index arrays); undefined when absent. */
+function pointerValue(document: unknown, pointer: string): unknown {
+  let value: any = document;
+  for (const segment of pointer.split('/').slice(1)) {
+    if (value === null || typeof value !== 'object') return undefined;
+    value = value[segment.replace(/~1/gu, '/').replace(/~0/gu, '~')];
+  }
+  return value;
+}
+
+/** Walk every value of `value`, recording timestamp keys and `required` arrays that list a timestamp, as JSON Pointers. */
+function timestampSites(value: unknown, pointer: string, keys: string[], required: string[]): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => timestampSites(item, `${pointer}/${index}`, keys, required));
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  for (const [key, child] of Object.entries(value)) {
+    const childPointer = `${pointer}/${key.replace(/~/gu, '~0').replace(/\//gu, '~1')}`;
+    if ((RECEIPT_TIMESTAMPS as readonly string[]).includes(key)) keys.push(childPointer);
+    if (key === 'required' && Array.isArray(child) && child.some((entry) => (RECEIPT_TIMESTAMPS as readonly unknown[]).includes(entry))) required.push(childPointer);
+    timestampSites(child, childPointer, keys, required);
+  }
+}
+
+describe('task-review/v1 execution receipt timestamps (WI-0180)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0180-10000000_TC-RECEIPT-WITHOUT-TIMESTAMPS
+  it('WI-0180-10000000_TC-RECEIPT-WITHOUT-TIMESTAMPS accepts a complete review result whose receipt has no startedAt or finishedAt', async () => {
+    const root = await createReviewRepository();
+    const result = await setReviewTask(root, 'complete', (value) => {
+      for (const field of RECEIPT_TIMESTAMPS) delete value.executionReceipt[field];
+    });
+    expect(Object.keys(result.executionReceipt).sort()).toEqual([...RECEIPT_REQUIRED_FIELDS].sort());
+    const report = await validate(root);
+    expect(allFindings(report)).toEqual([]);
+    expect(report.valid).toBe(true);
+  });
+
+  // SDLC-TEST-CASE: WI-0180-10000000_TC-TIMESTAMPED-RECEIPT-VALID
+  it('WI-0180-10000000_TC-TIMESTAMPED-RECEIPT-VALID keeps a complete review result whose receipt carries startedAt and finishedAt valid', async () => {
+    const root = await createReviewRepository();
+    const envelope = await readReviewTask(root);
+    expect(envelope.task.status).toBe('complete');
+    // The fixture receipt has the form existing review records have: both timestamps are present.
+    for (const field of RECEIPT_TIMESTAMPS) expect(Object.keys(envelope.task.result.executionReceipt), field).toContain(field);
+    const report = await validate(root);
+    expect(allFindings(report)).toEqual([]);
+    expect(report.valid).toBe(true);
+  });
+
+  // SDLC-TEST-CASE: WI-0180-10000000_TC-RECEIPT-ID-STILL-REQUIRED
+  it('WI-0180-10000000_TC-RECEIPT-ID-STILL-REQUIRED still rejects a complete review result whose receipt has no executionId', async () => {
+    const root = await createReviewRepository();
+    const result = await setReviewTask(root, 'complete', (value) => {
+      delete value.executionReceipt.executionId;
+      for (const field of RECEIPT_TIMESTAMPS) delete value.executionReceipt[field];
+    });
+    expect(Object.keys(result.executionReceipt)).toEqual(['status']);
+    const report = await validate(root);
+    const findings = allFindings(report);
+    expect(report.valid).toBe(false);
+    expect(findings.some((finding) => finding.includes('executionId')), findings.join(' | ')).toBe(true);
+    // A failure finding embeds the schema compiler's warnings, which name the two retained `date-time` property
+    // definitions on every failure; only those exact lines are excluded, so a timestamp reported as required, or
+    // named anywhere else, still fails the case.
+    const timestampLines = findings
+      .flatMap((finding) => finding.split('\n'))
+      .filter((line) => RECEIPT_TIMESTAMPS.some((field) => line.includes(field)))
+      .filter((line) => !/^unknown format "date-time" ignored in schema at path "#\/properties\/(?:startedAt|finishedAt)"$/u.test(line));
+    expect(timestampLines).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0180-10000000_TC-RECEIPT-SCHEMA
+  it('WI-0180-10000000_TC-RECEIPT-SCHEMA requires only executionId and status in the receipt and describes the timestamps as omitted by new results', async () => {
+    const receipt = (await reviewSchema()).$defs.ExecutionReceipt as JsonObject;
+    expect(new Set(receipt.required)).toEqual(new Set(RECEIPT_REQUIRED_FIELDS));
+    expect(receipt.required).toHaveLength(RECEIPT_REQUIRED_FIELDS.length);
+    expect(receipt.additionalProperties).toBe(false);
+    for (const field of RECEIPT_TIMESTAMPS) {
+      const property = receipt.properties[field] as JsonObject | undefined;
+      expect(property, `${field} is still defined`).toMatchObject({ type: 'string', format: 'date-time' });
+      expect(property?.description, `${field} says optional`).toMatch(/optional/iu);
+      expect(property?.description, `${field} says new results omit it`).toMatch(/omit/iu);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0180-10000000_TC-SCHEMAS-WITHOUT-TIMESTAMPS
+  it('WI-0180-10000000_TC-SCHEMAS-WITHOUT-TIMESTAMPS finds startedAt and finishedAt in no work-item or task schema but as the retained receipt properties', async () => {
+    const taskLocations = (await readdir(join(packageRoot, 'schemas'), { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith('sdlc-task-') && entry.name !== 'sdlc-task-next')
+      .map((entry) => `schemas/${entry.name}`);
+    expect(taskLocations).toContain('schemas/sdlc-task-review');
+    const keys: string[] = [];
+    const required: string[] = [];
+    for (const location of [...RECORD_SCHEMA_LOCATIONS, ...taskLocations]) {
+      const files = await schemaFiles(location);
+      expect(files.length, `${location} has a schema file`).toBeGreaterThan(0);
+      for (const file of files) timestampSites(JSON.parse(await readFile(join(packageRoot, file), 'utf8')), file, keys, required);
+    }
+    expect(required).toEqual([]);
+    expect(keys.sort()).toEqual([`${REVIEW_SCHEMA_FILE}/$defs/ExecutionReceipt/properties/finishedAt`, `${REVIEW_SCHEMA_FILE}/$defs/ExecutionReceipt/properties/startedAt`]);
+    const schema = await reviewSchema();
+    for (const pointer of RECEIPT_EXAMPLE_POINTERS) {
+      const example = pointerValue(schema, pointer) as JsonObject | undefined;
+      expect(example, `${pointer} exists`).toBeTypeOf('object');
+      for (const field of RECEIPT_REQUIRED_FIELDS) expect(Object.keys(example ?? {}), `${pointer} keeps ${field}`).toContain(field);
     }
   });
 });
