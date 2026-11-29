@@ -1,0 +1,175 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0126",
+  "status": "planned",
+  "title": "BUG: the agent guard lets an agent change the shared repository's Git configuration",
+  "priority": "medium",
+  "type": "bug",
+  "objective": "Make the agent guard, .claude/hooks/sdlc-agent-guard.mjs, block for every sdlc agent role a Git command that writes the configuration of the shared repository: the repository of the hook's working directory, which is its main checkout and every linked worktree of it, all sharing one Git common directory and one configuration file. Today the guard has no rule for `git config` or `git remote` beyond `core.hooksPath`: reproduced on master with a fixture repository, the planner role is allowed `git config --unset remote.origin.url`, `git -C \"\" config --unset remote.origin.url`, `git -C \"$EMPTY\" config --unset remote.origin.url`, `git remote set-url origin x` and `git config user.name x`, from a linked worktree and from the scratch directory inside it (.claude/.scratch/WI-0126/planner-repro-master-guard.txt in the planning worktree). The guard resolves the repository a command writes as Git would, from the working directory and from `-C`, `--git-dir` and `GIT_DIR`, and compares Git common directories rather than paths, so a scratch directory inside a worktree is the shared repository while a repository an agent created for itself under a scratch directory or the system temporary directory is not and stays writable. Reading the configuration stays allowed, and a block names its reason and is written to the orchestrator event log like every other guard block.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0126-shared-git-config-guard",
+      "created": false,
+      "rationale": "Isolates the agent-guard rule and its guard tests from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc, 2026-11-29T02:17:03Z (the modification time of `.git/config`). Sources: the final reports of\nthe planners of WI-0090 and WI-0091 and of the implementer of WI-0086, and the orchestrator event log.\n\nThe planner of WI-0090 ran a probe in the scratch directory of its planning worktree. A helper had failed and\nleft a shell variable empty, so a Git command of the form `git -C \"\" config --unset remote.origin.url` ran in\nthat directory. A scratch directory inside a worktree belongs to the shared repository, and worktrees share\none configuration file, so the command removed the origin URL of the main repository. The agent guard\n(`.claude/hooks/sdlc-agent-guard.mjs`) recorded no block.\n\nConsequences, one occurrence:\n\n- Work-item validation reports \"Merge target master is not available on any configured remote (origin)\", so\n  the pre-commit hook blocks every commit that touches a work item, for every agent.\n- WI-0090: plan staged, not committed (event log 02:19:32). WI-0091: plan staged, not committed, flagged for\n  the user (02:18:50, 02:19:10). WI-0086: the implementer's final gate run failed for this reason only\n  (02:19:39).\n- The planner's attempt to restore the value was refused by the permission check, so only the user can\n  repair it.\n\n## Required behavior\n\nFor every sdlc agent role, the guard blocks a Git command that writes the configuration of the shared\nrepository, which is the main checkout and every worktree of it:\n\n- `git config` in a writing form (setting a value, `--add`, `--unset`, `--unset-all`, `--replace-all`,\n  `--rename-section`, `--remove-section`, `--edit`, and the `set`, `unset`, `rename-section`,\n  `remove-section` and `edit` subcommands);\n- `git remote` with `add`, `remove`, `rename`, `set-url`, `set-branches` or `set-head`.\n\nThe repository is the one Git would use for the command: resolved from the working directory and from `-C`,\n`--git-dir` and `GIT_DIR`, not from the path alone. An empty or unresolvable `-C` value counts as the working\ndirectory. A scratch directory inside a worktree therefore counts as the shared repository, while a\nrepository an agent created for itself under a scratch directory or the system temporary directory does not,\nand stays writable: tests and reproductions need that.\n\nReading the configuration stays allowed. A block names the reason and is written to the event log like every\nother guard block. Tests cover a blocked write from a worktree, from a scratch directory inside a worktree and\nthrough an empty `-C`, an allowed write in a self-made repository, and an allowed read.\n\n## Scope limits\n\nThe guard only. Not included: `git -c <key>=<value>` for one command, the permission settings, restoring a\nlost value, the commands named in watch item W18 of the process reviews (`commit-tree`, `update-ref`), and\nthe heredoc false positives of WI-0102.",
+    "sha256": "8d7b69257f7cd03298e455c89f59ee6489f4dea2ed8f5bb6298f817bca1ebad2"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "shared-config-write-rule",
+      "description": "Add to .claude/hooks/sdlc-agent-guard.mjs a rule that holds for every role, including calls the hook receives from another agent: a `git config` call in a writing form, or a `git remote` call with a writing subcommand, is blocked when the repository Git would use for it has the same Git common directory as the repository of the hook input's working directory. The repository is resolved from the call's directory (following `cd` and `-C`, where an empty value, or a value with a shell expansion the guard does not evaluate, leaves the directory unchanged), from `--git-dir`, and from a `GIT_DIR` assignment that prefixes the command. Writing forms of `git config` are those that write the repository's configuration: no `--global`, `--system`, `-f`/`--file` or `--blob` option.",
+      "reason": "The request's Required behavior: the guard blocks, for every sdlc agent role, a Git command that writes the configuration of the shared repository, with the repository resolved as Git would resolve it."
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its fixtureRepository helper and its helper for the guard's decision on a role and hook input, with the marked tests of the test strategy.",
+      "reason": "The request's Required behavior, last sentence: tests cover a blocked write from a worktree, from a scratch directory inside a worktree and through an empty `-C`, an allowed write in a self-made repository, and an allowed read."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change `git -c <key>=<value>` handling for one command, the permission settings, or the guard's handling of `git commit-tree` and `git update-ref` (watch item W18); do not restore a lost configuration value; do not address the heredoc false positives of WI-0102.",
+      "reason": "The request's Scope limits name these literally.",
+      "forbiddenFileWrites": [
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-only",
+      "description": "Change only the agent guard and its tests: not the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks; do not change any other guard rule (the `core.hooksPath` rule, which blocks in every repository, stays as it is), the guard's block logging, or what its other rules decide; and do not extend the new rule to the global or system configuration or to a file named with `--file`, which are not the shared repository's configuration.",
+      "reason": "The request's Scope limits: the guard only.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0126_REQ_001",
+        "name": "shared-config-writes-blocked",
+        "description": "For every sdlc agent role, the guard must block a Git command that writes the configuration of the shared repository, which is the main checkout and every worktree of it: `git config` in a writing form (setting a value, `--add`, `--unset`, `--unset-all`, `--replace-all`, `--rename-section`, `--remove-section`, `--edit`, and the `set`, `unset`, `rename-section`, `remove-section` and `edit` subcommands) and `git remote` with `add`, `remove`, `rename`, `set-url`, `set-branches` or `set-head`.",
+        "reason": "The request's Required behavior, first sentence and its two bullets.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0126_REQ_001_AC_001",
+            "description": "With the hook's working directory in the linked worktree, the guard blocks `git config user.name x`, `git config --add remote.origin.fetch x`, `git config --unset remote.origin.url`, `git config --unset-all remote.origin.fetch`, `git config --replace-all remote.origin.fetch x`, `git config --rename-section remote.origin remote.x`, `git config --remove-section remote.origin`, `git config --edit`, `git config set user.name x`, `git config unset remote.origin.url`, `git config rename-section remote.origin remote.x`, `git config remove-section remote.origin` and `git config edit`, and with it in the main checkout `git config user.name x`; each block exits 2 with a reason that contains both `Git configuration` and `shared repository`."
+          },
+          {
+            "id": "WI-0126_REQ_001_AC_002",
+            "description": "With the hook's working directory in the linked worktree, the guard blocks `git remote add upstream <url>`, `git remote remove origin`, `git remote rm origin`, `git remote rename origin x`, `git remote set-url origin <url>`, `git remote set-branches origin master` and `git remote set-head origin master`, and with it in the main checkout `git remote add upstream <url>`; each block exits 2 with a reason that contains both `Git configuration` and `shared repository`."
+          },
+          {
+            "id": "WI-0126_REQ_001_AC_003",
+            "description": "For every role in the guard's exported ROLES, with the hook's working directory in the linked worktree, the guard blocks `git config --unset remote.origin.url` and `git remote set-url origin <url>`; it also blocks them when the hook input names a calling agent other than the one given to the guard with `--agent`, the case in which the guard applies only the rules that hold for every agent."
+          }
+        ]
+      },
+      {
+        "id": "WI-0126_REQ_002",
+        "name": "repository-resolved-as-git-does",
+        "description": "The guard must take the repository a command writes to be the one Git would use: resolved from the working directory and from `-C`, `--git-dir` and `GIT_DIR`, not from the path alone; an empty or unresolvable `-C` value counts as the working directory, so a scratch directory inside a worktree counts as the shared repository.",
+        "reason": "The request's Required behavior, second paragraph, first three sentences.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0126_REQ_002_AC_001",
+            "description": "With the hook's working directory in the scratch directory `.claude/.scratch/WI-0001/` of the linked worktree, the guard blocks `git config --unset remote.origin.url`, `git -C \"\" config --unset remote.origin.url` and `git -C \"$EMPTY\" config --unset remote.origin.url`; with it in the main checkout, the guard blocks `cd <linked worktree>/.claude/.scratch/WI-0001 && git -C \"\" config --unset remote.origin.url`; and with it in the linked worktree, the guard blocks `git -C \"../$NAME\" config --unset remote.origin.url`, whose `-C` value has a shell expansion the guard does not evaluate and so counts as the working directory."
+          },
+          {
+            "id": "WI-0126_REQ_002_AC_002",
+            "description": "With the hook's working directory in the linked worktree and a repository `own` that an agent created under `.claude/.scratch/WI-0001/` of the worktree, the guard blocks `git -C <own> --git-dir=<main checkout>/.git config user.name x` and `GIT_DIR=<main checkout>/.git git -C <own> config user.name x`, and allows `git --git-dir <own>/.git config user.name x` and `GIT_DIR=<own>/.git git config user.name x`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0126_REQ_003",
+        "name": "self-made-repositories-writable",
+        "description": "A repository an agent created for itself under a scratch directory or the system temporary directory must not count as the shared repository, and its configuration must stay writable.",
+        "reason": "The request's Required behavior, second paragraph, last sentence: tests and reproductions need that.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0126_REQ_003_AC_001",
+            "description": "For the implementer and the planner, with the hook's working directory in the linked worktree, and given a repository with its own Git directory under `.claude/.scratch/WI-0001/` of the worktree and one under the system temporary directory, both existing when the guard decides, the guard allows `git -C <scratch repository> config user.name x` and `cd <temporary repository> && git remote add origin <url>`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0126_REQ_004",
+        "name": "config-reads-allowed",
+        "description": "Reading the configuration must stay allowed.",
+        "reason": "The request's Required behavior, third paragraph, first sentence.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0126_REQ_004_AC_001",
+            "description": "With the hook's working directory in the linked worktree and in its scratch directory `.claude/.scratch/WI-0001/`, the guard allows `git config --get remote.origin.url`, `git config remote.origin.url`, `git config --list`, `git config --type bool --default false core.bare`, `git config get remote.origin.url`, `git config list`, `git remote -v` and `git remote get-url origin`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0126_REQ_005",
+        "name": "block-named-and-logged",
+        "description": "A block must name the reason and be written to the event log like every other guard block.",
+        "reason": "The request's Required behavior, third paragraph, second sentence.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0126_REQ_005_AC_001",
+            "description": "Started as a process for the planner role with a hook input that has `session_id` and `hook_event_name`, its working directory in the linked worktree and the command `git config --unset remote.origin.url`, the guard exits 2, its stderr names the reason, which contains both `Git configuration` and `shared repository`, and the event log `sdlc-orchestrator/events.jsonl` in the fixture repository's Git common directory gains exactly one `guard-block` event, with role `planner`, tool `Bash`, and that reason."
+          }
+        ]
+      },
+      {
+        "id": "WI-0126_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Only the agent guard and its tests may change; every other guard decision must stay as it is, and the gates must pass.",
+        "reason": "The request's Scope limits (the guard only), and the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0126_REQ_006_AC_001",
+            "description": "Every test that the `sdlc agent guard` describe block of tests/agent-definitions.test.ts had before this work item passes with its assertions unchanged; `git diff --name-only master...HEAD` on the context branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0126/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0126 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0126/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook: Git commands that write the shared repository's configuration are blocked for every role; no command, option, schema, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
