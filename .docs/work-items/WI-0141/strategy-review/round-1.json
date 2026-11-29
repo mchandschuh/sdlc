@@ -1,0 +1,55 @@
+{
+  "workItemId": "WI-0141",
+  "round": 1,
+  "commit": "0833b97205694dbb3334a3e7333dc83ad166c4de",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0141_REQ_001_AC_001 / WI-0141-10000000_TC-FILING-ROLES-COMMANDS",
+      "problem": "The request's observed need is two-fold: the request lands in the wrong repository and \"the duplicate check searches the wrong list\"; Required behavior asks for the commands above \"for both the duplicate check and `work-item new`\". TC-FILING-ROLES-COMMANDS only asserts that `(cd \"$SDLC_REPO\" && sdlc work-item list` is present, and TC-NO-BARE-SDLC-FILING pins only `sdlc work-item new`. Nothing fails when a filing-role definition keeps a bare `sdlc work-item list` duplicate check next to the new cd form. The steward is the concrete case: its duplicate check (\"Check for duplicates first: `sdlc work-item list`, then search every request and work-item.json\", .claude/agents/sdlc-steward.md line 81) is a separate bullet from its `sdlc work-item new` bullet (line 86), so an implementation can replace line 86, add the cd-form list elsewhere, keep line 81, and pass every case while the steward still checks the wrong list. AC_001 (\"runs the duplicate check as `(cd \\\"$SDLC_REPO\\\" && sdlc work-item list`\") then passes while violated.",
+      "fix": "In TC-FILING-ROLES-COMMANDS, add to expectedOutcome and passCriteria: every occurrence of `sdlc work-item list` in a definition is in the `(cd \"$SDLC_REPO\" && sdlc work-item list` form, and the test fails when one is not (today the only occurrences are the implementer's, the integrator's, and the steward's duplicate checks, all for sdlc requests; the steward's \"Check for duplicates first: `sdlc work-item list`\" bullet is the case it must fail on). Match the text with whitespace collapsed, as the definitions wrap inside backticks (the integrator splits `sdlc work-item` / `list` across lines 187-188). No new test case is needed."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0141_REQ_001_AC_001 / WI-0141-10000000_TC-FILING-ROLES-COMMANDS",
+      "problem": "Shell variables do not persist between an agent's Bash tool calls. If a definition lets the agent set SDLC_REPO in one call and run `(cd \"$SDLC_REPO\" && sdlc work-item new ...)` in the next, the variable is empty. In bash 5 `cd \"\"` fails (\"null directory\") and nothing is filed, but under POSIX sh (dash) it succeeds in place and the request is filed in the current repository, the defect this item fixes (.claude/.scratch/WI-0141/strategy-reviewer-resolution.txt). The request's own example has the same three-line shape, so this is not required.",
+      "fix": "Optionally add to TC-FILING-ROLES-COMMANDS's expectedOutcome that each filing-role definition says to run the SDLC_REPO assignment in the same Bash command as the `(cd \"$SDLC_REPO\" && ...)` commands (or that the variable does not survive between calls). This adds a clause to the existing case, not a new one."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0141-10000000_TC-GUARD-NOT-WIDENED",
+      "problem": "The step names \"the sdlc repository root the guard itself resolves\". The guard resolves no sdlc root. For an sdlc call, checkBash only classifies the action (sdlcAction) and never reads the `cd` directory (.claude/hooks/sdlc-agent-guard.mjs lines 196-202 and 262-265). The parenthetical \"the root of the checkout under test\" makes the intended value clear: repositoryRoot in tests/agent-definitions.test.ts.",
+      "fix": "Reword the step to \"the sdlc repository root (repositoryRoot of tests/agent-definitions.test.ts)\"."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0141-10000000_TC-REQUEST-SECTIONS",
+      "problem": "The case checks \"its sdlc filing rule\" in every definition, but the plan does not say how the test finds that rule (a section, a paragraph, or the whole body). If the test searches the whole body, the unchanged steward already passes (its \"File sdlc improvement requests\" section has all three section names), and later unrelated text naming \"Observed need\" could satisfy the check for a definition whose sdlc rule lacks it.",
+      "fix": "State in the target or the steps that the assertion is made on the text of the sdlc filing rule, for example the paragraph or section that contains `SDLC_REPO` (filing roles) or the report rule (read-only roles), not on the whole body."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-3"],
+    "5": "pass",
+    "6": ["SR-4"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "work-item validation was run with the installed `sdlc` CLI (`sdlc work-item validate --work-item WI-0141 --repository-root <planning worktree> --json`: valid, 0 findings, 5 pending references; .claude/.scratch/WI-0141/strategy-reviewer-validate.json), because the planning worktree has no built dist/ for ./bin/cli.js.",
+    "The SDLC_REPO resolution was run only from a plain directory, with a temporary HOME under the scratch directory (.claude/.scratch/WI-0141/strategy-reviewer-resolution.txt). The linked-worktree variant of TC-SDLC-ROOT-RESOLUTION was not run, because the agent guard blocks git init and worktree add for this role. The assignment depends only on HOME, not on the working directory, so the result should not change.",
+    "The guard decisions for the cd-form commands were checked by reading checkBash and decide and the planner's .claude/.scratch/WI-0141/planner-guard-check.txt, not by a new run."
+  ]
+}
