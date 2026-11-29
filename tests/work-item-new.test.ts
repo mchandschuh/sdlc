@@ -515,6 +515,25 @@ describe('work-item new request priority', { timeout: 60_000 }, () => {
     const workItem = JSON.parse(await readFile(join(packageRoot, 'schemas', 'work-item', 'v3', 'work-item.schema.json'), 'utf8')) as Record<string, any>;
     expect(new Set(workItem.properties.priority?.enum)).toEqual(new Set(schema.properties.priority.enum));
   });
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA
+  it('WI-0143-10000000_TC-REQUEST-STATUS-SCHEMA accepts an optional status: withdrawn in the request front matter and rejects any other status', async () => {
+    const base = { title: 'Withdrawn request', priority: 'medium' };
+    for (const valid of [{ ...base, status: 'withdrawn' }, base]) {
+      expect(await validateAgainstSchema(REQUEST_SCHEMA_PATH, valid), JSON.stringify(valid)).toEqual([]);
+    }
+    const invalid: readonly Record<string, unknown>[] = [
+      { ...base, status: 'written' },
+      { ...base, status: 'deferred' },
+      { ...base, status: '' },
+      { priority: 'medium', status: 'withdrawn' },
+      { title: 'Withdrawn request', status: 'withdrawn' },
+      { ...base, status: 'withdrawn', owner: 'someone' },
+    ];
+    for (const malformed of invalid) {
+      expect((await validateAgainstSchema(REQUEST_SCHEMA_PATH, malformed)).length, JSON.stringify(malformed)).toBeGreaterThan(0);
+    }
+  });
 });
 
 const RESPONSE_SCHEMA_PATH = 'sdlc-cli-work-item-new/v1/sdlc-cli-work-item-new.schema.json';

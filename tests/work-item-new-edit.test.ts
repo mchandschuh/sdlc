@@ -796,3 +796,42 @@ describe('work-item new edit request origin', () => {
     expect(document.rest).toBe('\nNew body');
   });
 });
+
+describe('work-item new edit of a withdrawn request (WI-0143)', () => {
+  /** The status `work-item list --json` reports for one work item of the fixture. */
+  async function listedStatus(repositoryRoot: string, workItemId: string): Promise<string | undefined> {
+    const result = await run(['work-item', 'list', '--json'], repositoryRoot);
+    const report = JSON.parse(result.stdout.join('\n')) as { items: Array<{ workItemId: string; status: string }> };
+    return report.items.find((item) => item.workItemId === workItemId)?.status;
+  }
+
+  // SDLC-TEST-CASE: WI-0143-10000000_TC-EDIT-KEEPS-STATUS
+  it('WI-0143-10000000_TC-EDIT-KEEPS-STATUS keeps the status line byte for byte when work-item new edit edits a withdrawn request', async () => {
+    const repositoryRoot = await createEditFixture();
+    await writeRequest(repositoryRoot, 'WI-0010', FRONT_MATTER_WI_0010);
+    await git(repositoryRoot, ['add', '--', '.']);
+    await git(repositoryRoot, ['commit', '--quiet', '-m', 'front-matter request']);
+
+    const withdrawn = await run(['work-item', 'withdraw', '--work-item', 'WI-0010', '--repository-root', repositoryRoot], repositoryRoot);
+    expect(withdrawn.code, withdrawn.stderr.join('\n')).toBe(0);
+    const before = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(before).toBe('---\ntitle: Old title\npriority: high\nstatus: withdrawn\n---\n\nBody line\n');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('withdrawn');
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0010', '--title', 'New title'])).code).toBe(0);
+    const retitled = await masterRequest(repositoryRoot, 'WI-0010');
+    const beforeLines = before.split('\n');
+    const retitledLines = retitled.split('\n');
+    expect(retitledLines).toHaveLength(beforeLines.length);
+    expect(retitledLines.flatMap((line, index) => line === beforeLines[index] ? [] : [index])).toEqual([1]);
+    expect(retitledLines[1]).toBe('title: New title');
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('withdrawn');
+
+    expect((await edit(repositoryRoot, ['--work-item', 'WI-0010', '--request', 'Replaced body'])).code).toBe(0);
+    const head = retitled.slice(0, retitled.indexOf('\n---\n') + '\n---\n'.length);
+    const rewritten = await masterRequest(repositoryRoot, 'WI-0010');
+    expect(rewritten.startsWith(head)).toBe(true);
+    expect(rewritten).toBe(`${head}\nReplaced body`);
+    expect(await listedStatus(repositoryRoot, 'WI-0010')).toBe('withdrawn');
+  });
+});
