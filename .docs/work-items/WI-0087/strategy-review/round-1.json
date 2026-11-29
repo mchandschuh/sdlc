@@ -1,0 +1,49 @@
+{
+  "workItemId": "WI-0087",
+  "round": 1,
+  "commit": "dc953e5f4fe10f799cd69f24e9db45a4d7508653",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0087-10000000_TC-AGAINST-SCHEMA-FEWER-PROCESSES",
+      "problem": "WI-0087_REQ_001_AC_002 and the case's steps ask for three validateAgainstSchema calls 'each on a conforming document' but do not require the documents to differ. If all three are the same document against the same schema, an implementation that caches results by schema and document content would start one process and pass. Distinct documents would still start one process each, so the root cause would remain for the validateAgainstSchema path, which started most of the 150 in-process validator runs.",
+      "fix": "Reword the case's step and pass criteria, with no new case: the three calls validate three different documents against at least two different schemas of the package registry."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0087-10000000_TC-WORK-ITEM-FEWER-PROCESSES",
+      "problem": "The plan leaves the counting method open. Two obvious methods break the count cases. (a) A counting SDLC_SCHEMA_VALIDATE shim, as in the planner's .claude/.scratch/WI-0087/planner-counting-shim.sh, belongs to no schema-validate package. An implementation that loads the validator from the package of the resolved executable then falls back to one process per document, so the case fails even though the fix works. (b) A system-wide count, such as polling `ps` or appending to a shared log, also counts the validator processes of other vitest workers running in parallel. The same applies to TC-AGAINST-SCHEMA-FEWER-PROCESSES.",
+      "fix": "Add one sentence to both count cases' steps: count in the test's own process by wrapping the node:child_process namespace and calling syncBuiltinESMExports, as tests/support/live-work-items-guard.ts already does, so both `child_process` and `node:child_process` imports are seen. Count every non-git child started during the call, and leave SDLC_SCHEMA_VALIDATE unset while counting."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0087-10000000_TC-AGAINST-SCHEMA-FINDINGS-IDENTICAL",
+      "problem": "The missing-validator step sets SDLC_SCHEMA_VALIDATE in the worker's process.env. tests/work-item-request-text.test.ts runs its tests in one worker, so a later test that inherits the variable would find no validator.",
+      "fix": "In the step, state that the test restores the previous SDLC_SCHEMA_VALIDATE value (or deletes it) in a finally block of the same test."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-2"],
+    "7": "pass",
+    "8": ["SR-3"]
+  },
+  "unverified": [
+    "The claim that in-process validateInstanceAsync text equals the CLI text was checked only by the planner's probes under plain Node (.claude/.scratch/WI-0087/planner-probe-output.txt, planner-probe-two-roots-output.txt), not inside a vitest worker where tests/support/live-work-items-guard.ts wraps node:fs and node:child_process. The reviewer did not re-run them.",
+    "Whether an in-process validator would ignore the user's real ~/.schema-validate registry config, as the CLI does under its redirected HOME, is checked only by review criterion CRIT-002, not by a test case. The request does not name it, so it is not a finding.",
+    "The new cases depend on the schema-validate installed on the machine (here /home/michael/.local/bin/schema-validate -> /home/michael/src/github/json-schema-authoring). Every member test already depends on it, and the plan records it as a limitation.",
+    "Of the 24 member test names, only five were spot-checked to exist (tests/cli.test.ts, tests/test-strategy-schema-guidance.test.ts, tests/hook-precommit-test-case.test.ts, tests/git-hooks.test.ts, and the it.each lifecycle rows listed in tests/live-work-items-guard.test.ts).",
+    "The X-TRACE preload has to be rebuilt from its description in .docs/work-items/WI-0062/test-performance-report.md. Whether the rebuild counts the way the original did cannot be checked before implementation."
+  ]
+}
