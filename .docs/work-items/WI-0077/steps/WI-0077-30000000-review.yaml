@@ -1,0 +1,99 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0077
+taskUid: WI-0077-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0077-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the merged branch cleanup
+objective: Independently review the WI-0077 branch review record and deletions against the requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0077/work-item.json
+  - .docs/work-items/WI-0077/steps/WI-0077-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0077/steps/WI-0077-20000000-implementation.yaml
+  informational:
+  - .docs/work-items/WI-0077/work-item-request.md
+dependsOn:
+- WI-0077-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0077/steps/WI-0077-30000000-review.yaml
+  commitSubject: 'WI-0077: review(branches): inspect merged branch cleanup'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0077
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Check the branch review record against the recorded listings, re-run the ancestry checks for every deleted branch's recorded tip, confirm the kept branches and remote-tracking refs were unchanged in the deletion window, and confirm only the work item's directory changed.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0077-20000000
+      result:
+        ref: WI-0077-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: branch-review.md lists exactly the branches of the recorded before listing, each with the same tip, its containment in origin/master or origin/main, and a decision with a reason.
+      purpose: Verify WI-0077_REQ_001_AC_001.
+      required: true
+      evidenceRefs:
+      - WI-0077-20000000#result/implementation
+    - id: CRIT-002
+      statement: Every deleted branch's recorded tip, re-checked by the reviewer with `git merge-base --is-ancestor`, is contained in origin/master or origin/main; the recorded after listings show no remaining merged branch other than master, main, or a branch checked out in a worktree.
+      purpose: Verify WI-0077_REQ_002_AC_001.
+      required: true
+      evidenceRefs:
+      - WI-0077-20000000#result/implementation
+    - id: CRIT-003
+      statement: The recorded before and after listings show that only the deleted branches were removed, every other branch kept its tip, WI-0052-traceability-test-failures remains, and the remote-tracking refs are identical; the branch diff lists only .docs/work-items/WI-0077/ paths and work-item validate exits 0.
+      purpose: Verify WI-0077_REQ_003_AC_001 and WI-0077_REQ_003_AC_002 and the non-goals.
+      required: true
+      evidenceRefs:
+      - WI-0077-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0077-20000000#result/implementation
+      purpose: Inspect the branch review record and the recorded command output.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve pushing, remote branch deletion, or any change to the remote.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0077/steps/WI-0077-10000000-test-strategy.yaml
+      purpose: Check each test case against its recorded evidence.
+      required: true
+  result: null
