@@ -4,7 +4,7 @@ taskUid: WI-0100-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0100-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the do-not-work design and its follow-up work item
 objective: Independently review the WI-0100 design document and follow-up request against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,110 @@ task:
         ref: .docs/work-items/WI-0100/steps/WI-0100-10000000-test-strategy.yaml
         purpose: Check each test case against the design document, the follow-up request, and the recorded evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip f76bdc8 (WI-0100-do-not-work-design, merge base 0417477, one commit). .docs/work-item-statuses/do-not-work.md was read in full and each of its seven statements about today's behavior was checked against the code and schemas on the branch; all agree. It compares five options, each with pros and cons, chooses option 1 with its reason, and for it names one value, `withdrawn`, stored as front-matter `status: withdrawn` in a request-only directory and as `\"status\": \"withdrawn\"` in work-item.json, set by a proposed `sdlc work-item withdraw` command, shown by `work-item list` and `--status withdrawn`, and passed over by work-item next, both dispatch classifiers, the planner and work-item start, and never satisfying dependsOn. The follow-up WI-0143 was filed on master by `sdlc work-item new` (a956f4d) before the commit that records the implementation as implemented, adds only its request, is listed as `written`, and asks to implement the chosen option, naming the document. The diff touches only the document and WI-0100 records; the reviewer's gates pass (one full-suite run hit the known git.test.ts temporary-index race, WI-0105; the rerun passed). No high finding; three lesser findings, none filed."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-DESIGN-OPTIONS reproduced: five options (1 `withdrawn` in front matter and work-item.json, 2 reuse `deferred`, 3 a marker file, 4 delete the directory, 5 a stub work-item.json), each with a Pros list and a Cons list; exactly one chosen option, option 1, under `Chosen option` with its reason and why each other option was not chosen. TC-CONSISTENT-STATUS reproduced: one value, `withdrawn`, in both directory kinds (storage table, absence of the key meaning `written`); setting by `sdlc work-item withdraw` with accepted, refused and no-op cases; list output and `--status withdrawn`; a selector table for work-item next, both dispatch classifiers, sdlc-planner, work-item start and dependsOn. Today's behavior, checked on the branch: discoverWorkItems (src/core/discovery.ts lines 176-186) reads `status` only from work-item.json and pushes the constant `written` after reading the request title through parseRequestDocument, whose failure gives `Invalid work-item request document: <path>`; parseFrontMatter (src/core/work-item-request.ts) requires exactly the keys `priority` and `title`, and work-item-request/v1 has additionalProperties false with both required; the work-item/v3 status enum is the eight listed values with no `withdrawn`, and v3 has a `priority` property; WORK_ITEM_LIST_STATUSES is the eight plus `written` and --status rejects others; the list schema status is a minLength-1 string; selectNextWorkItem skips only `complete`; work-item-dispatch.ts gives a request-only directory stage `plan` (line 233) and non-planned/active/complete statuses `other` (line 246), and the preview gives `other` at line 471 and `plan` from classifyPlanning while the planning branch is not ahead (line 224); work-item start throws for request-only items and statuses other than `planned`, after the `active` re-run report (lines 139, 151, 163-165); sdlc-planner.md line 53 requires `written`; the hook's request-only rule (exactly the request in the index, scripts/git_hooks.mjs line 320) and requestDocumentHasTitle; work-item new edit refuses qualified items (line 234) and unparsable requests (line 58); nextWorkItemId is the maximum directory number plus one. The request-only count at 0417477 was recomputed with git ls-tree and git show: 25 items, 13 front matter, 12 legacy, as stated. WI-0135 on master has front matter and an empty body, as stated. Planning branches are deleted after their merge (sdlc-integrator.md, Clean up after a merge), so refusing withdraw while `<ID>-planning` exists does not block a planned item permanently. Master has since changed work-item-next.ts and the preview script (WI-0073, priority order); both still skip only `complete` and still classify request-only items for planning, so no statement contradicts master either."
+        evidenceRefs:
+          - WI-0100-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0100-30000000_FIND-002"
+          - "#finding/WI-0100-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Follow-up (TC-FOLLOW-UP-FILED reproduced): a956f4d40c5b6ac08f8d1d005fcd49d9f5cf3390 has subject `WI-0143: request: Add sdlc work-item withdraw and a withdrawn status for work items that will not be done`, adds only .docs/work-items/WI-0143/work-item-request.md (58 lines), is an ancestor of master, and was committed at 11:12:43 before f76bdc8 (11:28:11), the commit that records the implementation as implemented. `work-item list --json` in the main checkout on master shows WI-0143 `written` with no findings. Its request asks to implement the option chosen in .docs/work-item-statuses/do-not-work.md, names the document and the context branch, and restates value, storage, command, listing and selection consistently with the document. Trace: `work-item trace --work-item WI-0100 --json` exit 0, 6 rows, 0 gaps, 0 unresolved references; all four acceptance criteria map to required cases (two inspection, two operational), each with one passed verification.tests entry (EXEC-001 to EXEC-004), each reproduced by the reviewer. There is no executable case, so testImplementations is empty and no marker is expected; `git grep 'SDLC-TEST-CASE: WI-0100' HEAD` finds none; no test is added or modified; no test case was added during implementation. Scope (TC-SCOPE-AND-GATES reproduced): `git diff --name-only master...HEAD` lists .docs/work-item-statuses/do-not-work.md and two .docs/work-items/WI-0100/steps records; nothing under any forbiddenFileWrites path; the test-strategy change is only its status, defined to awaiting-review, the lifecycle step the implementer assigns (as in WI-0081). `git diff --check` is clean and `git merge-tree --write-tree master HEAD` exits 0. Gates run by the reviewer at f76bdc8: yarn typecheck 0, yarn build 0, yarn test run 1 exit 1 (1 failure: tests/git.test.ts `cleans the temporary index when isolated client setup fails`, the shared-tmpdir race of WI-0105, under load average 30-33), run 2 exit 0 (585 tests, 584 passed, 0 failed, 1 skipped); work-item validate 0 (valid, no findings); task validate 0 for all three tasks; task linearize valid."
+        evidenceRefs:
+          - WI-0100-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0100-30000000_FIND-001"
+    findings:
+      - id: WI-0100-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not filed as a duplicate. The reviewer's first full-suite run failed one test, tests/git.test.ts `standalone Git library cleans the temporary index when isolated client setup fails` (expected [ 'git-index-hVWQuR' ] to deeply equal [], line 255), because it compares git-index-* entries of the shared system temp directory that concurrent processes create; the rerun passed. WI-0100 changes no test or source. Already filed as WI-0105 (planned)."
+        requestedChange: "None in this work item; WI-0105 owns it."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0100-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. .docs/work-item-statuses/README.md does not list do-not-work.md. The README is outside the implementation task's ownedPaths, the document states this, and WI-0143's request asks for the index row, so a separate work item would duplicate it."
+        requestedChange: "None in this work item; WI-0143 adds the row."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-item-statuses/README.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0100-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Today's behavior item 5 says, for both dispatch classifiers, `A dependsOn entry that is not complete blocks the dependant`. In the code this applies to a planned item without branch commits and to an item in rework (work-item-dispatch.ts lines 259-268); other branch stages are not blocked by dependencies. The statement is imprecise but not wrong for the case the design relies on (a dependant of a withdrawn item stays blocked before it starts), and the document's design does not depend on the other cases. A fix adds little value."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-item-statuses/do-not-work.md
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0100-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at f76bdc8 (one commit; 3 files): do-not-work.md in full, the test-strategy status change, the implementation result, every task record, the work item and its request; and read the sources the document describes on the same branch: src/core/discovery.ts, work-item-request.ts, work-item-list-filter.ts, work-item-next.ts, work-item-dispatch.ts, work-item-start.ts, work-item-new.ts, work-item-new-edit.ts, scripts/git_hooks.mjs (classifyRequestOnlyWorkItems), .claude/scripts/sdlc-dispatch-preview.mjs, .claude/agents/sdlc-planner.md and sdlc-integrator.md, schemas/work-item/v3, work-item-request/v1 and sdlc-cli-work-item-list/v1, and the WI-0081 documents in .docs/work-item-statuses/."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .docs/work-items/WI-0100/steps/WI-0100-20000000-implementation.yaml
+        claim: "Follow-up checks: `git log -1 --format='%H %s' a956f4d`, `git show --stat a956f4d` (one file, the WI-0143 request), `git merge-base --is-ancestor a956f4d master` exit 0, commit times a956f4d 11:12:43 and f76bdc8 11:28:11; `node <worktree>/bin/cli.js work-item list --json` in the main checkout on master lists WI-0143 and WI-0135 as `written` with no findings; `git show master:.docs/work-items/WI-0143/work-item-request.md` read in full. Request-only count at 0417477 recomputed with git ls-tree and git show: 25 (13 front matter, 12 legacy). `git diff --stat 0417477 master` over the described sources changes only work-item-next.ts and the preview script."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .docs/work-items/WI-0100/steps/WI-0100-20000000-implementation.yaml
+        claim: "STATE gates at f76bdc8: `yarn typecheck` exit 0, `yarn build` exit 0; `yarn test --reporter=json` run 1 exit 1 (585 tests, 583 passed, 1 failed in tests/git.test.ts, 1 skipped), run 2 exit 0 (585 tests, 584 passed, 0 failed, 1 skipped). `node ./bin/cli.js work-item validate --work-item WI-0100 --json` exit 0 (valid, no findings); `task validate` exit 0 for WI-0100-10000000, -20000000 and -30000000; `task linearize` valid; `git diff --name-only master...HEAD` lists only the design document and WI-0100 paths; `git merge-tree --write-tree master HEAD` exit 0. Outputs: .claude/.scratch/WI-0100/reviewer-typecheck.txt, reviewer-build.txt, reviewer-suite-run-1.json, reviewer-suite-run-2.json, reviewer-validate.json."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0100/steps/WI-0100-10000000-test-strategy.yaml
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0100 --json` exit 0: 6 rows, 0 gaps, 0 unresolved references; every row has one passed execution (EXEC-001 to EXEC-004), no implementations and no markers, as inspection and operational cases need. Output: .claude/.scratch/WI-0100/reviewer-trace.json. `work-item merge-check` is not registered in this build."
+        tier: static
+        source: repository
+    limitations:
+      - "`work-item merge-check` is not registered in this build, so no merge-check result exists."
+      - "The document and this review describe the sources at the start commit 0417477. Master has moved (now cffff0b); between 0417477 and the master checked during the review only work-item-next.ts and the preview script changed among the described sources, and both still behave as the document states. The branch was not rebased; merge-tree reported no conflict."
+      - "Inspection proves that the design is complete and agrees with the code; it does not prove that the chosen option is the best design. Nothing is adopted."
+      - "There is no executable test case, so no fail-without-change proof applies; each inspection and operational case was reproduced by reading and by command."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review does not adopt the design or approve any schema, command, hook, agent or script change."
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0100-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T16:30:00Z
+      finishedAt: 2026-11-29T16:40:00Z
