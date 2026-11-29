@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0086
+taskUid: WI-0086-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0086-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the hold of integrations during a re-review
+objective: Independently review the WI-0086 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0086/work-item.json
+  - .docs/work-items/WI-0086/steps/WI-0086-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0086/steps/WI-0086-20000000-implementation.yaml
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - .claude/scripts/sdlc-status.mjs
+dependsOn:
+- WI-0086-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0086/steps/WI-0086-30000000-review.yaml
+  commitSubject: 'WI-0086: review(orchestrator): inspect the re-review integration hold'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0086
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the hold in `classifyRepository`, its release conditions, the unchanged ordering and `plan-integrate`, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0086-20000000
+      result:
+        ref: WI-0086-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: An `integrate` item whose branch shares a file (`git diff --name-only <primary>...<branch>` of each) with an item in `review` with a re-review, claimed or not, is listed `blocked` with a reason naming that item and is not started; it is `integrate` again once that item is merged, `rework`, `needs-user`, or re-reviewed.
+      purpose: Verify the requested hold and release.
+      required: true
+      evidenceRefs:
+      - WI-0086-20000000#result/implementation
+    - id: CRIT-002
+      statement: Only `integrate` items change stage; unshared items, unrebased sharing items, and `plan-integrate` are classified and started as before; the re-review rules, orchestrator state records, integrator cap and lock, agent definitions, src/, and schemas/ are unchanged.
+      purpose: Verify the scope limits and non-goals.
+      required: true
+      evidenceRefs:
+      - WI-0086-20000000#result/implementation
+    - id: CRIT-003
+      statement: tests/claude-entry-dispatch.test.ts has exactly one marker per executable WI-0086 test case, the tests use only temporary repositories and pass their configuration explicitly, no existing assertion changed, and the gates pass.
+      purpose: Verify tests, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0086-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0086-20000000#result/implementation
+      purpose: Inspect the script and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0086/steps/WI-0086-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
