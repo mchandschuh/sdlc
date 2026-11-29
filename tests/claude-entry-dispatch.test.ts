@@ -1611,7 +1611,15 @@ describe('WI-0091 unchanged dispatch results', () => {
     results.lock = await stateValues(root, await stateResult(root, lock));
     results.lockFile = await exists(lockFile);
     results.lockAgain = await stateValues(root, await stateResult(root, ['lock', '--name', 'integrator', '--owner', 'other']));
-    results.status = await stateValues(root, await stateResult(root, ['status']));
+    // WI-0099: `status` shows the whole claim file, including the configuration the claim pins, which is read
+    // from the live configuration file; it must be what `config --work-item` prints, and is left out of the
+    // comparison with the unchanged script.
+    const statusResult = await stateResult(root, ['status']);
+    const statusOutput = JSON.parse(statusResult.stdout) as { claims: Array<Record<string, unknown>> };
+    const pinned = await stateResult(root, ['config', '--work-item', 'WI-0002']);
+    expect(statusOutput.claims.map((entry) => entry.config), 'status shows the pinned configuration').toEqual([JSON.parse(pinned.stdout)]);
+    const claimsWithoutConfig = statusOutput.claims.map(({ config: _pinned, ...entry }) => entry);
+    results.status = await stateValues(root, { ...statusResult, stdout: JSON.stringify({ ...statusOutput, claims: claimsWithoutConfig }) });
     results.release = await stateValues(root, await stateResult(root, ['release', '--work-item', 'WI-0002']));
     results.claimFileAfterRelease = await exists(claimFile);
     results.unlock = await stateValues(root, await stateResult(root, ['unlock', '--name', 'integrator']));
@@ -4142,6 +4150,7 @@ describe('WI-0197 STATE validate with the schemas of the worktree\'s tree', () =
     expect(direct.stderr).toContain('unsupportedByTheCaller');
     expect(await readFile(join(layer, 'config.json'), 'utf8'), 'the caller\'s layer is unchanged').toBe(config);
   }, WI0197_TIMEOUT);
+});
 
 interface ReloadReport {
   readonly caps: Record<string, number>;
