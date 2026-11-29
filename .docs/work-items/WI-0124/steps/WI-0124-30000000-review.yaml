@@ -4,7 +4,7 @@ taskUid: WI-0124-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0124-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the release of an ended dispatcher session's claims
 objective: Independently review the WI-0124 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -107,4 +107,118 @@ task:
       ref: .docs/work-items/WI-0124/steps/WI-0124-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip ae00116 (WI-0124-release-ended-session-claims, base 66bcee9; one implementation commit). Master's tip is 7e89223; master changed none of the five source and test files this branch changes since 66bcee9, and a trial `git merge-tree --write-tree HEAD master` exits 0. The decision is accepted: no high finding. The state script has a new command, `release-ended`: it reads the running entry session once with entryOwner(root), walks the claim files listClaims reads (the `.json` files of <state>/claims, sorted), and for each JSON-object record that the existing isStale(claim, entry) judges stale it removes that file by its own name, appends one `release-ended` event with workItemId, stage, agent and endedSession (the claim's entryPid), and collects the record; it prints { released } and exits 0. It writes no claim, item state, lock or configuration, and any option other than --repository is a usage error. The dispatcher definition runs it as Start step 1, before the Monitor, the cron task and the first dispatch cycle, says not to ask the user, keeps the stale-claim questions as the fallback when the command fails, and its Report section names the released claims in one line of the first cycle's report. The launch message for a stale entry lock no longer says the claims will be raised as needs-user. Reviewer runs: yarn typecheck 0, yarn build 0. Full suite run 1 exit 1 (722 tests, 720 passed, 1 failed, 1 skipped): the one failure was WI-0068's hostile Git configuration guard under a load average of about 65, in files this branch does not touch; it passed alone (3 of 3) and full suite run 2 exit 0 (722 tests, 721 passed, 0 failed, 1 pre-existing conditional skip). All seven WI-0124 tests passed in both runs. work-item validate valid with 0 findings and 0 pending; work-item trace 19 rows, 0 gaps, 0 unresolved; task validate 0 for all three tasks; merge-check is not registered in this build. The implementer's fail-without-change proof (all seven fail on the unchanged script and definition) was checked, and five mutations on a copy outside the worktree are each caught. Three lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Code. `release-ended` in .claude/scripts/sdlc-orchestrator-state.mjs uses the lib's isStale unchanged: a claim with an integer entryPid is stale when that pid is not alive, or when a different entry session (an integer pid) now holds the repository; a claim without an entryPid is kept. Each stale claim file is removed with rmSync by the name it was read from, logEvent appends { at, type: 'release-ended', workItemId, stage, agent, endedSession: entryPid }, and the record is pushed to `released`, which is printed as JSON; the command returns undefined, so the dispatcher exits 0. REQ_001_AC_001: TC-RELEASE-ENDED records two claims under an ended session (the pid of an awaited child process), then this test process as the running session, and asserts exit 0, `released` equal to exactly the two claim records read from disk, and both files gone. REQ_002_AC_001: TC-EVENT-LOG asserts exactly two `release-ended` events (timestamp stripped) with the workItemId, stage, agent and the ended pid as endedSession, and no event for the running session's WI-0006 claim. REQ_001_AC_002: Start step 1 of .claude/agents/sdlc-claude-entry.md runs `node SCRIPTS/sdlc-orchestrator-state.mjs release-ended` and says 'Do not ask the user'; the Monitor, cron and first-cycle steps are renumbered 2-4 with their text unchanged. REQ_003_AC_001: the Report section says the first cycle's report names, in one line, the claims released at the start, each with work item, stage and agent. TC-DISPATCHER-DEFINITION splits the Start section into numbered steps and asserts the release step precedes the Monitor and first-cycle steps, carries 'Do not ask the user', and that the Report sentence is present. All pass (EVID-002), all failed on the unchanged sources (EVID-003)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "REQ_005_AC_001: TC-KEEP-RUNNING records only a running-session claim, gets { status 0, released [] } with the claim file byte-identical and no release-ended event; after an ended-session claim is added, a second run releases only that one, the running claim stays byte-identical, and the events name only WI-0005. REQ_004_AC_001: TC-FLAG-KEPT flags WI-0002 with the state script, releases its ended-session claim, and asserts the item-state file byte-identical (the needsUser record, which is what proves 'clears no flag', as strategy review SR-2 noted), stage needs-user, and the flag's reason, not a stale-claim reason. REQ_004_AC_002: TC-UNCLAIMED classifies with an explicit configuration (implementer cap 3) before any claim (WI-0002 implement, in start), shows the ended claim makes it needs-user, and after the release asserts the same stage, no claimedBy, a start entry with agent sdlc-implementer, no claim file and no item-state file. REQ_005_AC_002: TC-LOCKS-UNCHANGED takes the integrator lock under the ended session, and after the release asserts the lock's owner.json byte-identical and a stale-lock attention entry for integrator with stage needs-user. No lock, item state or configuration is written by the command (code read, and the TC-UNCLAIMED and TC-LOCKS assertions). The launch message in scripts/launch.mjs now reads 'the new session releases their claims when it starts, and raises their locks as needs-user'. `git diff --name-only master...HEAD` on .claude/sdlc-orchestrator.json, sdlc-orchestrator-lib.mjs, sdlc-dispatch-preview.mjs, .claude/hooks, src, schemas and .env prints nothing; no configuration value was added."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0124-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Trace: each of the seven executable WI-0124 cases has one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker directly above an `it` whose title holds the id, at the recorded path; the selectors equal the describe and test titles (tests/claude-entry-dispatch.test.ts lines 2750-2851, tests/agent-definitions.test.ts line 526). A grep finds 7 WI-0124 markers in the tree: none orphaned or duplicated. work-item trace: valid, 19 rows, 0 gaps, 0 unresolved. No test case was added during implementation. TC-QUALITY-GATES (operational) has verification EXEC-002, which the reviewer reproduced (EVID-002, EVID-004). Existing tests: the only removed line under tests/ is the child_process import, replaced by one that adds spawnSync; no existing assertion, marker or title changed. Isolation: every new test builds its repository with fixture() (mkdtemp in the system temporary directory, removed in afterEach), runs the worktree's state script with --repository and GIT_CONFIG_GLOBAL=/dev/null, writes orchestrator state only in that repository's .git, and classifies with an explicit configuration (wi0091Config). No live .docs data, live orchestrator state, HOME configuration or network. The ended pid is that of an awaited child process; a pid reuse could only make a test fail, not pass falsely (strategy review SR-1 is met). Gates: `STATE gates` prints yarn typecheck, yarn build and yarn test; all pass, the suite on its second run (FIND-001 records the first). work-item validate --work-item WI-0124 --json is valid with 0 findings."
+        evidenceRefs:
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0124-30000000_FIND-001"
+          - "#finding/WI-0124-30000000_FIND-002"
+    findings:
+      - id: WI-0124-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued, covered by WI-0115 and WI-0108. Reviewer full-suite run 1 exited 1: WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts failed after 117 s with only 'JSON report written to <tmp>/guard-report.json' (expected child exit 0, got 1), under a one-minute load average of about 65 from concurrent agents (.claude/.scratch/WI-0124/reviewer-suite.json). The guard's child run covers work-item-request-text, work-item-dependencies, git, work-item-new and foreign-repository-hooks tests, none of which this branch changes or depends on. The file passed alone, 3 of 3 (reviewer-hostile-rerun.json), and full-suite run 2 exited 0 with 0 failures (reviewer-suite-2.json). WI-0115 (name the failing child tests when this guard fails; it cites the same empty-output pattern) and WI-0108 (limit concurrent test-suite runs; it cites load-induced timeouts) already cover this."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0124-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The usage error of `release-ended` for an option other than --repository has no test case. The implementation records it as a limitation with a manual run (exit 1, 'release-ended takes no options besides --repository; got --foo'), and the code is a two-line guard. The strategy has no case for it and the requirements do not ask for it; the dispatcher always runs the command without options, so a regression would show at once as a failed start step, which the definition already handles by falling back to the stale-claim questions. A separate work item for one guard adds little."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0124-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. isStale, which the work item prescribes, also judges a claim stale when its entryPid is alive but differs from the pid of the entry session that now holds the repository. `release-ended` therefore also releases the claims of a live process that no longer holds the entry lock. That can happen only when the entry lock was replaced while its holder was alive, which scripts/launch.mjs refuses (takeEntryLock fails when the holder is alive; --take-over applies only to a stale lock). The classifier already treats such claims as stale today. The request's 'a claim of a running session is never released this way' refers to the running entry session, whose claims are kept (TC-KEEP-RUNNING), so the requirement is met; this note records the edge for a future change to the entry lock."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+          - scripts/launch.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0124-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at ae00116: 7 files, the state script, the dispatcher definition, launch.mjs, the two test files, and the strategy and implementation records (the strategy change is defined to awaiting-review only, which sdlc-implementer.md prescribes). It read the new command in full with the lib's entryOwner, isStale, listClaims and logEvent, the state script's parse and main dispatch (--repository is removed from the options before the command runs), the claim command (entryPid from entryOwner), the full Start and Report sections of the definition, the takeEntryLock message, and the new tests with their helpers (endedPid, recordEntrySession, underEndedSession, releaseEvents, fixture, state, wi0091Config, wi0091Classify, itemStateFile). A grep over .claude, scripts, src and tests finds no other description of the old 'raised as needs-user' launch behavior."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Gate runs by the reviewer at ae00116. yarn typecheck 0 and yarn build 0 (.claude/.scratch/WI-0124/reviewer-typecheck.txt, reviewer-build.txt). `yarn test --reporter=json` run 1: exit 1, 722 tests, 720 passed, 1 failed (WI-0068 TC-HOSTILE-GUARD, FIND-001), 1 skipped (reviewer-suite.json); load average about 65. tests/git-config-isolation.test.ts alone: exit 0, 3 of 3 (reviewer-hostile-rerun.json). Run 2: exit 0, success true, 38 files, 722 tests, 721 passed, 0 failed, 1 skipped (reviewer-suite-2.json). The skipped test is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, an it.runIf(SDLC_TEST_WITHOUT_LIVE_DATA === '1') case unrelated to this diff. All seven WI-0124 tests passed in both full runs."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Fail-without-change: the implementer's .claude/.scratch/WI-0124/implementer-fail-first.txt shows all seven WI-0124 tests failing (103 skipped) with the unchanged script and definition. Mutations by the reviewer on a `git archive HEAD` copy in the session scratchpad, outside the worktree, running the WI-0124 tests: m1 (no isStale check, every claim released) fails TC-EVENT-LOG and TC-KEEP-RUNNING; m2 (no endedSession in the event) fails TC-EVENT-LOG; m3 (also remove the integrator lock) fails TC-LOCKS-UNCHANGED; m4 (also remove the item-state file) fails TC-FLAG-KEPT; m5 (definition without 'Do not ask the user') fails TC-DISPATCHER-DEFINITION. The other tests pass under each mutation. The per-run output stayed in the session scratchpad; this record holds the results."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0124/steps/WI-0124-20000000-implementation.yaml
+        claim: "`STATE gates` prints yarn typecheck, yarn build and yarn test (EVID-002). `work-item validate --work-item WI-0124 --json` exit 0, valid, 0 findings, 0 pending (.claude/.scratch/WI-0124/reviewer-validate.json). `work-item trace --work-item WI-0124 --json` exit 0, valid, 19 rows, 0 gaps, 0 unresolved (reviewer-trace.json). `task validate` exit 0 for WI-0124-10000000, -20000000 and -30000000 (reviewer-task-validate-*.json). `work-item merge-check --work-item WI-0124` exits 2 with 'Unknown arguments': not registered in this build. The forbidden-path diff (.claude/sdlc-orchestrator.json, the lib, the preview script, .claude/hooks, src, schemas, .env) is empty; the only removed test line is the child_process import. `git diff --stat 66bcee9 master` on the five changed source and test files is empty, and `git merge-tree --write-tree HEAD master` exits 0."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The dispatcher's runtime behavior (running release-ended first and reporting the released claims in one line) is verified as definition text only; no dispatcher agent was run."
+      - "scripts/launch.mjs was not run; its change is the text of one error message."
+      - "The cause of the run-1 failure of WI-0068 TC-HOSTILE-GUARD is not known: its child report was deleted by the test's afterAll, so the failing child test cannot be named (the gap WI-0115 addresses). The attribution to load rests on the untouched guarded files, the load average, and the two passing reruns."
+      - "The branch is behind master (base 66bcee9, master 7e89223), with no shared file; the integrator's rebase needs no re-review unless master changes one of this branch's files first."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0124-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T19:20:00Z
+      finishedAt: 2026-11-29T19:45:00Z
