@@ -1,0 +1,150 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0080",
+  "status": "planned",
+  "title": "Remove temporary repositories created by the hook tests",
+  "type": "maintenance",
+  "objective": "Make tests/git-hooks.test.ts remove every temporary repository it creates after each test, whether the test passes or fails, so that a suite run leaves no `sdlc-git-hooks-*` or `sdlc-request-only-real-cli-*` directory in the temporary directory, and apply the same per-test cleanup to the other test files that create temporary directories without removing them (tests/cli.test.ts and tests/install-skill.test.ts, found while planning). Only test code changes; hook and CLI behavior stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0080-test-temp-cleanup",
+      "created": false,
+      "rationale": "Isolates the test cleanup changes from master until the gates pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound in the WI-0049 review (round 1, finding WI-0049-30000000_FIND-003). tests/git-hooks.test.ts creates\na temporary repository for every test with `mkdtemp(join(tmpdir(), ...))` (createRepository, and from\nWI-0049 also createRealCliRepository, which copies dist/ and schemas/, about 2.3 MB per repository) and\nnever removes it. On the reviewer's machine /tmp held 1584 `sdlc-git-hooks-*` and\n`sdlc-request-only-real-cli-*` directories after repeated suite runs, 51 MB of them from the real-CLI\nfixture alone. Other test files, such as tests/work-item-validate-request-only.test.ts, register their\ntemporary directories and remove them in afterEach.\n\n## Required behavior\n\nEvery temporary repository created by tests/git-hooks.test.ts is removed after its test, whether the test\npasses or fails, and a suite run leaves no `sdlc-git-hooks-*` or `sdlc-request-only-real-cli-*` directory\nbehind. Check the other test files for the same pattern and apply the same cleanup where it is missing.\n\n## Scope limits\n\nTest code only. Do not change hook or CLI behavior.",
+    "sha256": "889513066d393b571344f748994dff388091ba4a9a31a544e04d037174b5055c"
+  },
+  "scope": [
+    {
+      "name": "git-hooks-test-cleanup",
+      "description": "In tests/git-hooks.test.ts, register every temporary directory a test creates (the repositories made by createRepository and createRealCliRepository, and the directories the tests create with mkdtemp directly) and remove it after the test, following the `temporaryDirectories` list and afterEach removal used by tests/work-item-validate-request-only.test.ts.",
+      "reason": "The request: every temporary repository created by tests/git-hooks.test.ts is removed after its test, whether the test passes or fails, and a suite run leaves no sdlc-git-hooks-* or sdlc-request-only-real-cli-* directory behind."
+    },
+    {
+      "name": "other-test-file-cleanup",
+      "description": "Apply the same per-test registration and removal in tests/cli.test.ts and tests/install-skill.test.ts, the other test files that create temporary directories with mkdtemp and do not remove them.",
+      "reason": "The request: check the other test files for the same pattern and apply the same cleanup where it is missing."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "hook-and-cli-behavior",
+      "description": "Do not change hook or CLI behavior: no change to src/, bin/, scripts/, schemas/, package.json, or the vitest configuration.",
+      "reason": "The request's scope limits: test code only; do not change hook or CLI behavior.",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "scripts/",
+        "schemas/",
+        "package.json",
+        "yarn.lock",
+        "vitest.config.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-assertions",
+      "description": "Do not change what any existing test asserts, and do not remove, rename, or skip a test; only how the three test files create and remove their temporary directories changes.",
+      "reason": "The request asks for cleanup, not for different tests.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "files-that-already-clean-up",
+      "description": "Do not restructure test files or helpers that already remove their temporary directories, such as tests/data-command.test.ts (afterAll) or tests/support/work-item-fixture-repository.ts (removeFixtureRepository).",
+      "reason": "The request applies the cleanup only where it is missing.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0080_REQ_001",
+        "name": "git-hooks-cleanup-pass-or-fail",
+        "description": "Every temporary repository tests/git-hooks.test.ts creates for a test must be removed after that test, whether the test passes or fails.",
+        "reason": "The request: every temporary repository created by tests/git-hooks.test.ts is removed after its test, whether the test passes or fails.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0080_REQ_001_AC_001",
+            "description": "A run of tests/git-hooks.test.ts with TMPDIR set to a new empty directory outside any Git repository, in which tests fail after creating their temporary repository, including failures inside createRepository and createRealCliRepository, exits non-zero, and afterwards that directory contains no entry whose name starts with `sdlc-`."
+          },
+          {
+            "id": "WI-0080_REQ_001_AC_002",
+            "description": "Each temporary directory tests/git-hooks.test.ts creates is registered for removal when it is created and removed when the test that created it ends, by an afterEach hook or a finally block of that test, not once per file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0080_REQ_002",
+        "name": "suite-run-leaves-no-hook-repositories",
+        "description": "A suite run must leave no `sdlc-git-hooks-*` or `sdlc-request-only-real-cli-*` directory behind.",
+        "reason": "The request: a suite run leaves no sdlc-git-hooks-* or sdlc-request-only-real-cli-* directory behind.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0080_REQ_002_AC_001",
+            "description": "`yarn test` run with TMPDIR set to a new empty directory outside any Git repository exits 0, and afterwards that directory contains no `sdlc-git-hooks-*` or `sdlc-request-only-real-cli-*` entry."
+          }
+        ]
+      },
+      {
+        "id": "WI-0080_REQ_003",
+        "name": "same-cleanup-in-other-test-files",
+        "description": "The other test files that create temporary directories without removing them, tests/cli.test.ts and tests/install-skill.test.ts, must remove each of them after its test in the same way, whether the test passes or fails.",
+        "reason": "The request: check the other test files for the same pattern and apply the same cleanup where it is missing.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0080_REQ_003_AC_001",
+            "description": "After the `yarn test` run of WI-0080_REQ_002_AC_001, the dedicated TMPDIR contains no entry whose name starts with `sdlc-`; and a run of tests/cli.test.ts and tests/install-skill.test.ts with TMPDIR set to a new empty directory outside any Git repository, in which tests of both files fail after creating their temporary directory, exits non-zero and leaves no entry whose name starts with `sdlc-` in that directory."
+          },
+          {
+            "id": "WI-0080_REQ_003_AC_002",
+            "description": "Each temporary directory tests/cli.test.ts and tests/install-skill.test.ts create is registered for removal when it is created and removed when the test that created it ends, by an afterEach hook or a finally block of that test, not once per file."
+          }
+        ]
+      },
+      {
+        "id": "WI-0080_REQ_004",
+        "name": "test-code-only",
+        "description": "Only test code may change; hook and CLI behavior and the existing tests' assertions stay as they are, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, taken from the request's scope limits: test code only, do not change hook or CLI behavior.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0080_REQ_004_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only tests/git-hooks.test.ts, tests/cli.test.ts, tests/install-skill.test.ts, and paths under .docs/work-items/WI-0080/; every `SDLC-TEST-CASE:` marker line of those three files on master is unchanged on the branch, and no `.skip` or `.todo` is added; and `yarn typecheck`, `yarn build`, and `node ./bin/cli.js work-item validate --work-item WI-0080 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0080/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Test code only: the tests remove their temporary directories; no command, hook, schema, or consumer-visible behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

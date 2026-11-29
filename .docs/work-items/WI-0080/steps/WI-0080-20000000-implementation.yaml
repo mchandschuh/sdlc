@@ -1,0 +1,141 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0080
+taskUid: WI-0080-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Remove the temporary directories the hook, CLI, and install-skill tests create
+objective: Register every temporary directory that tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts create and remove it after each test, whether the test passes or fails, and record the cleanup runs and gates.
+references:
+  required:
+    - .docs/work-items/WI-0080/work-item.json
+    - .docs/work-items/WI-0080/steps/WI-0080-10000000-test-strategy.yaml
+    - tests/git-hooks.test.ts
+    - tests/cli.test.ts
+    - tests/install-skill.test.ts
+  informational:
+    - tests/work-item-validate-request-only.test.ts
+    - tests/precommit-trace-enforcement.test.ts
+dependsOn:
+  - WI-0080-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0080/steps/WI-0080-20000000-implementation.yaml
+    - tests/git-hooks.test.ts
+    - tests/cli.test.ts
+    - tests/install-skill.test.ts
+  commitSubject: "WI-0080: test(tests): remove temporary repositories after each test"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0080
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A `temporaryDirectories` list with afterEach removal in tests/git-hooks.test.ts, tests/cli.test.ts, and tests/install-skill.test.ts, with every mkdtemp result registered as soon as it exists; the cleanup runs and gates are recorded. No test-case markers are added, because no strategy case is executable.
+    changeTypes:
+      - test-code
+    changeIntent: maintenance
+    inputs:
+      - id: WI-0080-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0080#work-item.json#requirement/WI-0080_REQ_001
+        purpose: Remove every temporary repository of tests/git-hooks.test.ts after its test, pass or fail.
+        required: true
+      - id: WI-0080-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0080#work-item.json#requirement/WI-0080_REQ_002
+        purpose: A suite run leaves no sdlc-git-hooks-* or sdlc-request-only-real-cli-* directory.
+        required: true
+      - id: WI-0080-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0080#work-item.json#requirement/WI-0080_REQ_003
+        purpose: The same cleanup in tests/cli.test.ts and tests/install-skill.test.ts.
+        required: true
+      - id: WI-0080-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0080#work-item.json#requirement/WI-0080_REQ_004
+        purpose: Test code only, and gates.
+        required: true
+    objectives:
+      - id: WI-0080-20000000_OBJ-001
+        statement: A passing `yarn test` run in a dedicated TMPDIR leaves no entry starting with `sdlc-`.
+        inputRefs:
+          - WI-0080-20000000_INPUT-REQ-002
+          - WI-0080-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0080-10000000#test-case/WI-0080-10000000_TC-PASSING-SUITE-LEAVES-NOTHING
+      - id: WI-0080-20000000_OBJ-002
+        statement: Tests of the three files that fail after creating their temporary directory, including inside createRepository and createRealCliRepository, still remove it.
+        inputRefs:
+          - WI-0080-20000000_INPUT-REQ-001
+          - WI-0080-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0080-10000000#test-case/WI-0080-10000000_TC-FAILING-TESTS-CLEAN-UP
+      - id: WI-0080-20000000_OBJ-004
+        statement: Each temporary directory of the three files is registered as soon as it exists and removed when the test that created it ends, not once per file.
+        inputRefs:
+          - WI-0080-20000000_INPUT-REQ-001
+          - WI-0080-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0080-10000000#test-case/WI-0080-10000000_TC-PER-TEST-REMOVAL
+      - id: WI-0080-20000000_OBJ-003
+        statement: Only the three test files and WI-0080 records change, existing markers stay, and the gates pass.
+        inputRefs:
+          - WI-0080-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0080-10000000#test-case/WI-0080-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - tests/git-hooks.test.ts
+      - tests/cli.test.ts
+      - tests/install-skill.test.ts
+    nonGoals:
+      - Do not change src/, bin/, scripts/, schemas/, package.json, yarn.lock, or vitest.config.ts.
+      - Do not change what any existing test asserts, and do not remove, rename, or skip a test or alter an `SDLC-TEST-CASE:` marker line.
+      - Do not restructure test files or helpers that already remove their temporary directories, such as tests/data-command.test.ts or tests/support/work-item-fixture-repository.ts.
+    steps:
+      - "Rebase the context branch onto current master first (never merge master into it). tests/cli.test.ts is also owned by planned WI-0050, WI-0060, and WI-0064; expect to rebase over their edits, and keep this change to the lines that create temporary directories plus one list and one afterEach per file."
+      - "In each of the three files, follow tests/work-item-validate-request-only.test.ts: a module-level `temporaryDirectories` list and an afterEach that removes every listed directory with `rm(directory, { recursive: true, force: true })`. tests/cli.test.ts already has an afterEach that restores mocks; add the removal there. Push each mkdtemp result onto the list in the statement that creates it or the next one, before any other awaited step, so a failure later in the test or in createRepository, createRealCliRepository, or workItem26Fixture still removes it. Existing `finally` removals (for example removeFixtureRepository and the linked worktree of the branch-operations test) may stay."
+      - "Register the sibling worktree directory that the branch-operations test of tests/git-hooks.test.ts creates beside its root as well, or keep its existing finally removal; its name also starts with `sdlc-`."
+      - "Before relying on the TMPDIR runs, grep the three files for any other temporary directory created under os.tmpdir() (including helper functions) and register those too. If another test file leaves `sdlc-` entries in the passing run, request its path through STATE scope-request rather than editing it."
+      - "tests/live-work-items-guard.test.ts (TC-TITLES-AND-MARKERS) pins the declaration line, the adjacent `SDLC-TEST-CASE:` marker, and the it.each parameters in the six lines above the declaration for 29 tests of tests/cli.test.ts and one of tests/git-hooks.test.ts; leave those lines and their spacing as they are."
+      - Run the gates, then record verification.tests entries for TC-PER-TEST-REMOVAL (inspection, listing each mkdtemp call by file and line with its removal), TC-PASSING-SUITE-LEAVES-NOTHING (the `yarn test` gate run under a dedicated TMPDIR, with the directory listing and the os.tmpdir() value), TC-FAILING-TESTS-CLEAN-UP (the inducement used, the failing tests named per file and helper, the listing, and a clean `git status --porcelain`), and TC-SCOPE-AND-GATES (operational). Keep scratch files under .claude/.scratch/WI-0080/; only the dedicated TMPDIR lives under the system temporary directory, because tests/cli.test.ts expects os.tmpdir() to be outside any Git repository.
+  result: null
