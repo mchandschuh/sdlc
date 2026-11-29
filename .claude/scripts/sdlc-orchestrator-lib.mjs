@@ -15,12 +15,19 @@
 //                                       needs-user flags)
 //   sdlc-orchestrator/handoffs/<ID>.md  the brief for an implementer a branch was handed to
 //   sdlc-orchestrator/events.jsonl      append-only event log (evidence for the steward)
+//   sdlc-orchestrator/steward.json      (consumer repositories only) the steward state: { covered: [IDs] },
+//                                       the completed work items a process review already covered
 //   sdlc-integrator.lock/               one integrator per repository
 //   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
 //   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
+//
+// The sdlc repository itself (the repository sharing the Git common directory of the checkout whose
+// scripts run) keeps its steward state in that checkout's committed .docs/process-reviews/state.json,
+// { reviewedAt, covered: [IDs] }, which the steward commits with each process review. No steward state
+// holds a repository path.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -273,10 +280,44 @@ export function logEvent(root, event) {
   }
 }
 
-/** { reviewedAt, covered: { "<repository root>": ["WI-0001", ...] } }, or undefined when never written. */
-export function readStewardState() {
-  const state = readJsonFile(STEWARD_STATE_FILE);
-  return isObject(state) ? state : undefined;
+function realDirectory(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** True when `root` shares the Git common directory of the sdlc checkout whose scripts run. */
+export function isSdlcRepository(root) {
+  const own = commonDirectory(SDLC_ROOT);
+  const common = commonDirectory(root);
+  return own !== undefined && common !== undefined && realDirectory(own) === realDirectory(common);
+}
+
+/**
+ * The steward state file of `root`: STEWARD_STATE_FILE for the sdlc repository, otherwise
+ * `<git-common-dir>/sdlc-orchestrator/steward.json`, outside every working tree.
+ */
+export function stewardStateFile(root) {
+  return isSdlcRepository(root) ? STEWARD_STATE_FILE : join(stateDirectory(root), 'steward.json');
+}
+
+/**
+ * The steward state of `root` (see stewardStateFile): { reviewedAt, covered: ["WI-0001", ...] } for the
+ * sdlc repository, { covered: [...] } for a consumer. undefined when the file is missing, null when it is
+ * not a JSON object.
+ */
+export function readStewardState(root) {
+  const state = readJsonFile(stewardStateFile(root));
+  if (state === undefined) return undefined;
+  return isObject(state) ? state : null;
+}
+
+/** The work items the steward has covered for `root`, or undefined when it has no usable baseline. */
+export function stewardCovered(root) {
+  const covered = readStewardState(root)?.covered;
+  return Array.isArray(covered) ? covered : undefined;
 }
 
 export const SCRATCH_DIRECTORY = '.claude/.scratch';

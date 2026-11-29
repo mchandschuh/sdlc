@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -390,6 +390,24 @@ task:
           - FIX-CONSUMER-REPOSITORY
           - FIX-DISPOSABLE-SDLC
         limitations: []
+      - id: WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE
+        title: refuses steward-reviewed without steward state, and both steward commands on a state file without a covered list, and changes nothing
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: negative case for WI-0147_REQ_003_AC_001 and WI-0147_REQ_002_AC_001. steward-reviewed cannot keep the entries already there when the repository has no steward state, and neither command can keep them when the file holds no `covered` list (for example the former shape keyed by repository root); both refuse instead of writing a list that would drop the baseline."
+        procedure:
+          executionMode: executable
+          target: steward-reviewed and steward-baseline of .claude/scripts/sdlc-orchestrator-state.mjs, run from a disposable sdlc checkout against a temporary consumer repository
+          steps:
+            - Without a consumer steward.json, run `steward-reviewed --work-item <ID>`.
+            - Write a consumer steward.json whose `covered` is not a list, then run steward-baseline and steward-reviewed.
+        expectedOutcome: Every run exits 1 with an error on stderr; no steward.json is created by the first run; the unusable file stays byte-identical; the sdlc checkout is unchanged.
+        passCriteria: Exit status 1 for all three runs; stderr of the first names steward-baseline; the consumer has no steward.json after the first run; the unusable steward.json is byte-identical after the other two; the sdlc checkout's status output and index are byte-identical before and after. The test fails on today's scripts, whose steward-baseline ignores the consumer's file and exits 0.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-CONSUMER-REPOSITORY
+          - FIX-DISPOSABLE-SDLC
+        limitations: []
       - id: WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION
         title: tells the steward to record coverage with steward-reviewed and to commit only in the sdlc repository
         type: unit
@@ -521,7 +539,8 @@ task:
           - WI-0147-10000000_TC-CONSUMER-BASELINE
           - WI-0147-10000000_TC-CONSUMER-BASELINE-KEPT
           - WI-0147-10000000_TC-CONSUMER-DISPATCH
-        rationale: The consumer's state is written in its Git common directory, kept on a second run, and read by the classifier, including the missing-state and threshold cases.
+          - WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE
+        rationale: The consumer's state is written in its Git common directory, kept on a second run, and read by the classifier, including the missing-state and threshold cases; steward-baseline refuses a state file without a covered list instead of overwriting it.
       - id: COV-003
         requirementRefs:
           - REQ-003
@@ -535,7 +554,8 @@ task:
           - WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER
           - WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED
           - WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION
-        rationale: steward-reviewed succeeds and refuses invalid input without a change; the steward definition uses it and commits only in sdlc.
+          - WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE
+        rationale: steward-reviewed succeeds and refuses invalid input, a missing steward state and a state without a covered list without a change; the steward definition uses it and commits only in sdlc.
       - id: COV-004
         requirementRefs:
           - REQ-004
@@ -582,6 +602,7 @@ task:
       - WI-0147-10000000_TC-STEWARD-REVIEWED-CONSUMER
       - WI-0147-10000000_TC-STEWARD-REVIEWED-REFUSED
       - WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION
+      - WI-0147-10000000_TC-STEWARD-STATE-UNUSABLE
       - WI-0147-10000000_TC-SDLC-OWN-STATE
       - WI-0147-10000000_TC-SDLC-STATE-MIGRATED
       - WI-0147-10000000_TC-SCOPE-AND-GATES
