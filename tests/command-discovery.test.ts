@@ -35,6 +35,7 @@ const expectedCommandFiles = [
   'cli/commands/work-item/next.command.ts',
   'cli/commands/work-item/start.command.ts',
   'cli/commands/work-item/summary.command.ts',
+  'cli/commands/work-item/trace.command.ts',
   'cli/commands/work-item/validate.command.ts',
 ];
 

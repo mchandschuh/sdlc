@@ -4,7 +4,7 @@ taskUid: WI-0065-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add the work-item trace command
 objective: Add src/core/work-item-trace.ts, the `sdlc work-item trace` command, the cli-work-item-trace/v1 response schema, and tests/work-item-trace.test.ts with the strategy's tests; update the two pinned command lists and SKILL.md; change nothing else.
 references:
@@ -90,7 +90,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -207,4 +207,185 @@ task:
       - In tests/command-discovery.test.ts add `cli/commands/work-item/trace.command.ts` to the expected command-file list in sorted position only; do not add, move, or remove an SDLC-TEST-CASE marker or rename the test (it carries another work item's marker; see WI-0084). In tests/agent-definitions.test.ts remove `sdlc work-item trace` from PLANNED_COMMANDS. In SKILL.md section 2 add a `work-item trace` row to the command table and `node ./bin/cli.js work-item trace --work-item <id> --json` to the read-only checks.
       - Run the new tests against a stub core module that returns no rows and exit 0, and record which cases fail (fail-without-change evidence); then run them against the implementation.
       - Run the validationProcedures after the final edit and record verification.tests entries for TC-SCHEMA-VALIDATE and TC-SCOPE-DIFF, and one testImplementations entry per executable test case.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: New read-only `sdlc work-item trace` command. src/core/work-item-trace.ts builds the acceptance-criterion to test-case matrix through the strict resolver (resolveReference) and scanMarkers on the HEAD tree, with nine gap codes and an unresolved-reference list; src/cli/commands/work-item/trace.command.ts prints it as text or cli-work-item-trace/v1 JSON and exits 0 only when there is no gap and no unresolved reference. New closed response schema, new tests/work-item-trace.test.ts (13 tests, one per executable test case), one entry added to the pinned command list, `sdlc work-item trace` removed from PLANNED_COMMANDS, and a SKILL.md row and read-only example. No other file changes.
+      changes:
+        - id: WI-0065-20000000_CHANGE-001
+          type: production-code
+          summary: "Added src/core/work-item-trace.ts exporting buildWorkItemTrace(repositoryRoot, workItemId, schemaRoot), formatWorkItemTrace(report), WORK_ITEM_TRACE_SCHEMA, TRACE_GAP_CODES, and the report types. It checks the id (`Invalid work-item ID: <id>`), reports a work item without work-item.json with the one-line wording of `work-item validate` naming `work-item trace` (reimplemented locally because the validation helper is not exported and src/core/work-item-validation.ts is a forbidden write), parses work-item.json and every task record (a parse failure is one DiscoveryError line `<repository-relative path>: <first line of the cause>`; task records that discoverTasks could not read are found by comparing enumerateWorkItemObjects with the discovered paths and re-parsing them), and selects test-strategy and implementation tasks by taskType. Join: every strategy input of kind acceptanceCriterion is resolved with resolveReference (no context) and accepted only when the resolution's repositoryPath is this work item's work-item.json and data.id is one of its criterion ids; non-resolving inputs go to unresolvedReferences with task uid and JSON location. Inputs map to strategy requirements and requirements to coverage by exact id inside the same strategy; each coverage test-case id is resolved as `<strategy uid>#test-case/<id>` and keyed by the resolved strategy file and id, and a non-resolving one becomes an undefined test case (TEST_CASE_UNDEFINED row, no other gap). testImplementations testCaseRef and verification.tests testCaseRefs are resolved with the implementation task as TaskContext (task-local and qualified forms) and keyed the same way; non-resolving refs are unresolved references; tasks with a null result contribute nothing. Markers: none when `git rev-parse --verify --quiet HEAD^{commit}` fails; otherwise `git grep -z -l -I -F -e SDLC-TEST-CASE: HEAD` (exit 1 = none), then `git cat-file blob HEAD:<path>` and scanMarkers per file; the working tree and index are never read for markers. Rows: work-item.json criterion order, then strategy task and testCases order (undefined test cases after defined ones), an uncovered row per criterion with no test case, then a row with a null criterion per defined or undefined test case that pairs with no criterion. Gap rules follow the gap-rules scope; non-executable cases never get TEST_IMPLEMENTATION_* or MARKER_* gaps; a test case's gaps repeat on each of its rows. Resolutions are memoized per (context task, ref) within one trace. Nothing is written."
+          objectiveRefs:
+            - WI-0065-20000000_OBJ-001
+            - WI-0065-20000000_OBJ-002
+            - WI-0065-20000000_OBJ-003
+            - WI-0065-20000000_OBJ-005
+          paths:
+            - src/core/work-item-trace.ts
+        - id: WI-0065-20000000_CHANGE-002
+          type: production-code
+          summary: "Added src/cli/commands/work-item/trace.command.ts (`work-item trace`, options --work-item, --repository-root, --json), modeled on validate.command.ts. A duplicated --work-item throws `Duplicate --work-item option. <usage>`, a missing or empty one throws the usage line, and a malformed id throws `Invalid work-item ID: <value>` before the command context is resolved or any file is read; resolveCommandContext reports a bad --repository-root. It prints the JSON report or the text lines (summary `Trace for <id>: <rows> rows, <gaps> gaps, <unresolved> unresolved references`, one `row` line per row with its gap lines `gap <CODE> <ac|-> <tc|-> <message> Remediation: <remediation>`, then one `unresolved` line per unresolved reference), all on stdout, and returns 0 when valid and 1 otherwise."
+          objectiveRefs:
+            - WI-0065-20000000_OBJ-004
+          paths:
+            - src/cli/commands/work-item/trace.command.ts
+        - id: WI-0065-20000000_CHANGE-003
+          type: schema
+          summary: "Added schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json, `$id` https://schemas.handschuh.dev/sdlc/cli-work-item-trace/v1, closed (`additionalProperties: false`) at the top level and in every $defs object (AcceptanceCriterion, TestCase, TestImplementation, MarkerLocation, Markers, Execution, Gap, Row, UnresolvedReference), with a GapCode enum of the nine codes and a description and examples on every named field. schema-validate prints PASS for it."
+          objectiveRefs:
+            - WI-0065-20000000_OBJ-004
+          paths:
+            - schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json
+        - id: WI-0065-20000000_CHANGE-004
+          type: test-code
+          summary: Added tests/work-item-trace.test.ts with one SDLC-TEST-CASE-marked test per executable WI-0065-10000000 test case (13 tests). Each test builds its own repositories with mkdtemp under os.tmpdir(), `git init --initial-branch=master`, and a local identity, writing work-item/v3, task-test-strategy/v1, and task-implementation/v1 shaped records and committed test files; scenario builders (clean matrix, unpaired rows, execution results) are shared by the tests that name them and build a fresh repository each time. HOME is an empty temporary directory, SDLC_CONFIG and XDG_CONFIG_HOME are unset, and GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1 are set for fixture Git and the command under main(); everything is restored afterwards. Fixture marker lines are assembled at run time from a PREFIX constant, so the file holds only its 13 real markers. The command runs through main() with --repository-root, capturing console output; JSON reports are checked with validateAgainstSchema; FIX-REPO-SNAPSHOT compares working-tree bytes, `git ls-files --stage`, `git status --porcelain=v1 --untracked-files=all`, HEAD, and `git for-each-ref`.
+          objectiveRefs: &a1
+            - WI-0065-20000000_OBJ-001
+            - WI-0065-20000000_OBJ-002
+            - WI-0065-20000000_OBJ-003
+            - WI-0065-20000000_OBJ-004
+            - WI-0065-20000000_OBJ-005
+            - WI-0065-20000000_OBJ-007
+          paths:
+            - tests/work-item-trace.test.ts
+        - id: WI-0065-20000000_CHANGE-005
+          type: test-code
+          summary: "tests/command-discovery.test.ts: added `cli/commands/work-item/trace.command.ts` to the expected command-file list in sorted position (no marker or test name changed). tests/agent-definitions.test.ts: removed `sdlc work-item trace` from PLANNED_COMMANDS, which its own test requires once the command registers."
+          objectiveRefs:
+            - WI-0065-20000000_OBJ-004
+          paths:
+            - tests/command-discovery.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0065-20000000_CHANGE-006
+          type: documentation
+          summary: "SKILL.md section 2: added a `work-item trace` row to the command table and `node ./bin/cli.js work-item trace --work-item <id> --json` to the read-only checks."
+          objectiveRefs:
+            - WI-0065-20000000_OBJ-004
+          paths:
+            - SKILL.md
+        - id: WI-0065-20000000_CHANGE-007
+          type: documentation
+          summary: Moved the test strategy WI-0065-10000000 from defined to awaiting-review now that every executable test case has its test and marker; its test cases and coverage are unchanged and no test case was added.
+          objectiveRefs: *a1
+          paths:
+            - .docs/work-items/WI-0065/steps/WI-0065-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-CLEAN-MATRIX
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-CLEAN-MATRIX traces a fully covered work item with many-to-many coverage
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-CLEAN-MATRIX"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-STRICT-AC-RESOLUTION
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-STRICT-AC-RESOLUTION covers an acceptance criterion only through a resolving input
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-STRICT-AC-RESOLUTION"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-UNPAIRED-ROWS
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-UNPAIRED-ROWS reports uncovered criteria, untraced test cases, and undefined coverage test cases
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-UNPAIRED-ROWS"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-NO-STRATEGY
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-NO-STRATEGY traces a work item without a test-strategy task
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-NO-STRATEGY"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-TEST-IMPLEMENTATION-MATCHING
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-TEST-IMPLEMENTATION-MATCHING matches testImplementations entries by resolved reference
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-TEST-IMPLEMENTATION-MATCHING"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-COMMITTED-MARKERS
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-COMMITTED-MARKERS counts markers in the committed tree only
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-COMMITTED-MARKERS"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-UNBORN-HEAD
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-UNBORN-HEAD traces a repository without commits
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-UNBORN-HEAD"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-NON-EXECUTABLE-CASES
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-NON-EXECUTABLE-CASES exempts non-executable test cases from implementation and marker gaps
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-NON-EXECUTABLE-CASES"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-EXECUTION-RESULTS
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-EXECUTION-RESULTS reports recorded executions and flags missing or non-passed ones
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-EXECUTION-RESULTS"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-TEXT-GAP-OUTPUT
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-TEXT-GAP-OUTPUT prints every gap with remediation in text mode
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-TEXT-GAP-OUTPUT"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-JSON-RESPONSE-SCHEMA
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-JSON-RESPONSE-SCHEMA emits JSON that conforms to cli-work-item-trace/v1
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-JSON-RESPONSE-SCHEMA"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-INVOCATION-ERRORS
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-INVOCATION-ERRORS rejects unusable invocations without a report
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-INVOCATION-ERRORS"
+        - testCaseRef: WI-0065-10000000#test-case/WI-0065-10000000_TC-READ-ONLY
+          path: tests/work-item-trace.test.ts
+          selector: WI-0065-10000000_TC-READ-ONLY leaves the repository unchanged
+          traceMarker: "SDLC-TEST-CASE: WI-0065-10000000_TC-READ-ONLY"
+    verification:
+      status: passed
+      objectiveRefs: *a1
+      tests:
+        - id: WI-0065-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-CLEAN-MATRIX
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-STRICT-AC-RESOLUTION
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-UNPAIRED-ROWS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-NO-STRATEGY
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-TEST-IMPLEMENTATION-MATCHING
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-COMMITTED-MARKERS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-UNBORN-HEAD
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-NON-EXECUTABLE-CASES
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-EXECUTION-RESULTS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-TEXT-GAP-OUTPUT
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-JSON-RESPONSE-SCHEMA
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-INVOCATION-ERRORS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-READ-ONLY
+          target: tests/work-item-trace.test.ts against a stub src/core/work-item-trace.ts whose buildWorkItemTrace returns a valid report with no rows and no unresolved references without reading anything, then against targeted mutations of the real module, then against the implementation
+          command: copy the real module to .claude/.scratch/WI-0065/, replace buildWorkItemTrace with the stub, npx vitest run tests/work-item-trace.test.ts, restore the real module (checked byte-identical with cmp); repeat for each mutation; npx vitest run tests/work-item-trace.test.ts
+          status: passed
+          result: "Fail-without-change: against the stub (buildWorkItemTrace returns schema cli-work-item-trace/v1, valid true, no rows, no unresolved references, without reading any file), npx vitest run tests/work-item-trace.test.ts exited 1 with all 13 tests failing (.claude/.scratch/WI-0065/implementer-stub-run.txt): every report-shape test fails on the missing rows, gaps, or exit code 1; TC-INVOCATION-ERRORS fails because the missing, request-only, record-less, and unparseable work items printed a report instead of one stderr line; TC-READ-ONLY fails on the exit code of the gapped repository. No test passes either way. Targeted mutations of the real module, each restored byte-identical with cmp afterwards: reading markers from the index (git grep --cached) fails TC-COMMITTED-MARKERS; matching markers by id prefix fails TC-COMMITTED-MARKERS and TC-NON-EXECUTABLE-CASES; dropping the executable-only rule fails TC-NON-EXECUTABLE-CASES; covering criteria by suffix or prefix of the input ref fails TC-STRICT-AC-RESOLUTION; letting any passed execution hide a failed one fails TC-EXECUTION-RESULTS. Two mutations are not detected and are recorded as limitations: removing the repositoryPath check on acceptance-criterion inputs (redundant with the criterion-id check) and judging only the last execution (the fixture records the failed TC-MIXED entry last). Against the implementation all 13 tests pass (npx vitest run tests/work-item-trace.test.ts exit 0, 13 passed)."
+        - id: WI-0065-20000000_EXEC-002
+          type: static
+          testCaseRefs:
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-SCHEMA-VALIDATE
+          target: schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json
+          command: schema-validate --root schemas schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json
+          status: passed
+          result: "Run after the final schema edit in the WI-0065 worktree: schema-validate --root schemas schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json printed `PASS schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json` and exited 0, with no FIELD_MISSING_DESCRIPTION, FIELD_MISSING_EXAMPLE, or other finding. The JSON reports of the trace on WI-0045, WI-0059, WI-0063, and WI-0065 also validated with schema-validate --schema <new schema> --document <report> (PASS each)."
+        - id: WI-0065-20000000_EXEC-003
+          type: static
+          testCaseRefs:
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-SCOPE-DIFF
+          target: The WI-0065 context branch
+          command: git diff --name-only master...HEAD; git grep -n -e mkdtemp -e "\.docs/work-items" -- tests/work-item-trace.test.ts
+          status: passed
+          result: With the commit staged, git diff --cached --name-only against the merge base listed exactly .docs/work-items/WI-0065/steps/WI-0065-10000000-test-strategy.yaml, .docs/work-items/WI-0065/steps/WI-0065-20000000-implementation.yaml, .docs/work-items/WI-0065/work-item.json (the start commit), SKILL.md, schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json, src/cli/commands/work-item/trace.command.ts, src/core/work-item-trace.ts, tests/agent-definitions.test.ts, tests/command-discovery.test.ts, and tests/work-item-trace.test.ts. git grep -n -e mkdtemp -e "\.docs/work-items" -- tests/work-item-trace.test.ts lists the two mkdtemp calls under os.tmpdir() (the HOME directory at line 41 and every fixture repository in repository() at line 228, plus the outside-repository directory of TC-INVOCATION-ERRORS at line 770) and `.docs/work-items` only as repository-relative paths written into those temporary repositories (lines 80, 214-216, 535, 764-768) or as expected stderr text (lines 780-787) and the header comment; no test reads this repository's .docs/work-items. No hook, scripts/, record schema, shared module named in the non-goals, .claude/, or .cline/ path changed. After the commit, git diff --name-only master...HEAD listed the same ten paths (.claude/.scratch/WI-0065/implementer-scope-diff.txt); the amend that records this result changes only the implementation task record.
+        - id: WI-0065-20000000_EXEC-004
+          type: cli-audit
+          testCaseRefs:
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-CLEAN-MATRIX
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-STRICT-AC-RESOLUTION
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-UNPAIRED-ROWS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-NO-STRATEGY
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-TEST-IMPLEMENTATION-MATCHING
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-COMMITTED-MARKERS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-UNBORN-HEAD
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-NON-EXECUTABLE-CASES
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-EXECUTION-RESULTS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-TEXT-GAP-OUTPUT
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-JSON-RESPONSE-SCHEMA
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-INVOCATION-ERRORS
+            - WI-0065-10000000#test-case/WI-0065-10000000_TC-READ-ONLY
+          target: Repository gates in the WI-0065 worktree after the final edit
+          command: yarn typecheck; yarn build; yarn test; schema-validate --root schemas schemas/sdlc-cli-work-item-trace/v1/sdlc-cli-work-item-trace.schema.json; node ./bin/cli.js work-item validate --work-item WI-0065 --json; node ./bin/cli.js hook precommit testCase with the commit staged; node ./bin/cli.js work-item trace --work-item WI-0065 after the commit
+          status: passed
+          result: "Run in the WI-0065 worktree after the final source and test edit: yarn typecheck exit 0; yarn build exit 0; yarn test: two full runs at load averages of 45 to 54 (other agents running) exited 1, with failures only in files this work item does not touch (tests/cli.test.ts, tests/git-hooks.test.ts, tests/claude-entry-dispatch.test.ts, tests/data-command.test.ts, tests/precommit-trace-enforcement.test.ts) and a different set each run, while tests/work-item-trace.test.ts passed 13 of 13 in both. Run 1 (.claude/.scratch/WI-0065/implementer-gate-test.txt) had 15 failures: 9 timeouts at the default 5000 ms in tests/cli.test.ts, timeouts at 60000 ms (git-hooks TC-INDEX-CLASSIFICATION) and 30000 ms (TC-MARKDOWN-FENCE-EXEMPT), two `fatal: cannot change to '/tmp/sdlc-...': No such file or directory` failures (claude-entry-dispatch decline test, git-hooks `exercises work-item start and task-processing branch enforcement through installed hooks`) whose temporary directories disappeared during the run (the harness reported at the same time that another process had deleted a file under /tmp), and two assertion failures whose cause was not determined (tests/cli.test.ts:1956 `task validate` exited 1 instead of 0, and TC-TRANSITION-COMPLETE failed an assertion on git output). Run 2 (implementer-gate-test-2.txt) had 8 failures: 7 timeouts (5000 ms, one at 15000 ms) and one ENOENT on the shared fixture of a timed-out test in tests/cli.test.ts. All of these tests passed in the clean runs below. As a control, running only tests/claude-entry-dispatch.test.ts, tests/cli.test.ts, and tests/git-hooks.test.ts (without the new test file) at load average 37 still timed out the git-hooks test at 15000 ms (implementer-flaky-files.txt); the third run at load average 14 exited 0 with 26 files, 449 passed, 1 skipped (baseline before this work item: 25 files, 436 passed, 1 skipped, so 13 new tests); schema-validate on the new schema PASS, exit 0; node ./bin/cli.js work-item validate --work-item WI-0065 --json exit 0, valid true, 4 objects, 0 invalid, 0 unresolved and 0 pending references; node ./bin/cli.js task validate --task WI-0065-20000000 --json valid true; node ./bin/cli.js hook precommit testCase with the commit staged exit 0 with no findings, listing the 13 added markers (one per executable test case) and the unchanged WI-0045-10000000_TC-COMMAND-DISCOVERY marker of the edited tests/command-discovery.test.ts as modified. After the commit (source and tests unchanged since): yarn test exited 1 once at load average 37 with 3 timeouts in untouched files (tests/claude-entry-dispatch.test.ts and tests/cli.test.ts at 5000 ms; tests/git-hooks.test.ts `exercises work-item start and task-processing branch enforcement through installed hooks` at 15000 ms, which takes 7.6 to 8.9 s unloaded in the baseline and the passing runs), and the next run exited 0 with 26 files, 449 passed, 1 skipped (.claude/.scratch/WI-0065/implementer-gate-test-4.txt, implementer-gate-test-5.txt); tests/work-item-trace.test.ts passed 13 of 13 in every run. node ./bin/cli.js work-item trace --work-item WI-0065 exited 0 with `Trace for WI-0065: 59 rows, 0 gaps, 0 unresolved references`, and its --json report validated against the new schema (PASS). Smoke runs before the commit (read-only, exit codes as specified): the trace of WI-0045, WI-0059, and WI-0063 exited 0 with 61, 67, and 58 rows and no gap or unresolved reference, and each JSON report validated against the new schema."
+    limitations:
+      - Integration evidence over temporary repositories does not prove the trace is complete for every historical record shape in this repository; it was run read-only on WI-0045, WI-0059, WI-0063, and WI-0065 as a smoke check only (see EXEC-004).
+      - The repositoryPath check on acceptance-criterion inputs is redundant with the criterion-id check while criterion ids embed their work-item id; a mutation removing it is not detected by any test (EXEC-001).
+      - A mutation that judges only the last recorded execution of a test case is not detected, because the TC-EXECUTION-RESULTS fixture records the failed TC-MIXED entry last, as the strategy specifies; judging only the first or ignoring a failure when any entry passed is detected (EXEC-001).
+      - A strategy input whose acceptance-criterion ref is task-local (`#acceptance-criterion/<id>`) is resolved without a task context, as the plan specifies, and is reported as unresolved.
+      - Grouped coverage entries pair every criterion they name with every test case they name, so the matrix reports the recorded pairing and does not judge which test proves which criterion (strategy evidence limitation).
+      - The full-directory schema-validate run over schemas/ is not a gate here; it fails on master before this work item (WI-0071, WI-0075). Only the new file is checked.

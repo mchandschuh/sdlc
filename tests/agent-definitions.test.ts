@@ -37,7 +37,6 @@ const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
  * registered nor listed here fails the suite, so removing a CLI command forces the definitions to change.
  */
 const PLANNED_COMMANDS = new Set([
-  'sdlc work-item trace',
   'sdlc work-item merge-check',
   'sdlc work-item merge',
   'sdlc work-item dispatch',
