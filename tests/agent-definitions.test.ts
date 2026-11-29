@@ -375,6 +375,18 @@ describe('sdlc agent definitions', () => {
     expect(exception, 'pinned-list exception').toMatch(/ needs no marker\b/u);
     expect(gate, 'every other test is marked').toMatch(/Every other test the diff adds or modifies is marked\./u);
   });
+
+  // SDLC-TEST-CASE: WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION
+  it('WI-0147-10000000_TC-STEWARD-RECORD-DEFINITION tells the steward to record coverage with steward-reviewed and to commit only in the sdlc repository', async () => {
+    const body = (await loadAgents()).find((agent) => agent.file === 'sdlc-steward.md')?.body ?? '';
+    const record = markdownSection(body, '## Record');
+    expect(record, 'runs steward-reviewed for the repository in the prompt').toContain('`STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID>');
+    expect(record, 'with the work items in the prompt').toContain('with every work item named in your prompt');
+    expect(record, 'sets reviewedAt in state.json').toMatch(/Set `reviewedAt` in `\.docs\/process-reviews\/state\.json`/u);
+    expect(record, 'commits in the sdlc repository').toContain(flat('Commit the process review and `.docs/process-reviews/state.json` in the sdlc repository.'));
+    expect(record, 'commits nothing in a consumer repository').toContain('Commit nothing in a consumer repository (the repository in your prompt, when it is not sdlc)');
+    expect(record, 'no list keyed by an absolute root').not.toContain('<absolute repository root>');
+  });
 });
 
 /** The body of one agent definition. */
