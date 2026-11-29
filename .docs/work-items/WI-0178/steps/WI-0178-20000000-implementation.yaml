@@ -1,0 +1,135 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0178
+taskUid: WI-0178-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Mark a work item so the dispatcher does not dispatch it
+objective: Add the `hold` command and the `hold` key of `clear` to the orchestrator state script, make `classifyRepository` list a held work item as `blocked` with a held reason so it is never started, and add the tests of the WI-0178 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0178/work-item.json
+    - .docs/work-items/WI-0178/steps/WI-0178-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - .docs/work-items/WI-0147/work-item.json
+dependsOn:
+  - WI-0178-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0178/steps/WI-0178-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - tests/claude-entry-dispatch.test.ts
+  commitSubject: "WI-0178: feat(orchestrator): hold a work item from dispatch"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0178
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Record a hold mark in a work item's orchestrator state through a new state-script command, remove it through `clear --key hold`, report a held work item as `blocked` in the dispatch classification so it is never a start candidate, and test both.
+    changeTypes:
+      - production-code
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0178-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0178#work-item.json#requirement/WI-0178_REQ_001
+        purpose: The orchestrator state script must let the user mark a work item they handle manually, and remove the mark.
+        required: true
+      - id: WI-0178-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0178#work-item.json#requirement/WI-0178_REQ_002
+        purpose: While a work item is marked, the dispatch classification must start no agent for it and must report it as held; once the mark is removed, the work item is dispatched as before.
+        required: true
+      - id: WI-0178-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0178#work-item.json#requirement/WI-0178_REQ_003
+        purpose: Existing behavior is otherwise unchanged, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0178-20000000_OBJ-001
+        statement: "`hold --work-item <ID> [--reason <text>]` records the mark and its reason in the work item's orchestrator state and refuses a missing or malformed identifier before any write; `clear --key hold` removes it."
+        inputRefs:
+          - WI-0178-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-RECORDED
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-REFUSED
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-CLEARED
+      - id: WI-0178-20000000_OBJ-002
+        statement: "`classifyRepository` lists a held work item with stage `blocked` and a reason beginning `held for manual handling`, whatever stage it would otherwise have, so it takes no start slot; a cleared work item classifies as before."
+        inputRefs:
+          - WI-0178-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-REQUEST
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-BRANCH-STAGES
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-HELD-FREES-SLOT
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-HOLD-CLEARED
+      - id: WI-0178-20000000_OBJ-003
+        statement: Only the owned paths change, the existing tests keep their assertions, and the gates pass.
+        inputRefs:
+          - WI-0178-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0178-10000000#test-case/WI-0178-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+      - Do not add a committed mark (a status, front-matter key or work-item field), and do not change the sdlc CLI, any schema, the Git hooks or the agent guard.
+      - Do not change the agent definitions, sdlc-dispatch-watch.mjs, sdlc-status.mjs or SKILL.md, and do not stop an agent that is already running.
+      - Do not read or write the repository's own .docs data, its live orchestrator state or event log, the real HOME configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0097, WI-0099, WI-0110, WI-0122, WI-0131 and WI-0144 also own both scripts and the test file; WI-0108, WI-0124, WI-0127 and WI-0170 own sdlc-orchestrator-state.mjs; WI-0111, WI-0119, WI-0143 and WI-0156 own sdlc-dispatch-preview.mjs; WI-0106 and WI-0149 own the test file. WI-0119 replaces the classification of sdlc-dispatch-preview.mjs with `sdlc work-item dispatch agents`: if it has landed when you start, the classification is no longer in an owned file and its new home is under src/ and schemas/, which this work item forbids: stop and flag the work item for re-planning with `STATE flag`. If WI-0119 lands second, it carries the hold."
+      - "In .claude/scripts/sdlc-orchestrator-state.mjs, add `hold --work-item <ID> [--reason <text>]` following `flag`: validate the identifier with `workItem(options)` before any write, store `hold: { reason?, at }` in the item state with `updateItemState`, log a `hold` event, and print the record. Add `hold: ['hold']` to the keys of `clear`; `clear --key all` already removes it. Document both in the usage comment. Leave the runtime-state comment of .claude/scripts/sdlc-orchestrator-lib.mjs as it is; that file is not owned and the usage comment is the documentation."
+      - "In `classify` of .claude/scripts/sdlc-dispatch-preview.mjs, apply the hold in the `push` helper, the one place both the request-only and the work-item.json paths pass through: when the item state has a hold, the result gets stage `blocked` and the reason `held for manual handling`, followed by `: <reason>` when one was recorded, whatever stage it was classified into. Check the hold before the needs-user flag and the stale claim, so the dispatcher does not ask the user about a work item the user is handling. `blocked` is outside START_ORDER, so a held work item is never a start candidate and takes no cap slot."
+      - "Add one test per executable case: WI-0178-10000000_TC-HOLD-RECORDED, WI-0178-10000000_TC-HOLD-REFUSED, WI-0178-10000000_TC-HELD-REQUEST, WI-0178-10000000_TC-HELD-BRANCH-STAGES, WI-0178-10000000_TC-HELD-FREES-SLOT and WI-0178-10000000_TC-HOLD-CLEARED, in a new describe block of tests/claude-entry-dispatch.test.ts built on its `fixture`, `state`, `stateResult` and `dispatchWithCaps` helpers. Each has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
+      - Record fail-before evidence that the executable cases fail against the unchanged scripts, and pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0178-10000000_TC-SCOPE-AND-GATES.
+  result: null
