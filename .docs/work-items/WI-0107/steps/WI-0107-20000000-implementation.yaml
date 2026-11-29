@@ -4,7 +4,7 @@ taskUid: WI-0107-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: processing_in_progress
+processingStatus: processing_completed
 title: Exclude agent scratch directories from vitest collection
 objective: Add the `.claude/.scratch/` exclusion to vitest.config.ts, keeping vitest's default excludes and every other setting; add tests/vitest-collection.test.ts; adapt only the `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION to accept exactly that exclusion; and record the operational runs.
 references:
@@ -66,7 +66,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: active
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -132,9 +132,9 @@ task:
     - Record a verification.tests entry for TC-SCOPE-AND-GUARD (the name-status, the guard-test diff, and the three guard-registration runs), restoring vitest.config.ts afterwards.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0107).
   result:
-    status: partially-implemented
+    status: implemented
     implementation:
-      summary: "vitest.config.ts excludes `.claude/.scratch/**` in addition to vitest's default exclude list (`exclude: [...configDefaults.exclude, '.claude/.scratch/**']`) and sets no include, dir, or root. The new tests/vitest-collection.test.ts implements TC-SCRATCH-LEFT-OUT with a child `vitest list --filesOnly --json` run over a temporary collection root. The `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION accepts exactly that exclude list. The operational cases are in progress."
+      summary: "vitest.config.ts excludes `.claude/.scratch/**` in addition to vitest's default exclude list (`exclude: [...configDefaults.exclude, '.claude/.scratch/**']`) and sets no include, dir, or root. The new tests/vitest-collection.test.ts implements TC-SCRATCH-LEFT-OUT with a child `vitest list --filesOnly --json` run over a temporary collection root. The `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION accepts exactly that exclude list."
       changes:
         - id: WI-0107-20000000_CHANGE-001
           type: configuration
@@ -164,16 +164,49 @@ task:
           selector: WI-0107-10000000_TC-SCRATCH-LEFT-OUT leaves a scratch test file out of the collected list and keeps every tests/ file
           traceMarker: "SDLC-TEST-CASE: WI-0107-10000000_TC-SCRATCH-LEFT-OUT"
     verification:
-      status: partial
+      status: passed
       objectiveRefs:
+        - WI-0107-20000000_OBJ-001
         - WI-0107-20000000_OBJ-002
+        - WI-0107-20000000_OBJ-003
       tests:
         - id: WI-0107-20000000_EXEC-001
           type: integration
           testCaseRefs:
             - WI-0107-10000000#test-case/WI-0107-10000000_TC-SCRATCH-LEFT-OUT
-          command: npx vitest run tests/vitest-collection.test.ts, before the vitest.config.ts change and after it
+          command: npx vitest run tests/vitest-collection.test.ts, with only the new test file added (before the vitest.config.ts change) and after the change; also run inside every full suite run below
           status: passed
-          result: "Before the vitest.config.ts change (new test file only): exit 1, the test failed with `expected [ …(36) ] to not include '.claude/.scratch/WI-0000/agent-defini…'` (.claude/.scratch/WI-0107/implementer-fail-before-change.txt): the child listed 36 files, the 35 stubs under tests/ and the scratch stub. After the change: exit 0, 1 passed. Recorded in progress; final wording follows."
+          result: "Before the vitest.config.ts change: exit 1, TC-SCRATCH-LEFT-OUT failed with `expected [ …(36) ] to not include '.claude/.scratch/WI-0000/agent-defini…'`: the child listed 36 files, the 35 stubs under tests/ and the scratch stub (.claude/.scratch/WI-0107/implementer-fail-before-change.txt). After the change: exit 0, 1 passed. In each of the three full suite runs of EXEC-003 it passed (about 770 ms). The other changed test, WI-0056-10000000_TC-GUARD-REGISTRATION, fails without the configuration change as well (its exclude check requires exactly one exclude key) and passes with it; no other test depends on the change, so every other test passes either way."
+        - id: WI-0107-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0107-10000000#test-case/WI-0107-10000000_TC-FAILS-WITHOUT-EXCLUSION
+          command: "In the context-branch worktree at b47ad5f: sed changes `exclude: [...configDefaults.exclude, '.claude/.scratch/**'],` to `exclude: [...configDefaults.exclude],` in vitest.config.ts (nothing else); npx vitest run tests/vitest-collection.test.ts; git checkout -- vitest.config.ts; git status --porcelain -- vitest.config.ts"
+          status: passed
+          result: "The run exited 1: `× vitest test collection > WI-0107-10000000_TC-SCRATCH-LEFT-OUT leaves a scratch test file out of the collected list and keeps every tests/ file` with `AssertionError: expected [ …(36) ] to not include '.claude/.scratch/WI-0000/agent-defini…'`, Test Files 1 failed (1), Tests 1 failed (1). After the restore, git status --porcelain -- vitest.config.ts printed nothing. The mutation diff and output are in .claude/.scratch/WI-0107/implementer-fails-without-exclusion.txt."
+        - id: WI-0107-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0107-10000000#test-case/WI-0107-10000000_TC-LAUNCHERS
+          command: "FIX-WORKTREE-SCRATCH: .claude/.scratch/WI-0107/work-item-summary.test.ts, one test `expect('collected from .claude/.scratch').toBe('never collected')`, the name of tests/work-item-summary.test.ts. From the worktree root at b47ad5f, one after another (.claude/.scratch/WI-0107/implementer-launchers.sh): yarn test, npm run test --, npx vitest run, and npx vitest run work-item-summary, each with --reporter=default --reporter=json --outputFile.json=.claude/.scratch/WI-0107/implementer-launcher-<yarn|npm|npx|npx-filter>.json; each report's testResults[].name compared with git ls-files 'tests/*.test.ts' (.claude/.scratch/WI-0107/implementer-analyze.mjs). Control: npx vitest run work-item-summary with only the scratch exclusion removed, then vitest.config.ts restored and the scratch file deleted."
+          status: passed
+          result: "git ls-files 'tests/*.test.ts' lists 35 files. yarn test: exit 0, 35 files, exactly the 35 tracked files, no path under .claude/.scratch/, 630 tests (629 passed, 1 skipped), 0 failed. npm run test: exit 0, the same 35 files, none under .claude/.scratch/, 629 passed, 1 skipped. npx vitest run: exit 0, the same 35 files, none under .claude/.scratch/, 629 passed, 1 skipped. npx vitest run work-item-summary: exit 0, exactly tests/work-item-summary.test.ts, 19 passed, no scratch file. The scratch file's failing test appears in no run (.claude/.scratch/WI-0107/implementer-launchers-analysis.jsonl, implementer-launcher-*.txt). Control without the exclusion: the same filtered run collected .claude/.scratch/WI-0107/work-item-summary.test.ts and failed its test (Test Files 1 failed | 1 passed (2), exit 1), so the fixture is collected when the exclusion is absent (.claude/.scratch/WI-0107/implementer-launcher-control.txt); vitest.config.ts was restored (git status --porcelain -- vitest.config.ts printed nothing) and the scratch file removed. The skipped test is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, which is opt-in."
+        - id: WI-0107-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0107-10000000#test-case/WI-0107-10000000_TC-SCOPE-AND-GUARD
+          command: "git diff --name-status master...HEAD; git diff master...HEAD -- tests/live-work-items-guard.test.ts; npx vitest run tests/live-work-items-guard.test.ts -t TC-GUARD-REGISTRATION with the committed vitest.config.ts, then with the exclude list `[...configDefaults.exclude, '.claude/.scratch/**', '**/fixtures/**']`, then with `['.claude/.scratch/**']`, restoring with git checkout -- vitest.config.ts after each"
+          status: passed
+          result: "Name-status at b47ad5f: M .docs/work-items/WI-0107/steps/WI-0107-20000000-implementation.yaml, M tests/live-work-items-guard.test.ts, A tests/vitest-collection.test.ts, M vitest.config.ts; the final commit adds only .docs/work-items/WI-0107/ records. The guard-test diff is one hunk inside WI-0056-10000000_TC-GUARD-REGISTRATION: `'exclude'` removed from the forbidden-key list (include, dir, root kept) and five added lines (a comment, the single-occurrence check, two dynamic imports, and the value check); title, marker, setupFiles check, and the module-relative-root checks are unchanged. Runs: committed exit 0 (1 passed, 12 skipped); extra entry exit 1 (`exclude: expected [ '**/node_modules/**', …(6) ] to deeply equal [ '**/node_modules/**', …(5) ]`); dropped defaults exit 1 (`exclude: expected [ '.claude/.scratch/**' ] to deeply equal [ '**/node_modules/**', …(5) ]`). Afterwards git status --porcelain -- vitest.config.ts printed nothing. Evidence: .claude/.scratch/WI-0107/implementer-scope-and-guard.txt and implementer-guard-<committed|extra-entry|dropped-defaults>.txt."
+        - id: WI-0107-20000000_EXEC-005
+          type: operational
+          testCaseRefs:
+            - WI-0107-10000000#test-case/WI-0107-10000000_TC-QUALITY-GATES
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0107 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "After the final code edit (b47ad5f; afterwards only the task records changed), in one sequence with no scratch test file present: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with Test Files 35 passed (35), Tests 629 passed | 1 skipped (630), the skipped test being the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (load average 46 to 68). After the final record edit: node ./bin/cli.js work-item validate --work-item WI-0107 --json exit 0 (valid, 0 findings, 0 unresolved and 0 pending references) and node ./bin/cli.js hook precommit testCase on the staged final commit exit 0 with no findings. Outputs in .claude/.scratch/WI-0107/implementer-gate-*.txt."
     limitations:
-      - Work in progress.
+      - "The exclusion `.claude/.scratch/**` is relative to the vitest root, the directory of vitest.config.ts, so it covers the scratch directory at the root of the repository or of a worktree, which is where the request and SKILL.md place it. A `.claude/.scratch/` nested deeper (for example inside an exported tree under tests/) is not excluded; the strategy's non-goals leave nested scratch directories out."
+      - "TC-LAUNCHERS was run from the linked worktree only, not from the main checkout, which agents do not write in; both start vitest with the root at the directory of vitest.config.ts."
+      - "The guard check imports vitest.config.ts in the test process; a configuration that builds its exclude list differently but with the same value would pass the value check, and a second `exclude:` key anywhere in the file (for example under coverage) fails the single-occurrence check, as any `exclude` key did before."
+      - Local tests do not establish remote publication or production readiness.
