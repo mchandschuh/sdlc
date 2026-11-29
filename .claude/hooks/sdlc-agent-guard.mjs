@@ -30,7 +30,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 export const SCRATCH = join('.claude', '.scratch');
-export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward'];
+export const ROLES = ['read-only', 'dispatcher', 'strategy-reviewer', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver'];
 
 const PRIMARY_BRANCHES = new Set(['master', 'main']);
 const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -446,6 +446,11 @@ function checkBash(role, command, cwd) {
       }
     }
     if (role === 'dispatcher' && isReadOnlyViolation(call)) return 'the dispatcher starts agents; it never changes repository state itself';
+    // The one change it makes: filing a remedy as a request with `sdlc work-item new` (not `new edit`).
+    if (role === 'stability-improver' && isReadOnlyViolation(call)) {
+      const files = call.tool === 'sdlc' && sdlcAction(call) === 'work-item new' && call.words[call.words.indexOf('work-item') + 2] !== 'edit';
+      if (!files) return 'the stability improver changes nothing except filing requests with sdlc work-item new';
+    }
     if (role === 'scope-request-reviewer' && isReadOnlyViolation(call)) {
       // The one change it makes: committing the widened ownedPaths in the work item's task records, on
       // the work item's context branch. It never starts, merges, resets or switches anything.
@@ -500,6 +505,7 @@ function checkWrite(role, tool, filePath, cwd) {
   // Scratch files are allowed in the temporary directory, but a repository or worktree that
   // happens to live there is still governed by its role's rules.
   if (!target && isTemporary(path)) return undefined;
+  if (role === 'stability-improver') return 'the stability improver writes only its request drafts in the temporary directory, outside any repository';
 
   if (role === 'steward') {
     if (STEWARD_PATHS.some((owned) => isInside(path, join(SDLC_ROOT, owned)))) return undefined;

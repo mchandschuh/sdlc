@@ -81,7 +81,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -140,6 +140,7 @@ task:
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-BASELINE
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-REJECTS
+      - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-NO-RECORD
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-LAUNCH-WIRING
     - id: WI-0110-20000000_OBJ-003
@@ -196,4 +197,207 @@ task:
     - 'Precede each added test with exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0110-10000000_TC-* id, and put that id in the test title. The EXPECTED_AGENTS entry gets no marker.'
     - Run the eleven new tests against master's scripts and definitions and record that they fail (fail-without-change evidence); then run them after the change. Record the TC-LAUNCH-WIRING inspection with the lines of scripts/launch.mjs it confirms.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (the diff checks, yarn typecheck, yarn build, yarn test, and work-item validate for WI-0110).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Added the sdlc-stability-improver agent: its definition (.claude/agents/sdlc-stability-improver.md), the `stability-improver` guard role (temporary-directory writes, read-only Git, and `sdlc work-item new` only), the `stabilityImproverEvery` configuration key (default 5), a per-repository coverage record <git-common-dir>/sdlc-orchestrator/stability-improver.json written only by the new state commands `stability-baseline` and `stability-reviewed`, a `start` entry in classifyRepository when at least `stabilityImproverEvery` completed work items are not covered and no claim on `stability-improver` is held, the pseudo work item `stability-improver` for `claim` and `release`, and the dispatcher and launcher wiring. The steward is unchanged, and the classification report gains no field other than the new `start` entry."
+      changes:
+        - id: WI-0110-20000000_CHANGE-001
+          type: production-code
+          summary: "New .claude/agents/sdlc-stability-improver.md, modelled on sdlc-steward.md: name sdlc-stability-improver, description stating when the dispatcher starts it, tools Read, Grep, Glob, Bash, Write, model fable, effort high, skills [sdlc], and the single PreToolUse guard hook with role `stability-improver --agent sdlc-stability-improver`. The body states the never-push/--no-verify rule and the change-no-file boundary, defines STATE as the steward does, and has the sections Evidence (events.jsonl, transcripts under ~/.claude/projects/ with grep and jq and the steward's privacy rule, the records and commits of the work items named in the prompt, and where needs-user stops show), What to look for (one bullet each for slowdowns, rework, unneeded work, and needs-user occurrences), Needs-user occurrences (the two categories and the rule never to propose removing a stop that needs a human operator's input), Remedies (category, deterministic change preferred over agent-definition refinement, one `sdlc work-item new` request per change in the sdlc repository with evidence after a duplicate check, no file change of its own), Record the review (`STATE stability-reviewed --covered <ids>` with the ids of the `Completed since the last review` line), and Report."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-001
+            - WI-0110-20000000_OBJ-002
+            - WI-0110-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-stability-improver.md
+        - id: WI-0110-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: `stability-improver` added to ROLES. checkBash blocks every call isReadOnlyViolation reports for that role, except `sdlc work-item new` (not `sdlc work-item new edit`); checkWrite blocks every write of that role other than the existing allowance for the temporary directory outside any repository. No other role's rule changed."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-004
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0110-20000000_CHANGE-003
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: DEFAULT_CONFIG.stabilityImproverEvery 5, validated in validateConfig's interval-key loop with stewardEvery, reviewRounds and strategyRounds; stabilityCoveragePath, readStabilityCoverage and writeStabilityCoverage for sdlc-orchestrator/stability-improver.json ({ reviewedAt, covered }), listed in the header comment."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0110-20000000_CHANGE-004
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: `claim` and `release` accept the pseudo work items `steward` and `stability-improver`; `stability-baseline` writes { reviewedAt: null, covered: <classifyRepository(root).completed, sorted> } and prints created: true, or prints created: false and writes nothing when the record file exists; `stability-reviewed --covered <ids>` refuses (exit 1, nothing written) a missing value, an entry that is not a work-item identifier, or a repository without a coverage record (test case TC-REVIEWED-NO-RECORD, added during implementation), and otherwise adds the ids to covered (deduplicated, sorted), sets reviewedAt and prints the record. Each write logs one event (`stability-baseline`, `stability-reviewed`). Both commands are documented in the usage comment."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0110-20000000_CHANGE-005
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: stage `stability-improver` in ACTIONABLE_STAGES, ROLE_OF_STAGE (role stabilityImprover) and AGENT_OF_ROLE (sdlc-stability-improver); after the steward entry, a start entry { workItemId: 'stability-improver', stage: 'stability-improver', agent: 'sdlc-stability-improver', prompt } when the coverage record exists, the completed work items it does not cover (in identifier order, as `completed` is built) number at least config.stabilityImproverEvery, and no claim on `stability-improver` exists. The prompt lines are Repository, Primary branch, Stage: stability-improver, and Completed since the last review. No role cap, no new report field, no attention entry; the steward block is unchanged."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0110-20000000_CHANGE-006
+          type: production-code
+          summary: ".claude/agents/sdlc-claude-entry.md: sdlc-stability-improver added to the Agent(...) list of tools and to the agents named in the description. scripts/launch.mjs: sdlc-stability-improver added to AGENTS, and `stability-baseline --repository <root>` run right after the steward-baseline call, with a warning on failure and a note when it creates a record."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-001
+            - WI-0110-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+            - scripts/launch.mjs
+        - id: WI-0110-20000000_CHANGE-007
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: sdlc-stability-improver in EXPECTED_AGENTS and `stability-improver` in the role lists of the universal-rule and rebase guard tests (pinned-list entries, no marker); TC-DEFINITION-WIRED, TC-DEFINITION-EVIDENCE, TC-DEFINITION-NEEDS-USER, TC-DEFINITION-REMEDIES and TC-DEFINITION-RECORDS-REVIEW in the `sdlc agent definitions` block, and TC-GUARD-BOUNDARY in the `sdlc agent guard` block (which also asserts that `sdlc work-item new edit` is blocked). tests/claude-entry-dispatch.test.ts: a `sdlc-stability-improver cadence (WI-0110)` block with TC-DUE-AT-THRESHOLD, TC-CONFIGURED-THRESHOLD, TC-REVIEWED-AND-CLAIMED, TC-BASELINE, TC-REVIEWED-REJECTS and TC-REVIEWED-NO-RECORD on cadenceFixture (git init, pinRoundLimits, one planned startable WI-0020), coverage records and claims written only through the state script, and every classification given a configuration built from DEFAULT_CONFIG. Each added test has one SDLC-TEST-CASE marker and its id in the title; no existing assertion changed."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-001
+            - WI-0110-20000000_OBJ-002
+            - WI-0110-20000000_OBJ-003
+            - WI-0110-20000000_OBJ-004
+          paths:
+            - tests/agent-definitions.test.ts
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0110-20000000_CHANGE-008
+          type: documentation
+          summary: "SKILL.md section 7 names the stability improver among the linked agent definitions. .docs/work-item-statuses/current-statuses.md: a row for sdlc-stability-improver in the agent table, and the non-item stage `stability-improver`, `stabilityImproverEvery`, its coverage record and its claim where the steward's stage and `stewardEvery` are described. This result recorded, the implementation task set to implemented, and the test strategy WI-0110-10000000 set to awaiting-review, with the test case TC-REVIEWED-NO-RECORD added (in COV-002 and minimumRequiredTestCaseRefs, and in OBJ-002 of this task)."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-005
+          paths:
+            - SKILL.md
+            - .docs/work-item-statuses/current-statuses.md
+            - .docs/work-items/WI-0110/steps/WI-0110-20000000-implementation.yaml
+            - .docs/work-items/WI-0110/steps/WI-0110-10000000-test-strategy.yaml
+        - id: WI-0110-20000000_CHANGE-009
+          type: documentation
+          summary: "Strategy addition, made before its test was written: WI-0110-10000000_TC-REVIEWED-NO-RECORD (integration, required, executable; purpose begins `Added during implementation:`), a negative case proving that `stability-reviewed` without a coverage record exits 1 and creates no record. It is added to COV-002 and minimumRequiredTestCaseRefs, and to OBJ-002 of this task. Reason: the task step says the command otherwise adds the ids; taken literally, a run without a record would create one holding only the reviewed ids, so every earlier completed work item would count as uncovered and the agent would be started again for the whole history. The command refuses that case, and the new case proves it. No existing case was changed, renamed, removed, or weakened."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-002
+          paths:
+            - .docs/work-items/WI-0110/steps/WI-0110-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0110/steps/WI-0110-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-WIRED
+          path: tests/agent-definitions.test.ts
+          selector: WI-0110-10000000_TC-DEFINITION-WIRED wires the sdlc-stability-improver definition to its guard role and lets the dispatcher start it
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-WIRED"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-EVIDENCE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0110-10000000_TC-DEFINITION-EVIDENCE has the stability improver read the agent logs and the work items' records, and names what to look for
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-EVIDENCE"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-NEEDS-USER
+          path: tests/agent-definitions.test.ts
+          selector: WI-0110-10000000_TC-DEFINITION-NEEDS-USER has the stability improver classify every needs-user occurrence and never propose removing a stop that needs a human
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-NEEDS-USER"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-REMEDIES
+          path: tests/agent-definitions.test.ts
+          selector: WI-0110-10000000_TC-DEFINITION-REMEDIES has the stability improver prefer deterministic remedies and file each as a work-item request
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-REMEDIES"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
+          path: tests/agent-definitions.test.ts
+          selector: WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW has the stability improver record the reviewed work items with the state script when it finishes
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-GUARD-BOUNDARY
+          path: tests/agent-definitions.test.ts
+          selector: WI-0110-10000000_TC-GUARD-BOUNDARY lets the stability improver read and file requests, and blocks every other change
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-GUARD-BOUNDARY"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DUE-AT-THRESHOLD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0110-10000000_TC-DUE-AT-THRESHOLD starts the stability improver once 5 completed work items are not covered, and not at 4
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DUE-AT-THRESHOLD"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-CONFIGURED-THRESHOLD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0110-10000000_TC-CONFIGURED-THRESHOLD follows stabilityImproverEvery, and rejects values that are not integers of at least 1
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-CONFIGURED-THRESHOLD"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0110-10000000_TC-REVIEWED-AND-CLAIMED resets the count after a recorded review, and holds the agent while it is claimed
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-REVIEWED-AND-CLAIMED"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-BASELINE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0110-10000000_TC-BASELINE does not start the agent without a coverage record, and stability-baseline records one only once
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-BASELINE"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-REJECTS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0110-10000000_TC-REVIEWED-REJECTS rejects stability-reviewed without --covered or with a malformed entry, and changes nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-REVIEWED-REJECTS"
+        - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-NO-RECORD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0110-10000000_TC-REVIEWED-NO-RECORD refuses stability-reviewed in a repository without a coverage record and creates none
+          traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-REVIEWED-NO-RECORD"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0110-20000000_OBJ-001
+        - WI-0110-20000000_OBJ-002
+        - WI-0110-20000000_OBJ-003
+        - WI-0110-20000000_OBJ-004
+        - WI-0110-20000000_OBJ-005
+      tests:
+        - id: WI-0110-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-WIRED
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-EVIDENCE
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-NEEDS-USER
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-REMEDIES
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-GUARD-BOUNDARY
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DUE-AT-THRESHOLD
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-CONFIGURED-THRESHOLD
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-BASELINE
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-REJECTS
+          command: "Fail-without-change: npx vitest run tests/agent-definitions.test.ts tests/claude-entry-dispatch.test.ts with the new tests and the EXPECTED_AGENTS and role-list entries in place, before any production file was changed (the scripts, guard and definitions as on master)."
+          status: passed
+          result: "Exit 1: 14 failed, 77 passed (.claude/.scratch/WI-0110/implementer-fail-without-change.txt, scratch, not committed). All eleven new tests failed, each at its first assertion: TC-DEFINITION-WIRED (definition name undefined) and the other four definition tests (their section is empty) because sdlc-stability-improver.md did not exist; TC-GUARD-BOUNDARY because the guard rejected the unknown role `stability-improver` for the first allowed call (a Write in the temporary directory); and the five cadence tests at their first `stability-baseline` call, which the state script did not have (exit 1, no output), so their later assertions were not reached on master; their later assertions are proven by EXEC-005. The other three failures: the pinned EXPECTED_AGENTS test and the universal-rule guard test (the new pinned entries), and one existing test, `returns an approved rework item to an implementer when the task was set back to active`, which timed out at its default 5 s while both files ran in parallel; it passed in every later run, including both full-suite runs. TC-REVIEWED-NO-RECORD, added later, passes on master because the state script has no `stability-reviewed` command there (exit 1, no record); EXEC-005 proves it fails without the refusal. After the production change the two files exited 0 with 91 passed (.claude/.scratch/WI-0110/implementer-after-change.txt), before TC-REVIEWED-NO-RECORD was added."
+        - id: WI-0110-20000000_EXEC-005
+          type: integration
+          testCaseRefs:
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DUE-AT-THRESHOLD
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-CONFIGURED-THRESHOLD
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-BASELINE
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-NO-RECORD
+          command: "Targeted fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0110, four times, each with one production piece reverted in the worktree and then restored with git checkout from the committed file: (A) the start-entry condition of classifyRepository replaced by false; (B) the pseudo work item `stability-improver` removed from the state script's claim and release; (C) the no-record refusal of `stability-reviewed` replaced by an empty record; (D) `stabilityImproverEvery` removed from the validateConfig interval list."
+          status: passed
+          result: "(A) 4 failed, 2 passed: TC-DUE-AT-THRESHOLD at `5 uncovered`, TC-CONFIGURED-THRESHOLD at `2 uncovered`, TC-REVIEWED-AND-CLAIMED at `released`, TC-BASELINE at `the new completion counts as uncovered`, each expecting one start entry and getting none; TC-REVIEWED-REJECTS and TC-REVIEWED-NO-RECORD do not classify. (B) 1 failed: TC-REVIEWED-AND-CLAIMED at `claim` (exit 1 instead of 0). (C) 1 failed: TC-REVIEWED-NO-RECORD at `without a record` (exit 0 instead of 1). (D) 1 failed: TC-CONFIGURED-THRESHOLD at value 0 (no `stabilityImproverEvery must be an integer of at least 1` problem). The other WI-0110 tests passed in each run. Evidence: .claude/.scratch/WI-0110/implementer-revert-A-no-start-entry.txt, implementer-revert-B-no-pseudo-claim.txt, implementer-revert-C-no-record-refusal.txt, implementer-revert-D-no-validation.txt (scratch, not committed). The worktree was clean apart from this commit's edits after each restore."
+        - id: WI-0110-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-WIRED
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-EVIDENCE
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-NEEDS-USER
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-REMEDIES
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-GUARD-BOUNDARY
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DUE-AT-THRESHOLD
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-CONFIGURED-THRESHOLD
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-AND-CLAIMED
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-BASELINE
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-REJECTS
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-NO-RECORD
+          command: yarn test (the full suite, which includes both test files), run after the final edit
+          status: passed
+          result: "Exit 0: 34 files, 645 passed, 1 skipped (the opt-in WI-0056 live-data case); all twelve WI-0110 tests passed (.claude/.scratch/WI-0110/implementer-gates-final-2.txt)."
+        - id: WI-0110-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-LAUNCH-WIRING
+          target: scripts/launch.mjs on the context branch
+          command: "Read the AGENTS list and the launch sequence of scripts/launch.mjs."
+          status: passed
+          result: "Line 42: `'sdlc-steward', 'sdlc-stability-improver',` closes AGENTS, which preflight checks for a definition file each. Line 233 writes the effective configuration; line 238 runs `steward-baseline`; line 243 runs `const stabilityBaseline = spawnSync(process.execPath, [join(SDLC_ROOT, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'stability-baseline', '--repository', root], { encoding: 'utf8' });`, line 244 warns `launch: warning: could not record the stability-improver baseline: ...` on a non-zero exit, and line 245 prints `launch: recorded a stability-improver baseline for <root>` when it reports created: true. The call runs at every launch, after the entry lock and the configuration file, before Claude Code starts."
+        - id: WI-0110-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-QUALITY-GATES
+          command: "git diff master...HEAD --name-only; git diff master...HEAD -- .claude/agents/sdlc-steward.md .docs/process-reviews .claude/sdlc-orchestrator.json src schemas; the diff hunks of tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts, .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs and .claude/scripts/sdlc-dispatch-preview.mjs; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0110 --json; node ./bin/cli.js hook precommit testCase"
+          status: passed
+          result: "After the final code edit, in one run (.claude/.scratch/WI-0110/implementer-gates-final-2.txt for the three gates): git diff master...HEAD --name-only lists exactly 13 paths: the eleven owned files (.claude/agents/sdlc-claude-entry.md, .claude/agents/sdlc-stability-improver.md, .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, .docs/work-item-statuses/current-statuses.md, SKILL.md, scripts/launch.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts) and the two WI-0110 task records (the strategy record changes only its status and the added test case). The diff of .claude/agents/sdlc-steward.md, .docs/process-reviews, .claude/sdlc-orchestrator.json, src and schemas against master...HEAD is empty. The test-file diffs remove exactly two lines, the role lists of the universal-rule and rebase guard tests, each replaced by the same list with `stability-improver` appended; EXPECTED_AGENTS gains one entry; every other test-file change is an added test, helper or describe block, so no existing assertion changed. Steward hunks (strategy-review advisory SR-1): in .claude/hooks/sdlc-agent-guard.mjs the changes are the ROLES entry, the new stability-improver branch in checkBash and one line in checkWrite, and STEWARD_PATHS and the steward branches are untouched; in .claude/scripts/sdlc-orchestrator-lib.mjs DEFAULT_CONFIG.stewardEvery is unchanged and the new key joins the validateConfig interval list; in .claude/scripts/sdlc-dispatch-preview.mjs the steward block of classifyRepository is unchanged, the new block follows it, and the steward ROLE_OF_STAGE and AGENT_OF_ROLE entries keep their values. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 files, 645 passed, 1 skipped (the opt-in WI-0056 live-data case); node ./bin/cli.js work-item validate --work-item WI-0110 --json exit 0, valid, 0 findings, 0 pending references; node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings."
+    limitations:
+      - "INV-001 (strategy-review advisory SR-4): classifyRepository still reads the live steward state file (.docs/process-reviews/state.json of the sdlc checkout) and the steward lock for every classification, as it did before; a fresh temporary root is never in the steward's covered map, so no asserted outcome depends on them. No code path this work item adds reads live state."
+      - "The guard role also blocks `sdlc work-item new edit`: the request allows only `sdlc work-item new`. TC-GUARD-BOUNDARY asserts it alongside its required calls."
+      - "Not changed, because they are outside the task's ownedPaths: .claude/scripts/sdlc-run-usage.mjs lists the dispatched agents in DISPATCHED_AGENTS without sdlc-stability-improver, so `STATE usage` does not report its runs; .claude/scripts/sdlc-status.mjs (a non-goal) sorts and titles only the `steward` pseudo claim specially, so a `stability-improver` claim is shown like a work-item claim with an empty title. No test pins either list against the new agent."
+      - "The definition and guard tests prove the definition text and the guard decisions, not what a real stability-improver run finds, classifies, or files. The tests classify temporary repositories in process; they do not run the dispatcher, agents, or a live orchestrator session, and local checks do not establish remote publication or production readiness."

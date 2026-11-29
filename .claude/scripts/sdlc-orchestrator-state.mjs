@@ -22,9 +22,9 @@
 //            A turn is held only while its gate-run process is alive, so a killed run frees it.
 //   status                                Print the entry session, claims, locks and per-item state.
 //
-//   claim   --work-item <ID|steward> --stage <stage> --agent <name> [--round <n>]
+//   claim   --work-item <ID|steward|stability-improver> --stage <stage> --agent <name> [--round <n>]
 //           The claim records the effective configuration in force, for config and gates --work-item.
-//   release --work-item <ID|steward>
+//   release --work-item <ID|steward|stability-improver>
 //   release-ended                         Release every claim whose entry session has ended (isStale in
 //                                         sdlc-orchestrator-lib.mjs), without asking: its agents cannot still be
 //                                         running. Logs one release-ended event per claim (work item, stage,
@@ -162,6 +162,12 @@
 //            this process, { reviewedAt, covered }; any other repository's is
 //            <git-common-dir>/sdlc-orchestrator/steward.json, { covered }. Both are outside every working
 //            tree, and neither holds a repository path.
+//   stability-baseline                    Record this repository's completed work items as covered by the
+//                                         stability improver, only if it has no coverage record yet (used by
+//                                         scripts/launch.mjs). Prints created: false and writes nothing otherwise.
+//   stability-reviewed --covered <ID>[,<ID>...]   Add the work items the stability improver reviewed to its
+//                                         coverage record and set reviewedAt. Every entry must be a work-item
+//                                         identifier and the record must exist; otherwise nothing is written.
 //
 // Note: this script also moves request drafts (`request`), which live in the main checkout's working tree,
 // under the Git-ignored .claude/.scratch/; it still never touches the index, a ref, or a tracked file.
@@ -182,9 +188,9 @@ import { classifyRepository, fallbackPrimaryBranch, planningOverlap, reviewLimit
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
-  lockOwner, logEvent, isSdlcRepository, mainCheckout, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock,
-  repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stateDirectory, stewardStateFile,
-  updateItemState, withCommonDirectoryMemo, writeJsonFile,
+  lockOwner, logEvent, isSdlcRepository, mainCheckout, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, readStabilityCoverage, releaseLock,
+  repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stabilityCoveragePath, stateDirectory, stewardStateFile,
+  updateItemState, withCommonDirectoryMemo, writeJsonFile, writeStabilityCoverage,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -193,6 +199,8 @@ const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
 // Options that only some commands accept more than once; every other command keeps a single value.
 const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']), 'merge-as-is': new Set([...REPEATABLE, 'finding']) };
+// Pseudo work items: agents that do not work on one work item, claimed under these names.
+const PSEUDO_WORK_ITEMS = ['steward', 'stability-improver'];
 
 class UsageError extends Error {}
 
@@ -217,9 +225,9 @@ function required(options, name) {
   return value;
 }
 
-function workItem(options, allowSteward = false) {
+function workItem(options, allowPseudo = false) {
   const id = required(options, 'work-item');
-  if (!(WORK_ITEM_ID.test(id) || (allowSteward && id === 'steward'))) throw new UsageError(`"${id}" is not a work-item identifier`);
+  if (!(WORK_ITEM_ID.test(id) || (allowPseudo && PSEUDO_WORK_ITEMS.includes(id)))) throw new UsageError(`"${id}" is not a work-item identifier`);
   return id;
 }
 
@@ -1005,6 +1013,30 @@ const commands = {
     const event = { type: action === 'approve' ? 'request-approved' : 'request-rejected', key, path: target, ...(reason !== undefined ? { reason } : {}) };
     logEvent(root, event);
     print({ [action === 'approve' ? 'approved' : 'rejected']: true, key, path: target, ...(reason !== undefined ? { reason } : {}) });
+  },
+
+  'stability-baseline'(root) {
+    const file = stabilityCoveragePath(root);
+    if (existsSync(file)) {
+      print({ created: false, repository: root, covered: readStabilityCoverage(root)?.covered.length ?? null, file });
+      return;
+    }
+    const record = { reviewedAt: null, covered: [...classifyRepository(root).completed].sort() };
+    writeStabilityCoverage(root, record);
+    logEvent(root, { type: 'stability-baseline', covered: record.covered.length });
+    print({ created: true, repository: root, covered: record.covered.length, file });
+  },
+
+  'stability-reviewed'(root, options) {
+    const ids = required(options, 'covered').split(',').map((id) => id.trim());
+    const invalid = ids.filter((id) => !WORK_ITEM_ID.test(id));
+    if (invalid.length > 0) throw new UsageError(`--covered entries that are not work-item identifiers: ${invalid.map((id) => `"${id}"`).join(', ')}`);
+    const current = readStabilityCoverage(root);
+    if (!current) throw new UsageError(`no stability-improver coverage record at ${stabilityCoveragePath(root)}; run stability-baseline first`);
+    const record = { ...current, reviewedAt: new Date().toISOString(), covered: [...new Set([...current.covered, ...ids])].sort() };
+    writeStabilityCoverage(root, record);
+    logEvent(root, { type: 'stability-reviewed', covered: ids });
+    print(record);
   },
 };
 

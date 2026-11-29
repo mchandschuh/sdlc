@@ -22,6 +22,7 @@ const EXPECTED_AGENTS = [
   'sdlc-planner',
   'sdlc-reviewer',
   'sdlc-scope-request-reviewer',
+  'sdlc-stability-improver',
   'sdlc-steward',
   'sdlc-strategy-reviewer',
 ];
@@ -1108,6 +1109,75 @@ describe('sdlc agent definitions', () => {
     expect(admit[0]).toMatch(/\bbe integrated\b/u);
     expect(section.slice(end), 'anything beyond the list stays the user\'s to do').toMatch(/^Anything the answer requires beyond these \([^)]*\) is the user's to do\b/u);
   });
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-WIRED
+  it('WI-0110-10000000_TC-DEFINITION-WIRED wires the sdlc-stability-improver definition to its guard role and lets the dispatcher start it', async () => {
+    const agents = await loadAgents();
+    const improver = agents.find((agent) => agent.file === 'sdlc-stability-improver.md');
+    expect(improver?.frontmatter.name, 'definition name').toBe('sdlc-stability-improver');
+    const hooks = improver?.frontmatter.hooks as { PreToolUse?: Array<{ hooks: Array<{ command: string }> }> } | undefined;
+    expect(hooks?.PreToolUse, 'one PreToolUse hook').toHaveLength(1);
+    expect(hooks?.PreToolUse?.[0].hooks[0].command, 'guard command').toMatch(/\/hooks\/sdlc-agent-guard\.mjs" stability-improver --agent sdlc-stability-improver$/u);
+    const guardModulePath = guardPath;
+    const { ROLES } = await import(guardModulePath) as { ROLES: readonly string[] };
+    expect(ROLES, 'guard roles').toContain('stability-improver');
+    const entry = agents.find((agent) => agent.file === 'sdlc-claude-entry.md');
+    const agentList = /\bAgent\(([^)]*)\)/u.exec(String(entry?.frontmatter.tools))?.[1] ?? '';
+    expect(agentList.split(',').map((name) => name.trim()), 'dispatcher Agent list').toContain('sdlc-stability-improver');
+  });
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-EVIDENCE
+  it('WI-0110-10000000_TC-DEFINITION-EVIDENCE has the stability improver read the agent logs and the work items\' records, and names what to look for', async () => {
+    const body = await agentBody('sdlc-stability-improver.md');
+    const evidence = definitionSection(body, 'Evidence');
+    expect(evidence, 'evidence section').not.toBe('');
+    expect(evidence, 'event log').toContain('`<git-common-dir>/sdlc-orchestrator/events.jsonl`');
+    expect(evidence, 'transcripts').toContain('`~/.claude/projects/`');
+    expect(evidence, 'records and commits').toMatch(/the records and commits of the work items named in your prompt/iu);
+    const lookFor = sectionBullets(definitionSection(body, 'What to look for'));
+    const bullet = (pattern: RegExp) => lookFor.filter((entry) => pattern.test(entry));
+    // One bullet each, so removing any one of the four fails the test.
+    expect(bullet(/^What slowed the agents down\b/u), 'slowed down').toHaveLength(1);
+    expect(bullet(/^What caused rework\b/u), 'rework').toHaveLength(1);
+    expect(bullet(/^Work that was performed but was not needed to keep the quality standard\b/u), 'unneeded work').toHaveLength(1);
+    expect(bullet(/^Every needs-user occurrence\b/u), 'needs-user').toHaveLength(1);
+  });
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-NEEDS-USER
+  it('WI-0110-10000000_TC-DEFINITION-NEEDS-USER has the stability improver classify every needs-user occurrence and never propose removing a stop that needs a human', async () => {
+    const section = definitionSection(await agentBody('sdlc-stability-improver.md'), 'Needs-user occurrences');
+    expect(section, 'needs-user section').not.toBe('');
+    expect(section, 'human-input category').toMatch(/\*\*Needed a human operator's input\*\*/u);
+    const processCaused = /\*\*Caused by the process\*\*[^*]*/u.exec(section)?.[0] ?? '';
+    expect(processCaused, 'process-caused category').not.toBe('');
+    expect(processCaused, 'process inefficiency').toContain('a process inefficiency');
+    expect(processCaused, 'out-of-band processing').toContain('out-of-band processing');
+    expect(section, 'never remove a needed stop').toMatch(/You never propose removing a needs-user stop that needs a human operator's input\./u);
+  });
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-REMEDIES
+  it('WI-0110-10000000_TC-DEFINITION-REMEDIES has the stability improver prefer deterministic remedies and file each as a work-item request', async () => {
+    const section = definitionSection(await agentBody('sdlc-stability-improver.md'), 'Remedies');
+    expect(section, 'remedies section').not.toBe('');
+    expect(section, 'category per issue').toMatch(/Give each process-caused issue a category/u);
+    for (const process of ['agent guard', 'Git hook', 'sdlc command', 'schema', 'orchestrator script', 'dispatch classification']) {
+      expect(section, process).toContain(process);
+    }
+    expect(section, 'preferred over refining definitions').toMatch(/Prefer a change to a deterministic process over refining agent definitions/u);
+    expect(section, 'agent-definition change last, with the reason').toMatch(/Propose an agent-definition change only when no deterministic change is possible, and say why/u);
+    expect(section, 'sdlc work-item new').toContain('`sdlc work-item new --title <title> --request <file> --repository-root <sdlc repository>`');
+    expect(section, 'one request per change in the sdlc repository').toMatch(/File each proposed change as one request in the sdlc repository/u);
+    expect(section, 'observed evidence').toMatch(/cite the observed evidence/u);
+    expect(section, 'duplicate check first').toMatch(/First check `sdlc work-item list`, the existing requests, and every work-item\.json for a request or work item that already covers it/u);
+    expect(section, 'changes no file itself').toMatch(/You change no file yourself/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
+  it('WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW has the stability improver record the reviewed work items with the state script when it finishes', async () => {
+    const section = definitionSection(await agentBody('sdlc-stability-improver.md'), 'Record the review');
+    expect(section, 'record section').not.toBe('');
+    expect(section).toMatch(/When your review is finished, run `STATE stability-reviewed --covered <ids>`, where <ids> are the work items of the `Completed since the last review` line of your prompt, comma-separated/u);
+  });
 });
 
 /** The sentences of a one-line step: split after a period that a capital letter or backtick follows. */
@@ -1242,7 +1312,7 @@ function skillRepinRule(section: string): string {
 describe('sdlc agent guard', () => {
   it('blocks pushing, hook bypass, stash, and tag creation for every role', async () => {
     const { main } = await fixtureRepository();
-    for (const role of ['read-only', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward']) {
+    for (const role of ['read-only', 'planner', 'implementer', 'reviewer', 'scope-request-reviewer', 'integrator', 'steward', 'stability-improver']) {
       for (const command of ['git push origin master', 'git commit --no-verify -m x', 'git stash', 'git tag v1.0.0']) {
         const result = await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main });
         expect(result.status, `${role}: ${command}`).toBe(2);
@@ -1505,7 +1575,7 @@ describe('sdlc agent guard', () => {
     expect((await bash('planner', 'git rebase master', worktree)).status, 'planner on a context branch').toBe(2);
     expect((await bash('planner', 'git rebase master', main)).status, 'planner in the main checkout').toBe(2);
     expect((await bash('planner', 'git cherry-pick HEAD', planning)).status, 'planner cherry-pick').toBe(2);
-    for (const role of ['reviewer', 'steward', 'scope-request-reviewer', 'strategy-reviewer', 'read-only']) {
+    for (const role of ['reviewer', 'steward', 'scope-request-reviewer', 'strategy-reviewer', 'read-only', 'stability-improver']) {
       expect((await bash(role, 'git rebase master', worktree)).status, `${role} rebase`).toBe(2);
     }
   });
@@ -1844,6 +1914,35 @@ describe('sdlc agent guard', () => {
     expect(typeof event.reason, 'event reason').toBe('string');
     expectSharedConfigReason(String(event.reason), 'event reason');
     expect(run.stderr, 'stderr names the logged reason').toContain(String(event.reason));
+  });
+
+  // SDLC-TEST-CASE: WI-0110-10000000_TC-GUARD-BOUNDARY
+  it('WI-0110-10000000_TC-GUARD-BOUNDARY lets the stability improver read and file requests, and blocks every other change', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const role = 'stability-improver';
+    const expectStatus = (label: string, result: GuardResult, status: number) => {
+      expect(result.status, label).toBe(status);
+      if (status === 2) expect(result.stderr, `${label} message`).not.toBe('');
+    };
+    // Allowed: a request draft in the temporary directory, filing the request, and reading Git.
+    const draft = join(tmpdir(), 'sdlc-stability-improver-request.md');
+    expectStatus('Write in the temporary directory', await runGuard(role, { tool_name: 'Write', tool_input: { file_path: draft }, cwd: main }), 0);
+    expectStatus('sdlc work-item new', await runGuard(role, { tool_name: 'Bash', tool_input: { command: `sdlc work-item new --title t --request ${draft}` }, cwd: main }), 0);
+    expectStatus('git log', await runGuard(role, { tool_name: 'Bash', tool_input: { command: 'git log --oneline -1' }, cwd: main }), 0);
+    // Blocked: any file in the sdlc repository or another repository.
+    const files = [
+      join(agentsDirectory, 'sdlc-planner.md'), join(repositoryRoot, '.docs', 'process-reviews', 'state.json'), join(repositoryRoot, 'src', 'cli', 'main.ts'),
+      join(main, 'README.md'), join(worktree, 'README.md'),
+    ];
+    for (const file of files) {
+      for (const tool of ['Edit', 'Write']) {
+        expectStatus(`${tool} ${file}`, await runGuard(role, { tool_name: tool, tool_input: { file_path: file }, cwd: main }), 2);
+      }
+    }
+    // Blocked: every other repository change, including starting or editing a work item.
+    for (const command of ['git commit -m x', 'git switch -c x', 'git merge master', 'sdlc work-item start --work-item WI-0001', 'sdlc work-item new edit --work-item WI-0001 --title t']) {
+      expectStatus(command, await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main }), 2);
+    }
   });
 });
 
