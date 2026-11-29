@@ -4,7 +4,7 @@ taskUid: WI-0201-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0201-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review holding integrations until an accepted re-review is integrated
 objective: Independently review the WI-0201 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -124,4 +124,141 @@ task:
         ref: .docs/work-items/WI-0201/steps/WI-0201-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 9eac4750 (WI-0201-hold-after-accepted-rereview, one implementation commit on merge base a0c7cfb7). The decision is accepted: no high finding. `clear --key rereview` of .claude/scripts/sdlc-orchestrator-state.mjs copies the open request's tip and `by` into `clearedReReview` before deleting `reReview`, and leaves an existing `clearedReReview` alone when no request is open; the other keys are unchanged and `clear --key all` still empties the state. In .claude/scripts/sdlc-dispatch-preview.mjs, `classify` snapshots the items that are `integrate` before any hold, and `acceptedReReviews` keeps those whose open request, or else the kept one, names a tip that is an ancestor of the branch, with a review commit after the tip and no implementation or rework commit after it that is not also a review commit (as `reviewHistory` counts), keyed to the author date of the newest such review commit. After the unchanged WI-0086 hold, `holdIntegrationsAfterAcceptedReReview` lists every snapshot item that shares a changed file with an accepted item `blocked`, naming it; an accepted item waits only for accepted items that sort strictly before it (date, then numeric id), so the relation is a strict order and no two items wait for each other; holders come from the snapshot, so an accepted item held by an earlier one still holds its own neighbours. The hold ends when the accepted item is no longer `integrate`. START_ORDER, the start sort, caps, locks, the report shape, agent definitions and schemas are untouched. The reviewer reran every gate on 9eac4750: yarn typecheck 0, yarn build 0, `npx vitest run --reporter=json` exit 0 (796 tests: 795 passed, 0 failed, 1 skipped, the pre-existing opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all nine WI-0201 tests and the four WI-0086 hold tests passed), work-item validate valid with 0 findings and 0 pending, work-item trace valid with 33 rows, 0 gaps, 0 unresolved. Fail-without-change was reproduced in a copy outside the worktree: with both scripts as at the merge base, the re-pinned WI-0086 test and eight of the nine WI-0201 tests fail, as recorded; five mutations of the new logic are each caught by a WI-0201 test. `sdlc work-item merge-check` is not registered in this build. Four lesser findings: one filed as WI-0213, three not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "REQ_001: `acceptedReReviews` reads `state.reReview ?? state.clearedReReview`, requires `merge-base --is-ancestor <tip> refs/heads/<branch>`, at least one review commit in `rev-list <tip>..<branch>` and no commit there that touches an implementation or rework record without also touching a review record. The decision of that review is not read, but the item is `integrate` only when classifyBranch found no later changes-requested review after implementation, so the accepting commit is an accepted review. Every other snapshot `integrate` item sharing a file is set `blocked` with the reason `waits for <id>, whose re-review was accepted, to be integrated first ...`; priorities are not consulted, and a blocked item is never a start candidate. TC-HOLD-AFTER-ACCEPT (W medium, X high, integrator request) holds X naming W with no start entry both with the request present and after the clear; TC-HOLD-AFTER-HANDOFF-REREVIEW covers an implementer's request at a tip after an implementation commit, with the reviewer's commit also completing the implementation record. Mutation M5 (counting a commit that touches both records as an implementation commit) fails TC-HOLD-AFTER-HANDOFF-REREVIEW; reverting the state script alone fails eight of the nine cases (implementer-fail-before-state-only.txt), so the kept tip is needed."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0201-30000000_FIND-001"
+          - "#finding/WI-0201-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "REQ_002: only snapshot items that are `integrate` can hold, and merge (the item is no longer listed), a changes-requested review (`rework`), `STATE handoff` (classifyBranch returns `rework` first) and `STATE flag` (`needs-user`) all take the item out of `integrate`. TC-RELEASE-MERGED, TC-RELEASE-HANDOFF and TC-RELEASE-NEEDS-USER each assert the hold before the ending and its release after it; TC-RELEASE-REWORK shows that the kept tip does not make the ordinary acceptance after rework a re-review, because the rework commit follows the tip. TC-RELEASE-REWORK passes on the merge-base scripts too, as the implementation result says, but mutation M1 (ignoring implementation commits after the tip) fails it, so it guards the rule it names."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "REQ_003: `earlier(left, right)` compares the author dates (seconds, `git log -1 --format=%at`) and then the ids with a numeric locale compare; an accepted item waits for a holder only when `earlier(holder, item) < 0`, so of two accepted items exactly one waits. Holders are taken from the snapshot made before the WI-0086 hold runs, so the held earlier-dated item still holds the others. TC-FIRST-ACCEPTED-FIRST sets explicit author dates against the commit order and the id order: X (higher id, earlier date) integrates and does not name W, W is blocked naming X with no start entry, and V (sharing only src/w-only.ts with W) is blocked naming W. TC-EQUAL-ACCEPTANCE-LOWER-ID gives equal dates with the higher id committed first: only X is blocked, naming W. Mutations M2 (id only), M3 (reversed tie-break) and M4 (accepted items wait for every holder) are each caught."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "REQ_004: `plan-integrate` items are never in the `integrating` snapshot, and an item that shares no changed file with an accepted item is skipped without touching its reason. TC-UNSHARED-AND-PLANNING shows nothing named before any re-review, and after W's accepted re-review Y keeps `integrate` and its earlier reason, the accepted planning branch stays `plan-integrate`, and only X names W. `holdIntegrationsDuringReReview` and `holdIntegrationsWhilePrimaryFails` are unchanged apart from the WI-0086 comment, START_ORDER and the start sort are unchanged, no property is added to items or the report (the accepted map is local), and the `clear` change touches only `--key rereview`. The test-file diff removes exactly one line, the WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW expectation re-pinned to `blocked`, keeping its marker and title; no shared helper changed. Every existing test passed in the reviewer's run."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0201-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-005"
+        status: satisfied
+        summary: "REQ_005: the implementation result EXEC-003 records that no command under src/ computes a start list or start order and cites its search. The reviewer reproduced it at 9eac4750: `grep -rnE \"START_ORDER|startOrder|start order|start list|holdIntegrations|reReview|rereview\" src/` finds nothing, and the only dispatch module is src/core/work-item-dispatch.ts, which classifies stages. master at af14b029 has no START_ORDER, startOrder or holdIntegrations under src/ either, so WI-0119 has not landed a CLI start order."
+        evidenceRefs:
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-006"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists the three implementation ownedPaths and two WI-0201 task records; nothing under .claude/agents/, schemas/, .claude/sdlc-orchestrator.json or .env*. Each of the nine executable cases has exactly one testImplementations entry and one committed marker directly above the test whose title starts with its id (trace 33 rows, 0 gaps, 0 unresolved); no WI-0201 marker is orphaned or duplicated. The operational case TC-EXISTING-TESTS-AND-GATES and the inspection case TC-DISPATCH-COMMAND-ORDER have verification entries EXEC-002 and EXEC-003, which the reviewer reproduced. Tests run in mkdtemp repositories with their own orchestrator state, GIT_CONFIG_GLOBAL=/dev/null and an explicit configuration with the integrator cap of 1; the order cases set author dates explicitly; no live .docs data, network or provider. No test case was added during implementation. All three `STATE gates` commands and work-item validate pass."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0201-30000000_FIND-003"
+    findings:
+      - id: WI-0201-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; filed as WI-0213 (low). After the reviewer's clear writes `clearedReReview`, the integrator's post-merge `STATE clear --key rereview` finds no open request and leaves it, so the item state of every merged, re-reviewed work item is never emptied and `updateItemState` no longer deletes .git/sdlc-orchestrator/items/<ID>.json; `STATE status` keeps listing it. The classification reads the kept tip only for `integrate` items, so a merged item is not affected; the cost is accumulating state, which was not a requirement of this work item."
+        requestedChange: None in this work item; WI-0213 asks for the kept tip to be removed once the work item is merged.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0201-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The title of the re-pinned test, `WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW ends the hold when the re-review is committed, although the request record stays`, now contradicts its last assertion (X stays `blocked`). WI-0201_REQ_004_AC_002 requires the marker and title to be kept, and the title is the selector recorded in WI-0086's records, so renaming it belongs to neither this work item nor a fix worth its own request."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0201-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. The marked test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA was skipped in the reviewer's full run, as in every run of the suite: it is an opt-in guard by design and belongs to WI-0056, not to WI-0201."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-006"
+        affectedRefs:
+          - tests/
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0201-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Two edges where the hold is not applied, neither named by the requirements: (a) if a reviewer cleared the request before committing the re-review, neither the WI-0086 hold nor this one applies until the review commit lands, but the reviewer definition commits first; (b) the kept tip must be an ancestor of the branch, so if the accepted branch is rebased again without a new re-review request (the integrator rebasing onto a primary branch that moved only by unrelated work) and the integration then stops before the merge, the precedence is lost. In (b) the integrator merges in the same run in the normal path, and a stop sends the item to rework or the user, which ends the hold anyway."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0201-20000000#result/implementation
+        claim: "The reviewer read the full `git diff master...HEAD` of 9eac4750 (five paths), classifyBranch, reviewHistory, reReviewFiles, commitsTouching and CommittedObjects.run in .claude/scripts/sdlc-dispatch-preview.mjs, updateItemState in .claude/scripts/sdlc-orchestrator-lib.mjs, the `clear` and `status` commands of the state script, and the re-review steps of the reviewer, integrator and implementer definitions; no changed path is under a forbiddenFileWrites entry."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "yarn typecheck 0 (.claude/.scratch/WI-0201/reviewer-typecheck.txt), yarn build 0 (reviewer-build.txt), `npx vitest run --reporter=json` exit 0: 796 tests, 795 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); the nine WI-0201 tests and the four WI-0086 hold tests passed (reviewer-suite-run-1.json, reviewer-suite-run-1.txt). These are the three commands `STATE gates` prints."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: .claude/scripts/sdlc-dispatch-preview.mjs
+        claim: "In a copy of 9eac4750 outside the worktree (.claude/.scratch/WI-0201/reviewer-mutations.txt): with both scripts as at merge base a0c7cfb7, TC-HOLD-ENDS-AFTER-REREVIEW and eight WI-0201 tests fail and TC-RELEASE-REWORK passes, matching implementer-fail-before-rebased.txt; M1 (no implementation-after-tip check) fails TC-RELEASE-REWORK; M2 (id order only) fails TC-FIRST-ACCEPTED-FIRST; M3 (reversed tie-break) fails TC-EQUAL-ACCEPTANCE-LOWER-ID; M4 (accepted items wait for every holder) fails both order cases; M5 (a commit touching both records counts as implementation) fails TC-HOLD-AFTER-HANDOFF-REREVIEW. The restored copy passes all 13 hold tests."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0201/steps/WI-0201-20000000-implementation.yaml
+        claim: "Reproduced EXEC-002 and EXEC-003 on 9eac4750: diff scope as above, the test-file diff removes one line; node ./bin/cli.js work-item validate --work-item WI-0201 --json exit 0, valid, 0 findings, 0 pending (.claude/.scratch/WI-0201/reviewer-validate.json); work-item trace exit 0, 33 rows, 0 gaps, 0 unresolved (reviewer-trace.json); the src/ start-order search finds nothing (reviewer-src-start-order-search.txt, empty); `sdlc work-item merge-check` is not registered (unknown arguments)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The review covers 9eac4750 on merge base a0c7cfb7. master has since moved to af14b029 and changed .claude/scripts/sdlc-orchestrator-state.mjs and tests/claude-entry-dispatch.test.ts, which this branch also changes; `git merge-tree --write-tree master HEAD` is clean, but the gates ran on the branch only, and the integrator's rebase will require a re-review of those files."
+      - The tests classify temporary repositories; no dispatcher, reviewer or integrator run was exercised, so the review does not prove that a live session lands re-reviewed work items without a second re-review.
+      - The combination of the WI-0086 hold and this hold on one item (both reasons, WI-0086 first) was checked by reading the code, not by a test.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0201-30000000_EXEC-REVIEW-R1
+      status: succeeded
