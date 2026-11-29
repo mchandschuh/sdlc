@@ -1,0 +1,110 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0169
+taskUid: WI-0169-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0169-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the repository binding step and entry script
+objective: Independently review the WI-0169 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0169/work-item.json
+    - .docs/work-items/WI-0169/steps/WI-0169-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0169/steps/WI-0169-20000000-implementation.yaml
+    - scripts/install.mjs
+    - SKILL.md
+  informational:
+    - tests/install-agents.test.ts
+    - tests/install-skill.test.ts
+    - tests/foreign-repository-hooks.test.ts
+    - tests/precommit-trace-enforcement.test.ts
+    - scripts/launch.mjs
+dependsOn:
+  - WI-0169-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0169/steps/WI-0169-30000000-review.yaml
+  commitSubject: "WI-0169: review(install): inspect the repository binding step"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0169
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the install.mjs binding step, its report entry, scripts/repository-entry.mjs, the SKILL.md section, the fixture changes, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0169-20000000
+      result:
+        ref: WI-0169-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: install.mjs commits only `.sdlc/version.json` and the six entry scripts, with the installing checkout's version and byte copies of scripts/repository-entry.mjs, on `main` or `master` of a repository other than the sdlc repository; writes nothing when they match; reports `self` in the sdlc repository and its worktrees; refuses without changing anything on another branch, with uncommitted binding changes, on a branch without commits, from an incomplete checkout, or when the commit fails; never touches other files, bypasses hooks, pushes, or commits a machine-specific path; and reports `committed`, `unchanged`, `self` or `refused` with the version, commit or reason.
+        purpose: Verify the installer behavior and the scope limits.
+        required: true
+        evidenceRefs:
+          - WI-0169-20000000#result/implementation
+      - id: CRIT-002
+        statement: Each entry script runs only the sdlc script of its own name, with the caller's arguments, working directory, streams and exit status, does not end before that script does, and runs nothing, exiting 1 with one line, when the pin, the checkout's package.json version and `bin/cli.js --version` disagree or the pin or the `~/.claude/agents` link is missing.
+        purpose: Verify the entry script contract.
+        required: true
+        evidenceRefs:
+          - WI-0169-20000000#result/implementation
+      - id: CRIT-003
+        statement: SKILL.md section 7 matches the implementation and records the decision not to copy the sdlc scripts; every executable test case has exactly one marker, the recorded pre-change run shows the new tests failing where their pass criteria say, the existing test files change only in fixture setup, launch.mjs, .claude/ and package.json are unchanged, WI-0169-10000000_TC-SCOPE-AND-GATES has a verification entry, only the owned files changed, and the gates pass.
+        purpose: Verify documentation, traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0169-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0169-20000000#result/implementation
+        purpose: Inspect the script, documentation and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0169/steps/WI-0169-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
