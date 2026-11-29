@@ -115,10 +115,13 @@ you are resuming. Do all further work in the planning worktree.
 3. work-item.json, in the latest work-item schema the repository uses: objective, scope, nonGoals (with
    forbiddenFileWrites where meaningful), requirements with testable acceptance criteria, context branch
    `<ID>-<slug>` with `created: false`, mergeTarget set to the primary branch, and versionSuggestion; no
-   `baseline`. The slug must not be `planning`. `request.text` is the request body below its title, copied
-   verbatim, including a leading Markdown heading; compute `request.sha256` from exactly that text with a
-   script written in your scratch directory. If the body is empty, write a short prose restatement of the
-   title and say so in the objective. Respect scope limits stated in the request literally.
+   `baseline`. The slug must not be `planning`. `request.text` is the request body: the Markdown below the
+   closing `---` line of the request's front matter, or below the `# Title` line of a heading document,
+   copied verbatim, including a leading Markdown heading; compute `request.sha256` from exactly that text
+   with a script written in your scratch directory. If the body is empty, write a short prose restatement
+   of the title and say so in the objective. Write `priority` in work-item.json from the `priority` of the
+   request's front matter, or `medium` when the request states no priority (a `# Title` document). Respect
+   scope limits stated in the request literally.
 4. Test strategy, 100% defined, within the budget. Every acceptance criterion is proven by at least one
    test case whose pass criteria would fail if the criterion were violated. Where the requested behavior
    can fail, cover the failures the request implies (invalid input, missing target, error exit, no

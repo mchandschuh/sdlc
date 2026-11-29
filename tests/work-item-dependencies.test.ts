@@ -295,3 +295,37 @@ describe('work-item dependsOn validation', { timeout: 60_000 }, () => {
     }
   });
 });
+
+/** Set or remove `priority` on a fixture work-item record. */
+async function setPriority(root: string, workItemId: string, priority: unknown): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  if (priority === undefined) delete record.priority;
+  else record.priority = priority;
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+describe('work-item priority validation', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0072-10000000_TC-WORK-ITEM-PRIORITY
+  it('WI-0072-10000000_TC-WORK-ITEM-PRIORITY accepts the five priorities or none and rejects other values at priority', async () => {
+    const root = await createDependencyRepository();
+    for (const priority of ['urgent', 'high', 'medium', 'low', 'nit', undefined]) {
+      await setPriority(root, 'WI-0001', priority);
+      const report = await validate(root);
+      const label = String(priority);
+      expect(report.findings, label).toEqual([]);
+      expect(report.valid, label).toBe(true);
+      expect(workItemObject(report).schemaFindings ?? [], label).toEqual([]);
+    }
+    for (const priority of ['Medium', 'critical', 1]) {
+      await setPriority(root, 'WI-0001', priority);
+      const report = await validate(root);
+      const schemaFindings = workItemObject(report).schemaFindings ?? [];
+      const label = `${JSON.stringify(priority)}\n${schemaFindings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      expect(schemaFindings.some((finding) => /\/priority\b/u.test(finding)), label).toBe(true);
+      // Before this change, any priority was rejected only as an additional property.
+      expect(schemaFindings.some((finding) => /additional/iu.test(finding) && finding.includes('priority')), label).toBe(false);
+    }
+  });
+});

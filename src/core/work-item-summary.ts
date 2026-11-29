@@ -1,6 +1,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DiscoveryError } from './discovery.js';
+import { parseRequestDocument } from './work-item-request.js';
 
 export const WORK_ITEM_SUMMARY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1' as const;
 
@@ -8,8 +9,6 @@ export const WORK_ITEM_SUMMARY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-
 export const SUMMARY_LINE_WIDTH = 120;
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
-/** Same level-one heading rule as requestDocumentTitle in discovery.ts. */
-const REQUEST_HEADING = /^#\s+(.+?)\s*$/u;
 const BREAK_RUN = /[ \t]+/u;
 const LEADING_BREAKS = /^[ \t]*/u;
 
@@ -151,12 +150,9 @@ async function summaryFromRequest(repositoryRoot: string, workItemId: string, pa
   } catch {
     throw invalid();
   }
-  const lineBreak = /\r?\n/u.exec(source);
-  const firstLine = lineBreak ? source.slice(0, lineBreak.index) : source;
-  const title = REQUEST_HEADING.exec(firstLine)?.[1]?.trim();
-  if (!title) throw invalid();
-  const body = lineBreak ? source.slice(lineBreak.index + lineBreak[0].length) : '';
-  return { schema: WORK_ITEM_SUMMARY_SCHEMA, workItemId, title, source: 'work-item-request.md', path, request: normalizeRequestText(body) };
+  const document = parseRequestDocument(source);
+  if (!document) throw invalid();
+  return { schema: WORK_ITEM_SUMMARY_SCHEMA, workItemId, title: document.title, source: 'work-item-request.md', path, request: normalizeRequestText(document.body) };
 }
 
 /**

@@ -39,8 +39,12 @@ const WORK_ITEM_PATH = /^\.docs\/work-items\/([A-Z]{1,10}-[0-9]+)(?:\/|$)/u;
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
 const TASK_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/steps\/[^/]+\.(?:ya?ml|json)$/u;
 const WORK_ITEM_RECORD_PATH = /^\.docs\/work-items\/[A-Z]{1,10}-[0-9]+\/work-item\.json$/u;
-// The level-one heading rule of requestDocumentTitle in src/core/discovery.ts; keep the two in step.
+// The request-document rule of parseRequestDocument in src/core/work-item-request.ts, reduced to "has a title":
+// a level-one heading, or a closed front-matter block with a `title` key. Keep the two in step; the CLI checks
+// the full front-matter rule (priority values, exactly two keys, valid YAML), and this hook imports no package.
 const REQUEST_DOCUMENT_TITLE = /^#\s+(.+?)\s*$/u;
+const FRONT_MATTER_DELIMITER = '---';
+const FRONT_MATTER_TITLE = /^title:[ \t]*\S/u;
 const SEMVER_TAG = /^\d+\.\d+\.\d+$/u;
 const ZERO_SHA = '0'.repeat(40);
 
@@ -287,10 +291,10 @@ function stagedWorkItems(root) {
 /**
  * WI-0049: classify the staged work items from the index before any validation runs. A staged deletion of a
  * work-item.json blocks the commit, whatever the worktree holds. A work item is request-only when the index lists
- * exactly its work-item-request.md under its directory; its request must start with a level-one heading (the
- * discovery rule), and it is then exempt from work-item validate and the task-processing branch check, because
- * there is no work-item.json to validate. Returns the request-only IDs, or null after printing why the commit is
- * blocked.
+ * exactly its work-item-request.md under its directory; its request must start with a level-one heading or a
+ * closed front-matter block with a title (WI-0072, requestDocumentHasTitle), and it is then exempt from
+ * work-item validate and the task-processing branch check, because there is no work-item.json to validate.
+ * Returns the request-only IDs, or null after printing why the commit is blocked.
  */
 function classifyRequestOnlyWorkItems(root, workItemIds) {
   const deletedRecords = gitOutput(root, ['diff', '--cached', '--name-only', '--diff-filter=D', '--no-renames', '-z'])
@@ -308,13 +312,12 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
     const requestPath = `.docs/work-items/${workItemId}/work-item-request.md`;
     const indexed = gitOutput(root, ['ls-files', '-z', '--', `.docs/work-items/${workItemId}/`]).split('\0').filter(Boolean);
     if (indexed.length !== 1 || indexed[0] !== requestPath) continue;
-    const firstLine = gitOutput(root, ['show', `:${requestPath}`]).split(/\r?\n/u, 1)[0] ?? '';
-    if (!REQUEST_DOCUMENT_TITLE.exec(firstLine)?.[1]) invalidRequests.push(requestPath);
+    if (!requestDocumentHasTitle(gitOutput(root, ['show', `:${requestPath}`]))) invalidRequests.push(requestPath);
     requestOnly.add(workItemId);
   }
   if (invalidRequests.length > 0) {
     for (const path of invalidRequests) {
-      console.error(`Invalid work-item request document: ${path} must start with a level-one heading such as "# Title". Commit blocked.`);
+      console.error(`Invalid work-item request document: ${path} must start with a level-one heading such as "# Title" or with a closed front-matter block (--- lines) that has a title. Commit blocked.`);
     }
     return null;
   }
@@ -322,6 +325,17 @@ function classifyRequestOnlyWorkItems(root, workItemIds) {
     console.log(`${workItemId} is request-only (only .docs/work-items/${workItemId}/work-item-request.md is in the index); skipping work-item validation.`);
   }
   return requestOnly;
+}
+
+/**
+ * WI-0072: true when a request document starts with a level-one heading, or with a front-matter block (a first
+ * line `---` and a later `---` line) that has a top-level `title:` line with a value.
+ */
+function requestDocumentHasTitle(source) {
+  const lines = source.split(/\r?\n/u);
+  if (lines[0] !== FRONT_MATTER_DELIMITER) return Boolean(REQUEST_DOCUMENT_TITLE.exec(lines[0] ?? '')?.[1]);
+  const closing = lines.indexOf(FRONT_MATTER_DELIMITER, 1);
+  return closing > 0 && lines.slice(1, closing).some((line) => FRONT_MATTER_TITLE.test(line));
 }
 
 /** Raw git output, untrimmed, so blob content and NUL-separated lists keep their exact bytes. */
