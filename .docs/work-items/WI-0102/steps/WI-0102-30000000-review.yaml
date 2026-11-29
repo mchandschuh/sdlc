@@ -1,0 +1,99 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0102
+taskUid: WI-0102-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0102-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the data-heredoc change to the agent guard
+objective: Independently review the WI-0102 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0102/work-item.json
+    - .docs/work-items/WI-0102/steps/WI-0102-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0102/steps/WI-0102-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational: []
+dependsOn:
+  - WI-0102-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0102/steps/WI-0102-30000000-review.yaml
+  commitSubject: "WI-0102: review(agents): inspect the data-heredoc guard change"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0102
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the heredoc classification, the redirect-target write check, the unchanged decisions for commands that run, the guard tests, logging, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0102-20000000
+      result:
+        ref: WI-0102-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The guard skips only the body of a data heredoc, analyses heredocs that a shell reads or evaluates and those it cannot classify, analyses the command substitutions of an unquoted heredoc, applies the write rules to a data heredoc's redirect target, and relaxes no rule for a command that runs.
+        purpose: Verify the behavior.
+        required: true
+        evidenceRefs:
+          - WI-0102-20000000#result/implementation
+      - id: CRIT-002
+        statement: Every executable test case has exactly one marker, the tests recorded as failing on master's guard do so, the existing guard tests keep their assertions, logBlock is unchanged, only the guard, its test, and WI-0102 records changed, and the gates pass.
+        purpose: Verify traceability, scope, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0102-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0102-20000000#result/implementation
+        purpose: Inspect the guard change and the tests.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0102/steps/WI-0102-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

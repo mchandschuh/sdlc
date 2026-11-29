@@ -1,0 +1,149 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0102
+taskUid: WI-0102-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Stop the agent guard from analysing data heredocs
+objective: Teach the agent guard to recognise heredocs, skip the body of a data heredoc, keep analysing heredocs that run or cannot be classified, apply the write rules to a data heredoc's redirect target, and add the marked guard tests.
+references:
+  required:
+    - .docs/work-items/WI-0102/work-item.json
+    - .docs/work-items/WI-0102/steps/WI-0102-10000000-test-strategy.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0102/work-item-request.md
+dependsOn:
+  - WI-0102-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0102/steps/WI-0102-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0102: fix(agents): stop the guard from analysing data heredocs"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0102
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Heredoc-aware command splitting in the agent guard, the write rules applied to a data heredoc's redirect target, and six marked tests in the existing `sdlc agent guard` describe block.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0102-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0102#work-item.json#requirement/WI-0102_REQ_001
+        purpose: data heredoc body not analysed.
+        required: true
+      - id: WI-0102-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0102#work-item.json#requirement/WI-0102_REQ_002
+        purpose: shell heredoc analysed.
+        required: true
+      - id: WI-0102-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0102#work-item.json#requirement/WI-0102_REQ_003
+        purpose: redirect target write rules.
+        required: true
+      - id: WI-0102-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0102#work-item.json#requirement/WI-0102_REQ_004
+        purpose: running commands unchanged.
+        required: true
+      - id: WI-0102-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0102#work-item.json#requirement/WI-0102_REQ_005
+        purpose: logging and test isolation.
+        required: true
+    objectives:
+      - id: WI-0102-20000000_OBJ-001
+        statement: The guard does not analyse the body of a heredoc read by a program it recognises as not running its input as shell commands (at least `cat`, `git`, `python3`, `node`), with every program it is piped into recognised too, outside a command substitution the shell runs; the request's observed calls are allowed.
+        inputRefs:
+          - WI-0102-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-OBSERVED-DATA-HEREDOCS
+      - id: WI-0102-20000000_OBJ-002
+        statement: A heredoc read by or piped into a shell, evaluated through eval or a substitution the shell runs, or read by a program the guard does not recognise is analysed as today, and so are the command substitutions in the body of an unquoted heredoc.
+        inputRefs:
+          - WI-0102-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-SHELL-HEREDOCS-ANALYSED
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-UNQUOTED-SUBSTITUTION-ANALYSED
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
+      - id: WI-0102-20000000_OBJ-003
+        statement: The standard-output redirect target of a data heredoc's reader, resolved against the directory the guard tracks and through literal variable assignments earlier in the command line, is decided by the role's write rules with the Write tool's reason; `/dev/null` is not a write; an unresolvable target makes the guard analyse the body.
+        inputRefs:
+          - WI-0102-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-REDIRECT-TARGET-WRITE-RULES
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-UNTOLD-HEREDOC-ANALYSED
+      - id: WI-0102-20000000_OBJ-004
+        statement: Commands on a heredoc's operator line, after its terminator, and the reader itself are decided as today, and every existing guard test keeps its assertions and passes.
+        inputRefs:
+          - WI-0102-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-RUNNING-COMMANDS-ANALYSED
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-EXISTING-GUARD-CASES
+      - id: WI-0102-20000000_OBJ-005
+        statement: logBlock is unchanged, the new tests use fixture input only, only the guard, its test, and WI-0102 records change, and the gates pass.
+        inputRefs:
+          - WI-0102-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0102-10000000#test-case/WI-0102-10000000_TC-LOGGING-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not remove or relax a guard rule for a command that runs, and do not change, remove, or skip an existing guard test assertion.
+      - Do not change the guard's treatment of `--help` on sdlc commands or of Git plumbing commands, and do not change logBlock.
+      - Do not change agent definitions, orchestrator scripts, the CLI, schemas, Git hooks, or other work items' records.
+    steps:
+      - "Ordering: WI-0092 (active) rewrites the runGuard helper of tests/agent-definitions.test.ts to call the guard's exported decide in process, and WI-0084, WI-0091, and the planned WI-0098 also own tests/agent-definitions.test.ts. If any of them has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes; the new tests decide hook inputs through whichever runGuard is current."
+      - Add the six executable tests to the `sdlc agent guard` describe block using runGuard and fixtureRepository, run them against the unchanged guard, and record which fail and with which reasons.
+      - Change how .claude/hooks/sdlc-agent-guard.mjs splits a command line so that it recognises heredoc operators, delimiters (quoted or not), and bodies, classifies each heredoc as the requirements describe, skips the body of a data heredoc (analysing only the command substitutions of an unquoted one), and applies checkWrite to the resolved redirect target of a data heredoc's reader; update the header comment to say what is and is not analysed.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0102-10000000_TC-* id, with the id in the test title."
+      - Run the gates, the diff checks, and the inspection, and record verification.tests entries for TC-EXISTING-GUARD-CASES and TC-LOGGING-SCOPE-AND-GATES.
+  result: null
