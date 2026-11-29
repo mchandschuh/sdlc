@@ -4,7 +4,7 @@ taskUid: WI-0107-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_in_progress
 title: Exclude agent scratch directories from vitest collection
 objective: Add the `.claude/.scratch/` exclusion to vitest.config.ts, keeping vitest's default excludes and every other setting; add tests/vitest-collection.test.ts; adapt only the `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION to accept exactly that exclusion; and record the operational runs.
 references:
@@ -66,7 +66,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -131,4 +131,49 @@ task:
     - Record a verification.tests entry for TC-LAUNCHERS (each launcher's command and reported files, with the scratch file of FIX-WORKTREE-SCRATCH present), then remove the scratch file.
     - Record a verification.tests entry for TC-SCOPE-AND-GUARD (the name-status, the guard-test diff, and the three guard-registration runs), restoring vitest.config.ts afterwards.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0107).
-  result: null
+  result:
+    status: partially-implemented
+    implementation:
+      summary: "vitest.config.ts excludes `.claude/.scratch/**` in addition to vitest's default exclude list (`exclude: [...configDefaults.exclude, '.claude/.scratch/**']`) and sets no include, dir, or root. The new tests/vitest-collection.test.ts implements TC-SCRATCH-LEFT-OUT with a child `vitest list --filesOnly --json` run over a temporary collection root. The `exclude` check of WI-0056-10000000_TC-GUARD-REGISTRATION accepts exactly that exclude list. The operational cases are in progress."
+      changes:
+        - id: WI-0107-20000000_CHANGE-001
+          type: configuration
+          summary: "vitest.config.ts: imports configDefaults from vitest/config and sets `exclude: [...configDefaults.exclude, '.claude/.scratch/**']`, with a comment naming the agents' scratch directories. setupFiles is unchanged; no include, dir, or root key. The pattern is relative to the vitest root (the directory of vitest.config.ts, that is the root of the repository or of a worktree), as vitest passes `exclude` to fast-glob as `ignore` with the root as cwd."
+          objectiveRefs:
+            - WI-0107-20000000_OBJ-001
+          paths:
+            - vitest.config.ts
+        - id: WI-0107-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/vitest-collection.test.ts (new): FIX-COLLECTION-ROOT is a realpath'd mkdtemp directory under os.tmpdir() whose tests/ holds a stub `*.test.ts` file for each name of the repository's tests/*.test.ts files and whose .claude/.scratch/WI-0000/ holds a stub with the name of the first of them. The test runs `node node_modules/vitest/vitest.mjs list --filesOnly --json --root <root> --config <repository>/vitest.config.ts`, which globs with the same include and exclude as `vitest run`, asserts exit 0, that no listed path is under .claude/.scratch/, and that the listed paths equal the stub files under tests/. The directory is removed after the test."
+          objectiveRefs:
+            - WI-0107-20000000_OBJ-001
+            - WI-0107-20000000_OBJ-002
+          paths:
+            - tests/vitest-collection.test.ts
+        - id: WI-0107-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/live-work-items-guard.test.ts, body of WI-0056-10000000_TC-GUARD-REGISTRATION only: `exclude` is dropped from the forbidden-key loop, which keeps include, dir, and root; new lines require exactly one `exclude:` key in the configuration text and that the loaded configuration's test.exclude equals `[...configDefaults.exclude, '.claude/.scratch/**']` (configDefaults and pathToFileURL are imported dynamically inside the test, so no line outside the test changes). Title, marker, setupFiles check, and the module-relative-root checks are unchanged."
+          objectiveRefs:
+            - WI-0107-20000000_OBJ-003
+          paths:
+            - tests/live-work-items-guard.test.ts
+      testImplementations:
+        - testCaseRef: WI-0107-10000000#test-case/WI-0107-10000000_TC-SCRATCH-LEFT-OUT
+          path: tests/vitest-collection.test.ts
+          selector: WI-0107-10000000_TC-SCRATCH-LEFT-OUT leaves a scratch test file out of the collected list and keeps every tests/ file
+          traceMarker: "SDLC-TEST-CASE: WI-0107-10000000_TC-SCRATCH-LEFT-OUT"
+    verification:
+      status: partial
+      objectiveRefs:
+        - WI-0107-20000000_OBJ-002
+      tests:
+        - id: WI-0107-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0107-10000000#test-case/WI-0107-10000000_TC-SCRATCH-LEFT-OUT
+          command: npx vitest run tests/vitest-collection.test.ts, before the vitest.config.ts change and after it
+          status: passed
+          result: "Before the vitest.config.ts change (new test file only): exit 1, the test failed with `expected [ …(36) ] to not include '.claude/.scratch/WI-0000/agent-defini…'` (.claude/.scratch/WI-0107/implementer-fail-before-change.txt): the child listed 36 files, the 35 stubs under tests/ and the scratch stub. After the change: exit 0, 1 passed. Recorded in progress; final wording follows."
+    limitations:
+      - Work in progress.

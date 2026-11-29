@@ -150,7 +150,13 @@ describe('live work-item data guard', () => {
   it('WI-0056-10000000_TC-GUARD-REGISTRATION registers the guard for every test file with a module-relative root', async () => {
     const config = await readFile(join(root, 'vitest.config.ts'), 'utf8');
     expect(config).toMatch(/setupFiles:\s*\[[^\]]*'tests\/support\/live-work-items-guard\.ts'[^\]]*\]/u);
-    for (const override of ['include', 'exclude', 'dir', 'root']) expect(config, override).not.toMatch(new RegExp(`\\b${override}\\s*:`, 'u'));
+    for (const override of ['include', 'dir', 'root']) expect(config, override).not.toMatch(new RegExp(`\\b${override}\\s*:`, 'u'));
+    // WI-0107: the one exclude list allowed is vitest's default list extended by the agents' scratch directories.
+    expect(config.match(/\bexclude\s*:/gu), 'exclude').toHaveLength(1);
+    const { configDefaults } = await import('vitest/config');
+    const { pathToFileURL } = await import('node:url');
+    const loaded = (await import(pathToFileURL(join(root, 'vitest.config.ts')).href)) as { default: { test?: { exclude?: unknown } } };
+    expect(loaded.default.test?.exclude, 'exclude').toEqual([...configDefaults.exclude, '.claude/.scratch/**']);
 
     const guard = await readFile(join(root, 'tests/support/live-work-items-guard.ts'), 'utf8');
     expect(guard).toContain('import.meta.url');
