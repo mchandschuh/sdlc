@@ -1,6 +1,6 @@
 ---
 title: Support creating work items from different directories
-priority: medium
+priority: urgent
 ---
 
 # Details
