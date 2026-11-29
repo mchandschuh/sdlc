@@ -162,8 +162,8 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
     expect(plain.code).toBe(0);
     expect(plain.stdout).toEqual([
       'Work items:',
-      `  WI-0003  ${'written'.padEnd(12)} Fixture request WI-0003`,
-      `  WI-0011  ${'written'.padEnd(12)} Fixture request WI-0011`,
+      `  WI-0003  ${'written'.padEnd(12)} ${'medium'.padEnd(6)} Fixture request WI-0003`,
+      `  WI-0011  ${'written'.padEnd(12)} ${'medium'.padEnd(6)} Fixture request WI-0011`,
     ]);
     expect(plain.stderr).toEqual([]);
   });
@@ -351,11 +351,12 @@ describe('work-item list filtering, sorting, and limiting', { timeout: 120_000 }
 /**
  * WI-0078: plain `work-item list` lines drop the record path and fit titles to the terminal width.
  *
- * FIX-WIDTH-REPO is separate from FIX-LIST-REPO so the WI-0042 id lists stay unchanged. Every
- * line prefix `  <id>  <status padded to 12> ` is 24 characters, and all titles are ASCII.
+ * FIX-WIDTH-REPO is separate from FIX-LIST-REPO so the WI-0042 id lists stay unchanged. No item
+ * states a priority, so every line prefix `  <id>  <status padded to 12> medium ` is 31 characters,
+ * and all titles are ASCII.
  */
 const WIDTH = 60;
-const WIDTH_PREFIX_LENGTH = 24;
+const WIDTH_PREFIX_LENGTH = 31;
 const LONG_TITLE = `Long title ${'x'.repeat(100)}`;
 
 interface WidthItem {
@@ -379,9 +380,9 @@ function widthItem(workItemId: string): WidthItem {
   return item;
 }
 
-/** The unshortened plain line of a fixture item: `  <id>  <status padded to 12> <title>`. */
+/** The unshortened plain line of a fixture item: `  <id>  <status padded to 12> medium <title>`. */
 function fullLine(item: WidthItem): string {
-  return `  ${item.workItemId}  ${item.status.padEnd(12)} ${item.title}`;
+  return `  ${item.workItemId}  ${item.status.padEnd(12)} ${'medium'.padEnd(6)} ${item.title}`;
 }
 
 function widthFixtureFiles(): Record<string, string> {
@@ -436,7 +437,7 @@ describe('WI-0078 work-item list lines without record paths, fitted to the termi
         const result = await runWithTerminal(root, state, ['--work-item', workItemId]);
         expect(result.code, label).toBe(0);
         expect(result.stderr, label).toEqual([]);
-        expect(result.stdout, label).toEqual(['Work items:', `  ${workItemId}  ${item.status.padEnd(12)} ${item.title}`]);
+        expect(result.stdout, label).toEqual(['Work items:', `  ${workItemId}  ${item.status.padEnd(12)} ${'medium'.padEnd(6)} ${item.title}`]);
         const line = result.stdout[1]!;
         const afterTitle = line.slice(line.indexOf(item.title) + item.title.length);
         for (const forbidden of ['work-item.json', 'work-item-request.md', '.docs/work-items']) expect(line, label).not.toContain(forbidden);
@@ -454,7 +455,7 @@ describe('WI-0078 work-item list lines without record paths, fitted to the termi
     for (const workItemId of ['WI-0001', 'WI-0002', 'WI-0003']) {
       expect(result.stdout, workItemId).toContain(fullLine(widthItem(workItemId)));
     }
-    expect(result.stdout).toContain('  WI-0003  active       ' + 'T'.repeat(36));
+    expect(result.stdout).toContain('  WI-0003  active       medium ' + 'T'.repeat(29));
     expect(result.stdout.find((line) => line.startsWith('  WI-0003  '))!.length).toBe(WIDTH);
     for (const line of result.stdout.slice(1)) expect(line.length, line).toBeLessThanOrEqual(WIDTH);
   });
@@ -472,7 +473,7 @@ describe('WI-0078 work-item list lines without record paths, fitted to the termi
       const item = widthItem(workItemId);
       const expected = fullLine(item).slice(0, WIDTH);
       expect(expected.length).toBe(WIDTH);
-      expect(expected.startsWith(`  ${workItemId}  ${item.status.padEnd(12)} `)).toBe(true);
+      expect(expected.startsWith(`  ${workItemId}  ${item.status.padEnd(12)} ${'medium'.padEnd(6)} `)).toBe(true);
       expect(result.stdout.filter((line) => line.startsWith(`  ${workItemId}  `)), workItemId).toEqual([expected]);
     }
   });
@@ -550,8 +551,8 @@ describe('WI-0158 work-item list --priority filter', { timeout: 120_000 }, () =>
     expect(plain.code).toBe(0);
     expect(plain.stdout).toEqual([
       'Work items:',
-      `  WI-0001  ${'planned'.padEnd(12)} Fixture WI-0001`,
-      `  WI-0005  ${'written'.padEnd(12)} Fixture request WI-0005`,
+      `  WI-0001  ${'planned'.padEnd(12)} ${'urgent'.padEnd(6)} Fixture WI-0001`,
+      `  WI-0005  ${'written'.padEnd(12)} ${'urgent'.padEnd(6)} Fixture request WI-0005`,
     ]);
     expect(plain.stderr).toEqual([]);
   });
@@ -612,5 +613,91 @@ describe('WI-0158 work-item list --priority filter', { timeout: 120_000 }, () =>
       expect(document.items.length, args.join(' ')).toBeGreaterThan(0);
       for (const item of document.items) expect(Object.keys(item).sort(), item.workItemId).toEqual(['path', 'status', 'title', 'workItemId']);
     }
+  });
+});
+
+/**
+ * WI-0166: plain `work-item list` lines show the priority between the status and the title.
+ *
+ * Reuses FIX-PRIORITY-REPO (PRIORITY_FIXTURE_FILES) unchanged: WI-0004 (work-item.json) and WI-0007
+ * (`# Title` request) state no priority and show `medium`.
+ */
+const PRIORITY_COLUMN_ITEMS: ReadonlyArray<{ readonly workItemId: string; readonly status: string; readonly priority: string; readonly title: string }> = [
+  { workItemId: 'WI-0001', status: 'planned', priority: 'urgent', title: 'Fixture WI-0001' },
+  { workItemId: 'WI-0002', status: 'active', priority: 'medium', title: 'Fixture WI-0002' },
+  { workItemId: 'WI-0003', status: 'planned', priority: 'low', title: 'Fixture WI-0003' },
+  { workItemId: 'WI-0004', status: 'planned', priority: 'medium', title: 'Fixture WI-0004' },
+  { workItemId: 'WI-0005', status: 'written', priority: 'urgent', title: 'Fixture request WI-0005' },
+  { workItemId: 'WI-0006', status: 'written', priority: 'nit', title: 'Fixture request WI-0006' },
+  { workItemId: 'WI-0007', status: 'written', priority: 'medium', title: 'Fixture request WI-0007' },
+];
+
+/** The full plain line `  <id>  <status padded to 12> <priority padded to 6> <title>`. */
+function priorityColumnLine(item: (typeof PRIORITY_COLUMN_ITEMS)[number]): string {
+  return `  ${item.workItemId}  ${item.status.padEnd(12)} ${item.priority.padEnd(6)} ${item.title}`;
+}
+
+describe('WI-0166 work-item list priority column', { timeout: 120_000 }, () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await createWorkItemFixtureRepository({ prefix: 'sdlc-work-item-list-priority-column-', files: PRIORITY_FIXTURE_FILES });
+    await execFileAsync('git', ['-C', root, 'commit', '--quiet', '-m', 'fixture']);
+  }, 120_000);
+
+  afterAll(async () => {
+    await removeFixtureRepository(root);
+  }, 120_000);
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN
+  it('WI-0166-10000000_TC-PRIORITY-COLUMN prints each item priority between its status and its title, medium when none is stated', async () => {
+    const result = await runWithTerminal(root, { terminal: false }, []);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    expect(result.stdout).toEqual(['Work items:', ...PRIORITY_COLUMN_ITEMS.map(priorityColumnLine)]);
+    expect(result.stdout[4]).toBe('  WI-0004  planned      medium Fixture WI-0004');
+    expect(result.stdout[7]).toBe('  WI-0007  written      medium Fixture request WI-0007');
+  });
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH
+  it('WI-0166-10000000_TC-PRIORITY-COLUMN-WIDTH fits lines with the priority column to the terminal width', async () => {
+    const fitting = PRIORITY_COLUMN_ITEMS[0]!;
+    const width = priorityColumnLine(fitting).length;
+    const longer = PRIORITY_COLUMN_ITEMS.filter((item) => priorityColumnLine(item).length > width);
+    expect(longer.map((item) => item.workItemId)).toEqual(['WI-0005', 'WI-0006', 'WI-0007']);
+
+    const result = await runWithTerminal(root, { terminal: true, columns: width }, []);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    expect(result.stdout).toHaveLength(1 + PRIORITY_COLUMN_ITEMS.length);
+    expect(result.stdout).toContain(priorityColumnLine(fitting));
+    expect(result.stdout).toContain(`  WI-0001  ${'planned'.padEnd(12)} urgent Fixture WI-0001`);
+    for (const item of longer) {
+      const expected = priorityColumnLine(item).slice(0, width);
+      expect(expected.startsWith(`  ${item.workItemId}  ${item.status.padEnd(12)} ${item.priority.padEnd(6)} `), item.workItemId).toBe(true);
+      expect(result.stdout.filter((line) => line.startsWith(`  ${item.workItemId}  `)), item.workItemId).toEqual([expected]);
+    }
+    for (const line of result.stdout.slice(1)) expect(line.length, line).toBeLessThanOrEqual(width);
+  });
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-COLUMN-HELP
+  it('WI-0166-10000000_TC-PRIORITY-COLUMN-HELP describes the ID, status, priority, and title columns in the work-item list help', async () => {
+    const result = await run(root, ['--help']);
+    expect(result.code).toBe(0);
+    const help = result.stdout.join('\n').replace(/\s+/gu, ' ');
+    expect(help).toContain('ID, status, priority, and title');
+    expect(help).not.toContain('ID, status, and title');
+  });
+
+  // SDLC-TEST-CASE: WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED
+  it('WI-0166-10000000_TC-PRIORITY-JSON-UNCHANGED keeps the cli-work-item-list/v1 response and its four item keys', async () => {
+    const result = await run(root, ['--json']);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    const document = report(result);
+    expect(document.schema).toBe(WORK_ITEM_LIST_SCHEMA);
+    await expect(validateAgainstSchema(LIST_RESPONSE_SCHEMA, document, repositoryRoot)).resolves.toEqual([]);
+    expect(document.items.map((item) => item.workItemId)).toEqual(PRIORITY_COLUMN_ITEMS.map((item) => item.workItemId));
+    for (const item of document.items) expect(Object.keys(item).sort(), item.workItemId).toEqual(['path', 'status', 'title', 'workItemId']);
   });
 });
