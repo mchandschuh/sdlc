@@ -130,7 +130,10 @@ you are resuming. Do all further work in the planning worktree.
    `testing` rates the tests the test strategy defines. Respect scope limits stated in the request
    literally.
 4. Test strategy, 100% defined, within the budget. Every acceptance criterion is proven by at least one
-   test case whose pass criteria would fail if the criterion were violated. Where the requested behavior
+   test case whose pass criteria would fail if the criterion were violated. Check each case against the
+   cheapest wrong implementation: one that does part of what the criterion says (one of several named
+   targets, the first of two steps, one argument left out), or one that keeps the old behavior beside the
+   new. If it passes the case, tighten the pass criteria. Where the requested behavior
    can fail, cover the failures the request implies (invalid input, missing target, error exit, no
    mutation on failure) in as few cases as prove them; one case may cover several. Tests use temporary
    repositories or fakes, never the repository's own `.docs` data, the user's HOME or configuration, the
