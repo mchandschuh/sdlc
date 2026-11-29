@@ -1,0 +1,132 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0196",
+  "status": "planned",
+  "title": "BUG: the agent guard splits a Git call at an unquoted command substitution and misses its subcommand",
+  "priority": "medium",
+  "type": "bug",
+  "objective": "Make the command splitter of the agent guard, `simpleCommands` in .claude/hooks/sdlc-agent-guard.mjs, keep an unquoted command substitution (`$(...)` or a backquoted command) that is part of a word of a simple command inside that word, so the simple command continues after it, the Git call keeps its subcommand and arguments, and every guard rule sees them. Today the splitter ends a simple command at every unquoted `(`, `)` and backquote: reproduced with the guard of master for the planner role, `git -C $(pwd) push origin master` and `` git -C `pwd` push origin master `` are allowed from the main checkout while `git -C \"$(pwd)\" push origin master` is blocked, and with the guard of the WI-0126 branch, `git -C $(git rev-parse --show-toplevel) config --unset remote.origin.url` and its backquoted form are allowed from a linked worktree while the double-quoted form is blocked (.claude/.scratch/WI-0196/planner-repro.txt in the planning worktree). The substitution itself is still analysed as its own command line, as today, including a substitution nested in it. Only the splitter and the guard tests change; no rule changes what it decides for a call it already sees.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0196-guard-substitution-words",
+      "created": false,
+      "rationale": "Isolates the command-splitter fix and its guard tests from master until the gates pass."
+    }
+  },
+  "dependsOn": [
+    "WI-0126"
+  ],
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc, work item WI-0126 (branch WI-0126-shared-git-config-guard, commit 6223c47), observed by the\nimplementer while probing the new shared-configuration rule of the agent guard\n(`.claude/hooks/sdlc-agent-guard.mjs`).\n\nThe guard's command splitter, `simpleCommands`, ends a simple command at every unquoted `(`, `)` and backquote.\nAn unquoted command substitution used as the value of a Git option therefore cuts the Git call in two:\n\n- `git -C $(git rev-parse --show-toplevel) config --unset remote.origin.url` becomes the Git call\n  `git -C $` with no subcommand, the substitution `git rev-parse --show-toplevel`, and a separate command whose\n  head is `config`. The guard allows it, with the hook's working directory in a linked worktree, although the\n  same command with the substitution quoted (`-C \"$(...)\"`) is blocked by the WI-0126 rule.\n- The same splitting applies to every rule: `git -C $(pwd) push origin master` is a Git call without a\n  subcommand followed by a command headed `push`, so the rule that blocks pushing never sees a push.\n\nEvidence: `.claude/.scratch/WI-0126/implementer-probe.txt` in the WI-0126 worktree (decision `ALLOW` for the\nunquoted form, `BLOCK` for the quoted form); the limitation is recorded in the WI-0126 implementation result.\n\n## Required behavior\n\nAn unquoted command substitution (`$(...)` or a backquoted command) that is part of a word of a simple command\nstays part of that word: the simple command continues after it, so the Git call keeps its subcommand and\narguments and every guard rule sees them. The substitution itself is still analysed as its own command line, as\ntoday. Tests cover a Git call whose `-C` value is an unquoted `$(...)` and one whose value is a backquoted command,\nfor a universal rule (push) and for the shared-configuration rule.\n\n## Scope limits\n\nThe command splitter of the agent guard only. Not included: evaluating the substitution's output, heredoc\nhandling (WI-0102), and any change to what a rule decides for a call it already sees.\n",
+    "sha256": "4ec42a98894dbd2f8e2146788d8a90786c171d262dae97fb2f9f1b6efd8579c1"
+  },
+  "scope": [
+    {
+      "name": "substitution-stays-in-word",
+      "description": "Change the command splitter of .claude/hooks/sdlc-agent-guard.mjs so that an unquoted `$(...)` or backquoted command that is part of a word stays part of that word and the simple command continues after it, while the substitution is still analysed as its own command line.",
+      "reason": "Request, Required behavior: \"An unquoted command substitution (`$(...)` or a backquoted command) that is part of a word of a simple command stays part of that word: the simple command continues after it, so the Git call keeps its subcommand and arguments and every guard rule sees them. The substitution itself is still analysed as its own command line, as today.\""
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its fixtureRepository and runGuard helpers, with the marked tests of the test strategy.",
+      "reason": "Request, Required behavior: \"Tests cover a Git call whose `-C` value is an unquoted `$(...)` and one whose value is a backquoted command, for a universal rule (push) and for the shared-configuration rule.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not evaluate a substitution's output, do not change heredoc handling (WI-0102), and do not change what any guard rule decides for a call it already sees: no rule, reason, role, or block logging changes.",
+      "reason": "Request, Scope limits: \"Not included: evaluating the substitution's output, heredoc handling (WI-0102), and any change to what a rule decides for a call it already sees.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "splitter-only",
+      "description": "Change only the command splitter of the agent guard and the guard tests: not the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, Git hooks, or the permission settings; do not change how the splitter treats `${...}` parameter expansions or command groups in braces, filed separately as WI-0198.",
+      "reason": "Request, Scope limits: \"The command splitter of the agent guard only.\" The request names only command substitutions; the brace case was found while planning and filed as its own request.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0196_REQ_001",
+        "name": "substitution-stays-in-word",
+        "description": "An unquoted command substitution, `$(...)` or a backquoted command, that is part of a word of a simple command must stay part of that word: the simple command continues after it, so the Git call keeps its subcommand and arguments and every guard rule sees them, for the rule that blocks pushing and for the shared-configuration rule of WI-0126.",
+        "reason": "Request, Required behavior, first sentence: \"An unquoted command substitution (`$(...)` or a backquoted command) that is part of a word of a simple command stays part of that word: the simple command continues after it, so the Git call keeps its subcommand and arguments and every guard rule sees them.\" The cases are those of its last sentence: \"Tests cover a Git call whose `-C` value is an unquoted `$(...)` and one whose value is a backquoted command, for a universal rule (push) and for the shared-configuration rule.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0196_REQ_001_AC_001",
+            "description": "For every role in the guard's exported ROLES, with the hook's working directory in the main checkout, the guard blocks `git -C $(pwd) push origin master` and `` git -C `pwd` push origin master `` (both substitutions unquoted), each with exit status 2 and a reason that contains `pushing is never allowed`."
+          },
+          {
+            "id": "WI-0196_REQ_001_AC_002",
+            "description": "For the planner, with the hook's working directory in the linked worktree, the guard blocks `git -C $(git rev-parse --show-toplevel) config --unset remote.origin.url` and `` git -C `git rev-parse --show-toplevel` config --unset remote.origin.url `` (both substitutions unquoted), each with exit status 2 and a reason that contains both `Git configuration` and `shared repository`, and allows `git -C $(git rev-parse --show-toplevel) config --get remote.origin.url` and `` git -C `git rev-parse --show-toplevel` config --get remote.origin.url ``, which read the configuration."
+          }
+        ]
+      },
+      {
+        "id": "WI-0196_REQ_002",
+        "name": "substitution-still-analysed",
+        "description": "The substitution itself must still be analysed as its own command line, as today.",
+        "reason": "Request, Required behavior, second sentence: \"The substitution itself is still analysed as its own command line, as today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0196_REQ_002_AC_001",
+            "description": "For the planner, with the hook's working directory in the main checkout, the guard blocks `echo $(git push origin master)`, `` echo `git push origin master` `` and `echo $(git push origin $(git branch --show-current))`, a push in a substitution with a substitution nested in it, each with a reason that contains `pushing is never allowed`; and with it in the linked worktree, `echo $(git config --unset remote.origin.url)`, with a reason that contains both `Git configuration` and `shared repository`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0196_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Only the command splitter of the agent guard and the guard tests may change; every other guard decision must stay as it is, and the gates must pass.",
+        "reason": "Request, Scope limits: \"The command splitter of the agent guard only. Not included: ... any change to what a rule decides for a call it already sees.\" This is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0196_REQ_003_AC_001",
+            "description": "Every test that the `sdlc agent guard` describe block of tests/agent-definitions.test.ts had before this work item passes with its assertions unchanged; `git diff --name-only master...HEAD` on the context branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts, and paths under .docs/work-items/WI-0196/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0196 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0196/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook's command splitter: Git calls with an unquoted command substitution in a word are seen whole; no command, option, schema, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
