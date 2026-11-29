@@ -1,0 +1,63 @@
+{
+  "workItemId": "WI-0148",
+  "round": 1,
+  "commit": "7e6e823f50a1236df9ae6470bbd5db37ddfb96bf",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0148_REQ_006_AC_001",
+      "problem": "The plan is wrong about tests/install-agents.test.ts. The implementation step and the Decisions say that tests/install-skill.test.ts and tests/install-agents.test.ts \"install without `--hooks`\" and must pass unchanged. But tests/install-agents.test.ts line 55 (`const second = await install(fixture, ['--hooks']);`, in 'links ~/.claude/agents to the installer repository by default and is idempotent') runs install.mjs --hooks on a createFixture sdlc copy that has neither dist/ nor bin/cli.js. Once the prerequisite check required by WI-0148_REQ_003 is added, that call fails and `yarn test` fails. Fixing it needs a fixture change in tests/install-agents.test.ts. That file is not in the implementation task's ownedPaths, and WI-0148_REQ_006_AC_001 and TC-SCOPE-AND-GATES pin the diff to a list that leaves it out. A scope request cannot help, because the acceptance criterion itself fixes the file list. As written, REQ_003 and REQ_006_AC_001 cannot both be satisfied.",
+      "fix": "Treat tests/install-agents.test.ts as the fifth existing hook-installing test file, with the same rule as the other four: fixture setup only, no test removed, no assertion changed. Make these edits. work-item.json: add the file to the `tests` scope description and reason, and to the file list of WI-0148_REQ_006_AC_001, and change \"the four existing test files\" to five. Test strategy: REQ-006-AC-001 statement; TC-SCOPE-AND-GATES steps, expectedOutcome and passCriteria (add the file to the list of existing test files whose diff changes only fixture setup). Implementation task: governance.ownedPaths and intent.ownedPaths, references.required, the summary, OBJ-006, and the fixture step, which should say that only tests/install-skill.test.ts installs without dist/ and must pass unchanged. Review task: CRIT-003 (\"five existing test files\") and references.informational. Correct the Decisions bullet that names the hook-installing fixtures."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0148-10000000_TC-LAUNCH-HOOKS-MISSING",
+      "problem": "The request says the preflight \"reports an error when the target repository's hooks directory lacks the sdlc managed blocks for the dispatching hooks (`pre-commit`, `post-merge`, `pre-push`)\", so each of the three hooks must be checked. The case installs the block in two of the three hooks and omits an unspecified third. An implementation that checks only one hook, or only two, passes whenever the test happens to omit a hook it does check. For example, an implementation that checks only pre-commit passes a test that omits pre-commit. The passCriteria sentence \"It fails if only one hook is checked\" and the Decisions bullet \"checking only one hook fails it\" are therefore false. As written, WI-0148_REQ_004_AC_001 could pass while violated for post-merge or pre-push.",
+      "fix": "Change the existing case; do not add one. Within the single TC-LAUNCH-HOOKS-MISSING test, repeat the run three times, omitting pre-commit, then post-merge, then pre-push. Each run asserts that an error line under `cannot launch:` names the omitted hook and `scripts/install.mjs --hooks` with this checkout's path, and that no error line names the two hooks that have the block. Update the steps, expectedOutcome and passCriteria accordingly, and correct the Decisions bullet."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0148-20000000 (argument-parsing step)",
+      "problem": "tests/install-skill.test.ts lines 91-92 expect stderr to contain `--skill requires a directory argument.` for `--skill` and for `--skill --hooks`. The fixture has no dist/, and the file must pass unchanged. If the new parser treats `--hooks` as the value of `--skill`, the second case breaks. It also breaks if the parser words this error differently, or if the `--hooks` prerequisite check runs before the argument error.",
+      "fix": "In the implementation step on parsing, state that a `--skill` without a value, or followed by an option, keeps the existing `--skill requires a directory argument.` message, and that every argument error is reported before the prerequisite check."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0148-10000000_TC-LAUNCH-DISPATCHER-ELSEWHERE",
+      "problem": "The implementation step compares the dispatcher path \"after resolving symbolic links\". The case says only that the blocks call \"a git_hooks.mjs in another temporary directory\". If that file does not exist, realpath fails, and the plan does not say whether an unresolvable path still produces the warning. The implementer and the test could then disagree.",
+      "fix": "In the case's step, say that the foreign git_hooks.mjs exists on disk, or state in the implementation step that a dispatcher path that cannot be resolved is compared as written and still draws the warning."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0148-10000000_TC-LAUNCH-DISPATCHER-ELSEWHERE",
+      "problem": "All three blocks call the foreign dispatcher, so an implementation that inspects the dispatcher of only one hook passes. The case proves WI-0148_REQ_004_AC_003 as written (\"the three dispatching hooks hold the managed block calling a git_hooks.mjs of another directory\"), so this is not required.",
+      "fix": "Optionally, make only one hook foreign, such as post-merge or pre-push, keeping this checkout's dispatcher in the other two. The warning must still name the foreign path."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-5"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1"],
+    "5": "pass",
+    "6": ["SR-3", "SR-4"],
+    "7": "pass",
+    "8": "pass"
+  },
+  "unverified": [
+    "No test was run. Whether each fixture in tests/git-hooks.test.ts can be given dist/ and a runnable bin/cli.js through setup alone, without changing an assertion (for example a `git status` check after untracked dist/ and bin/ appear), was judged from the install call sites only. The release, push and work-item-start fixtures were read only partly.",
+    "loadFileConfig and mergeConfig in .claude/scripts/sdlc-orchestrator-lib.mjs were not read beyond the default gates. I assumed they read only <sdlc>/.claude/sdlc-orchestrator.json and not the user's HOME.",
+    "I did not check whether `git rev-parse --git-path hooks` in the launch test repositories is affected by a core.hooksPath in system Git configuration. Tests use a temporary HOME, so global configuration does not apply."
+  ]
+}
