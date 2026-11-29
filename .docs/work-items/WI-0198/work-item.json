@@ -1,0 +1,129 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0198",
+  "status": "planned",
+  "title": "BUG: the agent guard splits a Git call at an unquoted ${...} parameter expansion and misses its subcommand",
+  "priority": "medium",
+  "type": "bug",
+  "objective": "Make the command splitter of the agent guard, `simpleCommands` in .claude/hooks/sdlc-agent-guard.mjs, keep an unquoted `${...}` parameter expansion inside the word it is part of, so the simple command continues after it and a Git call keeps its subcommand and arguments for every guard rule. Today every unquoted `{` and `}` ends a simple command: reproduced on master (509825b; the guard is unchanged at b514799) in a fixture repository, `git -C ${HOME}/x push origin master` splits into `[\"git\",\"-C\",\"$\"]`, `[\"HOME\"]` and `[\"/x\",\"push\",\"origin\",\"master\"]` and is allowed for every role, while the same command with `-C \"${HOME}/x\"`, `-C \"$HOME/x\"` or `-C $HOME/x` is blocked by the rule that blocks pushing (.claude/.scratch/WI-0198/planner-repro-master-guard.txt and planner-roles-master-guard.txt in the planning worktree). A `{` or `}` that opens or closes a command group still separates commands as today, the expansion's value is not evaluated, and no rule changes what it decides for a call it already sees.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0198-guard-parameter-expansion",
+      "created": false,
+      "rationale": "Isolates the agent-guard splitter fix and its guard tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nRepository: sdlc, observed while planning WI-0196 (planning branch WI-0196-planning), which fixes the same\nkind of splitting for command substitutions only.\n\nThe agent guard's command splitter, `simpleCommands` in `.claude/hooks/sdlc-agent-guard.mjs`, ends a simple\ncommand at every unquoted `{` and `}`, as it does at `(`, `)` and backquotes. An unquoted parameter expansion\nin braces that is part of a word of a Git call therefore cuts the call in two, and the Git call loses its\nsubcommand:\n\n- `git -C ${HOME}/x push origin master` becomes the Git call `git -C $` with no subcommand, a command `HOME`,\n  and a command headed `/x` with the words `push origin master`. The guard allows it for the planner role\n  on master, although the same command with `-C \"$HOME/x\"` or `-C $HOME/x` is blocked by the rule that\n  blocks pushing.\n\nEvidence: on master (b952007), `decide('planner', { tool_name: 'Bash', tool_input: { command:\n'git -C ${HOME}/x push' }, cwd })` returns undefined (allow), and `simpleCommands` returns\n`[[\"git\",\"-C\",\"$\"],[\"HOME\"],[\"/x\",\"push\"]]`.\n\n## Required behavior\n\nAn unquoted `${...}` parameter expansion that is part of a word of a simple command stays part of that word:\nthe simple command continues after it, so a Git call keeps its subcommand and arguments and every guard rule\nsees them. A `{` or `}` that opens or closes a command group (`{ git push; }`) still separates commands as\ntoday. Tests cover a Git call whose `-C` value contains an unquoted `${...}` for the rule that blocks pushing.\n\n## Scope limits\n\nThe command splitter of the agent guard only. Not included: evaluating the expansion's value, command\nsubstitutions (WI-0196), heredoc handling (WI-0102), and any change to what a rule decides for a call it\nalready sees.",
+    "sha256": "152545488328fb009f193e890dd46f24c95bd509444a66357bfb69b268f67b88"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "expansion-stays-in-word",
+      "description": "Change `simpleCommands` in .claude/hooks/sdlc-agent-guard.mjs so that an unquoted `$` followed by `{` begins a parameter expansion that is kept, as its source text, in the word it is part of, up to and including the `}` that closes it as the shell matches it; the word, and the simple command, continue after it. Only that `{` and its closing `}` change: every other unquoted `{` and `}`, including the braces of a command group, separates commands as today.",
+      "reason": "The request's Required behavior, first and second sentences."
+    },
+    {
+      "name": "guard-tests",
+      "description": "Extend the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, with its runGuard and fixtureRepository helpers, with the marked tests of the test strategy, including a Git call whose `-C` value contains an unquoted `${...}` for the rule that blocks pushing.",
+      "reason": "The request's Required behavior, last sentence: tests cover a Git call whose `-C` value contains an unquoted `${...}` for the rule that blocks pushing."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not evaluate the expansion's value (the word keeps the expansion's source text, and a `-C` value that holds one is resolved as a value with `$HOME` is today); do not change how command substitutions (`$(...)`, backquotes) are split, which WI-0196 owns; do not change heredoc handling, including the heredoc scanner WI-0102 adds; and do not change what any guard rule decides for a call it already sees.",
+      "reason": "The request's Scope limits name these literally.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "splitter-only",
+      "description": "Change only the command splitter of the agent guard and its tests: not the guard's rules, its other functions' behavior, its block logging, the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.",
+      "reason": "The request's Scope limits: the command splitter of the agent guard only.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        ".claude/settings.json",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0198_REQ_001",
+        "name": "expansion-stays-in-word",
+        "description": "An unquoted `${...}` parameter expansion that is part of a word of a simple command must stay part of that word: the simple command continues after it, so a Git call keeps its subcommand and arguments and every guard rule sees them.",
+        "reason": "The request's Required behavior, first sentence, and its last sentence: tests cover a Git call whose `-C` value contains an unquoted `${...}` for the rule that blocks pushing.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0198_REQ_001_AC_001",
+            "description": "The guard module's exported `simpleCommands` returns exactly `[[\"git\",\"-C\",\"${HOME}/x\",\"push\",\"origin\",\"master\"]]` for `git -C ${HOME}/x push origin master`, the same as for `git -C \"${HOME}/x\" push origin master`, and exactly `[[\"git\",\"-C\",\"/a/${NAME}/b\",\"push\",\"origin\",\"master\"]]` for `git -C /a/${NAME}/b push origin master`."
+          },
+          {
+            "id": "WI-0198_REQ_001_AC_002",
+            "description": "For every role in the guard's exported ROLES, with the hook's working directory in the main checkout of a fixture repository on master, the guard blocks `git -C ${HOME}/x push origin master` with the reason it gives for `git -C \"${HOME}/x\" push origin master`, `git -C \"$HOME/x\" push origin master` and `git -C $HOME/x push origin master`, the reason of the rule that blocks pushing; and it allows `git -C ${HOME}/x status --short`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0198_REQ_002",
+        "name": "command-group-braces-separate",
+        "description": "A `{` or `}` that opens or closes a command group must still separate commands as today.",
+        "reason": "The request's Required behavior, second sentence: a `{` or `}` that opens or closes a command group (`{ git push; }`) still separates commands as today.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0198_REQ_002_AC_001",
+            "description": "`simpleCommands` returns exactly `[[\"git\",\"push\"]]` for `{ git push; }` and exactly `[[\"git\",\"status\"],[\"git\",\"push\",\"origin\",\"master\"]]` for `{ git status; git push origin master; }`; and for the planner, with the hook's working directory in its planning worktree, the guard blocks `{ cd <main checkout> && git commit -m x; }` with the reason it gives for `cd <main checkout> && git commit -m x`, the planner's commit rule."
+          }
+        ]
+      },
+      {
+        "id": "WI-0198_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Only the agent guard's splitter and its tests may change, every other guard decision must stay as it is, and the gates must pass.",
+        "reason": "The request's Scope limits (the command splitter of the agent guard only; no change to what a rule decides for a call it already sees), and the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0198_REQ_003_AC_001",
+            "description": "Every test that the `sdlc agent guard` describe block of tests/agent-definitions.test.ts had before this work item passes with its assertions unchanged; `git diff --name-only master...HEAD` on the context branch lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0198/; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0198 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0198/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix in the agent guard hook's command splitter: a Git call with an unquoted `${...}` in a word keeps its subcommand, so existing rules apply to it; no command, option, schema, or report contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
