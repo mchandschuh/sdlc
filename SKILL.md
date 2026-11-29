@@ -1241,7 +1241,8 @@ regular `SKILL.md` file at the destination is never overwritten.
 
 Every installer run also links `~/.claude/agents` to this repository's
 `.claude/agents/` directory, which holds the sdlc agent definitions (planner,
-strategy reviewer, implementer, reviewer, integrator, advisor, steward), so they
+strategy reviewer, implementer, reviewer, integrator, advisor, steward, stability
+improver), so they
 are available in every repository. Pass `--no-agents` to skip it. An existing
 symlink elsewhere is replaced; an existing real `~/.claude/agents` directory is
 never replaced and is reported as `skipped`.

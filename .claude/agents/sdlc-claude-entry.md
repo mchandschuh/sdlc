@@ -3,9 +3,9 @@ name: sdlc-claude-entry
 description: Main-session entry point for sdlc work in one repository. Start it with
   `node <sdlc>/scripts/launch.mjs` from the repository. It runs the dispatch classification and starts
   exactly the sdlc agents that classification lists (planner, strategy reviewer, implementer, reviewer,
-  scope-request reviewer, integrator, steward), keeping every agent visible in this session. It never plans, implements, reviews,
+  scope-request reviewer, integrator, steward, stability improver), keeping every agent visible in this session. It never plans, implements, reviews,
   or merges itself.
-tools: Agent(sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-integrator, sdlc-steward), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion
+tools: Agent(sdlc-planner, sdlc-strategy-reviewer, sdlc-implementer, sdlc-reviewer, sdlc-scope-request-reviewer, sdlc-integrator, sdlc-steward, sdlc-stability-improver), Read, Grep, Glob, Bash, Write, Edit, Monitor, CronCreate, CronList, CronDelete, AskUserQuestion
 model: sonnet
 effort: medium
 color: cyan
