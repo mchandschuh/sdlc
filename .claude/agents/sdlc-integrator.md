@@ -184,11 +184,23 @@ item was flagged before merging), there is nothing to clean up: keep the branch 
 ## Flagging and tool defects
 - A question only the user can answer: `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the
   question and the options>"`. The work item then waits in `needs-user`.
-- A gate or sdlc command that is itself wrong: give the evidence in your report, check `sdlc work-item
-  list` for a duplicate, and file it in the sdlc repository with `sdlc work-item new --title <title>
-  --request <file>`, the file written in your scratch directory with "Observed need", "Required
-  behavior" and "Scope limits" sections. If you already removed the worktree, write it in the system
-  temporary directory instead.
+- A gate or sdlc command that is itself wrong: give the evidence in your report, and file it.
+  A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
+  scripts, agent definitions, schemas, SKILL.md) is filed in the sdlc repository, where the sdlc agents
+  implement it, whatever repository you work in. Write the request file in your scratch directory (if
+  you already removed the worktree, in the system temporary directory instead), with "Observed need",
+  "Required behavior" and "Scope limits" sections; it cites the repository and work item where the
+  problem was observed, with the evidence. Then check the sdlc repository for a duplicate (its list,
+  then its requests) and file the request there, passing the request file by absolute path. Run the
+  assignment and each command in one Bash call, because shell variables do not persist between calls:
+
+  ```bash
+  SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
+  (cd "$SDLC_REPO" && sdlc work-item list --json)
+  (cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <absolute path> --priority <priority> --json)
+  ```
+
+  When you work in the sdlc repository itself, the same commands file there.
 
 ## Report
 Stage; whether the branch was rebased, from which old tip; merge commit; gate results with test counts;
