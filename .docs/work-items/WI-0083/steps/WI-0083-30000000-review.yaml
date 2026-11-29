@@ -4,7 +4,7 @@ taskUid: WI-0083-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0083-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the SKILL.md data-command documentation
 objective: Independently review the WI-0083 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,119 @@ task:
         ref: .docs/work-items/WI-0083/steps/WI-0083-10000000-test-strategy.yaml
         purpose: Check each test case against its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip eda5fcb (merge base 01ec924, the start commit). The WI-0083 implementation meets all three criteria and every acceptance criterion. SKILL.md section 2 gains a `work-item data` row and a `task data` row in the command table, two `--json` example lines in the read-only checks block, and a `### Reading record data` subsection. The diff only adds lines, so no earlier row or example is lost. The reviewer checked each rule in the subsection against src/core/data-path.ts, src/core/record-data.ts, both data.command.ts files, both `--help` texts, and a smoke run of the built CLI, and each one agrees: absolute RFC 6901 pointer; `~1` to `/` and `~0` to `~`; object properties only; no array traversal; no JSONPath syntax; task paths under /intent or /result; JSON value by default; the sdlc-cli-data/v1 response with --json; exit 1 with findings on stderr. No sentence in SKILL.md claims a path form the commands reject. The branch changes only SKILL.md section 2 and WI-0083 records, and touches no forbidden path. The trace gate passes by a hand join: this build registers neither `work-item trace` nor `work-item merge-check`. All three test cases are inspection or operational, each has one passed verification.tests entry, and there is no marker or testImplementations entry, which is correct. typecheck, build, `yarn test` (490 tests, 489 passed, 0 failed, 1 environment-gated skip on the second run), and work-item validate pass. The reviewer's first suite run failed one unchanged test on a 5000 ms timeout under load; WI-0106 already tracks it. There is no high finding. Four lesser findings are recorded; none is pursued and no work item is filed."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "TC-COMMANDS-LISTED reproduced. In the \"Implemented command families\" table, SKILL.md line 121 has a row with command cell `work-item data` (\"Read-only: print the value at an exact `--path` of one work item's `work-item.json`\"), after `work-item summary`. Line 129 has a row with command cell `task data` (\"Read-only: print the value at an exact `--path` below one task's `intent` or `result`\"), after `task validate`. In the \"Typical read-only checks\" block, line 151 is `node ./bin/cli.js work-item data --work-item <id> --path <json-path> --json` and line 152 is `node ./bin/cli.js task data --task <task-id> --path <json-path> --json`; the AC allows `--json`. `git diff -U0 master...HEAD -- SKILL.md` has four hunks, all pure additions (-120,0 +121; -127,0 +129; -148,0 +151,2; -156,0 +161,32), so every row and example line present at the branch point is still present."
+        evidenceRefs:
+          - WI-0083-20000000#result/implementation
+          - EVID-001
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "TC-CONTRACT-DOCUMENTED reproduced. The subsection states all seven points for both commands. Each was checked against the source. Absolute RFC 6901 pointer: parseDataPath requires a leading `/`. `~1` decodes to `/` and `~0` to `~`: decodeSegment decodes `~1` first, then `~0`. Object properties only: selectDataSegments continues only through plain objects with own properties. Arrays, like strings, numbers, booleans, and null, end traversal with a boundary finding. No JSONPath syntax: relative paths; `*`, `**`, `.`, and `..` segments; segments containing any of `[ ] ? ( ) $ @ *`; and `__proto__`, `constructor`, and `prototype` are all rejected. task data paths start with /intent or /result: readTaskData checks TASK_PATH_ROOTS and selects from document.task. The default output is JSON.stringify of the value, so null prints `null`. --json prints the full DataResponse, whose `data` is present only when `valid` is true. An invalid response exits 1, and without --json its findings go to stderr as `Finding: ...`. Both --help texts say \"Absolute JSON Pointer path\", the task help adds \"starting with /intent or /result\", and both say \"Emit the sdlc-cli-data/v1 JSON response\" (.claude/.scratch/WI-0083/reviewer-data-help.txt). The reviewer's smoke run reproduced each stated behavior (EVID-003). `grep -n -i \"jsonpath\\|array ind\\|work-item data\\|task data\" SKILL.md` finds only the new rows, examples, and subsection, plus the unrelated line-67 prose \"task data as content\". No sentence claims array indices, JSONPath expressions, relative paths, or task paths outside /intent and /result are accepted. One wording is incomplete but does not contradict the source; see FIND-004."
+        evidenceRefs:
+          - WI-0083-20000000#result/implementation
+          - EVID-001
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0083-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "TC-SCOPE-AND-GATES reproduced. `git diff --name-only master...HEAD` lists only SKILL.md, .docs/work-items/WI-0083/steps/WI-0083-10000000-test-strategy.yaml, and .docs/work-items/WI-0083/steps/WI-0083-20000000-implementation.yaml. Every SKILL.md hunk lies between `## 2. Current CLI boundary` (line 86) and `## 3. Work-item intake and qualification` (line 193). No path under src/, schemas/, tests/, .claude/agents/, .docs/work-items/WI-0045/, or .env* changed. SKILL.md is in the implementation task's ownedPaths. The strategy record's status move from defined to awaiting-review falls outside the implementation task's ownedPaths, but the same move was accepted in WI-0065 and WI-0062. Trace gate: this build registers neither `work-item trace` nor `work-item merge-check` (`node ./bin/cli.js work-item --help`), so the reviewer joined the trace by hand with `task data` and `work-item data`. Each of the three acceptance criteria maps through COV-001..003 to exactly one minimum-required test case: TC-COMMANDS-LISTED and TC-CONTRACT-DOCUMENTED (inspection) and TC-SCOPE-AND-GATES (operational). Each case has exactly one passed verification.tests entry (EXEC-001..003), and the reviewer reproduced all three. No case is executable, so the empty testImplementations and the absence of markers are correct. `git grep -n WI-0083 -- ':!.docs'` finds nothing, so there is no orphaned or duplicated marker, and the diff adds or modifies no test. Gates (`STATE gates`: yarn typecheck, yarn build, yarn test): typecheck and build exit 0. The first `yarn test --reporter=json` run failed one unchanged test on a timeout (FIND-002); the second run exited 0. `work-item validate --work-item WI-0083 --json` exits 0 with valid true, 0 findings, and 0 pending (EVID-002)."
+        evidenceRefs:
+          - WI-0083-20000000#result/verification
+          - EVID-001
+          - EVID-002
+        findingRefs:
+          - "#finding/WI-0083-30000000_FIND-001"
+          - "#finding/WI-0083-30000000_FIND-002"
+          - "#finding/WI-0083-30000000_FIND-003"
+    findings:
+      - id: WI-0083-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Lesser. Master has moved 33 commits past the merge base 01ec924. One of them, bb1488d (WI-0065, work-item trace), adds a `work-item trace` row to the same section 2 table and a `work-item trace` example to the same read-only checks block that this branch edits. `git merge-tree --write-tree master WI-0083-skill-data-commands` reports no conflict (tree 6902ab4). The merged SKILL.md keeps the trace row (line 124) and example (line 148) next to this branch's data rows (121, 130), examples (153, 154), and subsection (163). The demands do not compete: both add rows and examples. Not pursued as a change here, because reviewers do not rebase. Under the re-review rule, the integrator's rebase triggers a re-review of SKILL.md."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0083-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Lesser; predates this work item. The reviewer's first full suite run (`yarn test --reporter=json`, one-minute load average about 34 from concurrent agent suites) had 490 tests: 488 passed, 1 failed, and 1 skipped. The failure was the unchanged tests/claude-entry-dispatch.test.ts `sdlc-claude-entry scope requests > refuses the whole request when any path fails a deterministic check, and records nothing`, which timed out at 5000 ms. The second run, a minute later, passed with 0 failures. This branch changes no test or source file. Not pursued: WI-0106 already names this exact test and the load-induced 5000 ms timeout pattern."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0083-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: "Lesser. The implementation result's EXEC-003 cites only .claude/.scratch/WI-0083/implementer-gates-run-1.txt (489 passed). It does not mention implementer-gates-run-2.txt, a later full run in which the same claude-entry-dispatch test timed out (1 failed, 488 passed), followed by a passing run 3 and a passing single-file rerun (implementer-dispatch-rerun.txt). The failure is the load-induced timeout of FIND-002, and the gate did pass after the final edit, so the claim is not false. The record is incomplete, though, because a failed run should stay visible. Not pursued: the scratch files are the evidence, this review now records the omission, and filing a work item would add no value."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0083/steps/WI-0083-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0083-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Lesser. SKILL.md says \"a `~` followed by any other character is rejected\". The source regex `~(?![01])` also rejects a trailing `~` that no character follows: `--path /title~` exits 1 with a malformed-escape finding (.claude/.scratch/WI-0083/reviewer-data-smoke.txt). The sentence is incomplete but contradicts neither the source nor the AC, and it claims no accepted form that is in fact rejected. Not pursued: a one-word wording nit in an agent guide has negligible value, and leaving it costs nothing."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - SKILL.md
+        evidenceRefs:
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0083-20000000#result/implementation
+        claim: "`git diff master...eda5fcb` (merge base 01ec924) has exactly three paths. SKILL.md gains 36 lines and loses none. The test strategy's status changes from defined to awaiting-review. The implementation record gets its status and result. The reviewer read the full diff, the work item, all three task records, strategy-review/round-1.json, and the WI-0045 source the guide documents: src/core/data-path.ts, src/core/record-data.ts, src/cli/commands/work-item/data.command.ts, and src/cli/commands/task/data.command.ts (.claude/.scratch/WI-0083/reviewer-diff-names.txt and reviewer-skill-hunks.txt). `git log 01ec924..master -- SKILL.md` lists only bb1488d (WI-0065)."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0083-20000000#result/verification
+        claim: "Reviewer runs at eda5fcb in the context worktree. yarn typecheck exited 0 (.claude/.scratch/WI-0083/reviewer-typecheck.txt), and yarn build exited 0 (reviewer-build.txt). The first `yarn test --reporter=json` run exited 1: 72 suites, 490 tests, 488 passed, 1 failed, 1 skipped (reviewer-test-results.json). The failure is the FIND-002 timeout. The second run exited 0: 28 files, 490 tests, 489 passed, 0 failed, 1 skipped (reviewer-test-results-2.json). The skip is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, an it.runIf gated on SDLC_TEST_WITHOUT_LIVE_DATA=1 in the unchanged tests/live-work-items-guard.test.ts. `node ./bin/cli.js work-item validate --work-item WI-0083 --json` exited 0 with valid true, 0 findings, and pendingReferenceCount 0 (reviewer-validate.json). The trace data was read with `task data` and saved as reviewer-trace-*.json. `STATE gates` prints yarn typecheck, yarn build, and yarn test. This build registers neither `work-item trace` nor `work-item merge-check`."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: SKILL.md
+        claim: "The reviewer smoke-ran the built data commands, read-only, on this worktree's WI-0083 records (.claude/.scratch/WI-0083/reviewer-data-smoke.txt). `/title` and `/requirements/items` exit 0. These paths exit 1 with an invalid-path finding: `/` and `/x//y` (empty segment), `$.title` and `title` (not absolute), `/a~2b` and `/title~` (malformed escape), `/requirements/items/*` (wildcard), and `/__proto__` (prototype). `/requirements/items/0` exits 1 with \"array traversal is not supported\", and `/nonexistent` exits 1 with a missing-path finding. For task WI-0083-30000000, `/status` and `/taskUid` exit 1 with \"must begin with /intent or /result\", `/result` prints `null` and exits 0, `/intent/reviewKind` prints `\"code\"`, and `/result/status` exits 1 at a null boundary. With --json, a failure has no `data` property and its findings name the problem, a missing work item WI-9999 has `source: null` and exits 1, and a success carries `data`. Both --help texts are saved in reviewer-data-help.txt."
+        tier: cli-audit
+        source: host
+    limitations:
+      - The review covers branch tip eda5fcb before the integrator's rebase. Master has since changed SKILL.md (FIND-001), so a re-review after the rebase is required.
+      - "The trace gate was joined by hand: this build has neither `work-item trace` nor `work-item merge-check`, so there is no merge-check result to record."
+      - "The guide is proven by inspection and a smoke run, not by an executable test. No mutation testing applies, because the work item adds no test."
+      - Under the load of concurrent agent suites the full suite fails intermittently on 5000 ms timeouts in unchanged files (FIND-002); the clean run was a minute later at similar load.
+      - Inspection of the guide does not prove that agents follow it.
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+      - This review does not re-verify the data command behavior beyond the smoke run; tests/data-command.test.ts and tests/data-path.test.ts prove it and passed in the reviewer's suite run.
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0083-30000000_EXEC-REVIEW-1
+      status: succeeded
+      startedAt: 2026-11-29T02:38:00Z
+      finishedAt: 2026-11-29T02:55:00Z
