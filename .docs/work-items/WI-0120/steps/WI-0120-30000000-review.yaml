@@ -4,7 +4,7 @@ taskUid: WI-0120-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0120-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the summary title description
 objective: Independently review the WI-0120 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -103,4 +103,87 @@ task:
         ref: .docs/work-items/WI-0120/steps/WI-0120-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip ef04ac6 (base 97f7eba, the WI-0120 start commit; master is at 7cff455, whose 10 commits since 97f7eba touch neither the summary v1 schema nor tests/work-item-summary.test.ts). The decision is accepted: no high finding and no lesser finding. The /properties/title description of the summary v1 schema now names the work-item.json title and, for work-item-request.md, the `title` of its front matter or its level-one heading without the marker, which matches what src/core/work-item-summary.ts reports (record.title from work-item.json, document.title from the parsed request document). Parsed with that one description removed, the schema at HEAD equals the schema on master, so shape, `$id`, examples and every other annotation are unchanged; src/ and scripts/ are unchanged. The one new test is marked once, fails on the old description, and passes; the full suite, typecheck, build, schema gate, trace and validation pass in the reviewer's own runs."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Line 24 of schemas/sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json reads \"The work-item title: the work-item.json title, or, for work-item-request.md, the `title` of its front matter or its level-one heading without the marker.\" It names all three sources. The code agrees: readFromRecord returns record.title with source work-item.json (src/core/work-item-summary.ts:142), and the request path returns document.title from the request-document parser, which takes the front-matter `title` or the `# Title` heading (line 155). WI-0120_REQ_001_AC_001 is met by the file itself, not only by the test."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "`git diff --name-only master...HEAD` lists the summary v1 schema, tests/work-item-summary.test.ts and the WI-0120 strategy and implementation records, all inside WI-0120_REQ_002_AC_001's allowed set. The schema numstat is 1 added, 1 removed; parsing both versions and deleting /properties/title/description leaves identical JSON. The test-file diff removes no line, so WI-0044-10000000_TC-JSON-SCHEMA-CONTRACT, WI-0044-10000000_TC-JSON-OUTPUT and WI-0072-10000000_TC-FRONT-MATTER-READERS are unchanged, and all three passed in the reviewer's run. The diff touches no src/, scripts/ or schemas/sdlc-cli-work-item-summary/v2/ path and no WI-0072 or WI-0101 record. The feat commit also changed the strategy record's task.status from defined to awaiting-review, a path outside the implementation task's ownedPaths. That is not a finding: it is the established implementer step (WI-0148 d6cb074, WI-0072 3d4c68f), and the path is under .docs/work-items/WI-0120/, which the criterion allows. The schema gate exits 0 with 75 schemas PASS."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "WI-0120-10000000_TC-TITLE-DESCRIPTION-SOURCES has one testImplementations entry and one committed marker (tests/work-item-summary.test.ts:315), directly above the `it` whose title starts with the id and equals the recorded selector. It reads the schema through packageRoot and SUMMARY_SCHEMA_PATH, with no .docs/work-items data, HOME, network or ordering dependence. Against the old description it fails: the two regex assertions do not match (checked by the reviewer, and recorded by the implementer in .claude/.scratch/WI-0120/implementer-fail-without-change.txt). The operational case WI-0120-10000000_TC-DESCRIPTION-ONLY-AND-GATES has verification entry EXEC-002, and the reviewer reproduced its commands except `hook precommit testCase`, which the pre-commit hook runs on the review commit. work-item trace: 2 rows, 0 gaps, 0 unresolved. Gates pass."
+        evidenceRefs:
+          - EVID-002
+          - EVID-003
+          - EVID-004
+          - EVID-005
+        findingRefs: []
+    findings: []
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0120-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at ef04ac6 (4 files), the whole summary v1 schema, the new test and its surroundings in tests/work-item-summary.test.ts, and the title paths of src/core/work-item-summary.ts. The parsed schema at HEAD equals the schema on master once /properties/title/description is removed from both (.claude/.scratch/WI-0120/reviewer-schema-equivalence.txt)."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/work-item-summary.test.ts
+        claim: "Fail-without-change check: the old description from master satisfies the two `toContain` assertions but neither `toMatch` assertion (.claude/.scratch/WI-0120/reviewer-schema-equivalence.txt), so the test fails without the change. This matches the implementer's recorded run at the base schema, in which only this test failed (.claude/.scratch/WI-0120/implementer-fail-without-change.txt)."
+        tier: unit
+        source: agent
+      - id: EVID-003
+        kind: test
+        ref: tests/work-item-summary.test.ts
+        claim: "Full suite by the reviewer at ef04ac6: `yarn test --reporter=json` exit 0, 37 test files, 697 tests, 696 passed, 0 failed, 1 skipped (the pre-existing opt-in live-data guard WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). WI-0120-10000000_TC-TITLE-DESCRIPTION-SOURCES, WI-0044-10000000_TC-JSON-SCHEMA-CONTRACT, WI-0044-10000000_TC-JSON-OUTPUT and WI-0072-10000000_TC-FRONT-MATTER-READERS passed (.claude/.scratch/WI-0120/reviewer-test-results.json). `yarn typecheck` and `yarn build` exit 0 (reviewer-typecheck.txt, reviewer-build.txt); these are the three commands `STATE gates` prints."
+        tier: integration
+        source: host
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0120/steps/WI-0120-20000000-implementation.yaml
+        claim: "TC-DESCRIPTION-ONLY-AND-GATES reproduced: the name-only diff lists 4 paths (.claude/.scratch/WI-0120/reviewer-diff-names.txt); the schema numstat is 1/1; the test-file diff removes 0 lines; the src/ and scripts/ diffs are empty; the SKILL.md section 8 schema gate exit 0, 75 PASS, other lines being unknown-format notices for date-time and uri (reviewer-schema-gate.txt); `work-item validate --work-item WI-0120 --json` exit 0, valid, 0 findings, 0 pending (reviewer-validate.json)."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0120/work-item.json
+        claim: "`work-item trace --work-item WI-0120 --json` exit 0: 2 rows, 0 gaps, 0 unresolved references; the executable row has one implementation and one marker at tests/work-item-summary.test.ts:315, and the operational row has execution EXEC-002 (.claude/.scratch/WI-0120/reviewer-trace.json)."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "Covers ef04ac6 on base 97f7eba. Master is at 7cff455; its 10 commits since 97f7eba touch neither the summary v1 schema nor tests/work-item-summary.test.ts, so this review did not rebase or re-run anything against master."
+      - "WI-0101 (not on master) rewrites much of tests/work-item-summary.test.ts but does not repoint SUMMARY_SCHEMA_PATH from v1, so the WI-0120 test still reads the v1 description after both land; whichever lands second will need a rebase of that file."
+      - "`hook precommit testCase` from EXEC-002 was not run separately; the pre-commit hook runs it on this review commit."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - "The reproducibility digests are placeholders; no host computed them."
+      - "This review does not establish deployment, remote publication, or production readiness."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0120-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T18:58:00Z
+      finishedAt: 2026-11-29T19:12:00Z
