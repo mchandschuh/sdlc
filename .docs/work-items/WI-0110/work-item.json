@@ -1,0 +1,216 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0110",
+  "status": "planned",
+  "title": "claude agent to track stability issues",
+  "priority": "medium",
+  "type": "feature",
+  "objective": "Add a new agent, sdlc-stability-improver, that the dispatcher starts after every `stabilityImproverEvery` (default 5, set in .claude/sdlc-orchestrator.json) work items completed on the primary branch since its last review. It reviews the agent logs (the orchestrator event log and the agents' Claude Code transcripts) and the records of those work items for what slowed the agents down, what caused rework, work that was not needed to keep the quality standard, and every needs-user occurrence. It classifies each needs-user occurrence as one that needed a human operator's input or one the process caused, and for each process defect identifies a change to a deterministic process (guard, hook, command, schema, script, or classification) that keeps it from recurring, preferring that over refining agent definitions. It files each change as an sdlc work-item request and changes nothing else; its agent-guard role enforces that. The steward is unchanged.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0110-stability-improver-agent",
+      "created": false,
+      "rationale": "Isolates the new agent definition, its guard role, its dispatch cadence and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "# Details\n\nPrepare a new claude agent that can track stability issues.\nWe want to review agent logs every (configurable) 5 completed work items.\nAs part of the review of their logs, we're looking for things that slowed the agents down.\nWe're looking for things that causes rework. We're looking for work that was performed\nthat didn't need to be performed while still maintaining a high quality standard.\n\nThe goal of this 'sdlc-stability-improver' agent is to run periodically, review agent\nlogs and the work items they were working on in order to identify how to reduce the\nneeds-user flag. We don't want to prevent needs-user, sometimes the system requires a\nhuman operator to provide input, but we want to avoid instances where our PROCESS ends\nup requiring a human operator. The 'sdlc-stability-improver' has the job of identifying\nwhere our processes are inefficient and requiring human interaction or out of band\nprocessing. We prefer adding deterministic guards and/or improving deterministic systems\nwhere such solutions are possible over adding more inference refinement in hopes of\nsolving the underlying issue. This requires properly categorizing the behavior and\nidentifying how we can modify our deterministic/non-negotiable processes to remove\nthe prior process defect from occurring again.",
+    "sha256": "90fadd5ffb4f92a18dda5b60b28c06f50f109460ecf3efde65d0fed2b5688369"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "agent-definition",
+      "description": "Add .claude/agents/sdlc-stability-improver.md (new), modelled on sdlc-steward.md: frontmatter with name `sdlc-stability-improver`, a declared model, the sdlc skill, and the guard hook with role `stability-improver`; a body that tells the agent which logs and records to read for the work items named in its prompt, what to look for, how to classify needs-user occurrences and process defects, that it prefers deterministic remedies, that it files each remedy as an sdlc work-item request in the sdlc repository, and that it records the review with the state script when it finishes. Add the agent to the Agent(...) tools list and the description of .claude/agents/sdlc-claude-entry.md and to the AGENTS list that scripts/launch.mjs checks before launching.",
+      "reason": "Request: \"Prepare a new claude agent that can track stability issues.\" and \"The goal of this 'sdlc-stability-improver' agent is to run periodically, review agent logs and the work items they were working on in order to identify how to reduce the needs-user flag.\". The dispatcher starts every agent, and the launcher refuses to launch when a listed definition is missing."
+    },
+    {
+      "name": "cadence",
+      "description": "Add `stabilityImproverEvery` (default 5, an integer of at least 1) to DEFAULT_CONFIG and validateConfig of .claude/scripts/sdlc-orchestrator-lib.mjs. Keep the agent's coverage (`{ reviewedAt, covered: [work-item ids] }`) in the repository's orchestrator state in its Git common directory, written only by two new commands of .claude/scripts/sdlc-orchestrator-state.mjs: `stability-baseline` (records the repository's completed work items once; scripts/launch.mjs runs it at launch, as it runs `steward-baseline`) and `stability-reviewed --covered <comma-separated ids>` (adds the ids and sets `reviewedAt`). `claim` and `release` accept the pseudo work item `stability-improver`. `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs adds a `start` entry for the agent when a coverage record exists, at least `stabilityImproverEvery` completed work items are not covered, and no claim on `stability-improver` is held; its prompt names the repository, the primary branch, the stage and those work items.",
+      "reason": "Request: \"We want to review agent logs every (configurable) 5 completed work items.\" and \"The goal of this 'sdlc-stability-improver' agent is to run periodically, review agent logs and the work items they were working on in order to identify how to reduce the needs-user flag.\". The coverage lives in each repository's Git common directory, not in the sdlc repository's .docs like the steward's, so that the dispatch tests can prove the cadence in temporary repositories, and so that no lock or shared file is needed across repositories."
+    },
+    {
+      "name": "guard-role",
+      "description": "Add the role `stability-improver` to .claude/hooks/sdlc-agent-guard.mjs: it writes files only in the temporary directory (its request drafts), and of the commands the guard analyses it runs only read-only Git commands and `sdlc work-item new`; every other repository change, including starting a work item, is blocked.",
+      "reason": "Request: \"We prefer adding deterministic guards and/or improving deterministic systems where such solutions are possible over adding more inference refinement in hopes of solving the underlying issue.\": the rule that the agent identifies and files remedies instead of changing processes itself is enforced by the guard, not only stated in its definition. Every agent definition must name a role the guard knows (tests/agent-definitions.test.ts)."
+    },
+    {
+      "name": "tests-and-docs",
+      "description": "Extend tests/agent-definitions.test.ts (EXPECTED_AGENTS entry, definition and guard tests) and tests/claude-entry-dispatch.test.ts (cadence and state-command tests in temporary repositories). Update the agent list in SKILL.md section 7 and the stage, agent and configuration descriptions in .docs/work-item-statuses/current-statuses.md.",
+      "reason": "The new behavior must be proven without the live orchestrator state or .docs data, and the documents that list the agents and the non-item dispatch stages must stay accurate."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "steward-unchanged",
+      "description": "Do not change the steward: its definition, guard role, `stewardEvery`, its state file .docs/process-reviews/state.json, the steward lock, or its start rule. Do not add a lock.",
+      "reason": "The request asks for a new agent; it does not ask to change or replace the steward.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-steward.md",
+        ".docs/process-reviews/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-direct-remediation",
+      "description": "The stability improver does not edit agent definitions, hooks, scripts, configuration, source, or work-item records, and does not plan or implement the remedies it identifies; they become work items through `sdlc work-item new`.",
+      "reason": "Request: \"The 'sdlc-stability-improver' has the job of identifying where our processes are inefficient and requiring human interaction or out of band processing.\" and \"This requires properly categorizing the behavior and identifying how we can modify our deterministic/non-negotiable processes to remove the prior process defect from occurring again.\": the agent's job is identifying and categorizing; changes to deterministic processes go through planning, tests and review.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-configuration-and-cli-unchanged",
+      "description": "Do not edit .claude/sdlc-orchestrator.json (the user's file; the default of 5 applies without it), and do not change the sdlc CLI, its schemas, or `sdlc work-item dispatch`. Do not add a launch.mjs option for the interval.",
+      "reason": "The request asks for a configurable interval of 5; a configuration key with a default of 5 provides it. The agent uses existing CLI commands.",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0110_REQ_001",
+        "name": "stability-improver-agent",
+        "description": "A new agent definition named sdlc-stability-improver must exist, wired to the agent guard, and the dispatcher must be able to start it.",
+        "reason": "Request: \"Prepare a new claude agent that can track stability issues.\" and \"The goal of this 'sdlc-stability-improver' agent is to run periodically, review agent logs and the work items they were working on in order to identify how to reduce the needs-user flag.\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0110_REQ_001_AC_001",
+            "description": ".claude/agents/sdlc-stability-improver.md has frontmatter `name: sdlc-stability-improver` and a PreToolUse guard hook command whose role is `stability-improver` and whose `--agent` is `sdlc-stability-improver`, and the guard's exported ROLES contains `stability-improver`."
+          },
+          {
+            "id": "WI-0110_REQ_001_AC_002",
+            "description": "The `tools` frontmatter of .claude/agents/sdlc-claude-entry.md names `sdlc-stability-improver` in its Agent(...) list."
+          }
+        ]
+      },
+      {
+        "id": "WI-0110_REQ_002",
+        "name": "review-cadence",
+        "description": "The dispatch classification must start the stability improver once a configurable number of work items, 5 by default, have completed on the primary branch since its last review, and not before.",
+        "reason": "Request: \"We want to review agent logs every (configurable) 5 completed work items.\" and \"run periodically\" (Request: \"The goal of this 'sdlc-stability-improver' agent is to run periodically, review agent logs and the work items they were working on in order to identify how to reduce the needs-user flag.\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0110_REQ_002_AC_001",
+            "description": "With a coverage record for the repository and `stabilityImproverEvery` 5, `classifyRepository` lists no `start` entry with workItemId `stability-improver` while 4 completed work items are not covered; with 5 it lists exactly one, with stage `stability-improver`, agent `sdlc-stability-improver`, and a prompt holding the lines `Repository: <root>`, `Primary branch: <primary>`, `Stage: stability-improver`, and `Completed since the last review: <the 5 ids, joined by \", \">`. The other `start` entries are the same as when the agent is not due."
+          },
+          {
+            "id": "WI-0110_REQ_002_AC_002",
+            "description": "The threshold is the configured value: with `stabilityImproverEvery` 2 the entry is listed for 2 uncovered completed work items and not for 1. DEFAULT_CONFIG.stabilityImproverEvery is 5, and validateConfig reports a problem naming `stabilityImproverEvery` for a value that is not an integer of at least 1, such as 0 or 1.5."
+          },
+          {
+            "id": "WI-0110_REQ_002_AC_003",
+            "description": "After `stability-reviewed --covered <ids>` records the listed work items, the entry is not listed until `stabilityImproverEvery` further work items complete; and while a claim on `stability-improver`, taken with the state script's `claim`, is held, the entry is not listed."
+          },
+          {
+            "id": "WI-0110_REQ_002_AC_004",
+            "description": "Without a coverage record for the repository the entry is not listed. `stability-baseline` records the repository's currently completed work items as covered and reports `created: true`; run again, it reports `created: false` and leaves the record unchanged."
+          },
+          {
+            "id": "WI-0110_REQ_002_AC_005",
+            "description": "`stability-reviewed` without `--covered`, or with an entry that is not a work-item identifier, exits 1 and leaves the coverage record unchanged."
+          },
+          {
+            "id": "WI-0110_REQ_002_AC_006",
+            "description": "The definition body directs the agent, when its review is finished, to record the work items named in its prompt with `stability-reviewed --covered` of the state script."
+          },
+          {
+            "id": "WI-0110_REQ_002_AC_007",
+            "description": "scripts/launch.mjs lists `sdlc-stability-improver` among the agent definitions it requires before launching, and runs `stability-baseline` for the repository at each launch, as it runs `steward-baseline`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0110_REQ_003",
+        "name": "review-evidence-and-targets",
+        "description": "The stability improver must review the agent logs and the work items the agents worked on, looking for what slowed the agents down, what caused rework, work that was not needed to keep a high quality standard, and needs-user occurrences.",
+        "reason": "Request: \"As part of the review of their logs, we're looking for things that slowed the agents down.\" and \"We're looking for things that causes rework.\" and \"We're looking for work that was performed that didn't need to be performed while still maintaining a high quality standard.\" and Request: \"The goal of this 'sdlc-stability-improver' agent is to run periodically, review agent logs and the work items they were working on in order to identify how to reduce the needs-user flag.\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0110_REQ_003_AC_001",
+            "description": "The definition body directs the agent to read, for the work items named in its prompt, the orchestrator event log (`events.jsonl`), the agents' Claude Code transcripts under `~/.claude/projects/`, and those work items' records and commits."
+          },
+          {
+            "id": "WI-0110_REQ_003_AC_002",
+            "description": "The definition body names what the agent looks for: what slowed the agents down, what caused rework, work that was performed but was not needed to keep the quality standard, and every needs-user occurrence."
+          }
+        ]
+      },
+      {
+        "id": "WI-0110_REQ_004",
+        "name": "needs-user-categories",
+        "description": "The stability improver must classify each needs-user occurrence as one that needed a human operator's input or one the process caused, and must not propose removing a needs-user stop that needs a human operator's input.",
+        "reason": "Request: \"We don't want to prevent needs-user, sometimes the system requires a human operator to provide input, but we want to avoid instances where our PROCESS ends up requiring a human operator.\" and \"The 'sdlc-stability-improver' has the job of identifying where our processes are inefficient and requiring human interaction or out of band processing.\" and \"properly categorizing the behavior\" (Request: \"This requires properly categorizing the behavior and identifying how we can modify our deterministic/non-negotiable processes to remove the prior process defect from occurring again.\").",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0110_REQ_004_AC_001",
+            "description": "The definition body directs the agent to classify every needs-user occurrence either as needing a human operator's input or as caused by the process (a process inefficiency or out-of-band processing), and states that it never proposes removing a needs-user stop that needs a human operator's input."
+          }
+        ]
+      },
+      {
+        "id": "WI-0110_REQ_005",
+        "name": "deterministic-remedies",
+        "description": "For each process defect, the stability improver must categorize it and identify a change to a deterministic process that keeps it from recurring, preferring deterministic guards and systems over inference refinement, and must hand each change on as an sdlc work-item request without changing processes itself.",
+        "reason": "Request: \"We prefer adding deterministic guards and/or improving deterministic systems where such solutions are possible over adding more inference refinement in hopes of solving the underlying issue.\" and \"This requires properly categorizing the behavior and identifying how we can modify our deterministic/non-negotiable processes to remove the prior process defect from occurring again.\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0110_REQ_005_AC_001",
+            "description": "The definition body directs the agent, for each process-caused issue, to record a category and the change to a deterministic process (agent guard, Git hook, sdlc command, schema, orchestrator script, or dispatch classification) that keeps it from recurring, to prefer such a change over refining agent definitions, and to propose an agent-definition change only when no deterministic change is possible, saying why."
+          },
+          {
+            "id": "WI-0110_REQ_005_AC_002",
+            "description": "The definition body directs the agent to file each proposed change as one sdlc work-item request in the sdlc repository with `sdlc work-item new`, citing the observed evidence, after checking for an existing request or work item that covers it, and to change no file itself."
+          },
+          {
+            "id": "WI-0110_REQ_005_AC_003",
+            "description": "The agent guard, run with role `stability-improver`, allows a Write in the temporary directory, `sdlc work-item new`, and a read-only Git command such as `git log`, and blocks (exit 2) an Edit or Write of a file in the sdlc repository (including under .claude/ and .docs/) or in another repository, `git commit`, `git switch`, `git merge`, and the sdlc command that starts a work item."
+          }
+        ]
+      },
+      {
+        "id": "WI-0110_REQ_006",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing orchestrator behavior must otherwise stay unchanged.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion: the request adds an agent and does not ask to change the steward or the other agents.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0110_REQ_006_AC_001",
+            "description": "The steward definition, its guard role, `stewardEvery`, its state file and its start rule are unchanged; the existing assertions of tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts are unchanged, except that pinned agent and role lists gain the new entry; and typecheck, build and the full test suite pass."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0110/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds an agent, a configuration key, a dispatch stage, a guard role and two state-script commands to the orchestrator; the sdlc CLI, its schemas and the Git hooks are unchanged.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

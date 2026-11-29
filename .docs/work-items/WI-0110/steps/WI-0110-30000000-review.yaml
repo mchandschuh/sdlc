@@ -1,0 +1,126 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0110
+taskUid: WI-0110-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0110-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the sdlc-stability-improver agent change
+objective: Independently review the WI-0110 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0110/work-item.json
+  - .docs/work-items/WI-0110/steps/WI-0110-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0110/steps/WI-0110-20000000-implementation.yaml
+  - .claude/hooks/sdlc-agent-guard.mjs
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - .claude/scripts/sdlc-orchestrator-state.mjs
+  - tests/agent-definitions.test.ts
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .claude/agents/sdlc-steward.md
+  - .claude/agents/sdlc-claude-entry.md
+  - .claude/scripts/sdlc-orchestrator-lib.mjs
+  - scripts/launch.mjs
+  - .docs/work-item-statuses/current-statuses.md
+  - SKILL.md
+dependsOn:
+- WI-0110-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0110/steps/WI-0110-30000000-review.yaml
+  commitSubject: 'WI-0110: review(agents): inspect the sdlc-stability-improver agent'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0110
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the new definition's content against the request, the guard role, the cadence and coverage record, the state commands, the dispatcher and launcher wiring, the documents, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0110-20000000
+      result:
+        ref: WI-0110-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: .claude/agents/sdlc-stability-improver.md reads the event log, the transcripts, and the named work items' records and commits; looks for what slowed the agents down, rework, unneeded work, and needs-user occurrences; classifies each needs-user occurrence as needing a human operator's input or caused by the process and never proposes removing a stop that needs a human; prefers deterministic remedies and files each as one request with `sdlc work-item new` after a duplicate check; changes no file itself; and records its review with `stability-reviewed --covered`.
+      purpose: Verify the definition carries what the request asks for, beyond the keyword checks of the tests.
+      required: true
+      evidenceRefs:
+      - WI-0110-20000000#result/implementation
+    - id: CRIT-002
+      statement: The guard role `stability-improver` allows only temporary-directory writes, read-only commands, and `sdlc work-item new`; the other roles' rules are unchanged.
+      purpose: Verify the write boundary.
+      required: true
+      evidenceRefs:
+      - WI-0110-20000000#result/implementation
+    - id: CRIT-003
+      statement: The classification lists the stability-improver start entry only with a coverage record, at least `stabilityImproverEvery` uncovered completed work items, and no claim, with the stated prompt; `stabilityImproverEvery` defaults to 5 and is validated; the state commands write the record in the repository's Git common directory and refuse invalid input without writing; claim and release accept `stability-improver`; the dispatcher's Agent list and the launcher's AGENTS list and baseline call are in place.
+      purpose: Verify the cadence, the coverage record, and the wiring, including the TC-LAUNCH-WIRING inspection.
+      required: true
+      evidenceRefs:
+      - WI-0110-20000000#result/implementation
+    - id: CRIT-004
+      statement: The steward definition, `stewardEvery`, the steward state file and lock, .claude/sdlc-orchestrator.json, src/, schemas/, sdlc-status.mjs and sdlc-dispatch-watch.mjs are unchanged; no lock and no launch option was added; SKILL.md and current-statuses.md describe the new agent and stage.
+      purpose: Verify the non-goals and the documents.
+      required: true
+      evidenceRefs:
+      - WI-0110-20000000#result/implementation
+    - id: CRIT-005
+      statement: Each executable WI-0110 test case has exactly one marker, the EXPECTED_AGENTS entry has none, existing assertions are unchanged apart from pinned agent and role lists, the dispatch tests pass their configuration explicitly and use only temporary repositories, the fail-without-change evidence is recorded, and the gates pass.
+      purpose: Verify tests, traceability, and gates.
+      required: true
+      evidenceRefs:
+      - WI-0110-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0110-20000000#result/implementation
+      purpose: Inspect the definition, guard, script, launcher, document, and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness, and does not judge what a real stability-improver run would find.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0110/steps/WI-0110-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
