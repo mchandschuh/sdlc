@@ -1,0 +1,117 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0108
+taskUid: WI-0108-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0108-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the limit on concurrent gate runs
+objective: Independently review the WI-0108 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0108/work-item.json
+    - .docs/work-items/WI-0108/steps/WI-0108-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0108/steps/WI-0108-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - .claude/sdlc-orchestrator.json
+    - scripts/launch.mjs
+dependsOn:
+  - WI-0108-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0108/steps/WI-0108-30000000-review.yaml
+  commitSubject: "WI-0108: review(orchestrator): inspect the limit on concurrent gate runs"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0108
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review `STATE gate-run`, the `gateConcurrency` key, the gate events, the three agent definitions, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0108-20000000
+      result:
+        ref: WI-0108-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: At most `gateConcurrency` runs execute at once across all worktrees of a repository; a run over the limit waits and then runs; a run frees its turn however it ends, including SIGKILL of its `gate-run` process; the default is 2 and invalid values are refused.
+        purpose: Verify the requested limit.
+        required: true
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+      - id: CRIT-002
+        statement: Output and exit code pass through unchanged, with nothing added by `gate-run`; the command runs once; a signal yields 128 + n; every run logs `gate-start` and, when it ends, `gate-end` with the requested fields.
+        purpose: Verify pass-through, no retry and the event log.
+        required: true
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+      - id: CRIT-003
+        statement: Every instruction in the implementer, reviewer and integrator definitions to run the gates or the full test suite names `STATE gate-run`, and each says comparison full-suite runs go through it; read the three definitions in full, not only the sites the test checks.
+        purpose: Verify the agent-definition requirement.
+        required: true
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+      - id: CRIT-004
+        statement: No existing test, time limit or assertion changed; the gate list, caps, .claude/sdlc-orchestrator.json, scripts/launch.mjs, hooks, the agent guard, src/, schemas/ and SKILL.md are unchanged; the tests use only temporary repositories and temporary orchestrator state and are not timing-fragile.
+        purpose: Verify the scope limits and non-goals.
+        required: true
+        evidenceRefs:
+          - WI-0108-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0108-20000000#result/implementation
+        purpose: Inspect the script, configuration, agent-definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0108/steps/WI-0108-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
