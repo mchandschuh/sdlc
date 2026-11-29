@@ -1,0 +1,112 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0094
+taskUid: WI-0094-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0094-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review proving the live work-item guard without nested vitest runs per case
+objective: Independently review the WI-0094 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0094/work-item.json
+    - .docs/work-items/WI-0094/steps/WI-0094-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0094/steps/WI-0094-20000000-implementation.yaml
+    - tests/live-work-items-guard.test.ts
+  informational:
+    - .docs/work-items/WI-0062/test-performance-report.md
+    - tests/support/live-work-items-guard.ts
+dependsOn:
+  - WI-0094-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0094/steps/WI-0094-30000000-review.yaml
+  commitSubject: "WI-0094: review(tests): inspect fewer child vitest runs"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0094
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the reduced child vitest runs, the kept assertions and per-file verdicts, the performance report, the diff scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0094-20000000
+      result:
+        ref: WI-0094-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: WI-0056-10000000_TC-GUARD-FAILS-SUITE starts at least one and fewer than four child vitest processes, by the recorded X-TRACE count.
+        purpose: Verify the root cause is removed or reduced.
+        required: true
+        evidenceRefs:
+          - WI-0094-20000000#result/implementation
+      - id: CRIT-002
+        statement: The test keeps its title and marker, asserts each scratch file's own outcome with the live path and the test or file name on output attributed to that file, asserts that the own-fixture file passes and that a child run holding a failing file exits non-zero, and the recorded runs show it fails when any one file's verdict flips.
+        purpose: Verify every assertion and guard verdict is kept.
+        required: true
+        evidenceRefs:
+          - WI-0094-20000000#result/implementation
+      - id: CRIT-003
+        statement: The performance report follows the request's procedure, gives the member's median beside its baseline of 1086.5 ms, and gives the child vitest count before (4) and after.
+        purpose: Verify the measurement.
+        required: true
+        evidenceRefs:
+          - WI-0094-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff is limited to tests/live-work-items-guard.test.ts and WI-0094 records, and within the test file to the member test and code only it uses; the operational and inspection cases have verification entries, and the gates pass.
+        purpose: Verify scope, traceability, and gates.
+        required: true
+        evidenceRefs:
+          - WI-0094-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0094-20000000#result/implementation
+        purpose: Inspect the test change and the performance report.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0094/steps/WI-0094-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
