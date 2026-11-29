@@ -30,7 +30,9 @@ export default function createWorkItemDispatchCommand(_context: SdlcCommandConte
     help: HELP,
     builder: (argv) => registerDocumentedOptions(argv, HELP.options),
     handler: async (argv) => {
-      const report = await classifyWorkItems((await resolveCommandContext()).repositoryRoot);
+      const context = await resolveCommandContext();
+      // The registry of the configuration lets dispatch read dependencies on other repositories' work items.
+      const report = await classifyWorkItems(context.repositoryRoot, { repositories: context.config?.repositories });
       if (argv.json === true) console.log(JSON.stringify(report, null, 2));
       else console.log(formatDispatchReport(report).join('\n'));
       return 0;

@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { cp, symlink } from 'node:fs/promises';
+import { chmod, cp, symlink } from 'node:fs/promises';
 
 const execFileAsync = promisify(execFile);
 const scripts = resolve(import.meta.dirname, '..', '.claude', 'scripts');
@@ -3066,4 +3066,164 @@ describe('sdlc-claude-entry primary-branch gate result', () => {
     expect(await runs(counter), 'no gate ran').toBe(0);
     expect(await stateSnapshot(root), 'nothing written').toEqual(before);
   }, HOLD_TIMEOUT);
+});
+
+// WI-0152: the interim classifier blocks on dependencies on other repositories' work items as `work-item dispatch`
+// does. Repository B is a second temporary repository (FIX-FOREIGN-REPO); HOME names, for one classification, a
+// temporary directory whose .sdlc/config.json holds the registry (FIX-REGISTRY-HOME), and SDLC_CONFIG is unset.
+
+interface WI0152Item {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly dependsOn?: readonly string[];
+  readonly reason: string;
+}
+
+/** The global work-item reference form of reference/v1. */
+function wi0152Reference(repositoryId: string, workItemId: string): string {
+  return `sdlc://repo/${encodeURIComponent(repositoryId)}/${workItemId}#work-item.json%23work-item/${workItemId}`;
+}
+
+/** A global task reference: neither a bare ID nor a global work-item reference. */
+const WI0152_TASK_REFERENCE = `sdlc://repo/${encodeURIComponent('example.invalid/other/repository')}/WI-0009-20000000#task/WI-0009-20000000`;
+
+/** FIX-FOREIGN-REPO: a repository whose master holds the given work items, each with the given status. */
+async function wi0152Foreign(statuses: Readonly<Record<string, string>>, origin?: string): Promise<string> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-foreign-')));
+  temporaryDirectories.push(root);
+  await git(root, ['init', '--quiet', '--initial-branch=master']);
+  if (origin !== undefined) await git(root, ['remote', 'add', 'origin', origin]);
+  await write(root, 'README.md', '# Foreign fixture\n');
+  for (const [id, status] of Object.entries(statuses)) await write(root, `${ITEMS}/${id}/work-item.json`, workItem(id, status));
+  await commitAll(root, 'foreign fixture');
+  return root;
+}
+
+/** classifyRepository with HOME holding a configuration whose `repositories` is `registry`, and SDLC_CONFIG unset. */
+async function wi0152Classify(root: string, registry: Readonly<Record<string, string>>): Promise<Map<string, WI0152Item>> {
+  const home = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-home-'));
+  temporaryDirectories.push(home);
+  await write(home, '.sdlc/config.json', `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/config/v1', repositories: registry }, null, 2)}\n`);
+  const saved = { HOME: process.env.HOME, SDLC_CONFIG: process.env.SDLC_CONFIG };
+  process.env.HOME = home;
+  delete process.env.SDLC_CONFIG;
+  try {
+    const { classifyRepository } = await preview();
+    const items = classifyRepository(root).items as unknown as readonly WI0152Item[];
+    return new Map(items.map((item) => [item.workItemId, item]));
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+/**
+ * FIX-GIT-PROCESS-LOG: a `git` wrapper first on PATH that appends its arguments, one process per line, to a log and
+ * runs the real git with them unchanged. Fixture commands run with gitEnvironment, captured before it is installed.
+ */
+async function wi0152RecordGit(): Promise<{ read(): Promise<string[][]>; restore(): void }> {
+  const directory = await mkdtemp(join(tmpdir(), 'sdlc-dispatch-preview-git-log-'));
+  temporaryDirectories.push(directory);
+  const realGit = (await execFileAsync('sh', ['-c', 'command -v git'], { encoding: 'utf8' })).stdout.trim();
+  const log = join(directory, 'git.log');
+  await writeFile(log, '');
+  await write(directory, 'bin/git', `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${realGit}' "$@"\n`);
+  await chmod(join(directory, 'bin', 'git'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${join(directory, 'bin')}:${saved ?? ''}`;
+  return {
+    read: async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map((line) => line.split(' ')),
+    restore: () => { process.env.PATH = saved; },
+  };
+}
+
+/** The subcommand of one recorded process: the first argument after the `-C <path>` and `-c <setting>` options. */
+function wi0152Subcommand(args: readonly string[]): string | undefined {
+  let index = 0;
+  while (args[index] === '-C' || args[index] === '-c') index += 2;
+  return args[index];
+}
+
+const WI0152_TIMEOUT = 120_000;
+
+describe('sdlc-claude-entry dispatch preview with dependencies on other repositories (WI-0152)', () => {
+  // SDLC-TEST-CASE: WI-0152-10000000_TC-PREVIEW-FOREIGN
+  it('WI-0152-10000000_TC-PREVIEW-FOREIGN blocks on foreign, current-repository global and invalid entries as work-item dispatch does', async () => {
+    const foreign = await wi0152Foreign({ 'WI-0002': 'complete' }, 'https://example.invalid/owner/foreign.git');
+    const entry = wi0152Reference('example.invalid/owner/foreign', 'WI-0002');
+    const root = await fixture();
+    await git(root, ['remote', 'add', 'origin', 'git@example.invalid:owner/current.git']);
+    const current = wi0152Reference('example.invalid/owner/current', 'WI-0012');
+    await commitOnPrimary(root, {
+      [`${ITEMS}/WI-0010/work-item.json`]: workItem('WI-0010', 'planned', { dependsOn: [entry] }),
+      [`${ITEMS}/WI-0006/work-item.json`]: workItem('WI-0006', 'planned', { dependsOn: [entry] }),
+      [`${ITEMS}/WI-0011/work-item.json`]: workItem('WI-0011', 'planned', { dependsOn: [current] }),
+      [`${ITEMS}/WI-0012/work-item.json`]: workItem('WI-0012', 'complete'),
+      [`${ITEMS}/WI-0013/work-item.json`]: workItem('WI-0013', 'planned', { dependsOn: [WI0152_TASK_REFERENCE] }),
+    }, 'WI-0152 dependents');
+
+    const complete = await wi0152Classify(root, { other: foreign });
+    expect(complete.get('WI-0010')?.stage).toBe('implement');
+    expect(complete.get('WI-0006')?.stage).toBe('rework');
+    expect(complete.get('WI-0011')?.stage).toBe('implement');
+
+    await write(foreign, `${ITEMS}/WI-0002/work-item.json`, workItem('WI-0002', 'active'));
+    await commitAll(foreign, 'WI-0002 active');
+    await write(foreign, `${ITEMS}/WI-0002/work-item.json`, workItem('WI-0002', 'complete'));
+    const incomplete = await wi0152Classify(root, { other: foreign });
+
+    await git(foreign, ['checkout', '--quiet', '--', '.']);
+    await git(foreign, ['rm', '--quiet', '-r', '--', `${ITEMS}/WI-0002`]);
+    await git(foreign, ['commit', '--quiet', '-m', 'WI-0002 removed']);
+    const missing = await wi0152Classify(root, { other: foreign });
+    const unavailable = await wi0152Classify(root, { self: root });
+
+    for (const [cause, items] of [['incomplete', incomplete], ['missing', missing], ['repository unavailable', unavailable]] as const) {
+      for (const id of ['WI-0010', 'WI-0006']) {
+        expect(items.get(id)?.stage, `${cause} ${id}`).toBe('blocked');
+        expect(items.get(id)?.dependsOn, `${cause} ${id}`).toEqual([entry]);
+        expect(items.get(id)?.reason, `${cause} ${id}`).toContain(`${entry} (${cause})`);
+      }
+    }
+
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0012/work-item.json`]: workItem('WI-0012', 'active') }, 'WI-0012 active');
+    const currentIncomplete = await wi0152Classify(root, { other: foreign });
+    expect(currentIncomplete.get('WI-0011')?.stage).toBe('blocked');
+    expect(currentIncomplete.get('WI-0011')?.dependsOn).toEqual([current]);
+
+    for (const [name, items] of [['complete', complete], ['current incomplete', currentIncomplete]] as const) {
+      expect(items.get('WI-0013')?.stage, name).toBe('blocked');
+      expect(items.get('WI-0013')?.dependsOn, name).toEqual([WI0152_TASK_REFERENCE]);
+      expect(items.get('WI-0013')?.reason, name).toContain(`${WI0152_TASK_REFERENCE} (invalid)`);
+    }
+  }, WI0152_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES
+  it('WI-0152-10000000_TC-PREVIEW-GIT-PROCESSES reads a foreign repository with a number of git processes that does not grow with the records read, and never fetches', async () => {
+    const counts: number[] = [];
+    for (const dependencies of [['WI-0002'], ['WI-0002', 'WI-0003', 'WI-0004']]) {
+      const foreign = await wi0152Foreign({ 'WI-0002': 'complete', 'WI-0003': 'complete', 'WI-0004': 'complete' });
+      const root = await fixture();
+      const ids = dependencies.map((_, index) => `WI-00${String(20 + index)}`);
+      await commitOnPrimary(root, Object.fromEntries(ids.map((id, index) => [
+        `${ITEMS}/${id}/work-item.json`,
+        workItem(id, 'planned', { dependsOn: [wi0152Reference(`local/${foreign.split('/').at(-1)!}`, dependencies[index]!)] }),
+      ])), 'WI-0152 dependents');
+      const log = await wi0152RecordGit();
+      let items: Map<string, WI0152Item>;
+      try {
+        items = await wi0152Classify(root, { other: foreign });
+      } finally {
+        log.restore();
+      }
+      const processes = await log.read();
+      for (const id of ids) expect(items.get(id)?.stage, id).toBe('implement');
+      for (const args of processes) expect(['fetch', 'pull', 'ls-remote', 'push'], args.join(' ')).not.toContain(wi0152Subcommand(args));
+      counts.push(processes.filter((args) => args[0] === '-C' && args[1] === foreign).length);
+    }
+    expect(counts[0]).toBeGreaterThan(0);
+    expect(counts[1]).toBe(counts[0]);
+  }, WI0152_TIMEOUT);
 });
