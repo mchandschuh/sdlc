@@ -1,0 +1,80 @@
+{
+  "workItemId": "WI-0202",
+  "round": 1,
+  "commit": "432ebf204a53f26509deca8b57bc25916c5cff64",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0202_REQ_005_AC_001 / WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND",
+      "problem": "The criterion says the integrator no longer takes the integrator lock in stage `plan-integrate`. The case only checks that the `## Stage `plan-integrate`` section does not contain `STATE lock --name integrator`. Today's section does not contain it either: the only instruction to take the lock is the `## Exclusive lock` section (\"`STATE lock --name integrator --owner sdlc-integrator --work-item <ID>`. If it is refused (exit 2), report the holder and stop.\"), which applies to the whole definition. If the implementer leaves that section as it is, the integrator takes the lock before it runs `land-plan`. The command then always exits 2 on the integrator's own lock, and the stage reports the holder and stops without flagging, so no plan ever lands. TC-DEFINITION-RUNS-COMMAND still passes. The lock assertion is vacuous, and the criterion can pass while it is violated.",
+      "fix": "Add to the passCriteria of WI-0202-10000000_TC-DEFINITION-RUNS-COMMAND an assertion on `markdownSection(body, '## Exclusive lock')`: the section names stage `plan-integrate` (and `land-plan`) as the stage where the integrator does not run `STATE lock --name integrator` because the command takes and releases the lock itself. Keep the existing assertion that the sentence \"Release it with `STATE unlock --name integrator` on every path out of this definition\" stays. Do not add a test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0202_REQ_001_AC_001 / WI-0202-10000000_TC-LAND-ACCEPTED",
+      "problem": "The criterion says the repository's Git hooks ran for the merge, which is how the case proves the request's \"no `--no-verify`\". The case uses \"a hook that Git runs while it creates the merge commit\" without saying which hook. `git merge --no-verify` skips only `pre-merge-commit` and `commit-msg` (git-merge documentation). `prepare-commit-msg` also runs while Git creates the merge commit, and it still fires under `--no-verify`, so it fits the case's wording. A test that uses it would pass against an implementation that passes `--no-verify`, so the criterion can pass while it is violated.",
+      "fix": "In the steps and passCriteria of WI-0202-10000000_TC-LAND-ACCEPTED, name the hook as `pre-merge-commit` (or `commit-msg`), a hook that `--no-verify` bypasses. Its record proves both that the hooks ran and that the integrator lock was held. No new case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "FIX-LAND-PLAN / state() helper",
+      "problem": "Seven cases assert that standard error is exactly one line (NO-TRAILER, REFUSE-UNACCEPTED, REFUSE-PRECONDITIONS, LOCK-HELD, and the report/stderr pairing of the others). The `state()` helper of tests/claude-entry-dispatch.test.ts returns only the exit status and the parsed stdout, and drops stderr. As written, the cases cannot be built on `state()` alone.",
+      "fix": "Say in FIX-LAND-PLAN (or the implementation step) that the tests use a variant of `state()` that also returns stderr, added in the same owned test file."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "FIX-LAND-PLAN",
+      "problem": "`land-plan` is the first state-script command that creates a commit. The fixture's `git()` helper passes the committer identity per call with `-c user.name=... -c user.email=...`, and `fixture()`/`planningFixture()` never set a repository-local identity. The suite isolates HOME and the global Git configuration. The merge that `land-plan` runs in the fixture therefore depends on Git auto-detecting an identity from the host name and user. That works on some machines and fails with \"unable to auto-detect email address\" on others.",
+      "fix": "Have FIX-LAND-PLAN state that the fixture repository has a local `user.name` and `user.email` (`git config` in the fixture), so the merge's identity does not depend on the machine."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0202-10000000_TC-LAND-DECLINED",
+      "problem": "The passCriteria require that the `Declined findings:` paragraph \"contains `1` as the round\". The recorded reason in the existing planning fixtures (\"SR-1 asks for edge cases ...\") already contains `1`, so a paragraph that quotes the reason but never names the round passes.",
+      "fix": "Assert that the paragraph names the round explicitly (for example contains `round 1`), or use a reason that contains no digit."
+    },
+    {
+      "id": "SR-6",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0202_REQ_003_AC_003 / WI-0202-10000000_TC-VALIDATION-FAILS",
+      "problem": "The criterion says the report names the validation as the failed step \"with its findings\". The passCriteria accept \"`failure` names the validation and its message or the report carries the validation findings\", so a report without the findings passes.",
+      "fix": "Replace the \"or\" with \"and\": `failure` names the validation and the report carries at least one validation finding."
+    },
+    {
+      "id": "SR-7",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0202_REQ_003_AC_004 / WI-0202-10000000_TC-CLEANUP-FAILS",
+      "problem": "The criterion says the report gives each cleanup step that failed with the Git error. The expectedOutcome says the branch deletion also fails, but the passCriteria check only the worktree-removal entry for a non-empty Git error.",
+      "fix": "Also assert that the branch-deletion entry failed with a non-empty Git error."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-5", "SR-6", "SR-7"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": ["SR-4"]
+  },
+  "unverified": [
+    "Which hooks `git merge --no-verify` bypasses was taken from the git-merge documentation (pre-merge-commit and commit-msg only). The agent guard blocks `--no-verify` and commits in scratch, so it was not observed in a scratch repository.",
+    "Whether Git can auto-detect a committer identity on this machine with HOME and the global configuration isolated was not tried, for the same reason.",
+    "No fixture record was built that the CLI validates and whose implementation task has ownedPaths that planningOverlap reads. The precedent is tests/test-case-correlation.test.ts, which runs the built bin/cli.js, and the stored fixtures under tests/fixtures/work-items.",
+    "Whether the multi-variant cases (REFUSE-PRECONDITIONS with six fixtures, REFUSE-UNACCEPTED with four) finish within vitest's default per-test timeout was not measured."
+  ]
+}
