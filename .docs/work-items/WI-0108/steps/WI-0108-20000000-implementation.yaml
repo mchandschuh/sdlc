@@ -1,0 +1,194 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0108
+taskUid: WI-0108-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Add STATE gate-run with a configured limit of concurrent gate runs
+objective: Add the `gate-run` subcommand to .claude/scripts/sdlc-orchestrator-state.mjs and the `gateConcurrency` configuration key to .claude/scripts/sdlc-orchestrator-lib.mjs, make the implementer, reviewer and integrator definitions run gates, the full suite and comparison runs through it, and add the WI-0108 tests.
+references:
+  required:
+    - .docs/work-items/WI-0108/work-item.json
+    - .docs/work-items/WI-0108/steps/WI-0108-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+    - tests/agent-definitions.test.ts
+  informational:
+    - tests/claude-entry-dispatch.test.ts
+    - scripts/launch.mjs
+    - .claude/sdlc-orchestrator.json
+dependsOn:
+  - WI-0108-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0108/steps/WI-0108-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+    - tests/orchestrator-gate-run.test.ts
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0108: feat(orchestrator): limit concurrent gate runs with STATE gate-run"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0108
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add `STATE gate-run --work-item <ID> --agent <name> --command <command line>`, which waits for one of `gateConcurrency` turns shared through the Git common directory, runs the command line through the shell with its output and exit code passed through, frees the turn however the run ends, and logs `gate-start` and `gate-end`; add `gateConcurrency` (default 2) to the configuration; name the command in the three agent definitions; add the WI-0108 tests.
+    changeTypes:
+      - production-code
+      - test-code
+      - documentation
+    changeIntent: feature
+    inputs:
+      - id: WI-0108-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0108#work-item.json#requirement/WI-0108_REQ_001
+        purpose: One orchestrator command must start a gate command and let at most the configured number of gate runs execute at the same time across all worktrees of the repository; a run over that number must wait for its turn and then run.
+        required: true
+      - id: WI-0108-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0108#work-item.json#requirement/WI-0108_REQ_002
+        purpose: A gate run that ends in any way, including a killed process, must free its turn.
+        required: true
+      - id: WI-0108-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0108#work-item.json#requirement/WI-0108_REQ_003
+        purpose: The limit must be part of the orchestrator configuration and must have a default.
+        required: true
+      - id: WI-0108-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0108#work-item.json#requirement/WI-0108_REQ_004
+        purpose: "The event log must record every gate run: the work item, the agent, the command, how long it waited, how long it ran, and its exit code."
+        required: true
+      - id: WI-0108-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0108#work-item.json#requirement/WI-0108_REQ_005
+        purpose: The command must pass the gate's output and exit code through unchanged, must never retry a gate, and must never hide or reinterpret a failure.
+        required: true
+      - id: WI-0108-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0108#work-item.json#requirement/WI-0108_REQ_006
+        purpose: The implementer, reviewer and integrator definitions must name this command wherever they tell the agent to run the gates or the full suite, and must say that repeated full-suite runs made for a comparison go through it too.
+        required: true
+      - id: WI-0108-20000000_INPUT-REQ-007
+        kind: requirement
+        ref: WI-0108#work-item.json#requirement/WI-0108_REQ_007
+        purpose: "Existing behavior is otherwise unchanged: the existing orchestrator commands, the agent caps and the gate list stay as they are, no existing test changes, and the repository quality gates pass."
+        required: true
+    objectives:
+      - id: WI-0108-20000000_OBJ-001
+        statement: At most `gateConcurrency` gate runs execute at once across the worktrees of a repository; a run over that number waits and then runs; invalid invocations start nothing.
+        inputRefs:
+          - WI-0108-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-DEFAULT-LIMIT-ACROSS-WORKTREES
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-INVALID-INPUT
+      - id: WI-0108-20000000_OBJ-002
+        statement: A run that ends in any way, including SIGKILL of its `gate-run` process, frees its turn.
+        inputRefs:
+          - WI-0108-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-PASS-THROUGH-ONCE
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-GATE-KILLED-BY-SIGNAL
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-RUNNER-KILLED
+      - id: WI-0108-20000000_OBJ-003
+        statement: "`gateConcurrency` is a configuration key with the default 2, validated as an integer of at least 1."
+        inputRefs:
+          - WI-0108-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-DEFAULT-LIMIT-ACROSS-WORKTREES
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-INVALID-INPUT
+      - id: WI-0108-20000000_OBJ-004
+        statement: Every run logs `gate-start` and, when its command ends, `gate-end` with the requested fields.
+        inputRefs:
+          - WI-0108-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-RUNNER-KILLED
+      - id: WI-0108-20000000_OBJ-005
+        statement: Output and exit code pass through unchanged, once, and a signal yields 128 + n.
+        inputRefs:
+          - WI-0108-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-PASS-THROUGH-ONCE
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-GATE-KILLED-BY-SIGNAL
+      - id: WI-0108-20000000_OBJ-006
+        statement: The implementer, reviewer and integrator definitions name `STATE gate-run` for gates, the full suite and comparison runs.
+        inputRefs:
+          - WI-0108-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-AGENT-DEFINITIONS
+      - id: WI-0108-20000000_OBJ-007
+        statement: Existing behavior, tests, caps and gate list are unchanged; the quality gates pass.
+        inputRefs:
+          - WI-0108-20000000_INPUT-REQ-007
+        testCaseRefs:
+          - WI-0108-10000000#test-case/WI-0108-10000000_TC-QUALITY-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - .claude/agents/sdlc-implementer.md
+      - .claude/agents/sdlc-reviewer.md
+      - .claude/agents/sdlc-integrator.md
+      - tests/orchestrator-gate-run.test.ts
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change any existing test, its time limit or its assertions, and do not edit tests/git-hooks.test.ts, tests/git.test.ts, tests/cli.test.ts or tests/claude-entry-dispatch.test.ts.
+      - Do not change the gate list, the agent caps, .claude/sdlc-orchestrator.json, scripts/launch.mjs, or how fast the suite runs.
+      - No retry, no wait timeout, no FIFO guarantee, no Git hook, no agent-guard rule, no change to `STATE status`, src/, schemas/ or SKILL.md.
+    steps:
+      - Rebase the context branch onto master first if master has moved (never merge master into it). WI-0091, WI-0096, WI-0097 and WI-0099 also intend to change .claude/scripts/sdlc-orchestrator-state.mjs or .claude/scripts/sdlc-orchestrator-lib.mjs, and WI-0084, WI-0092, WI-0098, WI-0099 and WI-0102 the agent definitions or tests/agent-definitions.test.ts; if any has landed, keep both changes.
+      - "Add `gateConcurrency: 2` to `DEFAULT_CONFIG` and an integer-of-at-least-1 check to `validateConfig`."
+      - "Add the `gate-run` command and its usage text. It takes `--work-item`, `--agent` and `--command`, reads the limit with `loadConfig` and refuses an invalid one, keeps its turns in the repository's Git common directory so every worktree shares them, treats a turn as free once the run holding it is no longer alive (a SIGKILLed `gate-run` runs no cleanup), logs `gate-start` before waiting, runs the command line through the shell in its own working directory with stdio inherited, frees its turn when the command ends, logs `gate-end`, and exits with the command's exit code, or 128 plus the signal number when a signal ended it. It prints nothing of its own once it has started a run. Do not build the turns on `acquireLock` or `LOCK_NAMES`: a directory lock is not freed by a kill."
+      - In the three agent definitions, name `STATE gate-run --work-item <ID> --agent <name> --command "<command>"` at every instruction to run the gates or the full test suite (the sites listed in WI-0108_REQ_006_AC_001), and add to each that repeated full-suite runs made for a comparison, such as a fail-without-change proof or a comparison with the base, go through it too. Keep the other text as it is.
+      - "Add tests/orchestrator-gate-run.test.ts (new) with one test per executable case of the strategy except TC-AGENT-DEFINITIONS, and add that case as a new test in tests/agent-definitions.test.ts. Each test is preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0108-10000000_TC-* id, with that id in its title. Coordinate fake gates through files rather than fixed sleeps, and give each test an explicit time limit that covers process start-up under load."
+      - Run TC-CONFIGURED-LIMIT-WAITS and TC-AGENT-DEFINITIONS before the production change and record that they fail (fail-without-change evidence); then run them after it.
+      - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, work-item validate for WI-0108, and the diff checks).
+  result: null

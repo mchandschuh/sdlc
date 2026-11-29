@@ -1,0 +1,46 @@
+{
+  "workItemId": "WI-0108",
+  "round": 1,
+  "commit": "4eeaa47c941689639106fa57d4906cd9dbc50383",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0108_REQ_001_AC_001",
+      "problem": "Two parts of the criterion cannot fail any planned test. (1) 'Through the shell': every fake gate is a plain `node <script>` command line. An implementation that splits --command on spaces and runs it with execFile would pass all six gate-run tests. (2) 'In the directory it was started from': every run starts from the top of the main checkout or of the linked worktree. That is the same directory the state script already computes as `root` (`repositoryRoot(process.cwd())`, sdlc-orchestrator-state.mjs line 357). So an implementation that runs the command in `root` instead of `process.cwd()` also passes. The request does not mention either detail; the planner added both. That makes this advisory. A run in the wrong worktree is still caught.",
+      "fix": "No new test case. In TC-DEFAULT-LIMIT-ACROSS-WORKTREES, give one run a command line that needs a shell, for example an environment assignment or `&&` before the node gate. Start that run from a subdirectory of its checkout. Add to passCriteria that this gate saw the shell construct take effect and recorded that subdirectory as its working directory."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0108-10000000_TC-INVALID-INPUT",
+      "problem": "TC-INVALID-INPUT requires that no gate-start or gate-end event is logged for all four refused calls. That includes the call under `gateConcurrency: 0`. WI-0108_REQ_003_AC_002 only says that call 'exits 1 with an error on stderr and starts no command'. The implementation step lists 'reads the limit with loadConfig and refuses an invalid one' and 'logs `gate-start` before waiting' without fixing their order. So an implementation that logs gate-start before checking the limit meets the criterion but fails the test. The Decisions section ('told apart ... by the absence of any gate-start event') shows the stricter reading is the intended one.",
+      "fix": "Pick one reading. Either add 'and records no gate event' to WI-0108_REQ_003_AC_002 and to REQ-003-AC-002 of the strategy, or drop the no-event assertion for the `gateConcurrency: 0` call from TC-INVALID-INPUT's passCriteria."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS",
+      "problem": "The lower bound 'B's waitMs is at least the time from its gate-start event to the moment the test released A' compares two different measurements. One is an integer that gate-run measures itself. The other is the difference between the event's millisecond `at` timestamp, written by another process, and a release time the test reads from its own clock. Rounding can cost a millisecond, and a monotonic timer in gate-run can drift from the wall clock. In practice B starts its command many milliseconds after the release, so the margin is large. It is still a cross-process wall-clock comparison with no tolerance.",
+      "fix": "Have the test take the release time immediately before it writes A's release file. Allow a tolerance of a few milliseconds in that one inequality, or state that the bound is checked with a tolerance of 1 ms per rounded value."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-3"]
+  },
+  "unverified": [
+    "Whether the planned gate-run can be built to free a SIGKILLed run's turn reliably. I checked that the plan's approach (liveness via `isAlive`, not `acquireLock`) fits the library. I did not check pid-reuse behaviour; that is an implementation concern.",
+    "The work-item validation ran with the main checkout's built CLI (`node /home/michael/src/github/sdlc/bin/cli.js work-item validate --work-item WI-0108 --repository-root <planning worktree> --json`), because the planning worktree has no dist/. It reported valid, with 6 pending references (.claude/.scratch/WI-0108/strategy-reviewer-validate-1.json)."
+  ]
+}
