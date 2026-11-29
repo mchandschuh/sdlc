@@ -1,0 +1,57 @@
+{
+  "workItemId": "WI-0096",
+  "round": 1,
+  "commit": "69be0b7e6b68066f68945e2312efbec88b5d5227",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0096_REQ_003_AC_001 / WI-0096-10000000_TC-SUMS-AND-TIER",
+      "problem": "The scope, WI-0096_REQ_003_AC_001 and the implementation step say the tier is that of the work item's \"last `planning` event\", while the commit's Decisions say \"the last `planning` event with a tier\". The two differ: `planning` (sdlc-orchestrator-state.mjs lines 195-204) logs `...state.planning`, so a `planning --status drafting` without `--tier` after `clear --key planning` logs a planning event with no tier, which the scope's wording would turn into a null tier. TC-SUMS-AND-TIER writes a single planning event, so it cannot tell first, last, last-with-tier or any planning event apart.",
+      "fix": "Reword the scope, AC_001 and the implementation step to \"the tier of the last `planning` event that has one\". In TC-SUMS-AND-TIER, run `planning --work-item WI-0001 --status drafting --tier routine` before the existing `--tier high` call, and after `clear --key planning` one more `planning --work-item WI-0001 --status drafting` without `--tier`; keep the pass criterion that `byWorkItem.WI-0001.tier` is `high`."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "FIX-TRANSCRIPTS / startedAt, endedAt",
+      "problem": "FIX-TRANSCRIPTS says every transcript entry has `type` and `timestamp`, and the scope defines `startedAt`/`endedAt` as the first and last entry timestamps. In this repository's real sdlc transcripts, entries of type `api-request-blob` (14,836) and `data-flow-records` (395) have no `timestamp`, and in 1 of 389 sdlc transcripts the last entry is one of them (counts in .claude/.scratch/WI-0096/strategy-reviewer-transcript-counts.txt). Taken literally, that run would get a null `endedAt` and an invalid `durationMs`.",
+      "fix": "Reword the scope and the implementation step to \"the first and last timestamps among the transcript's entries that have one\", and in FIX-TRANSCRIPTS drop the claim that every entry has a timestamp. Optionally end the TC-CUT-OFF transcript with one entry that has no `timestamp` and keep its pass criterion that `endedAt` is the last timestamp."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0096-10000000_TC-RUN-RECORD, TC-CUT-OFF, TC-NO-CONTENT, TC-SUMS-AND-TIER",
+      "problem": "The order of `runs` is not specified, and records come from directory listings whose order is not guaranteed. The pass criteria do not say how records are matched, so a test could assert on `runs[0]` and depend on that order.",
+      "fix": "State in these cases' pass criteria that records are looked up by `agentId`, not by position in `runs`."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0096_REQ_001_AC_001 / WI-0096-10000000_TC-SUMS-AND-TIER",
+      "problem": "WI-0096_REQ_001_AC_001 requires `workItemId` to be null when the header has no `Work item:` line, but no case asserts it. TC-RUN-RECORD checks the exact field set only for the planner and scope-request-reviewer records, both with a work item. TC-SUMS-AND-TIER would catch a steward `workItemId` of \"steward\" (it would create a `byWorkItem` key), but not a steward record that omits the field or uses an empty string.",
+      "fix": "Add to TC-SUMS-AND-TIER's pass criteria that the steward record has exactly the record fields of TC-RUN-RECORD, with `workItemId`, `round` and `task` null and `stage` `steward`."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-3"]
+  },
+  "unverified": [
+    "No test was run; the planning worktree has no dist/, so `work-item validate --work-item WI-0096 --json` was run with the main checkout's built CLI and `--repository-root` set to the planning worktree (exit 0, valid, 6 pending references; .claude/.scratch/WI-0096/strategy-reviewer-validate.json).",
+    "The project-directory encoding (every character other than an ASCII letter or digit replaced by \"-\") was checked only against observed directory names under ~/.claude/projects (for example `-home-michael-src-github-sdlc--claude-worktrees-...`), not against Claude Code documentation or source.",
+    "The transcript layout claims (meta `agentType` and `finished: true`, repeated `message.id` with identical usage, `<synthetic>` entries, first user entry as a string with the `Repository:` header) were checked by counts over the current transcripts only (0 repeated ids with differing usage, 5 transcripts with `<synthetic>` entries, 0 runs with two models, 14 sdlc transcripts without a `Repository:` header, all without a `Stage:` line and so not dispatcher runs); the layout may change across Claude Code versions.",
+    "That `sdlc-advisor` is never started by the dispatcher rests on AGENT_OF_ROLE in sdlc-dispatch-preview.mjs (7 agents) and on 0 of 424 meta files naming it; the dispatcher's own `advisor` consultation is the advisor tool, not a subagent run.",
+    "Portability of TC-DEFAULT-LOCATION on systems where the temporary directory is a symlink (macOS) was not checked: `git rev-parse --show-toplevel` returns the resolved path, while the fixture header and encoded directory are built from the mkdtemp path."
+  ]
+}
