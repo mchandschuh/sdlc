@@ -1,0 +1,180 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0091",
+  "status": "planned",
+  "title": "Read dispatch classification data with fewer git processes",
+  "type": "performance",
+  "objective": "Reduce the WI-0062 root cause G-05: dispatch classification (.claude/scripts/sdlc-dispatch-preview.mjs `classifyRepository`, and the `scopeRequestCheck` and `planningOverlap` checks of the same module) starts a separate synchronous git process for every lookup through .claude/scripts/sdlc-orchestrator-lib.mjs `git`, `commonDirectory` runs `git rev-parse --git-common-dir` again for every state, claim, and lock read, and the orchestrator state commands in .claude/scripts/sdlc-orchestrator-state.mjs classify the whole repository again. Every classification, stage, and state-command result stays the same, every member test of tests/claude-entry-dispatch.test.ts keeps its assertions, and the fix is verified against the request's baseline medians and against classification git-process counts traced before and after the change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0091-fewer-dispatch-git-processes",
+      "created": false,
+      "rationale": "Isolates the change to the dispatch classification, the orchestrator library and state script, the characterization tests, and the measurement report from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Observed need\n\nFound by WI-0062 (review of `npm run test` performance), root-cause grouping G-05. The grouping is documented in section \"G-05\" under \"Root-cause groupings\" of .docs/work-items/WI-0062/test-performance-report.md, with its evidence, member list, and estimates; the per-run timings are in .docs/work-items/WI-0062/test-timings.json (both on branch WI-0062-test-suite-performance-review until it is merged into master). The labels X-TRACE, X-UNIT, X-FIXTURE, X-CLI-STARTUP, and E1 to E3 below name the diagnostic experiments described in the report's \"Diagnostic experiments\" section. The suite was measured at master commit b59eac93104cd4e800e94a04074a919aabd0c4d6 with Node.js 24.21.0 and vitest 2.1.9 on 18 logical CPUs; the medians below are over three runs with no other vitest process running.\n\nRoot cause: Dispatch classification starts a separate synchronous git process for every lookup, and every orchestrator state command classifies the whole repository again.\n\nResponsible code: .claude/scripts/sdlc-dispatch-preview.mjs `classifyRepository` reads every work-item record, task list, and branch history with its own `git show`, `git ls-tree`, `git log`, and `git rev-list` process through .claude/scripts/sdlc-orchestrator-lib.mjs `git` (execFileSync), and `commonDirectory` in the same library runs `git rev-parse --git-common-dir` again for every state, claim, and lock read. .claude/scripts/sdlc-orchestrator-state.mjs calls `classifyRepository` in each invocation.\n\nHow the members reach it: tests/claude-entry-dispatch.test.ts calls `classifyRepository` in process (`classify`) and runs the state script as a child process (`state`).\n\nEvidence:\n\n- Process trace (X-TRACE) of tests/claude-entry-dispatch.test.ts: 2688 classification git processes (1335 from in-process classification, 1353 started by 23 state-script processes, on average 59 and up to 111 per state invocation); 548 of them are `rev-parse --git-common-dir`.\n- Unit costs (X-UNIT, X-FIXTURE): one git process 1.33 to 1.4 ms from a vitest worker; one Node start 13.2 ms.\n\nEstimated attributable time: 3522.6 ms over the 7 member tests and 4066.8 ms over the 1 member files (state-script processes x 13.2 ms + classification git processes (in-process, excluding the fixture commits, and children of the state script) x 1.4 ms; estimates from isolated runs, the suite medians also include parallel load).\n\nMembers (kind, baseline median ms, estimate for G-05 in ms, file, full test name). A test or file is a member when this cause accounts for at least 100 ms of it, or is its largest identified cause:\n\n```text\ntest\t1986.8\t1106.8\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests refuses the whole request when any path fails a deterministic check, and records nothing\ntest\t1404.8\t512.2\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests records every requested path, then lists the item for the scope-request reviewer with those paths\ntest\t1262.8\t247.8\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry dispatch preview returns to review after rework, and asks the user after three review rounds\ntest\t1137.5\t604.2\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests returns an approved request to the implementer and sends a rejected one to the user\ntest\t810.5\t403.0\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests during rework returns an approved rework item to an implementer when the task was set back to active\ntest\t738.0\t357.6\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry re-review after a rebase sends a rebased, completed work item back to review until a review commit lands on the rebased tip\ntest\t621.8\t291.0\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry re-review after a branch is rewritten again keeps a request whose tip left the branch until it is cleared, and routes a rebased handoff to review\nfile\t10261.2\t4066.8\ttests/claude-entry-dispatch.test.ts\t-\n```\n\n## Required behavior\n\nRemove or reduce this root cause: dispatch classification starts a separate synchronous git process for every lookup, and every orchestrator state command classifies the whole repository again. Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today. Every classification, stage, and state-command result must stay the same.\n\nBaseline medians in ms at b59eac93104cd4e800e94a04074a919aabd0c4d6 (kind, median, file, full test name):\n\n```text\ntest\t1986.8\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests refuses the whole request when any path fails a deterministic check, and records nothing\ntest\t1404.8\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests records every requested path, then lists the item for the scope-request reviewer with those paths\ntest\t1262.8\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry dispatch preview returns to review after rework, and asks the user after three review rounds\ntest\t1137.5\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests returns an approved request to the implementer and sends a rejected one to the user\ntest\t810.5\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry scope requests during rework returns an approved rework item to an implementer when the task was set back to active\ntest\t738.0\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry re-review after a rebase sends a rebased, completed work item back to review until a review commit lands on the rebased tip\ntest\t621.8\ttests/claude-entry-dispatch.test.ts\tsdlc-claude-entry re-review after a branch is rewritten again keeps a request whose tip left the branch until it is cleared, and routes a rebased handoff to review\nfile\t10261.2\ttests/claude-entry-dispatch.test.ts\t-\n```\n\nVerify the fix against these baseline medians. Measurement procedure, as in WI-0062: run the complete `npm run test` at least three times, one at a time, with no other vitest process running on the machine (check `ps -eo args=` for `node (vitest)` processes before, during, and after each run, and discard overlapped runs), with the vitest JSON reporter for per-test durations and a reporter that records each file's `setupDuration + collectDuration + result.duration` for per-file durations. Take the median per test and per file over the used runs and report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix. Timings from another machine are compared by their ratio to an unchanged file such as tests/data-path.test.ts, not by absolute value.\n\n## Scope limits\n\nFiles in scope (every member test file, the responsible file, and the helper files named above): .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts.\n\nOther work items that were non-complete on master when this request was filed and whose task ownedPaths include one of these files (a directory ownedPath includes every file below it; coordinate with them and do not edit their records):\n\n- WI-0001 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0002 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0003 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0004 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0005 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0006 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0007 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0008 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0009 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0010 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0011 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0012 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0014 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0015 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0016 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0017 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0018 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0019 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0020 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0021 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0022 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0023 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n- WI-0025 (implemented), ownedPaths `tests/`: tests/claude-entry-dispatch.test.ts\n\nFix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules, and do not address the other WI-0062 groupings here; each has its own work item.",
+    "sha256": "cc941e211b1e5f5fe07be49383886909490fa61159a50ef6052766ae671ed8cc"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "fewer-classification-git-processes",
+      "description": "Change .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, and .claude/scripts/sdlc-orchestrator-state.mjs so that classification and the state commands start fewer git processes. The implementer chooses how, for example by reading several objects, trees, or histories with one git process, by remembering a repository's common directory within one process, or by giving the state commands the primary branch without classifying the whole repository.",
+      "reason": "The request: \"Remove or reduce this root cause: dispatch classification starts a separate synchronous git process for every lookup, and every orchestrator state command classifies the whole repository again.\""
+    },
+    {
+      "name": "unchanged-results",
+      "description": "Add tests to tests/claude-entry-dispatch.test.ts that assert the complete classification report and the complete output, exit status, and recorded state of the state commands, with expected values taken from the unchanged scripts, so the change is proven to keep every result. Existing tests are not changed.",
+      "reason": "The request: \"Every classification, stage, and state-command result must stay the same.\" and \"Keep every member test's assertions and coverage\"."
+    },
+    {
+      "name": "measurement",
+      "description": "Measure the complete suite with the request's procedure and commit the new file .docs/work-items/WI-0091/measurement-report.md with every member's median beside its baseline and the classification git-process counts before and after.",
+      "reason": "The request: \"Verify the fix against these baseline medians.\" and \"report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-wi-0062-groupings",
+      "description": "Do not address the other WI-0062 root causes (schema-validate processes, no-op hook processes, CLI module loading, CLI repository identity lookups, guard processes, simple-git delay, nested vitest runs). Change no file outside the four files the request names and this work item's own directory.",
+      "reason": "The request: \"Fix only this root cause. ... do not address the other WI-0062 groupings here; each has its own work item.\" and its list of files in scope.",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "schemas/",
+        "scripts/",
+        ".claude/hooks/",
+        ".claude/agents/",
+        ".claude/sdlc-orchestrator.json",
+        ".claude/scripts/sdlc-dispatch-watch.mjs",
+        ".claude/scripts/sdlc-status.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "dependencies",
+      "description": "Do not edit dependencies under node_modules or the dependency manifests.",
+      "reason": "The request: \"do not edit dependencies under node_modules\".",
+      "forbiddenFileWrites": [
+        "node_modules/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "unchanged-dispatch-behavior",
+      "description": "Do not change any classification rule, stage, reason, prompt, start order, cap, claim, lock, orchestrator state record, state-command option, output, or exit status, and do not change the assertions of existing tests. The member test \"returns to review after rework, and asks the user after three review rounds\" was removed from master by 42944f4 before this item was planned; this item does not restore it.",
+      "reason": "The request: \"Do not change unrelated behavior, do not remove or weaken tests\" and \"Every classification, stage, and state-command result must stay the same.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data-in-tests",
+      "description": "Tests use temporary repositories with their orchestrator state in their own Git common directory. They never read the repository's own .docs data or live orchestrator state, never run `steward-baseline` or take the `steward` lock (both write into the sdlc repository itself), and do not assert values the scripts take from the sdlc repository itself (`locks.steward`, the `steward` report, and the steward entries of `attention` and `start`).",
+      "reason": "Repository test policy; `STEWARD_STATE_FILE` and the steward lock are fixed to the sdlc repository by .claude/scripts/sdlc-orchestrator-lib.mjs.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0091_REQ_001",
+        "name": "fewer-classification-git-processes",
+        "description": "Dispatch classification and the orchestrator state commands must start fewer git processes than today.",
+        "reason": "The request: \"Remove or reduce this root cause: dispatch classification starts a separate synchronous git process for every lookup, and every orchestrator state command classifies the whole repository again.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0091_REQ_001_AC_001",
+            "description": "In a process trace of tests/claude-entry-dispatch.test.ts made and counted by the X-TRACE method of the WI-0062 report (section \"Diagnostic experiments\"), once with the unchanged scripts and once after the change, in the same tree, every member test named in the request that exists in the file has fewer classification git processes (started by in-process classification and by state-script processes) in its window after the change than before it; and for each member test and the file, the counts before and after (classification git processes, state-script processes with their average and maximum git processes, and `rev-parse --git-common-dir` processes) are reported beside the counts WI-0062 published for G-05 (per test 734, 347, 177, 375, 269, 246, and 189 in the request's order; for the file 2688, 23, 59, 111, and 548)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0091_REQ_002",
+        "name": "unchanged-results",
+        "description": "Every classification, stage, and state-command result must stay the same.",
+        "reason": "The request: \"Every classification, stage, and state-command result must stay the same.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0091_REQ_002_AC_001",
+            "description": "For the same committed and orchestrator state, `classifyRepository` returns the same report as the unchanged script, with the temporary root, commit ids, and timestamps of the fixture compared as the fixture's own values: every entry of `items` with all its fields, every entry of `start` with its prompt, `counts`, `completed`, `claims`, `attention` apart from its steward entries, and the integrator and main-checkout locks; this holds for work items on context branches, re-reviews, planning branches, and records that cannot be read or are not valid JSON."
+          },
+          {
+            "id": "WI-0091_REQ_002_AC_002",
+            "description": "Every state command prints the same output, exits with the same status, and writes the same orchestrator state as the unchanged script, with the temporary root, commit ids, and timestamps compared as the fixture's own values, for accepted and refused requests and for errors."
+          },
+          {
+            "id": "WI-0091_REQ_002_AC_003",
+            "description": "Each classification reflects the committed and orchestrator state at the time of the call: in one process, a `classifyRepository` call made after a commit on the primary branch, a context branch, or a planning branch, or after an orchestrator state change, returns the same report as the first call of a new process."
+          }
+        ]
+      },
+      {
+        "id": "WI-0091_REQ_003",
+        "name": "member-tests-kept",
+        "description": "No member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today.",
+        "reason": "The request: \"Keep every member test's assertions and coverage: no member test may be deleted, skipped, or weakened, and each must still make every assertion it makes today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0091_REQ_003_AC_001",
+            "description": "Against the merge base with master, the diff of tests/claude-entry-dispatch.test.ts removes and changes no line; no test in the file is skipped or marked `todo` or `only`; and every member test named in the request that exists in the file keeps its full name and passes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0091_REQ_004",
+        "name": "measurement",
+        "description": "The fix must be verified against the request's baseline medians with the request's measurement procedure.",
+        "reason": "The request: \"Verify the fix against these baseline medians. Measurement procedure, as in WI-0062: ... report it beside the baseline for every member, together with the count that the evidence above names for this cause before and after the fix. Timings from another machine are compared by their ratio to an unchanged file such as tests/data-path.test.ts\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0091_REQ_004_AC_001",
+            "description": ".docs/work-items/WI-0091/measurement-report.md reports at least three complete `npm run test` runs made one at a time, with the `node (vitest)` process checks before, during, and after each run and every discarded run; the median per test (vitest JSON reporter) and per file (`setupDuration + collectDuration + result.duration`) of every member beside the request's baseline median, with the ratio to tests/data-path.test.ts when the machine differs, and every member test named in the request that is not in the file reported as absent; and the counts of WI-0091_REQ_001_AC_001."
+          }
+        ]
+      },
+      {
+        "id": "WI-0091_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Apart from the git processes classification starts, existing behavior must stay unchanged, and the gates must pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged, from the request: \"Fix only this root cause. Do not change unrelated behavior, do not remove or weaken tests, do not edit dependencies under node_modules, and do not address the other WI-0062 groupings here\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0091_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, tests/claude-entry-dispatch.test.ts, and paths under .docs/work-items/WI-0091/; every export that scripts/launch.mjs, .claude/scripts/sdlc-dispatch-watch.mjs, .claude/scripts/sdlc-status.mjs, and tests/agent-definitions.test.ts import from the three scripts keeps its name and parameters; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0091 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0091/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Changes how the orchestrator scripts read Git and adds tests; no command, output, schema, or workflow changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
