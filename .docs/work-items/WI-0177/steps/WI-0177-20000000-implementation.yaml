@@ -1,0 +1,124 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0177
+taskUid: WI-0177-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Forward gate-run's signals to every process of its command
+objective: Make the SIGINT, SIGTERM and SIGHUP that gate-run forwards while its command runs reach every process of the command and no process outside it, and add the tests of the WI-0177 strategy to tests/orchestrator-gate-run.test.ts.
+references:
+  required:
+    - .docs/work-items/WI-0177/work-item.json
+    - .docs/work-items/WI-0177/steps/WI-0177-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0108/work-item.json
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/orchestrator-gate-run.test.ts
+  informational:
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+dependsOn:
+  - WI-0177-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0177/steps/WI-0177-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/orchestrator-gate-run.test.ts
+  commitSubject: "WI-0177: fix(orchestrator): forward gate-run signals to the whole command"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0177
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: "Deliver gate-run's forwarded signals to every process of its command instead of only the shell `spawn(command, { shell: true })` starts, without reaching processes outside the command, and add two marked tests to the WI-0108 test file: a signal sent to gate-run alone ends a gate the shell runs as a child, and a shell ended by a signal makes gate-run exit 128 plus the signal number."
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0177-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0177#work-item.json#requirement/WI-0177_REQ_001
+        purpose: A signal gate-run forwards while its command runs must reach every process of the command, not only the shell.
+        required: true
+      - id: WI-0177-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0177#work-item.json#requirement/WI-0177_REQ_002
+        purpose: A test must prove that gate-run exits 128 plus the signal number, never 0, when the process it started is itself ended by a signal.
+        required: true
+      - id: WI-0177-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0177#work-item.json#requirement/WI-0177_REQ_003
+        purpose: Existing behavior is otherwise unchanged, a forwarded signal reaches no process outside the command, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0177-20000000_OBJ-001
+        statement: A signal gate-run forwards ends every process of the command and reaches no process outside it.
+        inputRefs:
+          - WI-0177-20000000_INPUT-REQ-001
+          - WI-0177-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0177-10000000#test-case/WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+      - id: WI-0177-20000000_OBJ-002
+        statement: A test exercises gate-run's exit status for a shell ended by a signal.
+        inputRefs:
+          - WI-0177-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0177-10000000#test-case/WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL
+      - id: WI-0177-20000000_OBJ-003
+        statement: Only the owned paths change, the WI-0108 cases keep their assertions, and the gates pass.
+        inputRefs:
+          - WI-0177-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0177-10000000#test-case/WI-0177-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - tests/orchestrator-gate-run.test.ts
+    nonGoals:
+      - Do not change the limit or how a turn is taken, the turn files, `gateConcurrency` or .claude/scripts/sdlc-orchestrator-lib.mjs, the `gate-start` and `gate-end` event fields, or the implementer, reviewer and integrator definitions; add no retry and no wait timeout; do not edit WI-0108's records.
+      - Do not read or write the live event log, the repository's own .docs data, the user's HOME or the network in tests.
+    steps:
+      - "Precondition: WI-0108 must be complete on master, since this task changes the `gate-run` command and the tests/orchestrator-gate-run.test.ts it adds. This plan was written while WI-0108 was reviewed on its context branch WI-0108-limit-concurrent-gate-runs and not yet on master; if master's code differs from what these steps describe, follow master and record the difference. Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0097, WI-0099, WI-0110, WI-0122, WI-0124, WI-0127, WI-0131, WI-0144, WI-0160 and WI-0178 also own .claude/scripts/sdlc-orchestrator-state.mjs; WI-0108 owns both files."
+      - "In the `gate-run` command of .claude/scripts/sdlc-orchestrator-state.mjs, deliver each signal in FORWARDED_SIGNALS that arrives while the command runs to every process of the command, not only to the shell `spawn(command, { shell: true })` starts, and to no process outside the command (gate-run runs inside the process group of the agent that started it). Keep the exit status rule (the exit code, or 128 plus the signal number) and the handling of a signal that arrives before the command starts. The implementer chooses the mechanism; check it under the host's /bin/sh (dash). Update the comments of the command that describe signal handling if they change."
+      - "Add one test per executable case, WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND and WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL, in the `STATE gate-run` describe block of tests/orchestrator-gate-run.test.ts, built on its `fixture`, `gate`, `gateRecord`, `runEvents` and `waitFor` helpers. TC-STARTED-PROCESS-KILLED-BY-SIGNAL starts gate-run with `gateRun`. TC-FORWARDED-SIGNAL-ENDS-COMMAND cannot: `gateRun` makes gate-run lead its own process group, and the case needs gate-run in a group it does not lead, together with another process outside the command; that test ends every process it starts itself, because the file's afterEach ends only the groups `gateRun` creates. Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title. Helpers and comments of the file may change where the new process-group arrangement needs it; the six WI-0108 tests keep their markers and assertions."
+      - Record fail-before evidence that TC-FORWARDED-SIGNAL-ENDS-COMMAND fails against the code before the change (the gate keeps running after gate-run exits), and that TC-STARTED-PROCESS-KILLED-BY-SIGNAL fails when the signal branch of gate-run's exit status returns 0.
+      - Run the gates after the final edit through `STATE gate-run` and record a verification.tests entry for WI-0177-10000000_TC-SCOPE-AND-GATES.
+  result: null
