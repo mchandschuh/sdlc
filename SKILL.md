@@ -812,7 +812,12 @@ the `skipped` array of its `cli-work-item-next/v3` JSON response, and as one lin
 per skipped item in human output. Blockers are not findings and do not change the
 exit code. When every work item has the same priority, the order is discovery
 order. The orchestrator's dispatch start list orders its candidates the same way
-first: by priority, then by stage, then by work-item id.
+first: by priority, then by stage, then by work-item id, except that within one
+priority the two integrator stages, `plan-integrate` and `integrate`, share one
+place in the stage order and start the work item that has waited longest first:
+the one whose branch the integrator lands (the planning branch or the context
+branch) has the oldest tip author date. Equal author dates keep `plan-integrate`
+before `integrate`, then the lower work-item id.
 
 `work-item next` reads a dependency on another repository's work item through the
 `repositories` registry of the sdlc configuration, finding the checkout as

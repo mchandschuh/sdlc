@@ -152,7 +152,9 @@ non-terminal status has a way out, every status is reachable from the initial
 one, exactly one initial status exists) and validates each record against the
 registry version it names. Dispatch keeps the rule of recommended-statuses.md
 unchanged: category and agent from the status, then priority, then closeness
-to done, then identifier.
+to done, then, within `plan-accepted` and `approved`, which share one place,
+the candidate that has waited longest (oldest tip author date of the branch
+the integrator lands), then identifier.
 
 **Pros**
 

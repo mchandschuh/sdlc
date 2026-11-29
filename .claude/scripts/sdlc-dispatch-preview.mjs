@@ -38,10 +38,17 @@ const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
 // defines it: the path names a work item and the selector names the work-item.json definition of the same work item.
 const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)\/([A-Z]{1,10}-[0-9]+)#work-item\.json%23work-item\/([A-Z]{1,10}-[0-9]+)$/u;
 
-// Start order: work-item priority first (urgent, high, medium, low, nit; `medium` when none is stated, as
-// WI-0072 defines it), then the stage order below, which finishes what is closest to done first so
-// worktrees and caps are freed early, then the work-item id.
+// Start order (WI-0188): work-item priority first (urgent, high, medium, low, nit; `medium` when none is
+// stated, as WI-0072 defines it), then the stage order below, which finishes what is closest to done first
+// so worktrees and caps are freed early, then the work-item id. The two integrator stages, `plan-integrate`
+// and `integrate`, share the first place: one integrator serves both, and a fixed order between them let
+// planning merges that keep arriving keep every integration from starting, although an integration is the
+// one that completes a work item. Between two work items of these stages, the one that has waited longest
+// starts first: it waits since the author date of the commit at the tip of the branch the integrator lands
+// (the planning branch for `plan-integrate`, the context branch for `integrate`). Equal author dates keep
+// the order below (`plan-integrate` before `integrate`), then the work-item id.
 const START_ORDER = ['plan-integrate', 'integrate', 'review', 'strategy-review', 'scope-request-review', 'rework', 'resume', 'implement', 'plan-revise', 'plan'];
+const INTEGRATOR_STAGES = ['plan-integrate', 'integrate'];
 // The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first.
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
 const DEFAULT_PRIORITY = 'medium';
@@ -430,6 +437,38 @@ function incompleteDependencies(objects, primary, record, context) {
 /** The rank of a priority, 0 for `urgent` through 4 for `nit`; anything else ranks as `medium`. */
 function priorityRank(priority) {
   return PRIORITIES.indexOf(PRIORITIES.includes(priority) ? priority : DEFAULT_PRIORITY);
+}
+
+/** The place of a stage in the start order: the two integrator stages share the first place. */
+function startPlace(stage) {
+  return INTEGRATOR_STAGES.includes(stage) ? 0 : START_ORDER.indexOf(stage);
+}
+
+const AUTHOR_LINE = /^author .* ([0-9]+) [+-][0-9]{4}$/mu;
+const EPOCH_SECONDS = /^[0-9]+$/u;
+
+/**
+ * The author date, in seconds since the epoch, of the commit at the tip of `branch`, read from the committed
+ * commit object; Infinity when it cannot be read, so such a work item starts after every dated one.
+ */
+function tipAuthorTime(objects, branch) {
+  if (typeof branch !== 'string') return Infinity;
+  const ref = `refs/heads/${branch}`;
+  const object = objects.object(`${ref}^{commit}`);
+  if (object === null) return Infinity;
+  if (object?.type === 'commit') {
+    const text = object.data.toString('utf8');
+    const end = text.indexOf('\n\n');
+    const match = AUTHOR_LINE.exec(end < 0 ? text : text.slice(0, end));
+    if (match) return Number(match[1]);
+  }
+  const time = objects.run(['log', '-1', '--format=%at', ref])?.trim();
+  return time !== undefined && EPOCH_SECONDS.test(time) ? Number(time) : Infinity;
+}
+
+function compareNumbers(left, right) {
+  if (left < right) return -1;
+  return left > right ? 1 : 0;
 }
 
 /**
@@ -1095,9 +1134,18 @@ function classify(root, options) {
     if (role) running[role] = (running[role] ?? 0) + 1;
   }
   const start = [];
+  // Waiting times are read only for candidates of the two integrator stages, once each.
+  const waitingSince = new Map();
+  const waited = (item) => {
+    if (!waitingSince.has(item.workItemId)) waitingSince.set(item.workItemId, tipAuthorTime(objects, item.branch));
+    return waitingSince.get(item.workItemId);
+  };
+  const integrators = (left, right) => INTEGRATOR_STAGES.includes(left.stage) && INTEGRATOR_STAGES.includes(right.stage);
   const candidates = items
     .filter((item) => START_ORDER.includes(item.stage) && !claimOf.has(item.workItemId))
     .sort((left, right) => priorityRanks.get(left.workItemId) - priorityRanks.get(right.workItemId)
+      || startPlace(left.stage) - startPlace(right.stage)
+      || (integrators(left, right) ? compareNumbers(waited(left), waited(right)) : 0)
       || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
       || left.workItemId.localeCompare(right.workItemId, 'en', { numeric: true }));
   for (const item of candidates) {
