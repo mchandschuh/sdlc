@@ -75,7 +75,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: active
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -216,6 +216,14 @@ task:
           paths:
             - .docs/work-items/WI-0098/steps/WI-0098-20000000-implementation.yaml
             - .docs/work-items/WI-0098/steps/WI-0098-10000000-test-strategy.yaml
+        - id: WI-0098-20000000_CHANGE-006
+          type: test-code
+          summary: "Rework round 1 (integrator handoff, .git/sdlc-orchestrator/handoffs/WI-0098.md): WI-0085 merged schemas/work-item/v4/work-item.schema.json to master after this branch was cut, and planners now commit v4 records. The branch was rebased onto master (old tip 682c35c, new base 6a2c0cc). The only textual conflict, tests/work-item-dependencies.test.ts, was resolved by keeping master's `work-item v4 schema` describe block in full and WI-0098's `work-item complexity validation` block after it. The strategy gains TC-V4-COMPLEXITY (added during implementation), and tests/work-item-dependencies.test.ts gains its marked test, which reuses WI-0085's setSchemaAndBaseline and WORK_ITEM_V4 to switch the fixture record to v4. The identical `complexity` property in schemas/work-item/v4/work-item.schema.json is still to be added: that path is outside ownedPaths and is requested by scope request (see limitations)."
+          objectiveRefs:
+            - WI-0098-20000000_OBJ-001
+          paths:
+            - tests/work-item-dependencies.test.ts
+            - .docs/work-items/WI-0098/steps/WI-0098-10000000-test-strategy.yaml
       testImplementations:
         - testCaseRef: WI-0098-10000000#test-case/WI-0098-10000000_TC-COMPLEXITY-ACCEPTED
           path: tests/work-item-dependencies.test.ts
@@ -225,6 +233,10 @@ task:
           path: tests/work-item-dependencies.test.ts
           selector: WI-0098-10000000_TC-COMPLEXITY-REJECTED rejects malformed complexity at its own location
           traceMarker: "SDLC-TEST-CASE: WI-0098-10000000_TC-COMPLEXITY-REJECTED"
+        - testCaseRef: WI-0098-10000000#test-case/WI-0098-10000000_TC-V4-COMPLEXITY
+          path: tests/work-item-dependencies.test.ts
+          selector: WI-0098-10000000_TC-V4-COMPLEXITY accepts complexity on a work-item v4 record and rejects malformed complexity there
+          traceMarker: "SDLC-TEST-CASE: WI-0098-10000000_TC-V4-COMPLEXITY"
         - testCaseRef: WI-0098-10000000#test-case/WI-0098-10000000_TC-START-KEEPS-COMPLEXITY
           path: tests/work-item-start.test.ts
           selector: WI-0098-10000000_TC-START-KEEPS-COMPLEXITY keeps complexity in the started record
@@ -270,8 +282,9 @@ task:
           status: passed
           result: "Run in the WI-0098 worktree after the final edit, before the commit; logs are under .claude/.scratch/WI-0098/implementer-gate-*.log. The name-only diff against the merge base (01419c6, master when the branch was cut) lists only the task's ownedPaths: schemas/work-item/v3/work-item.schema.json, .claude/agents/sdlc-planner.md, .claude/agents/sdlc-strategy-reviewer.md, and the four test files. The only paths under .docs/work-items/WI-0098/ are the two step records. No other work-item.json changed, nothing under tests/fixtures/work-items/ or .claude/scripts/, and no response schema. The diffs of the four test files only add lines; no existing test or assertion was removed or changed. The strategy-reviewer diff adds item 9 after item 8 and changes no line of the list of `required` findings. Gates: `yarn typecheck` exit 0; `yarn build` exit 0; `yarn test` exit 0, with 34 test files passed, 590 tests passed and 1 skipped. Some full runs failed only by timeouts, under a host load average of 40 to 67 from concurrent agents. Three of them each failed one test: tests/claude-entry-dispatch.test.ts `refuses the whole request when any path fails a deterministic check, and records nothing`, which exceeded vitest's 5000 ms default (implementer-gate-test-1, -3 and -4.log). That test file is outside this change and tests .claude/scripts. It took 4116 ms when it passed in a full run and 2339 ms alone, and its whole file passed alone (24 of 24, implementer-dispatch-file-alone.log). One run at load 67 failed 6 tests: 5 by the 5000 ms timeout, and 1 by ENOENT on another test's temporary fixture directory, in tests/agent-definitions.test.ts (guard scratch test), tests/claude-entry-dispatch.test.ts and tests/cli.test.ts. None of these tests is new or affected by this change, and all passed in the next run. The recorded full runs (implementer-gate-test-5.log and the final run after this edit) passed. schema-validate of schemas/work-item/v3/work-item.schema.json exits 0 (PASS), and so does the run over every schema. schema-validate checks examples: a scratch copy with an invalid `complexity` example failed with EXAMPLE_INVALID. `node ./bin/cli.js work-item validate --work-item WI-0098 --json`: valid, no findings. `node ./bin/cli.js hook precommit testCase` with the records staged: no findings. The literal post-commit `git diff --name-only master...HEAD` is reported in the hand-off, because it can only run after this record is committed."
     limitations:
-      - "The planned first step, rebasing onto master, was not needed. The context branch was created at master's tip (01419c6, the WI-0098 start commit). Master has since gained the WI-0073 merge, plannings, and requests (up to a956f4d), but none of them changes a path this task owns, and this change needs none of them."
-      - "The planned scope request for schemas/work-item/v4/work-item.schema.json was not made: master has no v4 schema (schemas/work-item/ holds only v2 and v3). When WI-0085 lands its v4 schema, v4 needs the identical `complexity` property. The work item that lands second adds it."
+      - "Rework round 1 is unfinished, pending a scope request for schemas/work-item/v4/work-item.schema.json. On the rebased tree (master 6a2c0cc) `yarn typecheck` and `yarn build` exit 0; `yarn test` fails 3 of 616 (.claude/.scratch/WI-0098/implementer-rework1-test-1.log): WI-0085-10000000_TC-V4-CONTRACT (`complexity: expected undefined to deeply equal {type: 'object', ...}`), WI-0068-10000000_TC-HOSTILE-GUARD (its child run includes tests/work-item-dependencies.test.ts), and tests/cli.test.ts `validates every example from every schema-registered reference type dynamically` (a 5000 ms timeout at load average 78, not an assertion). The new TC-V4-COMPLEXITY fails as expected while v4 lacks the property: the first rated v4 variant is rejected with `$ [additionalProperties]` (.claude/.scratch/WI-0098/implementer-rework1-v4-red-run.log). EXEC-001 and EXEC-002 below record the original run on the old base and are not yet rerun on the rebased tree."
+      - "Next, for the implementer that resumes after the scope request is approved: (1) add to schemas/work-item/v4/work-item.schema.json a root property `complexity` deep-equal to the v3 one (same place, between `priority` and `dependsOn`), not in `required`; (2) rerun `yarn typecheck`, `yarn build`, `yarn test`, schema-validate over every schemas/**/*.schema.json, `node ./bin/cli.js work-item validate --work-item WI-0098 --json` and `node ./bin/cli.js hook precommit testCase`, and record TC-V4-COMPLEXITY green and the gates in verification.tests; (3) set this task to `implemented`, commit, then run `STATE rereview --work-item WI-0098 --tip \"$(git rev-parse HEAD)\" --by sdlc-implementer --file tests/work-item-dependencies.test.ts --file schemas/work-item/v4/work-item.schema.json` and `STATE clear --work-item WI-0098 --key handoff`."
+      - "WI-0098's requirements and acceptance criteria name work-item/v3 only, and work-item.json cannot be changed here; the v4 coverage is a strategy addition (TC-V4-COMPLEXITY) tracing to WI-0098_REQ_001's criteria, which the reviewer should weigh."
       - "TC-DATA-READS-COMPLEXITY passes with or without the schema change (see EXEC-001), because `work-item data` does not validate the schema. It proves reading, not acceptance."
       - "The agent-definition tests prove the instruction text. Whether a planner writes the ratings, and whether a strategy reviewer challenges them, is shown only by later work items' plans and reviews."
       - "schema-validate reports an additional property by its location only, never by the property's name. The rejected case therefore checks the root location `$`, not the word `complexity`."

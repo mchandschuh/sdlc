@@ -1028,4 +1028,40 @@ describe('work-item complexity validation', { timeout: 60_000 }, () => {
       expect(schemaFindings.some((finding) => ROOT_ADDITIONAL_PROPERTY.test(finding)), label).toBe(false);
     }
   });
+
+  // SDLC-TEST-CASE: WI-0098-10000000_TC-V4-COMPLEXITY
+  it('WI-0098-10000000_TC-V4-COMPLEXITY accepts complexity on a work-item v4 record and rejects malformed complexity there', async () => {
+    const root = await createDependencyRepository();
+    await setSchemaAndBaseline(root, 'WI-0001', WORK_ITEM_V4, undefined);
+    const rated = COMPLEXITY_VALUES.map((_, shift) => Object.fromEntries(
+      COMPLEXITY_RATINGS.map((rating, index) => [rating, COMPLEXITY_VALUES[(index + shift) % COMPLEXITY_VALUES.length]]),
+    ));
+    for (const complexity of [undefined, ...rated]) {
+      await setComplexity(root, 'WI-0001', complexity);
+      const report = await validate(root);
+      const label = `v4 ${JSON.stringify(complexity)}\n${report.findings.join('\n')}`;
+      expect(report.findings, label).toEqual([]);
+      expect(report.valid, label).toBe(true);
+    }
+
+    await setComplexity(root, 'WI-0001', { planning: 'high', implementation: 'moderate', testing: 'routine' }, 'complete');
+    const complete = await validate(root);
+    const completeSchemaFindings = workItemObject(complete).schemaFindings ?? [];
+    expect(completeSchemaFindings, completeSchemaFindings.join('\n')).toEqual([]);
+
+    const ratings = { planning: 'routine', implementation: 'moderate', testing: 'high' };
+    const variants: ReadonlyArray<readonly [string, unknown, RegExp]> = [
+      ['value outside the scale', { ...ratings, planning: 'low' }, /^\s*\/complexity\/planning \[enum\]/mu],
+      ['missing rating', { planning: 'routine', implementation: 'high' }, /^\s*\/complexity \[required\]/mu],
+    ];
+    for (const [name, complexity, location] of variants) {
+      await setComplexity(root, 'WI-0001', complexity, 'planned');
+      const report = await validate(root);
+      const schemaFindings = workItemObject(report).schemaFindings ?? [];
+      const label = `v4 ${name}\n${schemaFindings.join('\n')}`;
+      expect(report.valid, label).toBe(false);
+      expect(schemaFindings.some((finding) => location.test(finding)), label).toBe(true);
+      expect(schemaFindings.some((finding) => ROOT_ADDITIONAL_PROPERTY.test(finding)), label).toBe(false);
+    }
+  });
 });
