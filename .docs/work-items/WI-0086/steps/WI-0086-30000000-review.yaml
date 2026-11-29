@@ -4,7 +4,7 @@ taskUid: WI-0086-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0086-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the hold of integrations during a re-review
 objective: Independently review the WI-0086 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -104,4 +104,103 @@ task:
       ref: .docs/work-items/WI-0086/steps/WI-0086-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 78d61a7 (WI-0086-hold-integrate-during-rereview, merge base c34e808; master is at 5a2735f and, since the merge base, changed none of this branch's files; `git merge-tree` of master and the tip is clean). classifyRepository now calls holdIntegrationsDuringReReview after every item is classified (after the needs-user and stale-claim overrides) and before the locks and the start list; it lists as `blocked`, with a reason naming the waiting work item, every `integrate` item whose `git diff --name-only <primary>...refs/heads/<branch>` shares a file with that of an item in stage `review` with `reReview: true`, claimed or not. No other stage changes, and nothing is computed when nothing waits. The ten executable cases are marked once each and pass in the reviewer's full JSON suite run (502 passed, 0 failed, 1 opt-in skip); typecheck, build, and validate pass; the trace (master build's `work-item trace` run against this worktree) has 36 rows and 0 gaps. Mutation spot-checks on a copy outside the worktree: removing the call fails 8 cases, dropping the stage guard fails TC-RELEASE-NEEDS-USER, an always-shared check fails TC-NO-SHARED-FILE, and a reason without the id fails 7 cases. No high finding; two lesser findings are recorded and not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the code, not the result summary (.claude/scripts/sdlc-dispatch-preview.mjs lines 397-424 and the call at 510). Waiting items are `items` entries with stage `review`, `reReview === true`, and a branch; classifyBranch sets `reReview: true` only on a branch whose work item is complete and whose reReviewFiles are non-empty, which covers an open re-review request (until a review commit lands on top of the recorded tip) and a merge of the primary branch after the last review. A claimed item keeps its stage and gains only `claimedBy`, so it still waits. A needs-user override (flag or stale claim) keeps `reReview` but changes the stage, so it holds nothing; a rework item has no `reReview`; a merged item is complete on the primary branch and is not listed. For each `integrate` item with a branch, both changed-file sets are the three-dot diff with each item's own primary branch (`item.primaryBranch ?? fallbackPrimary`), cached per range; on any shared file the stage becomes `blocked` and the reason `waits for the re-review of <ids>: ...`. A held item is not in START_ORDER as `blocked`, so it is never in `start`. Release happens on the next classification because the hold is recomputed from the items each time and stores no state. The tests prove each case: TC-HOLD-OPEN-REQUEST (with a control classification before the request showing X `integrate`), TC-HOLD-WHILE-CLAIMED, TC-HOLD-ENDS-AFTER-REREVIEW (state record still present), TC-HOLD-MERGE-DERIVED (no state record, W has a merge), TC-RELEASE-MERGED, TC-RELEASE-REWORK, TC-RELEASE-NEEDS-USER."
+      evidenceRefs:
+      - WI-0086-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      findingRefs: []
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "The function only reassigns `stage` and `reason` of items whose stage is `integrate`; `plan-integrate` and every other stage are skipped by the guard. When no item waits it returns before any git call, so classification and start order are as before; TC-ORDER-UNCHANGED (W and X share src/shared.ts, cap 1, only W started) and TC-NO-SHARED-FILE (Y started while X is held) pass. TC-PLAN-INTEGRATE-NOT-HELD passes with the planning item as the only integrator entry. `git diff --name-status master...HEAD` (.claude/.scratch/WI-0086/reviewer-changed-paths.txt) lists only .claude/scripts/sdlc-dispatch-preview.mjs, tests/claude-entry-dispatch.test.ts, and the strategy and implementation records: no path under src/ or schemas/, no agent definition, and neither sdlc-orchestrator-state.mjs, sdlc-orchestrator-lib.mjs, nor sdlc-orchestrator.json, so the re-review rules, state records, integrator cap and lock, and `sdlc work-item dispatch` are unchanged. Every changed path is in an ownedPaths list of a WI-0086 task (the strategy status change follows the implementer's process, as in WI-0065, WI-0070, and WI-0071); this review adds the review record and work-item.json."
+      evidenceRefs:
+      - WI-0086-20000000#result/implementation
+      - EVID-001
+      findingRefs:
+      - "#finding/WI-0086-30000000_FIND-002"
+    - criterionRef: "#criterion/CRIT-003"
+      status: satisfied
+      summary: "This build registers neither `work-item trace` nor `work-item merge-check`; the trace was joined by hand from `task test-case list` and `task coverage list` (WI-0086-10000000), `task test-implementation list` (WI-0086-20000000), `git grep` of HEAD, and the reviewer's JSON suite results, and cross-checked with the master build's `work-item trace` run against this worktree (valid, 36 rows, 0 gaps, 0 unresolved). Every acceptance criterion has a passing case: REQ_001_AC_001 to AC_004 by TC-HOLD-OPEN-REQUEST, TC-HOLD-WHILE-CLAIMED, TC-HOLD-ENDS-AFTER-REREVIEW, TC-HOLD-MERGE-DERIVED; REQ_002_AC_001 by TC-HOLD-OPEN-REQUEST; REQ_003_AC_001 to AC_003 by the three TC-RELEASE cases; REQ_004_AC_001 and AC_002 by TC-NO-SHARED-FILE and TC-ORDER-UNCHANGED; REQ_005_AC_001 by TC-PLAN-INTEGRATE-NOT-HELD; REQ_005_AC_002 by the operational TC-QUALITY-GATES (EXEC-003), which the reviewer reproduced. The ten executable cases have exactly one testImplementations entry each (10 unique selectors) and exactly one marker each at HEAD (tests/claude-entry-dispatch.test.ts lines 495 to 612), each directly above an `it(` whose title equals the recorded selector; the diff adds exactly ten tests, all marked, and no other WI-0086 marker exists. No test case was added during implementation. The test file diff is 234 insertions and 0 deletions, so no existing assertion changed. The tests build mkdtemp repositories removed in afterEach, record state through the state script into each temporary repository's Git common directory (claims carry no entry pid there, so they are live, not time- or environment-dependent), pass DEFAULT_CONFIG with an explicit integrator cap of 1, and do not read the repository's .docs data or live orchestrator state. Gates: EVID-002."
+      evidenceRefs:
+      - WI-0086-20000000#result/implementation
+      - EVID-002
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0086-30000000_FIND-001"
+    findings:
+    - id: WI-0086-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. No test distinguishes a first-round review from a re-review: with the `item.reReview === true` guard removed (so every item in stage `review` would hold integrations), all ten WI-0086 cases still pass, because the fixture's only first-round review item (WI-0005) shares no file with X. The code meets the requirement (it requires `reReview === true` explicitly, and the work item's scope names that guard), so this is a gap in test sensitivity for a case no acceptance criterion names, not an unmet criterion. Filing a work item for one more negative case would cost a full plan, strategy-review, implementation, and review cycle for a guard that is explicit, commented, and named in the scope; a later change to the hold can add the case."
+      requestedChange: "None in this work item."
+      criterionRefs:
+      - "#criterion/CRIT-003"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-003
+    - id: WI-0086-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. TC-PLAN-INTEGRATE-NOT-HELD also passes when the hold is widened to `plan-integrate` items, because a planning branch changes only its own work-item directory and so never shares a file with a context branch; that mutant is equivalent in practice. The test still fails if a planning integration were held for any other reason (for example a hold of every integrator-role item while a re-review waits) or not started, as the implementation result states (it passes with and without the change by design)."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - tests/claude-entry-dispatch.test.ts
+      evidenceRefs:
+      - EVID-003
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0086-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 78d61a7 (one commit on merge base c34e808): the new holdIntegrationsDuringReReview and its call, classifyRepository, classifyBranch, reReviewFiles, mergedOverlap, the start-list code, the 234 added test lines, and every WI-0086 task record. `git log c34e808..master` touches none of the four changed paths, nor sdlc-orchestrator-lib.mjs or sdlc-orchestrator-state.mjs. Path list: .claude/.scratch/WI-0086/reviewer-changed-paths.txt."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0086/reviewer-suite-run-1.json
+      claim: "Every `STATE gates` command at 78d61a7: yarn build exit 0, yarn typecheck exit 0, `yarn vitest run --reporter=json` exit 0 with 503 tests, 502 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); all ten WI-0086 tests and the fourteen existing tests of tests/claude-entry-dispatch.test.ts passed. `node ./bin/cli.js work-item validate --work-item WI-0086 --json` exit 0, valid, 0 findings, 0 pending (.claude/.scratch/WI-0086/reviewer-validate.json). This reproduces EXEC-003 (TC-QUALITY-GATES)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0086/reviewer-mutations.txt
+      claim: "Mutation spot-check on a copy of the worktree outside it, running `vitest run tests/claude-entry-dispatch.test.ts -t WI-0086`: removing the call fails 8 cases (the 7 hold and release cases at 'X is held', TC-NO-SHARED-FILE at 'Y is the integrate entry'), matching the recorded fail-without-change proof EXEC-002; dropping the `stage === 'review'` guard fails TC-RELEASE-NEEDS-USER; an always-true shared-file check fails TC-NO-SHARED-FILE; a reason without the work-item id fails 7 cases at 'X names the work item it waits for'; dropping the `reReview` guard (FIND-001) and also holding `plan-integrate` (FIND-002) pass. The copy was restored and compared byte-equal to the worktree script."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0086/reviewer-trace-master-cli.json
+      claim: "Trace collections from this build: .claude/.scratch/WI-0086/reviewer-test-cases.json (11 cases, 10 executable, 1 operational), reviewer-coverage.json, reviewer-test-implementations.json (10 entries, 10 unique selectors, each found as an `it(` title). `git grep 'SDLC-TEST-CASE: WI-0086' HEAD` outside .docs finds exactly ten markers. The master build's `work-item trace --work-item WI-0086 --repository-root <worktree> --json` exited 0: valid true, 36 rows, 0 gaps, 0 unresolved references."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "`work-item merge-check` is not registered in this build or the master build, so no merge-check result exists. `work-item trace` is not registered in this branch's build; the master build's trace was run against this worktree as a cross-check of the hand join."
+    - "The tests classify temporary repositories in process; they do not run the dispatcher, agents, or a live orchestrator session, so they do not prove how many re-reviews the change saves in practice."
+    - "A held item that an integrator has already claimed is listed `blocked` while its claim keeps it out of `start`; no case tests it (implementation limitation, accepted)."
+    - "The reproducibility digests are placeholders; no host computed them."
+    nonClaims:
+    - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    reproducibility:
+      policyDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      renderedPromptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      agentConfigurationDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      executionReceiptDigest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    executionReceipt:
+      executionId: WI-0086-30000000_EXEC-REVIEW-R1
+      status: succeeded
+      startedAt: 2026-11-29T02:30:00Z
+      finishedAt: 2026-11-29T02:58:00Z

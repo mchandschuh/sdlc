@@ -394,6 +394,35 @@ function buildPrompt(root, primary, item) {
   return prompt.join('\n');
 }
 
+/**
+ * Landing a branch that changes a file a re-review is covering would outdate that re-review before it is
+ * committed. So while an item is `review` with a re-review (claimed by a reviewer or not), every
+ * `integrate` item whose branch changes a file that the waiting item's branch also changes is listed
+ * `blocked` instead, naming the item it waits for. A waiting item that is merged, sent to rework, flagged
+ * for the user or re-reviewed is no longer `review` with a re-review, so it holds nothing on the next
+ * classification. `plan-integrate` is never held: planning branches change only their own work-item
+ * directory.
+ */
+function holdIntegrationsDuringReReview(root, fallbackPrimary, items) {
+  const waiting = items.filter((item) => item.stage === 'review' && item.reReview === true && typeof item.branch === 'string');
+  if (waiting.length === 0) return;
+  const changed = new Map();
+  const changedFiles = (item) => {
+    const primary = item.primaryBranch ?? fallbackPrimary;
+    const key = `${primary}...refs/heads/${item.branch}`;
+    if (!changed.has(key)) changed.set(key, new Set(lines(git(root, ['diff', '--name-only', key]))));
+    return changed.get(key);
+  };
+  for (const item of items) {
+    if (item.stage !== 'integrate' || typeof item.branch !== 'string') continue;
+    const own = changedFiles(item);
+    const waitsFor = waiting.filter((other) => [...changedFiles(other)].some((file) => own.has(file))).map((other) => other.workItemId);
+    if (waitsFor.length === 0) continue;
+    item.stage = 'blocked';
+    item.reason = `waits for the re-review of ${waitsFor.join(', ')}: landing it now would outdate that re-review, because both branches change the same files`;
+  }
+}
+
 /** Classify every work item of `root` and decide what to start. */
 export function classifyRepository(root, options = {}) {
   const config = options.config ?? loadConfig(root);
@@ -477,6 +506,8 @@ export function classifyRepository(root, options = {}) {
     }
     push({ title, stage: 'implement', reason: dependsOn.length === 0 ? 'planned; no dependencies' : 'planned; dependencies complete' });
   }
+
+  holdIntegrationsDuringReReview(root, fallbackPrimary, items);
 
   // Locks. A lock whose entry session is gone, or that outlived its purpose, needs the user.
   const locks = { integrator: lockOwner(root, 'integrator'), mainCheckout: lockOwner(root, 'main-checkout'), steward: lockOwner(root, 'steward') };

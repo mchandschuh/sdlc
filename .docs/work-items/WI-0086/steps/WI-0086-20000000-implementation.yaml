@@ -4,7 +4,7 @@ taskUid: WI-0086-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Hold integrations that share files with a work item in re-review
 objective: Change `classifyRepository` in .claude/scripts/sdlc-dispatch-preview.mjs so that an `integrate` item whose branch shares a changed file with a work item in `review` with a re-review is listed `blocked` with a reason naming that work item, and is `integrate` again once that work item is merged, sent to rework, or flagged for the user; add the WI-0086 tests to tests/claude-entry-dispatch.test.ts.
 references:
@@ -64,7 +64,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -153,4 +153,132 @@ task:
     - 'Add one test per executable test case of WI-0086-10000000 to tests/claude-entry-dispatch.test.ts, in a new describe block built on the file''s `fixture()`, `state()` and `classifyRepository` helpers, passing the configuration explicitly, each preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0086-10000000_TC-* id, with that id in the test title.'
     - Run TC-HOLD-OPEN-REQUEST and TC-HOLD-MERGE-DERIVED against the unchanged script and record that they fail (fail-without-change evidence); then run them after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0086).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "classifyRepository in .claude/scripts/sdlc-dispatch-preview.mjs now calls a new function, holdIntegrationsDuringReReview, after every item is classified (after the needs-user and stale-claim overrides) and before the locks and the start list. It takes as waiting every item whose final stage is `review` with `reReview: true`, claimed or not, and lists each `integrate` item whose branch shares a changed file with a waiting item's branch (`git diff --name-only <primary>...refs/heads/<branch>` of each, each with its own primary branch) as `blocked`, with a reason naming the waiting work item. No other item or stage changes, and nothing is computed when no item waits. Ten executable WI-0086 tests were added to tests/claude-entry-dispatch.test.ts in a new describe block; no existing test changed."
+      changes:
+        - id: WI-0086-20000000_CHANGE-001
+          type: production-code
+          summary: "Added holdIntegrationsDuringReReview(root, fallbackPrimary, items) and its call in classifyRepository between the item loop and the lock checks. Waiting items are those with stage `review` and `reReview === true` (stage and flag together: a flagged or stale item keeps `reReview` after the needs-user override, but is not waiting). For each `integrate` item with a branch, the changed files of its branch and of every waiting branch are taken with the three-dot diff against that item's primaryBranch (or the repository's), cached per diff range; on any shared file the item's stage becomes `blocked` and its reason `waits for the re-review of <ids>: landing it now would outdate that re-review, because both branches change the same files`. Only `stage` and `reason` change on a held item; it gets no `reReview` or `sharedFiles`, which buildPrompt reads. `plan-integrate` and every other stage are untouched. The integrator cap, the integrator lock, the start order and the orchestrator state are unchanged."
+          objectiveRefs:
+            - WI-0086-20000000_OBJ-001
+            - WI-0086-20000000_OBJ-002
+            - WI-0086-20000000_OBJ-003
+            - WI-0086-20000000_OBJ-004
+            - WI-0086-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0086-20000000_CHANGE-002
+          type: test-code
+          summary: "Added the describe block 'sdlc-claude-entry integrations held during a re-review' with one test per executable test case, each preceded by its single SDLC-TEST-CASE marker and titled with its id. FIX-REREVIEW-REPO is rereviewFixture(): the base fixture() with the WI-0001 draft stashed; W is WI-0007, whose branch adds src/shared.ts and src/w-only.ts; X (WI-0009) and Y (WI-0010) are added to master after W's branch was cut and completed on their own branches, X adding src/shared.ts and Y src/y-only.ts. A dispatch() helper calls classifyRepository(root, { config }) with DEFAULT_CONFIG and an explicit integrator cap of 1. Re-review requests, claims and flags are recorded with the state script into the temporary repository's Git common directory. TC-HOLD-MERGE-DERIVED commits an accepted review on W's branch, changes src/w-only.ts on master, merges master into W's branch and resolves the add/add conflict with content that differs from both sides. TC-PLAN-INTEGRATE-NOT-HELD adds WI-0001-planning with strategy round 1 accepted. Every test has a 60 s timeout because each one builds a repository with many git and node processes."
+          objectiveRefs:
+            - WI-0086-20000000_OBJ-001
+            - WI-0086-20000000_OBJ-002
+            - WI-0086-20000000_OBJ-003
+            - WI-0086-20000000_OBJ-004
+            - WI-0086-20000000_OBJ-005
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0086-20000000_CHANGE-003
+          type: documentation
+          summary: "Recorded this result and set the implementation task to implemented and the test strategy WI-0086-10000000 to awaiting-review."
+          objectiveRefs:
+            - WI-0086-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0086/steps/WI-0086-20000000-implementation.yaml
+            - .docs/work-items/WI-0086/steps/WI-0086-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-OPEN-REQUEST
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-HOLD-OPEN-REQUEST holds an integration sharing a file with a work item waiting for its re-review and names that work item
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-OPEN-REQUEST"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-WHILE-CLAIMED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-HOLD-WHILE-CLAIMED keeps the hold while a reviewer holds the claim on the waiting work item
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-WHILE-CLAIMED"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW ends the hold when the re-review is committed, although the request record stays
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-MERGE-DERIVED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-HOLD-MERGE-DERIVED applies the hold to a re-review found from a merge of the primary branch, without a request
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-HOLD-MERGE-DERIVED"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-MERGED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-RELEASE-MERGED releases a held integration when the waiting work item is merged
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-RELEASE-MERGED"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-REWORK
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-RELEASE-REWORK releases a held integration when the waiting work item is sent to rework
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-RELEASE-REWORK"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-NEEDS-USER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-RELEASE-NEEDS-USER releases a held integration when the waiting work item is flagged for the user
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-RELEASE-NEEDS-USER"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-NO-SHARED-FILE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-NO-SHARED-FILE does not hold an integration that shares no file with the waiting work item
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-NO-SHARED-FILE"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-ORDER-UNCHANGED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-ORDER-UNCHANGED keeps the existing order for completed work items sharing files without a waiting re-review
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-ORDER-UNCHANGED"
+        - testCaseRef: WI-0086-10000000#test-case/WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD does not hold a planning integration while a re-review waits
+          traceMarker: "SDLC-TEST-CASE: WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0086-20000000_OBJ-001
+        - WI-0086-20000000_OBJ-002
+        - WI-0086-20000000_OBJ-003
+        - WI-0086-20000000_OBJ-004
+        - WI-0086-20000000_OBJ-005
+      tests:
+        - id: WI-0086-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-OPEN-REQUEST
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-WHILE-CLAIMED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-MERGE-DERIVED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-MERGED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-REWORK
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-NEEDS-USER
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-NO-SHARED-FILE
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-ORDER-UNCHANGED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD
+          command: yarn vitest run tests/claude-entry-dispatch.test.ts (also run inside every full yarn test below)
+          status: passed
+          result: "After the change: 1 file, 24 passed (the 14 existing tests and the 10 WI-0086 tests), exit 0."
+        - id: WI-0086-20000000_EXEC-002
+          type: integration
+          testCaseRefs:
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-OPEN-REQUEST
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-WHILE-CLAIMED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-ENDS-AFTER-REREVIEW
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-HOLD-MERGE-DERIVED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-MERGED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-REWORK
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-RELEASE-NEEDS-USER
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-NO-SHARED-FILE
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-ORDER-UNCHANGED
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD
+          command: "Fail-without-change: yarn vitest run tests/claude-entry-dispatch.test.ts -t WI-0086 with the new tests written and .claude/scripts/sdlc-dispatch-preview.mjs still unchanged from the start commit c34e808"
+          status: passed
+          result: "8 failed, 2 passed. TC-HOLD-OPEN-REQUEST, TC-HOLD-WHILE-CLAIMED, TC-HOLD-ENDS-AFTER-REREVIEW, TC-HOLD-MERGE-DERIVED, TC-RELEASE-MERGED, TC-RELEASE-REWORK and TC-RELEASE-NEEDS-USER each failed at the assertion 'X is held: expected 'integrate' to be 'blocked'', after their fixture preconditions passed (the open-request, claimed and merge-derived cases had already asserted W as `review` with `reReview` true, and the merge-derived case that W's state holds no request). TC-NO-SHARED-FILE failed at 'Y is the integrate entry: expected [[WI-0009, integrate]] to deeply equal [[WI-0010, integrate]]': without the hold the lower id X takes the only integrator slot. TC-ORDER-UNCHANGED and TC-PLAN-INTEGRATE-NOT-HELD pass either way by design: they guard behavior the change must leave as it is (no waiting re-review; `plan-integrate`, which is started before any `integrate` item)."
+        - id: WI-0086-20000000_EXEC-003
+          type: operational
+          testCaseRefs:
+            - WI-0086-10000000#test-case/WI-0086-10000000_TC-QUALITY-GATES
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0086 --json; node ./bin/cli.js hook precommit testCase
+          status: passed
+          result: "After the final code edit: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 29 files, 502 passed, 1 skipped (the opt-in WI-0056 live-data case), including all 24 tests of tests/claude-entry-dispatch.test.ts (the 14 existing ones and the 10 WI-0086 ones). The diff of tests/claude-entry-dispatch.test.ts against master only adds lines (234 insertions, 0 deletions), so no existing assertion changed. node ./bin/cli.js work-item validate --work-item WI-0086 --json exit 0 (valid, 0 findings, 0 pending references); node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings."
+    limitations:
+      - "A held item is `blocked` even when an integrator has already claimed it: its claim keeps it out of the start list either way, so the hold changes only what the item is listed as while that integration runs. The strategy does not test this case."
+      - "The hold compares the changed files of whole branches. Two branches that change the same file in unrelated places are still held; the request asks for exactly that comparison."
+      - "The tests classify temporary repositories in process; they do not run the dispatcher, agents, or a live orchestrator session, so they do not prove how many re-reviews the change saves in practice."
+      - Local tests do not establish remote publication or production readiness.
