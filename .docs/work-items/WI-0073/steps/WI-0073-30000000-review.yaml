@@ -1,0 +1,116 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0073
+taskUid: WI-0073-30000000
+orderKey: '30000000'
+parentTaskUid: WI-0073-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the priority and dependency order
+objective: Independently review the WI-0073 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+  - .docs/work-items/WI-0073/work-item.json
+  - .docs/work-items/WI-0073/steps/WI-0073-10000000-test-strategy.yaml
+  - .docs/work-items/WI-0073/steps/WI-0073-20000000-implementation.yaml
+  - src/core/work-item-next.ts
+  - .claude/scripts/sdlc-dispatch-preview.mjs
+  - schemas/sdlc-cli-work-item-next/v2/sdlc-cli-work-item-next.schema.json
+  - SKILL.md
+  - tests/work-item-next.test.ts
+  - tests/claude-entry-dispatch.test.ts
+  informational:
+  - .docs/work-items/WI-0072/work-item.json
+dependsOn:
+- WI-0073-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+  - .docs/work-items/WI-0073/steps/WI-0073-30000000-review.yaml
+  commitSubject: 'WI-0073: review(work-item): inspect the priority and dependency order'
+  commitBody:
+    requiredSections:
+    - Why
+    - What
+    - How
+    - Decisions
+    - Validation
+    - Evidence
+    - Refs
+    - Next
+  validationProcedures:
+  - id: complete-tests
+    executable: yarn
+    arguments:
+    - test
+    expectedExitCode: 0
+  - id: work-item-validation
+    executable: node
+    arguments:
+    - ./bin/cli.js
+    - work-item
+    - validate
+    - --work-item
+    - WI-0073
+    - --json
+    expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the priority-aware `work-item next` walk, the dispatch start-list sort, the guidance and v2 descriptions, the new tests, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0073-20000000
+      result:
+        ref: WI-0073-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+    - id: CRIT-001
+      statement: '`work-item next` selects the highest-priority non-complete work item whose dependencies are all complete, with `medium` for a work item that states none and discovery order breaking ties; blocked work items are never selected and are reported in `skipped` in that order.'
+      purpose: Verify WI-0073_REQ_001 and WI-0073_REQ_002.
+      required: true
+      evidenceRefs:
+      - WI-0073-20000000#result/implementation
+    - id: CRIT-002
+      statement: The dispatch start list sorts by priority, then stage order, then id, with priority from the primary branch's committed records and request front matter; stages, blocking, caps, claims, and locks are unchanged.
+      purpose: Verify WI-0073_REQ_003 and the orchestration non-goal.
+      required: true
+      evidenceRefs:
+      - WI-0073-20000000#result/implementation
+    - id: CRIT-003
+      statement: SKILL.md, the v2 descriptions, and the start-order comment state the priority order; the v2 schema changes only descriptions; no output, response schema, discovery, request-format, dispatch-command, or agent-definition change; the diff stays within ownedPaths.
+      purpose: Verify WI-0073_REQ_004 and the non-goals.
+      required: true
+      evidenceRefs:
+      - WI-0073-20000000#result/implementation
+    - id: CRIT-004
+      statement: The two test files have exactly one marker per executable WI-0073 test case, the tests use only temporary repositories, the work-item-next tests run with an empty HOME and no SDLC_CONFIG, the dispatch tests pass the configuration explicitly and assert no steward entry, no existing assertion changed, and the gates pass.
+      purpose: Verify tests, traceability, and WI-0073_REQ_005.
+      required: true
+      evidenceRefs:
+      - WI-0073-20000000#result/implementation
+    evidenceRequirements:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0073-20000000#result/implementation
+      purpose: Inspect the selection, start-order, guidance, and test changes.
+      required: true
+      minimumTier: inspection
+    nonGoals:
+    - id: NON-001
+      statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+    - id: CTX-001
+      kind: other
+      ref: .docs/work-items/WI-0073/steps/WI-0073-10000000-test-strategy.yaml
+      purpose: Check each test case against its implementation and evidence.
+      required: true
+  result: null
