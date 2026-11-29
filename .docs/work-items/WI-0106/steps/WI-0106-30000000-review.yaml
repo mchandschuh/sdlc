@@ -1,0 +1,106 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0106
+taskUid: WI-0106-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0106-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the cli and claude-entry-dispatch test time limits
+objective: Independently review the WI-0106 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0106/work-item.json
+    - .docs/work-items/WI-0106/steps/WI-0106-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0106/steps/WI-0106-20000000-implementation.yaml
+    - tests/cli.test.ts
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - vitest.config.ts
+dependsOn:
+  - WI-0106-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0106/steps/WI-0106-30000000-review.yaml
+  commitSubject: "WI-0106: review(tests): inspect the cli and dispatch test time limits"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0106
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the measured durations, the new time limits and their agreement with WI-0104's approach, the absence of retries, skips and assertion changes, the changed paths, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0106-20000000
+      result:
+        ref: WI-0106-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The recorded measurements cover every test of both files at a load average of at least 40, before and after the change, name the tests whose merge-base limit was under 10 times their slowest duration, every limit after the change is at least 10 times its slowest recorded duration, and the limits are set the same way as WI-0104 sets its limits.
+        purpose: Verify the measured limits and the shared approach.
+        required: true
+        evidenceRefs:
+          - WI-0106-20000000#result/implementation
+      - id: CRIT-002
+        statement: The repeated runs under load pass every test of both files with none failed, skipped, or todo.
+        purpose: Verify both files pass under load.
+        required: true
+        evidenceRefs:
+          - WI-0106-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff adds no retry, skip, todo, conditional run, or failure-catching wrapper, keeps every test title and assertion line, changes only tests/cli.test.ts and tests/claude-entry-dispatch.test.ts (and vitest.config.ts only if approved) besides WI-0106 records, leaves src/ and scripts/ unchanged, and the gates pass.
+        purpose: Verify visible failure and scope.
+        required: true
+        evidenceRefs:
+          - WI-0106-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0106-20000000#result/implementation
+        purpose: Inspect the time-limit changes and the recorded measurements.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0106/steps/WI-0106-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

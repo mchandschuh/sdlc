@@ -1,0 +1,123 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0106
+taskUid: WI-0106-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Fit the cli and claude-entry-dispatch test time limits to their measured duration under load
+objective: Time every test of tests/cli.test.ts and tests/claude-entry-dispatch.test.ts under load, and give each test whose limit is under 10 times its slowest measured duration a larger limit or less work, the same way as WI-0104, without retries, skips, or assertion changes.
+references:
+  required:
+    - .docs/work-items/WI-0106/work-item.json
+    - .docs/work-items/WI-0106/steps/WI-0106-10000000-test-strategy.yaml
+    - tests/cli.test.ts
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - vitest.config.ts
+    - .docs/work-items/WI-0086/steps/WI-0086-20000000-implementation.yaml
+dependsOn:
+  - WI-0106-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0106/steps/WI-0106-20000000-implementation.yaml
+    - tests/cli.test.ts
+    - tests/claude-entry-dispatch.test.ts
+  commitSubject: "WI-0106: test(tests): fit cli and dispatch test limits to measured load"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0106
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Per-test or per-describe time limits (or less work) in tests/cli.test.ts and tests/claude-entry-dispatch.test.ts, sized from durations measured under load in the same way as WI-0104, plus the recorded measurement and gate runs.
+    changeTypes:
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0106-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0106#work-item.json#requirement/WI-0106_REQ_001
+        purpose: Measure under load and fit the limits or the work, the same way as WI-0104.
+        required: true
+      - id: WI-0106-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0106#work-item.json#requirement/WI-0106_REQ_002
+        purpose: Pass under load.
+        required: true
+      - id: WI-0106-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0106#work-item.json#requirement/WI-0106_REQ_003
+        purpose: No retries, skips, or assertion changes; allowed paths only; gates pass.
+        required: true
+    objectives:
+      - id: WI-0106-20000000_OBJ-001
+        statement: Every test of tests/cli.test.ts and tests/claude-entry-dispatch.test.ts has a time limit at least 10 times its slowest duration measured under load, set the same way as WI-0104, and both files pass in repeated runs under that load.
+        inputRefs:
+          - WI-0106-20000000_INPUT-REQ-001
+          - WI-0106-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0106-10000000#test-case/WI-0106-10000000_TC-LIMITS-FIT-LOAD
+          - WI-0106-10000000#test-case/WI-0106-10000000_TC-PASSES-UNDER-LOAD
+      - id: WI-0106-20000000_OBJ-002
+        statement: Nothing retries, skips, or catches a timed-out test, no assertion changes, only the allowed paths change, and the gates pass.
+        inputRefs:
+          - WI-0106-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0106-10000000#test-case/WI-0106-10000000_TC-NO-HIDDEN-TIMEOUT
+          - WI-0106-10000000#test-case/WI-0106-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - tests/cli.test.ts
+      - tests/claude-entry-dispatch.test.ts
+    nonGoals:
+      - Do not change src/, scripts/, or any other test file.
+      - Do not add retries anywhere, and do not skip, mark todo, or conditionally run any test.
+      - Do not change, remove, or weaken any assertion or test title.
+      - Do not raise the global vitest testTimeout; if vitest.config.ts turns out to be needed, request it through a scope request.
+      - Do not read or copy the repository's own .docs/work-items data in tests.
+    steps:
+      - "Rebase the context branch onto current master first (never merge master into it). Other non-complete work items also own these files: tests/cli.test.ts by WI-0050, WI-0060, WI-0080, WI-0085 and WI-0090; tests/claude-entry-dispatch.test.ts by WI-0073, WI-0091, WI-0095, WI-0096, WI-0097 and WI-0099. If any of them lands first, rebase over it and take the merge-base measurement after the rebase, since WI-0090 and WI-0091 reduce the git processes that the code these tests run starts."
+      - "Read WI-0104's work-item records (on master once its planning is merged) and use its approach: its plan at d0af898 sets per-test or per-describe time limits in the test file, at least 10 times the slowest duration over at least eight runs at a one-minute load average of at least 40, with no global testTimeout. If WI-0104's approach has changed since, follow the changed approach and say so in the result."
+      - "Measure first: run each of the two files at least eight times at a one-minute load average of at least 40, keep each run's per-test durations and the sampled load averages in .claude/.scratch/WI-0106/, and list each test's limit (an explicit limit such as HOLD_TIMEOUT, the describe-level limit, or the vitest default of 5000 ms) beside its slowest duration. The request reports the cli test `reports pending references in work-item validation without failing it` at 2989 ms and the claude-entry-dispatch test `refuses the whole request when any path fails a deterministic check, and records nothing` at 3716 ms (in a run with --testTimeout=60000); both have the 5000 ms default limit."
+      - "For each test under 10 times, set a limit that fits its work (a per-test or per-describe time limit, as tests/claude-entry-dispatch.test.ts already does with HOLD_TIMEOUT), or reduce its work, so the limit is at least 10 times its slowest duration. Change no assertion line and no test title."
+      - Repeat the measurement after the final edit and record both tables and WI-0104's approach in a verification.tests entry for TC-LIMITS-FIT-LOAD; the same runs may serve TC-PASSES-UNDER-LOAD.
+      - "Run the diff checks of TC-NO-HIDDEN-TIMEOUT and TC-SCOPE-AND-GATES and the gates after the final edit, and record a verification.tests entry for each. All four test cases are operational: no SDLC-TEST-CASE marker is added."
+  result: null
