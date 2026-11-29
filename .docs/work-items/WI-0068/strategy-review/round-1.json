@@ -1,0 +1,54 @@
+{
+  "workItemId": "WI-0068",
+  "round": 1,
+  "commit": "0beecc6dfa470c4f541bd37acdf7c869b563e170",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 8,
+      "subject": "WI-0068-10000000_TC-HOSTILE-GUARD",
+      "problem": "The guard passes only if every test in the nested child vitest run finishes within vitest's default 5000 ms per-test timeout while the parent suite runs other files in parallel, so the executable case depends on wall-clock time. The planner's own probe of this exact child run shows it: .claude/.scratch/WI-0068/planner-probe2-hostile-b.txt (git.test.ts, work-item-new.test.ts, work-item-request-text.test.ts, work-item-dependencies.test.ts, planning-branch-commits.test.ts under a hostile HOME with the HOME/XDG_CONFIG_HOME isolation) failed 1 of 86 tests with 'Test timed out in 5000ms' (planning-branch-commits.test.ts), and the same file passed alone (planner-probe2-hostile-b-planning.txt). The plan relaxes timeouts for the operational TC-HOSTILE-SUITE (WI-0068_REQ_001_AC_001), but TC-HOSTILE-GUARD requires 'The child exits 0 ... with no failed test' with no such allowance, so it will fail intermittently in `yarn test` and in TC-QUALITY-GATES.",
+      "fix": "In TC-HOSTILE-GUARD (procedure step 1 and passCriteria) and in the implementation task step that adds tests/git-config-isolation.test.ts, state that the child vitest run is started with a per-test timeout well above the default (vitest CLI `--testTimeout`, for example `--testTimeout=60000`), applied the same way to the TC-HOSTILE-CONTROL child run, and that the guard test's own explicit timeout exceeds the child run's total duration. Pick as the spawned CLI or hook file one whose tests finished well within that timeout in the fail-without-change run. Do not add a test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0068_REQ_001",
+      "problem": "The request asks that every Git process, 'including those started by the code under test and by spawned CLI processes', be independent of the system configuration. REQ_001 and REQ_001_AC_002 narrow the system part to Git processes that receive the suite's environment, because simple-git 4.1.0 strips ambient GIT_* variables (verified: src/git/git.ts lines 40-41 say so, and GIT_CONFIG_NOSYSTEM=1 overriding GIT_CONFIG_SYSTEM was confirmed with git 2.53.0 in .claude/.scratch/WI-0068/strategy-reviewer-system.gitconfig). The planner's reasoning (the request's own suggested GIT_CONFIG_NOSYSTEM has the same reach; a fix needs production code, which the request forbids) is sound, but the narrowing is a deliberate departure from a request sentence.",
+      "fix": "No plan change needed. Keep the planned implementation-result entry recording that Git started through simple-git still reads the compiled-in system configuration, so the integrator and user see the narrowing."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0068-10000000_TC-HOSTILE-CONTROL",
+      "problem": "The control needs 'a configuration that registers the live work-item guard but not the isolation setup module', but WI-0068_REQ_001_AC_003 and TC-CHANGE-SCOPE allow no added file under tests/ besides the setup module and the guard test, and the plan does not say where that configuration lives. A config file written to os.tmpdir() cannot import 'vitest/config' (no node_modules there).",
+      "fix": "In TC-HOSTILE-CONTROL's target, say the control configuration is written by the test under os.tmpdir() as a plain exported object whose setupFiles names the live guard by absolute path, and is passed with `--config <file> --root <repository root>` as in WI-0056-10000000_TC-GUARD-FAILS-SUITE."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0068-10000000_TC-HOSTILE-GUARD",
+      "problem": "passCriteria requires WI-0054-10000000_TC-GLOBAL-IDENTITY and WI-0054-10000000_TC-EMPTY-IDENTITY-FALLBACK 'among the passed tests', but vitest's default reporter for a multi-file run does not list passed test titles, so the assertion needs a reporter that does.",
+      "fix": "Name the evidence source in the procedure: run the child with `--reporter=json --outputFile=<temporary file>` (as WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA does) or `--reporter=verbose`, and assert those titles have status passed."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2", "SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": ["SR-1"]
+  },
+  "unverified": [
+    "Did not run the test suite or the child runs; the timeout finding rests on the planner's recorded probe output .claude/.scratch/WI-0068/planner-probe2-hostile-b.txt.",
+    "Did not independently confirm that tests/foreign-repository-hooks.test.ts starts Git from a spawned hook process under the hostile HOME; the plan leaves the choice of that file to the implementer."
+  ]
+}

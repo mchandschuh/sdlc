@@ -1,0 +1,153 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v3",
+  "workItemId": "WI-0068",
+  "status": "planned",
+  "title": "Isolate test Git invocations from the user's global and system Git configuration",
+  "type": "maintenance",
+  "objective": "Make the vitest suite's result independent of the invoking user's global and system Git configuration. One setup module registered in vitest.config.ts isolates every Git process the suite starts, including Git started by the code under test and by spawned CLI processes, from the user's global configuration, and makes Git processes that receive the suite's GIT_* variables skip the system configuration. tests/git.test.ts and tests/work-item-new.test.ts keep their own temporary HOME and identity control, and a guard test proves that Git-using tests pass when the ambient global configuration is hostile. Production code and the user's real Git configuration are not changed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0068-test-git-config-isolation",
+      "created": false,
+      "rationale": "Isolates the vitest setup module, its registration, and the guard test from master until the suite passes with and without a hostile global Git configuration."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "## Details\n\nTests that build temporary Git repositories run `git` with the invoking user's environment, so Git reads the\nuser's global configuration (`$HOME/.gitconfig`, `$XDG_CONFIG_HOME/git/config`) and the system configuration.\nThe fixtures set only a repository-local `user.name` and `user.email`. A global setting such as\n`commit.gpgsign = true`, `core.hooksPath`, or `init.templateDir` therefore changes or breaks fixture setup, and the\nsuite result depends on the machine it runs on.\n\nMake every Git process started by the test suite, including those started by the code under test and by spawned\nCLI processes, independent of the user's global and system Git configuration. Prefer one central mechanism (for\nexample a vitest setup file that sets `GIT_CONFIG_GLOBAL` to an empty file and `GIT_CONFIG_NOSYSTEM=1` for the test\nprocess and its children) over per-file changes. Tests that deliberately exercise a temporary HOME or a global\nidentity (`tests/git.test.ts`, `tests/work-item-new.test.ts`) must keep working and keep control of their own\nenvironment. Add a guard test that proves the suite passes with a hostile global configuration.\n\n## Observed need\n\nFound during the WI-0057 review (task WI-0057-30000000, round 1). It predates WI-0057 and is suite-wide, so it was\nnot fixed there.\n\n- 17 files under `tests/` and `tests/support/` invoke `git`; only `tests/git.test.ts` and\n  `tests/work-item-new.test.ts` set `GIT_CONFIG_NOSYSTEM` or a temporary HOME, and only for specific tests.\n- `tests/support/work-item-fixture-repository.ts` (`createWorkItemFixtureRepository`),\n  `tests/work-item-dependencies.test.ts`, and the WI-0057 file `tests/work-item-request-text.test.ts` share the same\n  pattern: `execFile('git', ['-C', root, ...args], { encoding: 'utf8' })` with the inherited environment, then\n  `git init`, a local identity, `git add`, and `git commit`.\n- Reproduction on a copy of the WI-0057 branch at 8a449e8, outside the repository: with `HOME` pointing at a\n  directory whose `.gitconfig` sets `commit.gpgsign = true` and `gpg.program = /bin/false`,\n  `npx vitest run tests/work-item-request-text.test.ts tests/work-item-dependencies.test.ts` fails 20 of 22 tests\n  with `error: gpg failed to sign the data`. With the reviewer's own configuration the same 22 tests pass.\n\n## Non-goals\n\n- Do not change production Git behavior or how the CLI resolves Git identity (WI-0054).\n- Do not change the user's global Git configuration.",
+    "sha256": "0c93d189d97dae054d2127a2a63992e18db3df1f19bf668dd3c2c2795049600d"
+  },
+  "scope": [
+    {
+      "name": "central-git-config-isolation",
+      "description": "Add one vitest setup module (new tests/support/git-config-isolation.ts) and register it in vitest.config.ts next to the existing live work-item guard, so it runs for every test file. It must reach three kinds of Git process: those started directly by tests and test helpers, those started by the code under test through src/git/git.ts (simple-git), and those started by CLI or hook processes that tests spawn. simple-git removes every ambient GIT_* variable from the environment of the Git processes it starts (node_modules/@simple-git/argv-parser isGuardedEnvKey, applied by the allowEnvironment plugin in simple-git 4.1.0), and src/git/git.ts isolatedIndexEnvironment does the same, so variables such as GIT_CONFIG_GLOBAL do not reach those processes; the global configuration is located through HOME and XDG_CONFIG_HOME, which do. The implementer chooses the variables, constrained by the acceptance criteria. Existing Git-using test files are not edited for the isolation. WI-0056-10000000_TC-GUARD-REGISTRATION in tests/live-work-items-guard.test.ts pins the exact text `setupFiles: ['tests/support/live-work-items-guard.ts']` in vitest.config.ts; if the registration changes that text, only that assertion is adapted, still requiring the live guard to be registered and keeping the test's title and marker.",
+      "reason": "The request asks that every Git process the suite starts, including those of the code under test and of spawned CLI processes, be independent of the user's global and system configuration, and prefers one central mechanism such as a vitest setup file over per-file changes."
+    },
+    {
+      "name": "hostile-configuration-guard",
+      "description": "Add a guard test (new tests/git-config-isolation.test.ts) that starts a child vitest run of Git-using test files with a hostile global Git configuration in the ambient environment, and a control run of the same kind without the isolation that fails, following the child-run pattern of WI-0056-10000000_TC-GUARD-FAILS-SUITE in tests/live-work-items-guard.test.ts.",
+      "reason": "The request asks for a guard test that proves the suite passes with a hostile global configuration."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "production-git-behavior",
+      "description": "Do not change production code, the CLI, hooks, or how the CLI resolves Git identity (WI-0054), including adding environment variables to the simple-git allowEnvironment lists in src/git/git.ts. A Git process started through simple-git therefore still reads the system configuration file compiled into Git; that limit is recorded in the implementation result, not fixed here.",
+      "reason": "The request forbids changing production Git behavior or Git identity resolution.",
+      "forbiddenFileWrites": [
+        "src/",
+        "bin/",
+        "scripts/",
+        "schemas/",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "user-git-configuration",
+      "description": "Do not write to the invoking user's global Git configuration, and do not run `git config --global` or `git config --system` against the real HOME or system file; hostile configurations exist only in temporary directories.",
+      "reason": "The request forbids changing the user's global Git configuration.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "per-file-test-rewrites",
+      "description": "Do not edit existing Git-using test files or their helpers to obtain the isolation, including tests/git.test.ts, tests/work-item-new.test.ts, tests/support/work-item-fixture-repository.ts, and the files' own gitEnvironment, cleanEnvironment, or temporary-HOME helpers. The only permitted change to an existing test file is the registration assertion described in the central-git-config-isolation scope.",
+      "reason": "The request prefers one central mechanism over per-file changes and requires the temporary-HOME tests to keep control of their own environment; WI-0060 and WI-0061 own tests/work-item-new.test.ts and tests/git.test.ts.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not publish to remotes, tag, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0068_REQ_001",
+        "name": "suite-git-config-isolation",
+        "description": "Every Git process started by the test suite, including those started by the code under test and by spawned CLI processes, must be independent of the invoking user's global Git configuration, and Git processes that receive the suite's environment variables must not read the system configuration, through one setup module registered in vitest.config.ts.",
+        "reason": "The request: 'Make every Git process started by the test suite, including those started by the code under test and by spawned CLI processes, independent of the user's global and system Git configuration. Prefer one central mechanism ...'.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0068_REQ_001_AC_001",
+            "description": "With HOME and XDG_CONFIG_HOME pointing at a temporary directory whose global Git configuration sets `commit.gpgsign = true` with a failing `gpg.program`, `core.hooksPath` to a directory whose `pre-commit` and `reference-transaction` hooks exit non-zero, and `core.excludesFile` to a file that ignores every path, `yarn test` reports exactly the same failing tests as a run of the same commit with the invoking user's normal environment; a test that fails only by exceeding its vitest timeout counts as passing when its file passes on a rerun under the same hostile environment."
+          },
+          {
+            "id": "WI-0068_REQ_001_AC_002",
+            "description": "A Git process started by a test with the suite's environment, in which a system configuration file defining a key is supplied through GIT_CONFIG_SYSTEM, does not see that key."
+          },
+          {
+            "id": "WI-0068_REQ_001_AC_003",
+            "description": "The isolation is applied by one setup module registered in vitest.config.ts; under tests/ the work item adds only that module and the guard test and changes only the vitest.config.ts registration assertion of WI-0056-10000000_TC-GUARD-REGISTRATION in tests/live-work-items-guard.test.ts, which still requires the live work-item guard to be registered; and the setup module creates files only under the system temporary directory."
+          }
+        ]
+      },
+      {
+        "id": "WI-0068_REQ_002",
+        "name": "own-environment-tests-keep-control",
+        "description": "tests/git.test.ts and tests/work-item-new.test.ts, which deliberately set a temporary HOME or a global identity, must keep working unchanged and keep control of their own environment.",
+        "reason": "The request: 'Tests that deliberately exercise a temporary HOME or a global identity (tests/git.test.ts, tests/work-item-new.test.ts) must keep working and keep control of their own environment.'",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0068_REQ_002_AC_001",
+            "description": "This work item's commits change neither tests/git.test.ts nor tests/work-item-new.test.ts, and with the isolation active every test in both files passes, including WI-0054-10000000_TC-GLOBAL-IDENTITY and WI-0054-10000000_TC-EMPTY-IDENTITY-FALLBACK, which commit with the identity from their own temporary HOME, and the work-item new tests that expect no identity to resolve."
+          }
+        ]
+      },
+      {
+        "id": "WI-0068_REQ_003",
+        "name": "hostile-global-configuration-guard",
+        "description": "A guard test must prove that Git-using tests pass with a hostile global Git configuration in the ambient environment.",
+        "reason": "The request: 'Add a guard test that proves the suite passes with a hostile global configuration.'",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0068_REQ_003_AC_001",
+            "description": "The guard test runs a child vitest process with the repository configuration, whose environment points HOME and XDG_CONFIG_HOME at a temporary directory holding the hostile global configuration of WI-0068_REQ_001_AC_001 and carries none of the values the isolation sets in the parent, over test files that cover Git started directly by a test helper (tests/work-item-request-text.test.ts and tests/work-item-dependencies.test.ts, which use the shared fixture pattern), Git started by the code under test (tests/git.test.ts and tests/work-item-new.test.ts), and Git started by a spawned CLI or hook process; the child exits 0 with every test passing."
+          },
+          {
+            "id": "WI-0068_REQ_003_AC_002",
+            "description": "The same kind of child run, with the same hostile environment but without the isolation setup module, exits non-zero and its output names a Git failure caused by the hostile configuration, so the guard cannot pass vacuously."
+          }
+        ]
+      },
+      {
+        "id": "WI-0068_REQ_004",
+        "name": "unchanged-behavior",
+        "description": "Production Git behavior must be unchanged, and the suite must keep passing in a normal environment.",
+        "reason": "The request's non-goals: 'Do not change production Git behavior or how the CLI resolves Git identity (WI-0054).'",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0068_REQ_004_AC_001",
+            "description": "The work item's commits change no file under src/, bin/, scripts/, or schemas/, and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0068 --json` pass, where `yarn test` may fail only tests that also fail at the merge base with master."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0068/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Changes only the test suite setup and adds a guard test; no command, schema, or production behavior changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
