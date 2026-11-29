@@ -46,6 +46,9 @@ governance:
     - tests/agent-definitions.test.ts
     - tests/command-discovery.test.ts
     - tests/collection-list-removal.test.ts
+    - tests/support/cli-command-fixture.ts
+    - tests/fixtures/cli-help/work-item-update-priority.txt
+    - tests/fixtures/cli-help/work-item.txt
   commitSubject: "WI-0165: feat(work-item): add work-item update-priority"
   commitBody:
     requiredSections:
@@ -85,7 +88,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -178,6 +181,9 @@ task:
       - tests/agent-definitions.test.ts
       - tests/command-discovery.test.ts
       - tests/collection-list-removal.test.ts
+      - tests/support/cli-command-fixture.ts
+      - tests/fixtures/cli-help/work-item-update-priority.txt
+      - tests/fixtures/cli-help/work-item.txt
     nonGoals:
       - Do not write a planning branch or a planning worktree.
       - Do not change dispatch, the agent definitions, the orchestrator scripts, the Git hooks, the installer, or the launcher.
@@ -196,4 +202,110 @@ task:
       - Add a `work-item update-priority` row to the SKILL.md section 2 command table and a section 3 subsection with the statements of WI-0165_REQ_006_AC_001.
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0165-10000000_TC-* id, with the id in the test title."
       - Run the gates after the final edit and record a verification.tests entry for TC-SCOPE-AND-GATES and the inspected SKILL.md lines for TC-SKILL-DOCUMENTATION.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`sdlc work-item update-priority --work-item <id> --priority <priority>` sets the priority of one work item in its work-item-request.md and work-item.json on master and, when master's work-item.json names a context branch that exists, on that branch too. Each changed branch gets one commit built from its tip in an isolated index; all changed branches move in one all-or-nothing `git update-ref --stdin` transaction against the tips read; every checkout that has a changed branch checked out is then brought in line for the changed paths only, and a failure there moves both branches back and restores every checkout. The guard treats the command as a repository change and SKILL.md documents it. After the approved scope request the WI-0060 golden help files and characterization rows for the new command were added, and the branch was rebased onto master."
+      changes:
+        - id: WI-0165-20000000_CHANGE-001
+          type: production-code
+          summary: "Added src/core/work-item-update-priority.ts. updateWorkItemPriority validates `--work-item` (^WI-[0-9]{4}$) and `--priority` (REQUEST_PRIORITIES), reads master's tip once and the request and work-item.json from it, and refuses with one line: a missing request; a request-only work item whose request is a legacy `# Title` document; a request-only work item whose `<id>-planning` branch exists; a work-item/v2 record; a request that breaks the request document rule. When master's work-item.json names `context.branch.name` and that branch exists, its tip and its two files are read the same way. For each branch it builds the new bytes: in a front-matter request only the source range of the `priority` scalar is replaced (title, key order, comments, and body bytes kept, checked with parseRequestDocument); in work-item.json an existing top-level `priority` value is replaced in place, otherwise one member is inserted before the member after `type` (or `title`, or the first member) with its neighbours' separator and spacing, so a pretty-printed record gains exactly one line (checked by parsing: the old object plus priority); a legacy request of a qualified work item is unchanged. Branches whose bytes do not change get no commit; when none changes it reports changed false. Before any ref moves it lists the worktrees (`git worktree list --porcelain`) that have a changed branch checked out and refuses a staged, unstaged, or untracked change to a changed path there, naming the path and the checkout. Commits are made with hash-object, read-tree, update-index --cacheinfo, write-tree, and commit-tree in a temporary GIT_INDEX_FILE, so no checkout file or index entry is written before the refs move. The refs move in one `git update-ref --stdin` transaction with the tips as old values; on failure the tips are re-read and the one line names each branch that moved. Each checkout is then brought in line with `git reset -q <commit> -- <paths>` and the new bytes written (no checkout hooks run). If that fails, rollBack moves all branches back in one transaction against the new commits and restores each checkout's changed paths, comparing the index entry and file bytes with the snapshot taken before the run and touching only what differs, so a checkout whose lock is still held needs no lock; if a branch moved again it names the commits to revert. Optional seams beforeBranchesMove and afterBranchesMoved are not exposed by the CLI. Writing a context branch named `<id>-planning` is refused (a guard for the planning-branches non-goal; it has no test case)."
+          objectiveRefs: [WI-0165-20000000_OBJ-001, WI-0165-20000000_OBJ-002, WI-0165-20000000_OBJ-003]
+          paths: [src/core/work-item-update-priority.ts]
+        - id: WI-0165-20000000_CHANGE-002
+          type: production-code
+          summary: "Added src/cli/commands/work-item/update-priority.command.ts (`work-item update-priority`, demanded `--work-item` and `--priority`, optional `--repository-root` and `--json`, duplicate-option refusals). `--json` prints the report; the human line names the priority and each branch with its commit, or says nothing was committed."
+          objectiveRefs: [WI-0165-20000000_OBJ-001, WI-0165-20000000_OBJ-003]
+          paths: [src/cli/commands/work-item/update-priority.command.ts]
+        - id: WI-0165-20000000_CHANGE-003
+          type: schema
+          summary: "Added the closed response schema https://schemas.handschuh.dev/sdlc/cli-work-item-update-priority/v1 with schema, workItemId, priority (enum), changed, branches (each closed with branch, commit, and the sorted changed paths), and message (the commit subject or null), each with a description and examples."
+          objectiveRefs: [WI-0165-20000000_OBJ-001]
+          paths: [schemas/sdlc-cli-work-item-update-priority/v1/sdlc-cli-work-item-update-priority.schema.json]
+        - id: WI-0165-20000000_CHANGE-004
+          type: configuration
+          summary: "sdlcAction in .claude/hooks/sdlc-agent-guard.mjs returns `work-item update-priority` for that command, as it does for `work-item new` and `work-item start`, so the read-only, dispatcher, strategy-reviewer, and scope-request-reviewer roles are blocked from running it. One condition added to the existing line."
+          objectiveRefs: [WI-0165-20000000_OBJ-004]
+          paths: [.claude/hooks/sdlc-agent-guard.mjs]
+        - id: WI-0165-20000000_CHANGE-005
+          type: documentation
+          summary: "SKILL.md: a `work-item update-priority` row in the section 2 command table and a new section 3.4 describing the files it changes on master, the context branch, the checkouts it brings in line, the all-or-nothing ref move and the rollback, the unchanged legacy request of a qualified work item, that planning branches are never written, the report, every refusal of WI-0165_REQ_003, and the guard."
+          objectiveRefs: [WI-0165-20000000_OBJ-004]
+          paths: [SKILL.md]
+        - id: WI-0165-20000000_CHANGE-006
+          type: test-code
+          summary: "Added tests/work-item-update-priority.test.ts with FIX-UPDATE-PRIORITY-REPOSITORY (a temporary main checkout on master with HOME and Git configuration isolated, request-only, planned, legacy, v2, and active work items, and the active item's context branch with a commit of its own checked out in a linked worktree) and one marked test per executable case of the strategy except TC-GUARD; TC-MOVED-BRANCH and TC-ROLLBACK call updateWorkItemPriority with its seams through a dynamic import. Added TC-GUARD to tests/agent-definitions.test.ts. Added `cli/commands/work-item/update-priority.command.ts` to the pinned lists of tests/command-discovery.test.ts and WI-0050-10000000_TC-COMMAND-REGRESSION in tests/collection-list-removal.test.ts, without markers."
+          objectiveRefs: [WI-0165-20000000_OBJ-001, WI-0165-20000000_OBJ-002, WI-0165-20000000_OBJ-003, WI-0165-20000000_OBJ-004]
+          paths: [tests/work-item-update-priority.test.ts, tests/agent-definitions.test.ts, tests/command-discovery.test.ts, tests/collection-list-removal.test.ts]
+        - id: WI-0165-20000000_CHANGE-007
+          type: test-code
+          summary: "After the approved scope request: added the WI-0060 help and characterization fixtures for the new command. tests/fixtures/cli-help/work-item-update-priority.txt is the new golden help, and tests/fixtures/cli-help/work-item.txt lists `work-item update-priority`; because that path is the longest in the group, every row of the group listing is re-aligned and the start and trace summaries re-wrap. tests/support/cli-command-fixture.ts gains the `work-item update-priority` rows, its PARSER_SNAPSHOT entry, and the captured literals of its rows (generated by running each row with runRow twice, identical both times; commit ids are masked as <oid>), and a new row fixture FIX-PRIORITIZED (`prioritized`, createPrioritizedRepository): a copy of FIX-CLI-REPO with a committed request-only WI-0906 whose front-matter request has priority medium. No FIX-CLI-REPO work item has a front-matter request (WI-0904 is a legacy `# Title` request, WI-0901 to WI-0903 have none), so no row there can exit 0; the copy follows the FIX-TRACED precedent and leaves FIX-CLI-REPO and every other literal unchanged. Its three success and json rows run there; the refusals run on the shared FIX-CLI-REPO, so the no-change check covers them."
+          objectiveRefs: [WI-0165-20000000_OBJ-004]
+          paths: [tests/support/cli-command-fixture.ts, tests/fixtures/cli-help/work-item-update-priority.txt, tests/fixtures/cli-help/work-item.txt]
+      testImplementations:
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-REQUEST-ONLY
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-REQUEST-ONLY changes the front-matter priority of a request-only work item in one master commit
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-REQUEST-ONLY"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-QUALIFIED
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-QUALIFIED changes both files of a qualified work item on master and leaves a legacy request alone
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-QUALIFIED"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-UNCHANGED
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-UNCHANGED commits nothing when the work item already has the priority
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-UNCHANGED"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-CONTEXT-BRANCH
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-CONTEXT-BRANCH changes master and the context branch together and brings the context worktree in line
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-CONTEXT-BRANCH"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-INVALID-INPUT
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-INVALID-INPUT refuses invalid options and work items whose priority cannot be recorded without a change
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-INVALID-INPUT"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-PLANNING-IN-PROGRESS
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-PLANNING-IN-PROGRESS refuses a request-only work item with a planning branch and leaves it untouched
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-PLANNING-IN-PROGRESS"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-DIRTY-WORKTREE
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-DIRTY-WORKTREE refuses an uncommitted change to a file it would change, in the context worktree or the main checkout
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-DIRTY-WORKTREE"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-MOVED-BRANCH
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-MOVED-BRANCH fails with no commit on either branch when master or the context branch moves
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-MOVED-BRANCH"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-ROLLBACK
+          path: tests/work-item-update-priority.test.ts
+          selector: WI-0165-10000000_TC-ROLLBACK puts both branches and both checkouts back when a checkout cannot be brought in line
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-ROLLBACK"
+        - testCaseRef: WI-0165-10000000#test-case/WI-0165-10000000_TC-GUARD
+          path: tests/agent-definitions.test.ts
+          selector: WI-0165-10000000_TC-GUARD keeps read-only roles from running work-item update-priority
+          traceMarker: "SDLC-TEST-CASE: WI-0165-10000000_TC-GUARD"
+    verification:
+      status: passed
+      objectiveRefs: [WI-0165-20000000_OBJ-001, WI-0165-20000000_OBJ-002, WI-0165-20000000_OBJ-003, WI-0165-20000000_OBJ-004]
+      tests:
+        - id: WI-0165-20000000_EXEC-001
+          type: integration
+          testCaseRefs: [WI-0165-10000000#test-case/WI-0165-10000000_TC-REQUEST-ONLY, WI-0165-10000000#test-case/WI-0165-10000000_TC-QUALIFIED, WI-0165-10000000#test-case/WI-0165-10000000_TC-UNCHANGED, WI-0165-10000000#test-case/WI-0165-10000000_TC-CONTEXT-BRANCH, WI-0165-10000000#test-case/WI-0165-10000000_TC-INVALID-INPUT, WI-0165-10000000#test-case/WI-0165-10000000_TC-PLANNING-IN-PROGRESS, WI-0165-10000000#test-case/WI-0165-10000000_TC-DIRTY-WORKTREE, WI-0165-10000000#test-case/WI-0165-10000000_TC-MOVED-BRANCH, WI-0165-10000000#test-case/WI-0165-10000000_TC-ROLLBACK, WI-0165-10000000#test-case/WI-0165-10000000_TC-GUARD]
+          command: npx vitest run tests/work-item-update-priority.test.ts tests/agent-definitions.test.ts -t WI-0165
+          status: passed
+          result: "All 10 pass after the final edit, also within the final `yarn test` run of EXEC-002 (on the branch rebased onto master). Fail-without-change proof: before the production change all 9 tests of tests/work-item-update-priority.test.ts failed (the CLI tests with `Unknown arguments: ... update-priority` or exit 2 instead of 1; TC-MOVED-BRANCH and TC-ROLLBACK with `Failed to load url ../src/core/work-item-update-priority.js`), and TC-GUARD failed with `read-only: sdlc work-item update-priority ...: expected +0 to be 2` before the guard change. No new test passed either way. After the change all 10 pass."
+        - id: WI-0165-20000000_EXEC-002
+          type: operational
+          testCaseRefs: [WI-0165-10000000#test-case/WI-0165-10000000_TC-SCOPE-AND-GATES]
+          command: "git diff --name-only master...HEAD; git diff master...HEAD -- tests/command-discovery.test.ts tests/collection-list-removal.test.ts tests/agent-definitions.test.ts; yarn typecheck; yarn build; yarn test; HOME=\"$PWD/.schema-validate-home\" env -u SDLC_CONFIG schema-validate --root schemas $(find schemas -type f -name '*.schema.json' -print | sort); node ./bin/cli.js work-item validate --work-item WI-0165 --json"
+          status: passed
+          result: "Run after the final code edit, on the branch rebased onto master (master e90ed30; master has moved on since, and the integrator brings the branch current at merge time). The diff names 13 paths before this record commit (the five production, schema, guard, and SKILL.md paths, this record, and the seven test paths), none under a forbiddenFileWrites entry (.claude/agents/, .claude/scripts/, src/core/work-item-dispatch.ts, the work-item new and new-edit sources, src/core/work-item-request.ts, schemas/work-item/, schemas/work-item-request/, scripts/, bin/, .env*); the final commit also changes the test-strategy record's status. The three pinned test diffs only add lines: TC-GUARD in tests/agent-definitions.test.ts and the one update-priority.command.ts entry in each pinned list; tests/support/cli-command-fixture.ts removes only the RowFixture union line it extends. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 38 test files passed and 692 tests passed, 1 skipped (693); the schema-validate gate exit 0; work-item validate exit 0 with valid true. Before the rebase the branch CLI exited 1 on every command with `Unsupported sdlc config property: repositories`, because the user's ~/.sdlc/config.json uses the `repositories` property that master added after the branch was cut; the rebase onto master fixed the work-item validate gate."
+        - id: WI-0165-20000000_EXEC-003
+          type: inspection
+          testCaseRefs: [WI-0165-10000000#test-case/WI-0165-10000000_TC-SKILL-DOCUMENTATION]
+          command: "Read SKILL.md line 141 (the section 2 command-table row) and lines 472-533 (section 3.4 \"Update a work item's priority\") on the rebased branch, and compare each statement of WI-0165_REQ_006_AC_001 with them and with src/core/work-item-update-priority.ts."
+          status: passed
+          result: "The row exists. Section 3.4 states: the files changed on master (front-matter priority of work-item-request.md, priority of work-item.json when master has one); the context branch named by context.branch.name when it exists; the checkouts brought in line for the changed files only; both branches moved in one all-or-nothing ref update and moved back, with every checkout restored, when a checkout cannot be brought in line; a legacy `# Title` request of a qualified work item left unchanged; planning branches never written; and each refusal of WI-0165_REQ_003 (missing, repeated, or invalid options; no request on master; a legacy request-only work item; a work-item/v2 record; a request-only work item with a planning branch; an uncommitted change in a checkout of a branch it would change; a branch that moved). Each agrees with the implementation: the refusal texts and the rollback path in src/core/work-item-update-priority.ts and the tests of EXEC-001."
+    limitations:
+      - "The characterization literals of the update-priority rows were generated from the implementation (runRow, twice, identical): they pin its current output and repository effects, not an independent expectation; the behavior itself is proven by EXEC-001."
+      - Writing the new bytes into a checkout bypasses Git's smudge filters and end-of-line conversion; a checkout with such filters on work-item files would show the files as modified.
+      - Atomicity is proven against induced failures in temporary repositories (a seam-moved branch, a held index lock); a crash between moving the refs and bringing the checkouts in line is not simulated.

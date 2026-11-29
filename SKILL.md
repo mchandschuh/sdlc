@@ -138,6 +138,7 @@ The current command registry exposes these families:
 | `work-item list` | List complete work-item records and request-only intake entries. |
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
+| `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
 | `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. |
 | `work-item summary` | Print `<id>: <title>` and the request, read-only, wrapped to 120 characters per line; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. `--json` emits the unwrapped request. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
@@ -467,6 +468,69 @@ the reason in the merge commit. A decline is possible only before the last
 allowed round; after it, the item goes to the user. An ownedPaths overlap with a plan merged since
 the planning branch was cut is advisory: the integrator records it in the
 merge commit and merges.
+
+### 3.4 Update a work item's priority
+
+`work-item update-priority` sets the priority of one work item, request-only or
+qualified, wherever the work item is recorded:
+
+```bash
+node ./bin/cli.js work-item update-priority \
+  --work-item <id> \
+  --priority urgent|high|medium|low|nit \
+  [--json]
+```
+
+- **On `master`** it replaces the front-matter `priority` value of
+  `work-item-request.md`, keeping the title, the key order, comments, and every
+  byte of the body, and sets the `priority` property of `work-item.json` when
+  `master` has one, replacing its value or adding one line and keeping every
+  other property. A qualified work item whose request is a legacy `# Title`
+  document keeps that request unchanged: the format states no priority, and
+  requests are not migrated.
+- **On the context branch.** When the `work-item.json` on `master` names a
+  context branch (`context.branch.name`) that exists, the command makes the same
+  change there. Each branch whose files change gets one commit with the subject
+  `<id>: chore(work-item): set priority to <priority>` that changes only those
+  files; a branch whose files already have the priority gets no commit, and
+  when no branch changes the command commits nothing and reports
+  `changed: false`.
+- **Together or not at all.** The commits are made from the branch tips the
+  command read, and both branches then move in one all-or-nothing ref update
+  against those tips, so both move or neither does.
+- **Checkouts.** Every checkout (the main checkout or a linked worktree) that
+  has `master` or the context branch checked out is then brought in line for the
+  changed files only: those files and their index entries match the new commit,
+  and its other files, staged or not, stay as they were. When a checkout cannot
+  be brought in line (for example because another Git process holds its index
+  lock), both branches are moved back to the tips read and the changed files
+  and index entries of every checkout, including one already brought in line,
+  are restored. If a branch moved again before that rollback, the branches are
+  left alone and the error names the commits to revert.
+- **Planning branches are never written.** Dispatch reads a commit there as new
+  planning content. A leftover planning branch of a qualified work item is
+  ignored.
+
+The `--json` report (`cli-work-item-update-priority/v1`) names the priority,
+whether anything changed, each branch committed to with its commit and changed
+paths, and the commit subject.
+
+The command refuses with exit status 1 and one line naming the cause, and
+changes no ref, file, or index entry, when:
+
+- `--work-item` or `--priority` is missing, repeated, or invalid;
+- `master` has no `work-item-request.md` for the work item;
+- the work item is request-only and its request is a legacy `# Title` document,
+  which states no priority;
+- its `work-item.json` is a work-item/v2 record, which has no priority;
+- the work item is request-only and its planning branch `<id>-planning` exists;
+- a checkout that has `master` or the context branch checked out has an
+  uncommitted change (staged, unstaged, or untracked) to a file the command
+  would change there; or
+- `master` or the context branch moved after the command read it.
+
+The agent guard treats the command as a change to repository state, as it
+treats `work-item new` and `work-item start`.
 
 ## 4. Branch-safe work-item processing
 
