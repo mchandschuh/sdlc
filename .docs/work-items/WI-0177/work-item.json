@@ -1,0 +1,118 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0177",
+  "status": "planned",
+  "title": "gate-run: forwarded signals end only the shell and leave the gate running",
+  "type": "bugfix",
+  "priority": "low",
+  "objective": "Make the signals that `STATE gate-run` forwards while its command runs (SIGINT, SIGTERM and SIGHUP) reach every process of the command, not only the `/bin/sh` that `spawn(command, { shell: true })` starts. On this host /bin/sh is dash, which does not exec the last command of `sh -c`, so today a SIGTERM to gate-run ends the shell, gate-run exits 143 and frees its turn, and the gate (a grandchild of gate-run) keeps running outside the `gateConcurrency` limit; planning reproduced this on the WI-0108 branch under dash: `gate-run --command 'sleep 53; echo done'` sent SIGTERM (or SIGHUP) alone exited 143 (129) while `sleep 53` kept running. Add tests to tests/orchestrator-gate-run.test.ts proving that a forwarded SIGTERM leaves no process of the command running, and that gate-run exits with 128 plus the signal number, never 0, when the process it started is itself ended by a signal: the existing WI-0108 case TC-GATE-KILLED-BY-SIGNAL never reaches that branch under dash. gate-run, its turn files, `gateConcurrency` and the test file are added by WI-0108, which is reviewed on its context branch WI-0108-limit-concurrent-gate-runs but not yet on master; this work item builds on it.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0177-gate-run-signal-reach",
+      "created": false,
+      "rationale": "Isolates the change to gate-run's signal forwarding and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nFound by the round 1 review of WI-0108 (`STATE gate-run`, branch WI-0108-limit-concurrent-gate-runs, tip 2e99612).\n\n`gate-run` runs its command with `spawn(command, { shell: true })` and, while the command runs, forwards\nSIGINT, SIGTERM and SIGHUP with `child.kill(signal)`. The child is `/bin/sh`, which on this host is dash, and\ndash does not `exec` the last command of `sh -c`: the gate (for example `yarn test`) is a grandchild of\n`gate-run`. A forwarded signal therefore ends only the shell. The reviewer reproduced it in a temporary\nrepository: `gate-run --command 'sleep 47; echo done'`, then `kill -TERM <gate-run pid>`; `gate-run` exited\n143 and removed its turn file, and `sleep 47` kept running, orphaned. A gate interrupted this way keeps using\nthe host while its turn is free, so more than `gateConcurrency` gates can run at once. The WI-0108\nimplementation result's limitation says these signals are \"forwarded to the command\", which is not what\nhappens under dash.\n\nThe same review found that the signal branch of `gate-run`'s exit status (128 plus the signal number when the\nshell itself is ended by a signal) is not exercised by the WI-0108 test WI-0108-10000000_TC-GATE-KILLED-BY-SIGNAL\non this host: dash reports a gate killed by SIGKILL as exit code 137, not as a signal, so replacing that branch\nwith `return 0` leaves all six tests of tests/orchestrator-gate-run.test.ts passing. The branch itself works\n(a command `kill -9 $$` makes `gate-run` exit 137), but no test would notice if it stopped working.\n\n## Required behavior\n\n- A signal that `gate-run` forwards while its command runs reaches every process of the command, not only the\n  shell, so an interrupted gate does not keep running after its turn is freed.\n- A test proves that `gate-run` exits with 128 plus the signal number, and never 0, when the process it started\n  is itself ended by a signal, and that a forwarded SIGTERM leaves no process of the command running.\n\n## Scope limits\n\nNo change to the limit, the turn files, the configuration key, the event fields or the agent definitions of\nWI-0108. No retries and no wait timeout.\n",
+    "sha256": "cbe5cdf4fd0796aafb1223d20ce502ce770fc20ecb6a6240d00203a54a1457df"
+  },
+  "dependsOn": [
+    "WI-0108"
+  ],
+  "scope": [
+    {
+      "name": "signal-reaches-command",
+      "description": "In the `gate-run` command of .claude/scripts/sdlc-orchestrator-state.mjs, a signal gate-run forwards while its command runs (SIGINT, SIGTERM, SIGHUP) is delivered to every process of the command, not only to the shell gate-run started, and to no process outside the command.",
+      "reason": "Request, \"Required behavior\", first point."
+    },
+    {
+      "name": "tests",
+      "description": "New cases in tests/orchestrator-gate-run.test.ts (added by WI-0108): a forwarded signal ends every process of a command whose shell runs the gate as a child, and gate-run exits 128 plus the signal number when the shell it started is itself ended by a signal.",
+      "reason": "Request, \"Required behavior\", second point."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "wi-0108-contract-unchanged",
+      "description": "Do not change the limit or how a turn is taken, the turn files and their directory, the configuration key `gateConcurrency` and its default, the fields of the `gate-start` and `gate-end` events, or the implementer, reviewer and integrator definitions. Add no retry and no wait timeout. Do not edit WI-0108's records.",
+      "reason": "Request, \"Scope limits\": \"No change to the limit, the turn files, the configuration key, the event fields or the agent definitions of WI-0108. No retries and no wait timeout.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/sdlc-orchestrator.json",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-integrator.md",
+        ".docs/work-items/WI-0108/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests run gate-run in temporary repositories with temporary orchestrator state, never the live event log, the repository's own .docs data, the user's HOME or the network. Do not push, tag or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0177_REQ_001",
+        "name": "forwarded-signal-reaches-command",
+        "description": "A signal that gate-run forwards while its command runs (SIGINT, SIGTERM or SIGHUP) must reach every process of the command, not only the shell gate-run started, so an interrupted gate does not keep running after its turn is freed.",
+        "reason": "Request, \"Required behavior\": \"A signal that `gate-run` forwards while its command runs reaches every process of the command, not only the shell, so an interrupted gate does not keep running after its turn is freed.\" The three signals are the ones gate-run forwards (FORWARDED_SIGNALS on the WI-0108 branch), named in the request's \"Observed need\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0177_REQ_001_AC_001",
+            "description": "With a command line of two commands, the first a gate that runs until it is released and records its process id, the second one that would leave a mark when it runs, sending SIGTERM to the gate-run process alone (not to its process group) while the gate runs makes gate-run exit 143 and log `gate-end` with exitCode 143; the gate's recorded process is no longer running (gone or a zombie) shortly after gate-run exits, although it was never released; the second command never runs. SIGINT and SIGHUP give the same result with 130 and 129."
+          }
+        ]
+      },
+      {
+        "id": "WI-0177_REQ_002",
+        "name": "signal-exit-status-proven",
+        "description": "A test must prove that gate-run exits with 128 plus the signal number, and never 0, when the process it started is itself ended by a signal.",
+        "reason": "Request, \"Required behavior\": \"A test proves that `gate-run` exits with 128 plus the signal number, and never 0, when the process it started is itself ended by a signal, and that a forwarded SIGTERM leaves no process of the command running.\" The SIGTERM half is proven by WI-0177_REQ_001_AC_001.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0177_REQ_002_AC_001",
+            "description": "A command line that ends its own shell by a signal makes gate-run exit 128 plus that signal's number and log `gate-end` with the same exitCode: `kill -9 $$` gives 137 and `kill -TERM $$` gives 143. Two signals are used so that neither a constant status nor 0 passes."
+          }
+        ]
+      },
+      {
+        "id": "WI-0177_REQ_003",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the limit, the turn files, `gateConcurrency`, the event fields and the agent definitions stay as WI-0108 made them, a forwarded signal reaches no process outside the command, and the gates pass.",
+        "reason": "Request, \"Scope limits\", and the one permitted criterion that existing behavior is otherwise unchanged. The clause about processes outside the command follows from \"every process of the command\": gate-run runs inside the process group of the agent that started it.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0177_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0177/; the six WI-0108 test cases of tests/orchestrator-gate-run.test.ts keep their markers and pass with their assertions unchanged; in the WI-0177_REQ_001_AC_001 run, a process outside the command that shares gate-run's process group is still running after the forwarded signal; `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0177 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0177/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the orchestrator state script and its test change; no sdlc command, schema, Git hook or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
