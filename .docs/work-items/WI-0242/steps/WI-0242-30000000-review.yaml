@@ -58,7 +58,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -122,4 +122,170 @@ task:
         ref: .docs/work-items/WI-0242/steps/WI-0242-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip 29f3dffe (WI-0242-hook-output-contract, merge base a981599d, one implementation commit). The decision is changes_requested because of one high finding, WI-0242-30000000_FIND-001. The new test WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY passes the caller's SDLC_CONFIG to the real CLI and to the installed hook. That breaks the work item's non-goal live-work-item-data-in-tests and the strategy invariant WI-0242-10000000_INV-001, and the test fails when SDLC_CONFIG names a directory that does not exist. The fix is one environment entry on each of its two runs. Everything else holds. HOOK_NOTICES holds exactly the four notices, and printNotice is the only writer on a success path. The request-only notice and the forwarded output of passing CLI runs are gone. Each failed check prints its findings first, each with a Remediation:, then the closing lines, then the notices that apply. No check, exit status, CLI run or schema selection changed. SKILL.md section 7 and .cline/README.md describe the same contract. Gates: typecheck, build, the full suite (952 passed, 1 pre-existing conditional skip), the schema gate, work-item validate and STATE validate all exit 0. work-item trace shows 27 rows and 0 gaps. Six mutations of scripts/git_hooks.mjs were each caught by the intended WI-0242 test. Four lesser findings are recorded; one of them is queued as a request draft."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Success paths in scripts/git_hooks.mjs write only through printNotice. postMerge prints post-merge-reminder. preCommit prints tree-schemas, only when treeSchemaRegistry returned a registry, once, after printLines. prePush prints release-policy-disabled and package-json-missing. preCommit's printLines([...findings, ...closingLines]) writes nothing when both arrays are empty. classifyRequestOnlyWorkItems no longer prints the request-only notice. The validate and trace runs no longer forward stdout or stderr (the output() helper is removed), and both still run (the stub log in TC-PASSING-COMMIT-SILENT holds WI-0020 and hook). TC-EVERY-HOOK-SILENT runs every wrapper of DOCUMENTED_GIT_HOOKS, which an existing test pins equal to ALL_GIT_HOOKS. The mutation forward-pass-stderr is caught by TC-PASSING-COMMIT-SILENT."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "HOOK_NOTICES is a frozen array of four frozen entries {id, hook, when, text}: post-merge-reminder/post-merge, tree-schemas/pre-commit, release-policy-disabled/pre-push and package-json-missing/pre-push. The texts are byte-identical to master's four strings (compared in the diff). printNotice throws on an unknown id, and grep finds no process.stdout, process.stderr or console write outside printNotice and printLines. The SKILL.md section 7 'Hook output' table lists the same four notices with their hook and when each is printed, and says HOOK_NOTICES and the table change together. TC-NOTICE-LIST pins the four (hook, id) pairs and the exact output of both pre-push skips."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-006
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Failure paths: validationFindings prints the report's top-level findings verbatim, in report order. A finding without Remediation: gets its object's remediation entry when the objects' findings match the top-level list and the arrays have equal lengths, otherwise a general remediation naming the records and `work-item validate --work-item <id>`. stderr becomes one more finding, and a run without a report becomes one finding of its whole output. traceFindings keeps only `finding ...` lines, without the listing. result.error becomes a finding with a CLI remediation. Every hook-worded block is one `<problem> Remediation: <action>` line, and the planning branch prints one finding per path. pre-push prints package-json-missing after the deletion finding. I ran the hook's real output for a schema-invalid record without a merge target (.claude/.scratch/WI-0242/implementer-sample-validation-output.txt): each branch-policy finding is followed by the object's remediation, with no JSON. Mutations no-added-remediation, notice-before-findings, trace-listing, closing-interleaved and prepush-notice-first each fail the intended test. The schema-preparation failure and result.error are reached by no test. I inspected both: each prints a finding with Remediation:, as TC-SCOPE-AND-GATES records."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0242-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: "SKILL.md section 7 now says a request-only work item is skipped 'without a notice'. It calls the tree-schemas line, the post-merge reminder and both pre-push skip lines notices of the list, and says a failed trace check prints its finding lines, not its listing. A new 'Hook output' part states the success and failure contract and that all output goes to stderr, which matches printNotice and printLines. The 'Git hook installation' section of .cline/README.md states the same contract and points to SKILL.md section 7 ('Hook output') for the list. I searched both files for request-only notice wording, 'validation report', 'validation response' and 'prints nothing'. The only hit is the WI-0187 sentence 'it prints nothing about schemas' for equal schemas, which agrees with the contract. Neither file says that every successful hook prints nothing. The remaining 'one line naming the path' sentences still hold, because each such finding is one line."
+        evidenceRefs:
+          - EVID-001
+          - EVID-007
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-005"
+        status: unsatisfied
+        summary: "Scope and gates hold. `git diff --name-only master...HEAD` lists scripts/git_hooks.mjs, SKILL.md, .cline/README.md, tests/git-hooks.test.ts, tests/precommit-trace-enforcement.test.ts, tests/planning-branch-commits.test.ts and the WI-0242 test-strategy and implementation records. That is only ownedPaths and .docs/work-items/WI-0242/, and no forbiddenFileWrites path (src/, schemas/, bin/, scripts/install.mjs, .claude/, other work items). No condition, return value, check order, CLI invocation or environment, or schema selection changed. The rewritten non-primary-tag and tag-deletion conditions are equivalent filters. Each of the nine executable cases has one testImplementations entry and one marker directly above a test whose title holds the id; work-item trace shows 27 rows and 0 gaps. The added case TC-PRE-PUSH-NOTICE-AFTER-FINDING is justified by strategy advisory SR-1, is in scope and is covered (COV-008). All gates exit 0. Isolation fails: TC-VALIDATION-FINDINGS-REMEDY reads the caller's SDLC_CONFIG, against the work item's non-goal (FIND-001). The re-pins without a WI-0242 marker are recorded as lesser (FIND-002)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-005
+          - EVID-006
+        findingRefs:
+          - "#finding/WI-0242-30000000_FIND-001"
+          - "#finding/WI-0242-30000000_FIND-002"
+          - "#finding/WI-0242-30000000_FIND-003"
+          - "#finding/WI-0242-30000000_FIND-005"
+    findings:
+      - id: WI-0242-30000000_FIND-001
+        severity: required
+        status: open
+        message: "Priority high (the non-goal live-work-item-data-in-tests and the strategy invariant WI-0242-10000000_INV-001 are broken). Both say tests do not read a caller's SDLC_CONFIG. The new test WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY (tests/git-hooks.test.ts) runs the real `work-item validate --json` with env { HOME: home } and commits through the installed hook with tryCommit(root, { HOME: home }). runProcess spreads process.env, so an ambient SDLC_CONFIG reaches the CLI both times. With SDLC_CONFIG set to a directory that does not exist, the test fails: the direct run prints a configuration error instead of the JSON report, and JSON.parse throws (.claude/.scratch/WI-0242/reviewer-sdlc-config-probe.txt). TC-TREE-SCHEMAS-NOTICE, in the same run, passes, because it sets SDLC_CONFIG: undefined, as the WI-0187 helpers do. The other WI-0242 tests use the stub CLI or pre-push and are unaffected."
+        requestedChange: "In WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY, add `SDLC_CONFIG: undefined` to the environment of both the direct `work-item validate` run and the tryCommit call, for example `const env = { HOME: home, SDLC_CONFIG: undefined }` used by both. Then run that test with SDLC_CONFIG pointing at a directory that does not exist and record that it passes, in the implementation result's verification. Leave the marker, title, testImplementations entry and every other assertion unchanged. The older real-CLI tests that share the gap predate this work item (FIND-003) and are not part of this fix."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+          - WI-0242-20000000#result/implementation
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0242-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Under the reviewer definition's current wording, every modified test other than a pinned-list entry carries a marker. Five existing tests are re-pinned without a WI-0242 marker. Three are unmarked: `prints the validation findings with a remediation, blocks the commit, and leaves staged files unchanged` (tests/git-hooks.test.ts) was retitled and its two JSON toContain assertions became one toMatch and two not.toContain; in tests/planning-branch-commits.test.ts, `blocks any staged path outside the work item's own directory, and names it` and `checks both sides of a rename` changed one expected string each. Two keep their own markers and change one count from 1 to 0: WI-0049-10000000_TC-VALIDATION-SKIPPED and WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED. The implementation task's steps authorize every change by name, and the behavior they pin is proven by marked WI-0242 tests: TC-VALIDATION-FINDINGS-REMEDY and TC-FINDINGS-BEFORE-CLOSING-LINES for the validation findings, TC-PASSING-COMMIT-SILENT for the removed notice, TC-BLOCK-MESSAGES-REMEDY for the per-path planning finding. work-item trace for WI-0049 (56 rows) and WI-0072 (24 rows) shows 0 gaps. The WI-0183 review (complete) took the same view of an unmarked re-pin with a changed matcher (WI-0183-30000000_FIND-003). WI-0121 and WI-0190 define this rule."
+        requestedChange: "None in this work item; the rule belongs to WI-0121 and WI-0190."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+          - tests/planning-branch-commits.test.ts
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+      - id: WI-0242-30000000_FIND-003
+        severity: advisory
+        status: open
+        message: "Priority lesser; predates this work item, queued as a request draft. With SDLC_CONFIG set to a directory that does not exist, three older real-CLI tests of tests/git-hooks.test.ts fail the same way as FIND-001: WI-0049-10000000_TC-EXTRA-FILES-NOT-EXEMPT, WI-0072-10000000_TC-HOOK-FRONT-MATTER-ACCEPTED and the unmarked `exercises work-item start and task-processing branch enforcement through installed hooks` (.claude/.scratch/WI-0242/reviewer-sdlc-config-probe-all.txt). No suite setup file removes an ambient SDLC_CONFIG. Draft: /home/michael/src/github/sdlc/.claude/.scratch/sdlc-work-item-new/requires-approval/WI-0242-reviewer-tests-ignore-caller-sdlc-config.md (priority low)."
+        requestedChange: "None in this work item; the draft asks for a suite-wide removal of an ambient SDLC_CONFIG."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/git-hooks.test.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0242-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. preCommit now collects all findings and prints them after the trace check. On master, the output of a failed validation was printed as soon as that run ended. If something after a failed validation throws an uncaught exception (for example a Git command in testCaseTraceCheckNeeded), the collected findings are lost and only Node's stack trace is printed; the commit is still blocked. The implementation task's non-goals exclude uncaught exceptions, and these Git commands rarely fail, so the risk is low and a fix is not worth a request."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - scripts/git_hooks.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0242-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item. The full suite skips one test, WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (tests/live-work-items-guard.test.ts). It is the existing environment-gated test, skipped in every recent review, and is not a WI-0242 test."
+        requestedChange: "None."
+        criterionRefs:
+          - "#criterion/CRIT-005"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0242-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 29f3dffe (8 files). That covers the whole hook diff (HOOK_NOTICES, printNotice, finding, withRemediation, printLines, validationFindings, reportFindings, traceFindings, preCommit, prePush, validatePrimaryTagUpdates, dispatch, classifyRequestOnlyWorkItems), the test diffs, the SKILL.md and .cline/README.md hunks and the test-strategy change. It also covers the report construction in src/core/work-item-validation.ts and the finding format in src/core/test-case-correlation.ts that the hook parses. The diff does not reach outside ownedPaths and .docs/work-items/WI-0242/."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: .claude/.scratch/WI-0242/reviewer-suite-run-1.json
+        claim: "Full suite run by the reviewer at 29f3dffe through STATE gate-run: `yarn test --reporter=json` exit 0, 953 tests, 952 passed, 0 failed, 1 skipped (FIND-005). All nine WI-0242 tests and the five re-pinned tests pass. Through STATE gate-run, yarn typecheck and yarn build also exit 0 (reviewer-typecheck.txt, reviewer-build.txt)."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0242/reviewer-trace.txt
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0242` exits 0 with 27 rows, 0 gaps and 0 unresolved references. Each executable case has one implementation and one marker, and the operational and inspection cases have passed verification entries. The traces of WI-0049 and WI-0072 (reviewer-trace-WI-0049.txt, reviewer-trace-WI-0072.txt) have 0 gaps. `work-item merge-check` is not registered in this build."
+        tier: cli-audit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .claude/.scratch/WI-0242/reviewer-mutate.py
+        claim: "The reviewer ran six mutations of scripts/git_hooks.mjs in a copy of the branch (.claude/.scratch/WI-0242/reviewer-mutant, restored afterwards and checked byte-identical with cmp), running the WI-0242 tests each time (reviewer-mutation-<name>.txt). no-added-remediation fails TC-VALIDATION-FINDINGS-REMEDY, TC-FINDINGS-BEFORE-CLOSING-LINES and TC-BLOCK-MESSAGES-REMEDY. notice-before-findings fails TC-TREE-SCHEMAS-NOTICE. trace-listing fails TC-TRACE-FINDINGS-FIRST and TC-FINDINGS-BEFORE-CLOSING-LINES. closing-interleaved fails TC-FINDINGS-BEFORE-CLOSING-LINES. forward-pass-stderr fails TC-PASSING-COMMIT-SILENT. prepush-notice-first fails TC-PRE-PUSH-NOTICE-AFTER-FINDING. The implementer's recorded fail-before runs (implementer-fail-before.txt, implementer-fail-before-with-list.txt) show seven of the nine new tests failing against master's hook plus only the HOOK_NOTICES export. The other two, TC-EVERY-HOOK-SILENT and TC-NOTICE-LIST, guard behavior master already had, as the strategy expects."
+        tier: integration
+        source: agent
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0242/reviewer-sdlc-config-probe-all.txt
+        claim: "The reviewer ran tests/git-hooks.test.ts, tests/precommit-trace-enforcement.test.ts and tests/planning-branch-commits.test.ts in the branch copy with SDLC_CONFIG pointing at a directory that does not exist: 4 of 74 fail. One is the new WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY: the direct CLI run prints a configuration error and JSON.parse throws (reviewer-sdlc-config-probe.txt). The other three are older tests (FIND-003). With SDLC_CONFIG unset, all pass."
+        tier: integration
+        source: agent
+      - id: EVID-006
+        kind: validation
+        ref: .claude/.scratch/WI-0242/reviewer-wi-validate-run.json
+        claim: "Through STATE gate-run: `node ./bin/cli.js work-item validate --work-item WI-0242 --json` exit 0 (valid, 0 findings, 0 pending), and the schema gate of SKILL.md section 8 exit 0 (78 PASS, 0 FAIL, reviewer-schema-gate-run.txt). `STATE validate --work-item WI-0242` also exits 0 (reviewer-state-validate.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-007
+        kind: artifact
+        ref: SKILL.md
+        claim: "The reviewer read SKILL.md section 7 and the 'Git hook installation' section of .cline/README.md against each clause of WI-0242_REQ_002_AC_002 and WI-0242_REQ_004_AC_001, and against HOOK_NOTICES and the handlers. The texts agree with each other and with the code."
+        tier: inspection
+        source: agent
+    limitations:
+      - "The tests and the reviewer's probes run the hooks in temporary repositories, with a stub CLI or the CLI built from this branch. They do not show what an agent does with a remediation, and the remediation texts are likely actions, not verified fixes for every cause."
+      - "The schema-preparation failure and a CLI run that cannot be started (result.error) were checked by code inspection only; no test reaches them."
+      - "Mutations ran in a git-ignored copy of the branch, without .git or .claude, with node_modules linked to the worktree's."
+    nonClaims:
+      - "This review does not approve deployment, remote publication, or production readiness."
+      - "This decision does not change the implementation or test-strategy lifecycle; a fresh implementer picks up WI-0242-30000000_FIND-001."
+    executionReceipt:
+      executionId: WI-0242-30000000_EXEC-REVIEW-R1
+      status: succeeded
