@@ -608,11 +608,11 @@ describe('work-item new --file', { timeout: 60_000 }, () => {
     const documents: ReadonlyArray<readonly [string, string]> = [
       ['legacy-heading.md', '# Legacy title\n\nA legacy request body.\n'],
       ['no-front-matter.md', 'A request without front matter.\n\nMore text.\n'],
-      ['unclosed.md', '---\ntitle: Unclosed\npriority: high\n\nA body after an unclosed block.\n'],
-      ['extra-key.md', '---\ntitle: Extra key\npriority: high\nstatus: planned\n---\n\nBody.\n'],
-      ['no-priority.md', '---\ntitle: No priority\n---\n\nBody.\n'],
-      ['unknown-priority.md', '---\ntitle: Unknown priority\npriority: critical\n---\n\nBody.\n'],
-      ['empty-title.md', '---\ntitle: ""\npriority: high\n---\n\nBody.\n'],
+      ['unclosed.md', '---\ntitle: Unclosed\npriority: high\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n\nA body after an unclosed block.\n'],
+      ['extra-key.md', '---\ntitle: Extra key\npriority: high\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\nstatus: planned\n---\n\nBody.\n'],
+      ['no-priority.md', '---\ntitle: No priority\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n'],
+      ['unknown-priority.md', '---\ntitle: Unknown priority\npriority: critical\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n'],
+      ['empty-title.md', '---\ntitle: ""\npriority: high\nauthoredBy: work-item-new-tests\nfromRepository: fixture-repository\n---\n\nBody.\n'],
     ];
 
     for (const [name, content] of documents) {
