@@ -4,7 +4,7 @@ taskUid: WI-0233-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0233-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review effective-priority dispatch, planning waits and the dependsOn duties
 objective: Independently review the WI-0233 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -120,4 +120,199 @@ task:
         ref: .docs/work-items/WI-0233/steps/WI-0233-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of branch WI-0233-dispatch-effective-priority at dbbd5179 (implementation commits acf4b93c and dbbd5179) on master 03435052, which is the merge base; `git merge-tree --write-tree HEAD master` exits 0. Decision: accepted, with no high finding.
+      The reviewer read work-item.json, the three task records and the full `git diff master...HEAD`: the classification changes and the `wait-planning` command, the `work-item new` check, the three agent definitions, SKILL.md and the four status documents, and the three test files with their four re-pins.
+      Gates run by the reviewer through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 with JSON results (45 files, 918 tests: 917 passed, 0 failed, 1 skipped). The skip is the pre-existing WI-0056 TC-SUITE-WITHOUT-LIVE-DATA, which runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1 and is unchanged here. All 19 WI-0233 tests and the WI-0073, WI-0091, WI-0156 and WI-0163 tests pass.
+      `sdlc work-item trace --work-item WI-0233` exits 0 (106 rows, 0 gaps, 0 unresolved references). The traces of the re-pinned work items WI-0073, WI-0091, WI-0156 and WI-0163 have 0 gaps each. `STATE validate --work-item WI-0233` is valid. `work-item merge-check` is not registered in this build.
+      Four lesser findings. FIND-001 is queued as a request draft; FIND-002, FIND-003 and FIND-004 are not pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code.
+          - The classification loop of .claude/scripts/sdlc-dispatch-preview.mjs records waiting edges with addWaits:
+            - the work-item.json dependsOn of every non-complete record, as bare ids, plus global references that classifyDependency reads as this repository;
+            - for a request-only work item, its front-matter dependsOn, then its recorded planningWait.on;
+            - each item that holdIntegrationsDuringReReview or holdIntegrationsAfterAcceptedReReview holds, against the items it waits for. Which items the holds hold is unchanged: the only new line in each is addWaits, before the stage is set.
+          - waitingSets runs after every hold.
+            - The open set is the ids of the items entries, so complete items and unknown ids give no edges.
+            - It walks the reverse edges breadth-first with a seen set that starts with the item, then deletes the item, so a cycle ends and the item is never in its own list. It sorts unblocks numerically.
+            - It takes priority from priorityRanks (work-item.json `priority`, or the request front matter; medium when none is stated).
+            - effectivePriority is the minimum rank. priorityFrom is the first waiter in id order with a strictly better rank, so it is set only when the priority is raised, and the lowest id wins a tie.
+            - unblocksWeight sums PRIORITIES.length - 1 - rank of each waiter's own rank: urgent 4 to nit 0.
+          - The six values are added to every items entry and to every start entry except the steward's.
+          - counts.byEffectivePriority has `startable` (the candidates, computed before the cap loop) and `blocked`, keyed urgent to nit. The per-stage counts are untouched.
+          - Nothing is written. waitingSets only reads, and the only state write is the new state command.
+          - The other report consumers keep working: sdlc-status.mjs does not read counts, and sdlc-dispatch-watch.mjs reads start and items fields only.
+          The tests: TC-INHERIT-CHAIN, TC-HIGHEST-WAITER, TC-WEIGHTS, TC-WAITING-SOURCES-RECORDS, TC-WAITING-SOURCES-HOLDS, TC-SET-RULES, TC-REPORT-FIELDS and TC-NO-RECORD-WRITES.
+          The clause "whether or not a cap lets them start" of WI-0233_REQ_009_AC_001 is met in the code. The reviewer confirmed it on a scratch fixture with three implement candidates and an implementer cap of 1: one start, startable high 1 and medium 2. No test pins the clause (FIND-003, lesser).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0233-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met. The candidates are sorted by effective rank, then unblocksWeight (descending), then unblocksCount (descending), then startPlace. The waited-longest comparison applies only between two integrator stages, after those keys. Then the START_ORDER index, then compareIds.
+          - The cap loop, the claim filter, the integrator lock and the steward entry pushed after the loop are unchanged; TC-CAPS-CLAIMS-STEWARD checks them.
+          - The WI0091_EXPECTED re-pin adds only keys. Its removed lines are trailing-comma changes, and the implementer's structural diff (.claude/.scratch/WI-0233/implementer-wi0091-diff.txt) shows every label equal with the keys removed, start order included.
+          - The comment above START_ORDER lists the six steps.
+          - SKILL.md section 5 states the new order and no longer says the start list orders by priority first. README.md, approaches.md, current-statuses.md and recommended-statuses.md give effective priority, weight and count before closeness to done, with the waited-longest rule after them.
+          - A search of the Markdown outside .docs/work-items/ and .docs/process-reviews/ finds no other statement of the order. .docs/inter-repository-notifications.md line 445 still holds.
+          Spot-checked by reasoning against the test fixtures. Each mutation below fails its test:
+          - swapping the weight and count keys: TC-WEIGHTS fixture 1 would start WI-0331 (count 3) instead of WI-0332 (weight 4);
+          - dropping the count key: fixture 2 would start WI-0341 by id;
+          - summing effective instead of own priorities: fixture 3 would give WI-0361 a weight of 8 instead of 5;
+          - putting the waited-longest rule before the weight: TC-INTEGRATOR-ORDER fixture 3 would start the older WI-0722;
+          - using own priority instead of effective priority: TC-INHERIT-CHAIN would start WI-0304 (high);
+          - using `<=` in the priorityFrom choice: TC-HIGHEST-WAITER would name WI-0313.
+          TC-INTEGRATOR-ORDER fixture 1 does not tell the old order from the new one, because own priority already came first under WI-0188; fixtures 2 to 4 do.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met.
+          - `wait-planning` in .claude/scripts/sdlc-orchestrator-state.mjs makes `on` repeatable for this command only (REPEATABLE_FOR). Before updateItemState writes anything, it checks:
+            - --work-item (workItem);
+            - that at least one --on is given, that each --on is a work-item id, and that none names the waiting work item itself;
+            - --by and --reason (required).
+          - It records planningWait {on, by, reason, at} with the earlier ids first, each once, logs a wait-planning event and prints the wait. The usage comment documents it.
+          - In the classification, a request-only item that classifyPlanning puts in `plan` is `blocked` when any of its waited-for ids has no work-item.json on the primary branch. Those ids are its front-matter entries, then its recorded ones, deduplicated with a Set in that order. The item gets `dependsOn` set to those ids and the reason `waits for planning of <ids joined by ", ">`. It returns to `plan` with no write.
+          TC-WAIT-BLOCKS-UNTIL-PLANNED covers this, including a plan that exists only on the planning branch, and the unchanged state file. TC-WAIT-EXTENDED, TC-WAIT-PLANNING-REFUSED (missing options, malformed ids, a comma list, a wait on itself; one stderr line each, state bytes unchanged) and TC-REQUEST-DEPENDS-BLOCKED (with the [A, B] order) cover the rest.
+          - In src/core/work-item-new.ts, assertDependenciesExist reads `.docs/work-items/<id>/work-item-request.md` and `work-item.json` at refs/heads/master with readFileAtRef. It runs before formatRequestDocument and commitNewRequest, so before an id is allocated or anything is written, for both --depends-on and a --file document's dependsOn. It throws a one-line DiscoveryError naming every missing id.
+          TC-NEW-UNKNOWN-DEPENDS covers it: an uncommitted-only id and an absent id are refused from both inputs, files, index and refs are unchanged, and request-only, planned and complete ids are accepted. The help text and the golden help file are updated, and tests/cli-help.test.ts passes.
+          A recorded wait stays in the state after it ends and is read only while the work item is request-only (FIND-004, lesser).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0233-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-004"
+        status: satisfied
+        summary: |-
+          Met.
+          - Planner step 2:
+            - states the planner's responsibility for the accuracy and completeness of `dependsOn`, and what it analyses;
+            - makes the front-matter list a hint ("input to confirm, extend or correct, not authoritative") and removes the WI-0156 include-every rule;
+            - replaces `STATE flag` with `STATE wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by sdlc-planner --reason "..."`, with one --on for each unplanned dependency, then report and stop;
+            - says a later run may record a new wait, and that `flag` is for questions only the user can answer.
+          - Section 2 of the planner tells it to bring a planning branch without commits of its own up to the current primary branch first. The pinned WI-0153 and WI-0163 sentences are kept, and their tests pass.
+          - The strategy reviewer has checklist item 10 (Dependencies).
+          - The dispatcher definition names counts.byEffectivePriority in the `counts` bullet and in the Report line.
+          - The agent guard needs no change: it has no list of allowed state commands.
+          The diff touches only the implementation task's ownedPaths and .docs/work-items/WI-0233/, and no forbiddenFileWrites path: no orchestrator library, configuration, integrator or reviewer definition, hooks, schemas, or src/core dispatch, next, validation, dependency or request code.
+          The re-pins are exactly the four named in CHANGE-006, each with the rule that requires it, and each keeps its marker and the canonical id at the start of its title. 19 markers are added and none removed.
+          The tests use temporary repositories, and TC-REPORT-FIELDS and TC-CAPS-CLAIMS-STEWARD use a disposable sdlc checkout for the steward lock. They read no live .docs data, HOME or network.
+          The gates pass (EVID-002).
+          Two lesser findings: FIND-001 (dispatch rule 4 does not exempt a planning wait) and FIND-002 (the re-pinned WI-0163 title text differs from WI-0163's recorded selector).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0233-30000000_FIND-001"
+          - "#finding/WI-0233-30000000_FIND-002"
+    findings:
+      - id: WI-0233-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; queued as the request draft WI-0233-reviewer-dispatcher-planning-wait-not-failure (priority low) in requires-approval/ of the main checkout. Rule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md flags a work item whose agent stops on a failed precondition twice for the same work item and stage. It exempts an integrator waiting for the main-checkout lock, but not a planner that recorded a planning wait. A planner that waits, is started again when the plans land, and records a second wait (which step 2 allows) has stopped twice in stage `plan`. A dispatcher that reads each wait as a failed precondition would flag the item, which is the manual flag this work item removes. Not high: no acceptance criterion covers rule 4, the planner's report names a recorded wait rather than a failure, and the case needs two successive waits."
+        requestedChange: None in this work item; the draft asks for rule 4 to state that a recorded planning wait is not a failed precondition.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .claude/agents/sdlc-claude-entry.md
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0233-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The re-pinned WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY keeps its marker and its canonical id at the start of its title, as WI-0233_REQ_010_AC_001 requires. The text after the id now says `record a planning wait (WI-0233)`. WI-0163's recorded selector (WI-0163-20000000 testImplementations) still names the old text, so it no longer equals the title verbatim. `sdlc work-item trace --work-item WI-0163` matches by id and reports 0 gaps. Updating WI-0163's record would edit another work item's records, which non-goal no-migration-or-operator-steps forbids."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/agent-definitions.test.ts
+          - .docs/work-items/WI-0163/steps/WI-0163-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0233-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. WI-0233_REQ_009_AC_001 counts as startable the candidates \"whether or not a cap lets them start\". The code meets this: byEffectivePriority(candidates) uses the list built before the cap loop. The reviewer reproduced it with three implement candidates and an implementer cap of 1: one start, startable high 1 and medium 2 (.claude/.scratch/WI-0233/reviewer-cap-check.txt). But no test pins the clause. In TC-REPORT-FIELDS and the WI0091_EXPECTED literal, every candidate also starts under the default caps, so counting the start entries instead would still pass. The strategy's pass criteria, accepted by the strategy reviewer, ask for no cap-bound case. The value of an extra case is low against a one-line rule."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-005
+      - id: WI-0233-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. A recorded planningWait stays in the item's orchestrator state after the wait ends and after the work item is planned, and only `clear --key all` removes it. It is read only while the work item is request-only, so it then has no effect. The implementation records this as a limitation, and the request asks for no withdrawal."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0233-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the three task records, the full `git diff master...HEAD` at dbbd5179 (18 paths), the classify loop, classifyPlanning, the hold functions and the state-command helpers. It also read the report consumers (sdlc-status.mjs, sdlc-dispatch-watch.mjs) and the agent guard (.claude/hooks/sdlc-agent-guard.mjs), and found no state-command allowlist that `wait-planning` would need."
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        tier: integration
+        source: host
+        claim: "Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, and `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0233/reviewer-test-results.json` exit 0: 918 tests, 917 passed, 0 failed, 1 skipped (the env-gated WI-0056 TC-SUITE-WITHOUT-LIVE-DATA). All 19 WI-0233 tests pass, as do the re-pinned WI-0073 TC-DISPATCH-PRIORITY-BEFORE-STAGE, WI-0156 TC-NEW-DEPENDS-ON, WI-0163 TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY and the seven WI-0091 tests. `STATE validate --work-item WI-0233` is valid (.claude/.scratch/WI-0233/reviewer-validate.json). The pre-commit hook, including `sdlc hook precommit testCase` for the staged task records, ran on the review commit."
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0233/reviewer-trace.txt
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0233` exits 0 with 106 rows, 0 gaps and 0 unresolved references. Every executable case has one testImplementations entry and one marker directly above a test whose title starts with its id. The operational and inspection cases have executions. The traces of WI-0073, WI-0091, WI-0156 and WI-0163 report 0 gaps (.claude/.scratch/WI-0233/reviewer-trace-WI-*.txt). `work-item merge-check` is not registered in this build."
+      - id: EVID-004
+        kind: test
+        ref: WI-0233-20000000#result/verification
+        tier: integration
+        source: agent
+        claim: "The implementer's fail-without-change run (.claude/.scratch/WI-0233/implementer-fail-before.txt) reverse-applied the production patch. 18 of the 19 WI-0233 tests fail, plus the WI-0091 and WI-0163 re-pins. TC-CAPS-CLAIMS-STEWARD passes either way, as the negative case it is. The reviewer's mutation reasoning in CRIT-002 adds per-key discrimination."
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0233/reviewer-cap-check.txt
+        tier: integration
+        source: host
+        claim: "The worktree's classifyRepository ran on a scratch repository with WI-0901 and WI-0902 (medium) and WI-0903 (high) planned, with an implementer cap of 1. Output: start [[WI-0903, implement, high]], byEffectivePriority.startable {urgent 0, high 1, medium 2, low 0, nit 0}. Candidates held back by the cap are counted as startable."
+    limitations:
+      - "Round 1 review of tip dbbd5179 on master 03435052. A later change to master that touches the same files needs a re-review."
+      - The tests classify temporary repositories and read definition text. They do not prove that a live dispatcher drains the queue faster, that a planner follows the wait rule, or how a dispatcher applies rule 4 to a planning wait (FIND-001).
+      - The mutation spot-checks were made by reasoning against the test fixtures, not by running mutated code. The reviewer does not edit source, and the tests import the worktree's own scripts.
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - The WI-0056 TC-SUITE-WITHOUT-LIVE-DATA test is skipped in the normal suite because it runs only with SDLC_TEST_WITHOUT_LIVE_DATA=1. It predates this work item, and this work item does not change it.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0233-30000000_EXEC-REVIEW-R1
+      status: succeeded
