@@ -103,27 +103,38 @@ findings about that detail and cost rounds.
 From the main checkout, without switching its branch:
 `git worktree add -b <ID>-planning ../<repo>-<ID>-planning <primary>`. If the branch already exists, add
 the worktree for it instead, or reuse the worktree that exists, and read what is already committed there:
-you are resuming. Do all further work in the planning worktree.
+you are resuming. A planning branch that exists without commits of its own, as after a planning wait (step
+2 of section 3), is first brought to the current primary branch with `git merge <primary>` in its worktree,
+so that you plan against the plans that have landed since. Do all further work in the planning worktree.
 
 ## 3. Plan
 1. Orient. Read any existing work-item.json and steps/, and the most recently completed work item as the
    structural model; follow the repository's own task numbering and task types.
-2. Dependencies. Compare the request with every other work item that is not complete, on the primary
+2. Dependencies. You are responsible for the accuracy and completeness of `dependsOn` in work-item.json.
+   Analyse the request, the design documents the request cites, and the open work items for every work
+   item this one needs, and record each one in `dependsOn`.
+   Compare the request with every other work item that is not complete, on the primary
    branch. This comparison includes the request-only work items and the most recently added work items,
    and looks for the work items this item needs whether or not its request names them.
    Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist
    first. Files shared with another item are ordering notes, not dependencies. Never derive a dependency
-   from identifiers, order, or prose alone. Include every work item that the `dependsOn` of the request's
-   front matter declares in the `dependsOn` of work-item.json; that declaration is not prose, and it is
-   the only dependency a request states. A dependency may name a work item in another registered
+   from identifiers, order, or prose alone. The `dependsOn` of the request's front matter is the
+   requester's hint, input to confirm, extend or correct, not authoritative: confirm each work item it
+   names, add those it misses, and leave out those this item does not need, giving the reason in the
+   Decisions section. A dependency may name a work item in another registered
    repository: declare it in the global form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`,
    and never write a bare ID for another repository's work item. Every repository numbers its items
    `WI-####`, and a bare ID always names the current repository's work item. A work item this item needs
    that has no work-item.json on the primary branch of its own repository cannot be declared, because
    `work-item validate` rejects a `dependsOn` entry that names a request-only or missing work item: do not
    declare it in `dependsOn`, write and commit no plan, run
-   `STATE flag --work-item <ID> --by sdlc-planner --reason "<the dependency's ID and why this item needs it>"`,
-   report it, and stop. Always write `dependsOn` in
+   `STATE wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by sdlc-planner --reason "<each dependency's ID and why this item needs it>"`
+   with one `--on` for every such work item, report it, and stop. The classification then holds this work
+   item `blocked` until each of them has a work-item.json on the primary branch, and a planner starts
+   again from the current primary branch. A later run may record a new wait when its analysis finds
+   further unplanned dependencies; the new work items are added to the recorded wait. A dependency that
+   is not planned yet is never a reason to flag the item for the user: `flag` is for questions only the
+   user can answer. Always write `dependsOn` in
    work-item.json, as `[]` when you checked and found none, so an absent field means "never checked".
    Record the reason for each dependency, and each candidate you considered and rejected, in the commit's
    Decisions section.

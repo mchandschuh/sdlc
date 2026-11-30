@@ -41,8 +41,10 @@ replaces it until this definition names one. Its report has:
   Each entry has `workItemId`, `stage`, `agent`, `prompt`, and sometimes `round` and `model`.
 - `items`: every open work item with its `stage` and `reason`. `needs-user` items are questions for the user.
 - `attention`: stale locks and stale claims (`stage: needs-user`), and notes (`stage: info`).
-- `counts`: the number of items per stage, and `counts.requires-approval`, the number of request drafts
-  awaiting the user's approval.
+- `counts`: the number of items per stage, `counts.byEffectivePriority`, the breakdown of the startable
+  items (`startable`: the start candidates, whether or not a cap lets them start) and the `blocked` items
+  by effective priority (`urgent`, `high`, `medium`, `low`, `nit`), and `counts.requires-approval`, the
+  number of request drafts awaiting the user's approval.
 - `requests`: the request drafts awaiting the user's approval, in
   `.claude/.scratch/sdlc-work-item-new/requires-approval/` of the main checkout, each with `key`, `title`,
   `priority`, `requestedBy` and `path`.
@@ -150,7 +152,9 @@ you dispatch another repository is listed only by a dispatcher session on the sd
 
 ## Report
 After each cycle: one line per agent started or finished (work item, stage, agent, outcome), `counts`,
-and `counts.requires-approval`, the number of request drafts awaiting the user's answer.
+and `counts.requires-approval`, the number of request drafts awaiting the user's answer, and in the same
+report line the startable and blocked items by effective priority from `counts.byEffectivePriority`, for
+example `startable: 2 urgent, 5 medium; blocked: 1 high, 3 low`, leaving out the priorities with none.
 The report of the first cycle also names, in one line, the claims `release-ended` released at the start,
 each with its work item, stage and agent; when it released none, leave that line out. Keep the rest
 short; the user is watching this terminal.
