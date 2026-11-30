@@ -56,7 +56,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -116,8 +116,8 @@ task:
       required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1 re-review of branch tip 6d265c3f (merge base f27a70fe), after the integrator's handoff and the rework that rebased the branch onto master and resolved its conflicts with the files master changed: .claude/agents/sdlc-integrator.md, .claude/scripts/sdlc-request-filer.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts and tests/orchestrator-request-drafts.test.ts. The merged content serves both sides: master's WI-0232 request filer and integrator main-checkout-lock wait, and WI-0150's filer origin, keep their behavior and now release every lock with the identity of the lock call it pairs with, as WI-0127 requires. The code, the definitions, the re-pins and the gates are sound: typecheck, build and the full suite pass (983 tests, 982 passed, 0 failed, 1 env-gated skip), work-item and task validation pass, and 17 WI-0127 code and definition mutants and 2 filer mutants are each killed. One high finding remains: `sdlc work-item trace --work-item WI-0127` exits 1 with one gap, EXECUTION_NOT_PASSED for WI-0127-10000000_TC-GATES, because the failed run EXEC-004 is still recorded beside the passing EXEC-005 (FIND-005). The WI-0232 re-pins beyond the two re-pins REQ_006_AC_001 names are lesser (FIND-006)."
+    decision: accepted
+    summary: "Round 3 review of branch tip 702fbabf (merge base f27a70fe). The decision is accepted: no high finding remains. The rework commit 702fbabf changes only the implementation record: WI-0127-20000000_EXEC-004, the failed rework round 1 run of TC-GATES, now records the passing run of the whole TC-GATES procedure, and the failed run is kept verbatim in CHANGE-009; no source, test, definition or schema byte changed since 6d265c3f, the tip the round 2 re-review inspected (`git diff --stat 6d265c3f HEAD` lists only the implementation record, the review record and work-item.json). FIND-005 is resolved: `sdlc work-item trace --work-item WI-0127` exits 0 with 12 rows, 0 gaps and 0 unresolved references. The reviewer reran every gate on 702fbabf: yarn typecheck 0, yarn build 0, yarn test with JSON results 0 (983 tests: 982 passed, 0 failed, 1 skipped, the env-gated WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all six WI-0127 tests and the five re-pinned tests passed), the schema gate 0, work-item validate valid with 0 findings and 0 pending, STATE validate 0, task validate valid for all three tasks. Master has moved to 1fab858a (WI-0130, WI-0242 and request intake); the only path both change is tests/agent-definitions.test.ts, where WI-0130 adds strategy-reviewer tests in other places; `git merge-tree --write-tree master HEAD` exits 0, and master adds no `unlock --name` command, no `--override` and no releaseLock caller. Earlier rounds: round 1 accepted 42fa902; the round 1 re-review after the integrator's handoff (6d265c3f) requested changes for FIND-005 only."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
@@ -125,34 +125,36 @@ task:
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
         status: satisfied
-        summary: "Unchanged by the rebase: `releaseLock(root, name, caller, { override })` and the `unlock` command are byte-identical to the round 1 review (git diff master...HEAD of both scripts shows only the WI-0127 hunks). It releases only for a caller whose `owner` matches and, when the owner record holds a `workItemId`, whose work item matches; `--owner` is required (exit 1); any other caller gets exit 2, `{ released: false, heldBy }`, an unchanged lock and an `unlock-refused` event. TC-HOLDER-RELEASE, TC-REFUSED-OTHER-OWNER and TC-REFUSED-OTHER-WORK-ITEM pass on the rebased tip, and the mutants wi-only-when-given, no-wi-compare, no-owner-compare, refusal-removes, owner-optional, refusal-exit0 and refusal-event-type are each killed again (EVID-006). The new caller of releaseLock on master, the WI-0232 filer, passes `{ owner: FILER_OWNER }`, the identity of its own acquireLock call (`{ owner: FILER_OWNER }`, no work item), so it releases the lock it took and nothing else; it calls releaseLock only in the finally block after a successful acquire."
+        summary: "`releaseLock(root, name, caller, { override })` returns `{ released: false, heldBy: null }` for a free lock, reads owner.json, and removes the lock only when `heldBy.owner === caller.owner` and the record holds no `workItemId` or the caller's; otherwise, without override, it returns `{ released: false, heldBy }` and removes nothing. The `unlock` command requires `--owner` (UsageError, exit 1), and on a held lock it did not release it logs `unlock-refused` with the lock, the caller and `heldBy`, prints `{ released: false, heldBy }` and returns 2, which the dispatcher of the script sets as the exit code. The filer releases with `{ owner: FILER_OWNER }`, the identity of its own acquireLock call. TC-HOLDER-RELEASE, TC-REFUSED-OTHER-OWNER and TC-REFUSED-OTHER-WORK-ITEM pass on the tip; the round 2 mutants on the same source bytes are each killed (reviewer-rereview-mutants.txt)."
         evidenceRefs:
-          - EVID-005
-          - EVID-006
+          - EVID-008
+          - EVID-009
+          - EVID-010
         findingRefs:
           - "#finding/WI-0127-30000000_FIND-004"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "Unchanged by the rebase: every `unlock` event records the lock, the caller and `released`, plus `heldBy` and `reason` for an override; a free lock exits 0 with `released: false`. TC-HOLDER-RELEASE and TC-FREE-LOCK pass on the rebased tip; the no-caller-in-event and free-is-error mutants are killed (EVID-006). WI-0091-10000000_TC-STATE-RECORDS still passes with its expected values unchanged."
+        summary: "Every `unlock` event carries the lock, the caller (`owner`, `workItemId` when given) and `released`, plus `heldBy` and `reason` for an override; a free lock exits 0 with `{ released: false }` and an `unlock` event with `released: false`. TC-HOLDER-RELEASE and TC-FREE-LOCK pass. The reviewer's own mutant, a free lock reported with `heldBy: {}` (so treated as held by another), fails TC-FREE-LOCK and nothing else, while the unmutated copy passes all six WI-0127 tests (reviewer-r3-mutant-control.log, reviewer-r3-mutant-free-as-held.log)."
         evidenceRefs:
-          - EVID-005
-          - EVID-006
+          - EVID-009
+          - EVID-010
         findingRefs: []
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
-        summary: "On the rebased tip the implementer, integrator and steward definitions release with their own lock identity, including the main-checkout-lock precondition that WI-0232 added to sdlc-integrator.md, which now releases with `STATE unlock --name integrator --owner sdlc-integrator --work-item <ID>`; master's other integrator changes (WI-0128, WI-0150, WI-0099, WI-0108, WI-0153, WI-0197 and the planning-merge trailer) are kept unchanged and contain no `unlock`. Only the dispatcher's stale-lock bullet uses `--override`. Every agent definition on the rebased tip, and the sdlc-strategy-reviewer.md that WI-0130 changed on master since the merge base, has no bare `unlock --name` and no `--override`. TC-DEFINITIONS-IDENTITY and TC-STALE-OVERRIDE pass; the four round 1 definition mutants and a new def-integrator-wait-bare mutant (the WI-0232 precondition sentence back to the bare unlock) are killed; override-ignored, no-reason and no-heldby-override are killed (EVID-006)."
+        summary: The implementer (`STATE unlock --name main-checkout --owner sdlc-implementer --work-item <ID>`), integrator (both of its unlock commands, including the WI-0232 main-checkout-lock wait) and steward definitions release with the identity of their own `STATE lock` command; the dispatcher's stale-lock bullet runs `unlock --name <integrator|main-checkout|steward> --owner sdlc-claude-entry --override "<the user's answer>"`; `git grep` finds no other `unlock --name` command and no other `--override` in .claude/agents at the tip or on master. The override releases a lock that classifyRepository reports as stale, after which no stale-lock entry remains, and its event records the caller, the former holder and the reason (TC-STALE-OVERRIDE). TC-DEFINITIONS-IDENTITY passes, and the round 2 definition mutants are killed.
         evidenceRefs:
-          - EVID-005
-          - EVID-006
+          - EVID-008
+          - EVID-009
+          - EVID-010
         findingRefs:
           - "#finding/WI-0127-30000000_FIND-001"
           - "#finding/WI-0127-30000000_FIND-002"
       - criterionRef: "#criterion/CRIT-004"
-        status: unsatisfied
-        summary: "The diff against master changes in the scripts only `releaseLock`, the `unlock` command and their comments, and the one filer release line; `lock`, `claim`, `release`, `acquireLock`, `lockOwner` and `isStale` are unchanged, and no forbiddenFileWrites path changed. Every changed path is inside the implementation's ownedPaths, which the approved scope request 4d685a20 extended with the filer and tests/orchestrator-request-drafts.test.ts. The test diffs change five existing lines, each a re-pin that adds, removes and moves no marker and renames nothing: the two planned re-pins (WI-0076-10000000_TC-NON-FORCING-CLEANUP expected text, WI-0091-10000000_TC-STATE-RECORDS unlock arguments) and three that master's WI-0232 tests made necessary (WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT expected text; TC-HOLD-INTEGRATIONS-FOR-FILER and TC-FILER-WAITS-FOR-LOCKS unlock arguments, which pass the owner of the lock call each pairs with); their expected values are unchanged and the changed behavior is proven by TC-HOLDER-RELEASE (FIND-006). No test takes or releases the steward lock. Each of the six executable WI-0127 cases has one testImplementations entry and one marker directly above its test (tests/agent-definitions.test.ts:339; tests/claude-entry-dispatch.test.ts:5739, 5765, 5782, 5806, 5815). The gates pass. Unsatisfied because the trace is not clean: `sdlc work-item trace` exits 1 with an EXECUTION_NOT_PASSED gap for TC-GATES (FIND-005)."
+        status: satisfied
+        summary: "`git diff master...HEAD` of the scripts changes only `releaseLock` with its comment, the `unlock` command with its usage lines, and the filer's one releaseLock call; `lock`, `claim`, `release`, `acquireLock`, `lockOwner` and `isStale` are unchanged, and no forbiddenFileWrites path changes. Every changed path is in the implementation's governance.ownedPaths (extended by the approved scope request 4d685a20) or is a WI-0127 task record. The test diffs replace seven existing lines in five existing tests, each a re-pin that adds, removes and moves no marker and renames nothing (WI-0076-10000000_TC-NON-FORCING-CLEANUP and WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT expected sentences; the `unlock` arguments of WI-0091-10000000_TC-STATE-RECORDS (one call), WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER (two) and WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS (two)); the round 2 record counted five lines, the implementation record's seven is right (FIND-006). No test takes or releases the steward lock. Each of the six executable WI-0127 cases has one testImplementations entry and one marker directly above a test whose title holds its id (tests/agent-definitions.test.ts:339; tests/claude-entry-dispatch.test.ts:5739, 5765, 5782, 5806, 5815). The operational case TC-GATES is reproduced by the reviewer: diff inspection, the three gates and work-item validate all pass, and the trace is clean (FIND-005 resolved)."
         evidenceRefs:
-          - EVID-005
-          - EVID-007
+          - EVID-008
+          - EVID-010
         findingRefs:
           - "#finding/WI-0127-30000000_FIND-003"
           - "#finding/WI-0127-30000000_FIND-005"
@@ -161,53 +163,53 @@ task:
       - id: WI-0127-30000000_FIND-001
         severity: advisory
         status: waived
-        message: "Lesser, not pursued (planned decision; kept from the round 1 review). Landing transition: an integrator, implementer or steward that loaded its definition before this merge runs the bare `STATE unlock --name <lock>`, which exits 1 once this lands and leaves the lock held until the dispatcher reports it as stale and the user releases it with `unlock --name <lock> --owner sdlc-claude-entry --override \"<reason>\"`. WI-0127_REQ_001_AC_002 requires the exit 1, and the planning Decisions and implementation limitations name the transition and its remedy."
+        message: 'Lesser, not pursued (planned decision; kept from the round 1 review). Landing transition: an integrator, implementer or steward that loaded its definition before this merge runs the bare `STATE unlock --name <lock>`, which exits 1 once this lands and leaves the lock held until the dispatcher reports it as stale and the user releases it with `unlock --name <lock> --owner sdlc-claude-entry --override "<reason>"`. WI-0127_REQ_001_AC_002 requires the exit 1, and the planning Decisions and implementation limitations name the transition and its remedy.'
         criterionRefs:
           - "#criterion/CRIT-003"
         affectedRefs:
           - .claude/scripts/sdlc-orchestrator-state.mjs
         evidenceRefs:
-          - EVID-005
+          - EVID-008
       - id: WI-0127-30000000_FIND-002
         severity: advisory
         status: waived
-        message: "Lesser, not pursued (kept from the round 1 review). TC-DEFINITIONS-IDENTITY fails when any agent definition other than sdlc-claude-entry.md contains the string `--override`, not only an unlock command with it. It follows the literal wording of WI-0127_REQ_004_AC_001, no current definition (including WI-0130's sdlc-strategy-reviewer.md on master) is affected, and a later false failure would be visible and cheap to narrow."
+        message: Lesser, not pursued (kept from the round 1 review). TC-DEFINITIONS-IDENTITY fails when any agent definition other than sdlc-claude-entry.md contains the string `--override`, not only an unlock command with it. It follows the literal wording of WI-0127_REQ_004_AC_001, no current definition (including WI-0130's sdlc-strategy-reviewer.md on master) is affected, and a later false failure would be visible and cheap to narrow.
         criterionRefs:
           - "#criterion/CRIT-003"
         affectedRefs:
           - tests/agent-definitions.test.ts
         evidenceRefs:
-          - EVID-005
+          - EVID-008
       - id: WI-0127-30000000_FIND-003
         severity: advisory
         status: waived
-        message: "Lesser, not pursued (predates the work item; kept from the round 1 review). TC-STALE-OVERRIDE calls classifyRepository in-process, which reads the live steward lock and orchestrator configuration read-only, as the existing classifyRepository tests of the same file do; the test asserts only the main-checkout entry and `locks.mainCheckout` and writes only its temporary repository."
+        message: Lesser, not pursued (predates the work item; kept from the round 1 review). TC-STALE-OVERRIDE calls classifyRepository in-process, which reads the live steward lock and orchestrator configuration read-only, as the existing classifyRepository tests of the same file do; the test asserts only the main-checkout entry and `locks.mainCheckout` and writes only its temporary repository.
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - tests/claude-entry-dispatch.test.ts
         evidenceRefs:
-          - EVID-005
+          - EVID-008
       - id: WI-0127-30000000_FIND-004
         severity: advisory
         status: waived
-        message: "Lesser, not pursued (planned decision; kept from the round 1 review). `releaseLock` reads owner.json and then removes the lock directory in a separate step; the request asks for no check-and-remove atomicity, and the planning Decisions and implementation limitations record it."
+        message: Lesser, not pursued (planned decision; kept from the round 1 review). `releaseLock` reads owner.json and then removes the lock directory in a separate step; the request asks for no check-and-remove atomicity, and the planning Decisions and implementation limitations record it.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - .claude/scripts/sdlc-orchestrator-lib.mjs
         evidenceRefs:
-          - EVID-005
+          - EVID-008
       - id: WI-0127-30000000_FIND-005
         severity: required
-        status: open
-        message: "High: trace gap. `sdlc work-item trace --work-item WI-0127 --json` at 6d265c3f exits 1, valid false, 12 rows, 1 gap: EXECUTION_NOT_PASSED for WI-0127_REQ_006_AC_001 / WI-0127-10000000_TC-GATES, because the implementation result still records WI-0127-20000000_EXEC-004 (status failed, the rework run before the scope extension) beside the passing EXEC-005 that supersedes it. The tool's remediation: record the passing execution in place of each non-passed entry. Required fix: in .docs/work-items/WI-0127/steps/WI-0127-20000000-implementation.yaml, remove EXEC-004 from verification.tests (or replace it with the passing run), keeping its history in the CHANGE-007 or EXEC-005 text, so that TC-GATES has only passing executions; while there, have the passing TC-GATES entry cover the whole procedure of the case on the rebased tip (the diff inspection with all five re-pins, the three gates, and `node ./bin/cli.js work-item validate --work-item WI-0127 --json`), since EXEC-005 records STATE validate and not the diff inspection. Then `sdlc work-item trace --work-item WI-0127` must exit 0 with 0 gaps. No source or test change is needed."
+        status: resolved
+        message: "High, resolved in rework round 3 (702fbabf). The round 2 re-review found `sdlc work-item trace --work-item WI-0127` exiting 1 with an EXECUTION_NOT_PASSED gap for WI-0127-10000000_TC-GATES, because the failed run WI-0127-20000000_EXEC-004 was recorded beside the passing EXEC-005. The implementer replaced EXEC-004 with the passing run of the whole TC-GATES procedure (the diff inspection with all seven re-pinned lines, the three gates, work-item validate, STATE validate and the testCase hook check), kept the failed run verbatim in CHANGE-009, and changed no source or test file. At 702fbabf the trace exits 0: 12 rows, 0 gaps, 0 unresolved (reviewer-r3-trace.json), and the reviewer reproduced the procedure (EVID-010)."
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - .docs/work-items/WI-0127/steps/WI-0127-20000000-implementation.yaml
         evidenceRefs:
-          - EVID-007
+          - EVID-010
       - id: WI-0127-30000000_FIND-006
         severity: advisory
         status: waived
@@ -219,32 +221,32 @@ task:
           - tests/claude-entry-dispatch.test.ts
           - tests/orchestrator-request-drafts.test.ts
         evidenceRefs:
-          - EVID-005
+          - EVID-008
     evidence:
-      - id: EVID-005
+      - id: EVID-008
         kind: diff
         ref: WI-0127-20000000#result/implementation
-        claim: "Re-review provenance, at tip 6d265c3f (merge base f27a70fe; round 1 reviewed 42fa902 on base 4a9fbb2). Per file, master's changes since 4a9fbb2: .claude/agents/sdlc-integrator.md by WI-0232 (REQ_009_AC_002, the main-checkout-lock wait that releases the integrator lock), WI-0128, WI-0150, WI-0099, WI-0108, WI-0153, WI-0197 and a tooling commit; .claude/scripts/sdlc-request-filer.mjs by WI-0232 (REQ_007, the filer that takes and releases the main-checkout lock as sdlc-request-filer) and WI-0150 (request origin); tests/orchestrator-request-drafts.test.ts by WI-0232 and WI-0150; tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts by many work items, among them WI-0232 (TC-INTEGRATOR-LOCK-WAIT, TC-HOLD-INTEGRATIONS-FOR-FILER). Competing demand: WI-0232's filer and tests released locks without a caller, which WI-0127 refuses; the rework (6b64d09c, 6d265c3f, scope 4d685a20) gives each release the identity of its lock call. `git diff master...HEAD` keeps every master hunk of these files and adds only WI-0127's lines; the dispatch preview still recognizes the filer's lock by owner sdlc-request-filer, which is unchanged. git grep finds no other releaseLock caller or `unlock --name` command. Master has since moved to 20e2b5c8 (WI-0130: sdlc-strategy-reviewer.md and tests/agent-definitions.test.ts); `git merge-tree --write-tree master HEAD` reports no conflict, and that definition holds no unlock or --override."
+        claim: "At 702fbabf: `git diff --stat 6d265c3f HEAD` lists only .docs/work-items/WI-0127/steps/WI-0127-20000000-implementation.yaml, WI-0127-30000000-review.yaml and work-item.json, so the source, definitions and tests are the bytes the round 2 re-review inspected and mutated. `git diff master...HEAD` read in full: the script, definition and test hunks are those described in CRIT-001 to CRIT-004. Master moved from f27a70fe to 1fab858a (15 commits: WI-0130, WI-0242, requests WI-0255 and WI-0256); of WI-0127's changed paths only tests/agent-definitions.test.ts changed there (WI-0130 adds four tests elsewhere in the file); `git merge-tree --write-tree master HEAD` exits 0; `git grep` on master finds no new `unlock --name`, `--override` or releaseLock caller, and no event consumer reads `unlock` events in .claude/scripts, scripts or src."
         tier: inspection
         source: repository
-      - id: EVID-006
+      - id: EVID-009
         kind: test
         ref: WI-0127-20000000#result/implementation
-        claim: "On git-archive copies of 6d265c3f under .claude/.scratch/WI-0127/ (deleted afterwards): the WI-0127 tests pass unmutated and each of 17 mutants fails at least one of them (reviewer-rereview-mutants.sh, reviewer-rereview-mutants.txt; the 16 round 1 mutants plus def-integrator-wait-bare; the filer lines at the end of that file are void, as that copy had no built dist). With the built dist copied in, tests/orchestrator-request-drafts.test.ts passes unmutated, and the filer releasing as another owner (wrong-owner: TC-FILER-FILES, TC-FILER-CHECKOUT-PRECONDITIONS, TC-FILER-IDEMPOTENT, TC-FILER-ROLLBACK fail on the lock left held) or without a caller (no-caller: those plus TC-FILER-WAITS-FOR-LOCKS and WI-0150-10000000_TC-FILER-ORIGIN) is killed (reviewer-rereview-filer-mutants.sh, reviewer-rereview-filer-mutants.txt), agreeing with the implementer's EXEC-004 failures."
+        claim: "On a git-archive copy of the tip under .claude/.scratch/WI-0127/ (deleted afterwards): the six WI-0127 tests pass unmutated (reviewer-r3-mutant-control.log), and the mutant that returns `heldBy: {}` for a free lock fails WI-0127-10000000_TC-FREE-LOCK (reviewer-r3-mutant-free-as-held.log). The 17 code and definition mutants and the 2 filer mutants of the round 2 re-review ran on the same source and test bytes and were each killed (reviewer-rereview-mutants.txt, reviewer-rereview-filer-mutants.txt)."
         tier: integration
         source: host
-      - id: EVID-007
+      - id: EVID-010
         kind: validation
         ref: WI-0127-20000000#result/implementation
-        claim: "At 6d265c3f, through STATE gate-run --agent sdlc-reviewer, files under .claude/.scratch/WI-0127/: yarn typecheck exit 0 (reviewer-rereview-typecheck.txt), yarn build exit 0 (reviewer-rereview-build.txt), `yarn test --reporter=json` exit 0 with 983 tests, 982 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, env-gated), including all six WI-0127 tests and the five re-pinned tests (reviewer-rereview-suite.json); schema gate of SKILL.md section 8 exit 0 (reviewer-rereview-schema-gate.txt). STATE validate --work-item WI-0127 exit 0 (reviewer-rereview-validate.txt); node ./bin/cli.js work-item validate --work-item WI-0127 --json exit 0, valid, 0 findings, 0 pending (reviewer-rereview-validate.json); task validate valid for all three tasks. `sdlc work-item trace --work-item WI-0127 --json` exit 1: 12 rows, 1 gap (EXECUTION_NOT_PASSED, TC-GATES, EXEC-004), 0 unresolved (reviewer-rereview-trace.json). `sdlc work-item merge-check` is not registered in this build."
+        claim: "At 702fbabf, through STATE gate-run --work-item WI-0127 --agent sdlc-reviewer, outputs under .claude/.scratch/WI-0127/: yarn typecheck exit 0 (reviewer-r3-typecheck.txt); yarn build exit 0 (reviewer-r3-build.txt); `yarn test --reporter=json` exit 0, 983 tests, 982 passed, 0 failed, 1 skipped (WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, env-gated), all six WI-0127 tests and the five re-pinned tests passed (reviewer-r3-suite.json); the SKILL.md section 8 schema gate exit 0 (reviewer-r3-schema-gate.txt). node ./bin/cli.js work-item validate --work-item WI-0127 --json exit 0, valid, 0 findings, 0 pending (reviewer-r3-validate.json); STATE validate --work-item WI-0127 exit 0 (reviewer-r3-state-validate.txt); task validate valid for all three tasks. `sdlc work-item trace --work-item WI-0127 --json` exit 0: 12 rows, 0 gaps, 0 unresolved (reviewer-r3-trace.json). `sdlc work-item merge-check` is not registered in this build."
         tier: cli-audit
         source: host
     limitations:
-      - "Re-review of tip 6d265c3f on merge base f27a70fe. Master has moved to 20e2b5c8 (WI-0130); the reviewer did not rebase, and the gates were not run on master's tip. A clean merge-tree and the absence of unlock and --override in WI-0130's definition are inspection only."
-      - "The tests run the state script and the filer against temporary repositories; they do not run the dispatcher, agents, a live orchestrator session or the steward lock. The definition test proves the text, not that a running agent follows it, and the script does not enforce who may pass --override."
+      - Review of tip 702fbabf on merge base f27a70fe. Master has moved to 1fab858a; the reviewer did not rebase, and the gates were not run on a merge with master's tip. The clean merge-tree and the absence of new unlock, --override and releaseLock uses on master are inspection only.
+      - The tests run the state script and the filer against temporary repositories; they do not run the dispatcher, agents, a live orchestrator session or the steward lock. The definition test proves the text, not that a running agent follows it, and the script does not enforce who may pass --override.
       - The reviewer is an agent working in a separate pass, not an independent human review.
     nonClaims:
       - This review is not an approval for deployment or remote publication.
     executionReceipt:
-      executionId: WI-0127-30000000_EXEC-REVIEW-2
+      executionId: WI-0127-30000000_EXEC-REVIEW-3
       status: succeeded
