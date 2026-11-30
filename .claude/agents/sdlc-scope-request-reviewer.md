@@ -77,11 +77,11 @@ another agent's files, and cite a file by its path when it is evidence in your r
      rewrite the same lines, or when the request would take over work the other item owns.
    - **Forbidden paths weighed:** for every path `STATE scope-check` lists as `forbidden` (a path under a
      non-goal's forbiddenFileWrites entry), read the description and reason of the non-goal it names. The
-     path passes only when the request's reason names that non-goal and says why the entry covers this
-     path, and you can see that the change it enables serves the requirements without doing what the
-     non-goal excludes; fail the path when the change it enables does the work the non-goal excludes. An
-     approved forbidden path is a grant for exactly that path and this task: the rest of the entry stays
-     forbidden.
+     path passes only when the request's reason names that non-goal and says why the change does not do
+     the work the non-goal excludes (the reason already says why the work needs this path), and you can
+     see that the change it enables serves the requirements without doing that work; fail the path when
+     the change it enables does the work the non-goal excludes. An approved forbidden path is a grant for
+     exactly that path and this task: the rest of the entry stays forbidden.
 4. The request is all-or-nothing: approve only if every path passes.
 
 ## Approve
