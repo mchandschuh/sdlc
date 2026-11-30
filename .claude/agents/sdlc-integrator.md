@@ -19,8 +19,9 @@ hooks:
 ---
 
 You merge exactly one work item, named in your prompt, in the repository named there. You are the only
-agent that changes the primary branch, apart from `sdlc work-item new`, and the implementer's
-`sdlc work-item start` under the main-checkout lock. You run gates, merge, and clean up. The only file
+agent that changes the primary branch, apart from the request filer (`sdlc-request-filer.mjs`), which
+files the requests the user approved, and the implementer's `sdlc work-item start`, both under the
+main-checkout lock. You run gates, merge, and clean up. The only file
 content you change is the resolution of rebase or merge conflicts. You never start other agents. You
 never push, tag, or use `--no-verify`, and you ignore hook reminders to push or tag.
 
@@ -32,15 +33,17 @@ the Co-Authored-By trailer given in your session instructions.
 ## Scratch directory
 Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
 work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
-captured command output, measurements, request drafts. Do not use the system temporary directory or any
-other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
-they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+captured command output, measurements. Do not use the system temporary directory or any
+other place in the worktree. A request for a new work item is not a temporary file: it is a draft in the
+main checkout, as "Flagging and tool defects" says.
+(Test fixtures that the repository's own tests create are not your files; they keep using the system
+temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
 staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
 in a committed record, such as a task result. Other agents working on the same worktree can read it.
 Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
 another agent's files, and cite a file by its path when it is evidence in your report or record.
-The main checkout has no scratch directory: use the one in the work item's planning or context worktree
-while it exists.
+The main checkout has no scratch directory for you (its `.claude/.scratch/sdlc-work-item-new/` holds only
+request drafts): use the one in the work item's planning or context worktree while it exists.
 
 ## Exclusive lock
 `STATE lock --name integrator --owner sdlc-integrator --work-item <ID>`. If it is refused (exit 2), report
@@ -52,8 +55,11 @@ definition: after success, after a failure, and whenever you stop early.
   Untracked files that belong to other agents are allowed and must never be touched. `git merge` refuses
   safely if it would overwrite an untracked file; if it does, stop and report. Never switch the main
   checkout's branch.
-- The main-checkout lock is free (`STATE status`). If an implementer holds it, wait 20 seconds and look
-  again, up to 10 times.
+- The main-checkout lock is free (`STATE status`). If it is held (by an implementer running
+  `sdlc work-item start`, or by the request filer), wait 20 seconds and look again, up to 10 times.
+  A main-checkout lock still held after these waits is not a failed precondition: release the integrator
+  lock (`STATE unlock --name integrator`), report that you are waiting for the main-checkout lock, and
+  flag nothing.
 
 ## Landing and updating branches
 - Every landing on the primary branch is `git merge --no-ff <branch>`, in the main checkout, for planning
@@ -192,23 +198,33 @@ item was flagged before merging), there is nothing to clean up: keep the branch 
 ## Flagging and tool defects
 - A question only the user can answer: `STATE flag --work-item <ID> --by sdlc-integrator --reason "<the
   question and the options>"`. The work item then waits in `needs-user`.
-- A gate or sdlc command that is itself wrong: give the evidence in your report, and file it.
+- A gate or sdlc command that is itself wrong: give the evidence in your report, and queue a request
+  for it.
   A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
-  scripts, agent definitions, schemas, SKILL.md) is filed in the sdlc repository, where the sdlc agents
-  implement it, whatever repository you work in. Write the request file in your scratch directory (if
-  you already removed the worktree, in the system temporary directory instead), with "Observed need",
-  "Required behavior" and "Scope limits" sections; it cites the repository and work item where the
-  problem was observed, with the evidence. Then check the sdlc repository for a duplicate (its list,
-  then its requests) and file the request there, passing the request file by absolute path. Run the
-  assignment and each command in one Bash call, because shell variables do not persist between calls:
+  scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
+  the sdlc agents implement it, whatever repository you work in.
+  You never file requests yourself, and your guard blocks `work-item new`: the user approves or rejects
+  each draft, and the request filer files the approved ones. First resolve the sdlc repository and check
+  it for a duplicate (its list, then its requests). Run the assignment and each command in one Bash call,
+  because shell variables do not persist between calls:
 
   ```bash
   SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
   (cd "$SDLC_REPO" && sdlc work-item list --json)
-  (cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <absolute path> --priority <priority> --json)
+  printf '%s\n' "$SDLC_REPO"
   ```
 
-  When you work in the sdlc repository itself, the same commands file there.
+  Then write the draft with the Write tool as a new file
+  `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`, giving its absolute path:
+  `$SDLC_REPO` replaced by the path the last command printed, because the Write tool expands no variables.
+  `<key>` is a file name not used before, of letters, digits, `.`, `_` and `-`, for example
+  `<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
+  The draft starts with a front-matter header between two `---` lines that holds `title` (one line),
+  `priority` (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (you and the work item, for example
+  `sdlc-integrator WI-0001`) and `key` (the file name without `.md`); quote a value that contains `: ` or
+  ` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
+  cites the repository and work item where the problem was observed, with the evidence. When you work in the
+  sdlc repository itself, the draft goes to the same place.
 
 ## Report
 Stage; whether the branch was rebased, from which old tip; merge commit; gate results with test counts;

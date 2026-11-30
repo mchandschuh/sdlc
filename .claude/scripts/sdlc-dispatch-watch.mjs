@@ -9,12 +9,16 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { classifyRepository } from './sdlc-dispatch-preview.mjs';
 
-/** A stable signature of everything the dispatcher acts on: agents to start and questions for the user. */
+/**
+ * A stable signature of everything the dispatcher acts on: agents to start and questions for the user,
+ * including the request drafts awaiting the user's approval (`requests`, by key).
+ */
 export function actionableSignature(report) {
   const start = report.start.map((entry) => `${entry.workItemId}:${entry.stage}:${entry.round ?? ''}:${entry.model ?? ''}`);
   const ask = report.items.filter((item) => item.stage === 'needs-user').map((item) => `${item.workItemId}:${item.reason}`);
   const attention = report.attention.filter((entry) => entry.stage === 'needs-user').map((entry) => `${entry.kind}:${entry.lock ?? entry.workItemId ?? ''}`);
-  return JSON.stringify({ start, ask, attention });
+  const requests = (report.requests ?? []).map((entry) => entry.key);
+  return JSON.stringify({ start, ask, attention, requests });
 }
 
 function option(argv, name) {
@@ -40,6 +44,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
         start: report.start.map((entry) => ({ workItemId: entry.workItemId, stage: entry.stage, agent: entry.agent })),
         needsUser: report.items.filter((item) => item.stage === 'needs-user').map((item) => item.workItemId),
         attention: report.attention.filter((entry) => entry.stage === 'needs-user').map((entry) => entry.kind),
+        requests: (report.requests ?? []).map((entry) => entry.key),
       };
     } catch (error) {
       // Report an error once, not on every tick, so a persistent failure does not wake the session forever.
