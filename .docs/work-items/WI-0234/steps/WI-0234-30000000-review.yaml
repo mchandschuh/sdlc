@@ -1,0 +1,106 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0234
+taskUid: WI-0234-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0234-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the request filer's undo of its own commit
+objective: Independently review the WI-0234 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0234/work-item.json
+    - .docs/work-items/WI-0234/steps/WI-0234-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0234/steps/WI-0234-20000000-implementation.yaml
+    - .claude/scripts/sdlc-request-filer.mjs
+    - tests/orchestrator-request-drafts.test.ts
+  informational:
+    - .docs/work-items/WI-0232/work-item.json
+dependsOn:
+  - WI-0234-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0234/steps/WI-0234-30000000-review.yaml
+  commitSubject: "WI-0234: review(orchestrator): inspect the request filer's undo"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0234
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the change to `undoFiling`, the new test and its fail-before evidence, the operational records, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0234-20000000
+      result:
+        ref: WI-0234-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: A filing that fails because its request commit is not on `before` ends with master at the request commit's own parent, moved with a compare-and-swap from the tip; the new test lands a commit between the filer's read of the tip and `work-item new` without a change to the filer outside `undoFiling`, checks that master keeps it, and its fail-before run is recorded.
+        purpose: Verify WI-0234_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0234-20000000#result/implementation
+      - id: CRIT-002
+        statement: Every master update in `undoFiling` goes from one of the filing's own commits at the tip to that commit's own parent; no path moves master to `before` past another commit; the WI-0232 rollback test passes unchanged.
+        purpose: Verify WI-0234_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0234-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff changes only `undoFiling` and the comments that describe the undo in the filer, adds the new test without changing existing tests, and touches no other file outside .docs/work-items/WI-0234/; the executable WI-0234 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0234_REQ_003, the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0234-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0234-20000000#result/implementation
+        purpose: Inspect the filer and test-file changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0234/steps/WI-0234-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
