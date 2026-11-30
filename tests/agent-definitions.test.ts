@@ -1809,3 +1809,92 @@ describe('sdlc-claude-entry integrations before planning merges (WI-0251)', () =
     expect(flat(body), 'the dispatcher stays on the script').not.toContain('sdlc work-item dispatch');
   });
 });
+
+/**
+ * The `### Scope requests` subsection of SKILL.md section 6, up to the paragraph on trace markers that follows
+ * it, with its whitespace collapsed by flat(); '' when either end is missing.
+ */
+async function skillScopeRequests(): Promise<string> {
+  const section = await skillSection6();
+  const start = section.indexOf('\n### Scope requests');
+  const end = section.indexOf('\nIf a task has executable test cases', start + 1);
+  return start < 0 || end < 0 ? '' : flat(section.slice(start, end));
+}
+
+/** The usage comment of `scope-request` in the state script, without its `//` prefixes, on one line; '' when missing. */
+async function scopeRequestUsage(): Promise<string> {
+  const script = await readFile(join(repositoryRoot, '.claude', 'scripts', 'sdlc-orchestrator-state.mjs'), 'utf8');
+  const start = script.indexOf('//   scope-request ');
+  const end = script.indexOf('//   scope-check ', start + 1);
+  if (start < 0 || end < 0) return '';
+  return flat(script.slice(start, end).replace(/^\/\/ ?/gmu, ''));
+}
+
+/** The grant of a forbidden path, as the reviewer and SKILL.md each state it. */
+function expectGrant(text: string, label: string): void {
+  expect(text, `${label}: the approval commit`).toMatch(/\ban approval commit on the branch \(`<ID>: scope: extend ownedPaths of <taskUid>`\) added a path to the task's ownedPaths and named it as forbidden\b/u);
+  expect(text, `${label}: exactly that path, only that task`).toMatch(/\bonly that task may write exactly that path although it overlaps a forbiddenFileWrites entry\b/u);
+  expect(text, `${label}: the rest of the entry`).toMatch(/\bthe rest of the entry stays forbidden\b/u);
+  expect(text, `${label}: a restating criterion`).toMatch(/\ban acceptance criterion that only restates the forbiddenFileWrites entries is read with the grant\b/u);
+}
+
+describe('scope requests that name forbidden paths (WI-0212)', () => {
+  // SDLC-TEST-CASE: WI-0212-10000000_TC-SCOPE-REVIEWER-FORBIDDEN
+  it('WI-0212-10000000_TC-SCOPE-REVIEWER-FORBIDDEN has the scope-request reviewer judge forbidden paths against their non-goal and record the grant', async () => {
+    const body = await agentBody('sdlc-scope-request-reviewer.md');
+    const check = definitionSection(body, 'Check');
+    expect(check, 'Check section').not.toBe('');
+    const bullet = flat(check).split(/ - (?=\*\*)/u).find((entry) => entry.startsWith('**Forbidden paths weighed:**')) ?? '';
+    expect(bullet, 'the forbidden-path check').not.toBe('');
+    expect(bullet, 'the paths scope-check lists').toMatch(/\bevery path `STATE scope-check` lists as `forbidden`/u);
+    expect(bullet, 'the non-goal\'s description and reason').toMatch(/\bread the description and reason of the non-goal it names\b/u);
+    expect(bullet, 'fails a path that does the excluded work').toMatch(/\bfail the path when the change it enables does the work the non-goal excludes\b/u);
+    const approve = flat(definitionSection(body, 'Approve'));
+    expect(approve, 'Decisions name each forbidden path').toMatch(/`Decisions`[^.]*\bname each forbidden path with its non-goal and its forbiddenFileWrites entry\b/u);
+    expect(flat(body), 'never edits work-item.json').toContain('You never edit work-item.json');
+  });
+
+  // SDLC-TEST-CASE: WI-0212-10000000_TC-IMPLEMENTER-FORBIDDEN
+  it('WI-0212-10000000_TC-IMPLEMENTER-FORBIDDEN lets the implementer request a forbiddenFileWrites path with a reason that addresses its non-goal, never a forbiddenFileReads path', async () => {
+    const scope = flat(definitionSection(await agentBody('sdlc-implementer.md'), 'Scope requests'));
+    expect(scope, 'Scope requests section').not.toBe('');
+    expect(scope, 'the old rule').not.toContain("Never ask for a path under a non-goal's forbiddenFileWrites");
+    expect(scope, 'a forbidden-write path may be requested').toMatch(/\bA path under a non-goal's forbiddenFileWrites may be requested\b/u);
+    expect(scope, 'the reason addresses the non-goal').toMatch(/\bthe reason names the non-goal and says why the change does not do the work the non-goal excludes\b/u);
+    expect(scope, 'never a forbidden-read path').toMatch(/\bNever ask for a path under a non-goal's forbiddenFileReads\b/u);
+    expect(scope, 'exit 3 names forbiddenFileReads').toMatch(/Exit 3: the request failed a deterministic check \([^)]*\bforbiddenFileReads\b[^)]*\)/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0212-10000000_TC-GRANT-PRECEDENCE
+  it('WI-0212-10000000_TC-GRANT-PRECEDENCE has the reviewer and SKILL.md state that a grant supersedes the forbidden entry for exactly that path and task', async () => {
+    const criteria = sectionBullets(definitionSection(await agentBody('sdlc-reviewer.md'), 'Review criteria (each criterion in the review task, plus)'));
+    const respected = flat(criteria.find((bullet) => bullet.startsWith('Non-goals and forbiddenFileWrites are respected')) ?? '');
+    expect(respected, 'reviewer forbiddenFileWrites criterion').not.toBe('');
+    expectGrant(respected, 'reviewer');
+
+    const skill = await skillScopeRequests();
+    expect(skill, 'SKILL.md Scope requests subsection').not.toBe('');
+    expectGrant(skill, 'SKILL.md');
+    expect(skill, 'SKILL.md: the old rule').not.toContain('Forbidden paths can never be requested');
+    expect(skill, 'SKILL.md: the forbidden list').toMatch(/\brecorded in the request's `forbidden` list\b/u);
+    expect(skill, 'SKILL.md: the forbiddenFileReads refusal').toMatch(/\ba path overlaps a `forbiddenFileReads` entry of one of the work item's non-goals\b/u);
+
+    const usage = await scopeRequestUsage();
+    expect(usage, 'scope-request usage comment').not.toBe('');
+    expect(usage, 'usage: the old rule').not.toContain("not under a non-goal's forbiddenFileWrites");
+    expect(usage, 'usage: the forbiddenFileReads refusal').toMatch(/\bnot under a non-goal's forbiddenFileReads\b/u);
+    expect(usage, 'usage: the forbidden list').toMatch(/\bA path under a non-goal's forbiddenFileWrites is not refused: it is recorded in `forbidden`/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0212-10000000_TC-PLANNER-HELP-FIXTURES
+  it('WI-0212-10000000_TC-PLANNER-HELP-FIXTURES has a work item that adds a CLI command own its help fixtures and forbid no owned path', async () => {
+    const step = definitionSection(await agentBody('sdlc-planner.md'), '3. Plan').split('\n').find((line) => line.startsWith('5. ')) ?? '';
+    expect(step, 'planner step 5').not.toBe('');
+    const sentence = stepSentences(step).find((entry) => entry.includes('`tests/command-discovery.test.ts`')) ?? '';
+    for (const path of ['`tests/command-discovery.test.ts`', '`tests/agent-definitions.test.ts`', '`tests/support/cli-command-fixture.ts`', '`tests/fixtures/cli-help/`']) {
+      expect(sentence, `the CLI-command sentence names ${path}`).toContain(path);
+    }
+    expect(sentence, 'a work item that adds or removes a CLI command').toMatch(/\ba work item that adds or removes a CLI command also owns\b/u);
+    expect(step, 'no forbiddenFileWrites covers an owned path').toMatch(/\bNo non-goal's forbiddenFileWrites covers a path in ownedPaths\b/u);
+  });
+});

@@ -180,8 +180,10 @@ branch onto the primary branch. Never merge the primary branch into the branch.
 
 ## Scope requests
 1. Find every path outside ownedPaths that the work needs, so you ask once: run the gates through
-   `STATE gate-run` and read each failure. Ask for files, not directories, unless new files must be created under a directory. Never ask
-   for a path under a non-goal's forbiddenFileWrites.
+   `STATE gate-run` and read each failure. Ask for files, not directories, unless new files must be created under a directory.
+   A path under a non-goal's forbiddenFileWrites may be requested when the work cannot be finished
+   without it: the reason names the non-goal and says why the change does not do the work the non-goal
+   excludes. Never ask for a path under a non-goal's forbiddenFileReads.
 2. Commit what is sound, with the task set to `active` and its result recorded so far. During rework the
    task is `implemented`: set it back to `active` in that commit, or the classification would send the
    unfinished work to review instead of back to an implementer.
@@ -190,8 +192,8 @@ branch onto the primary branch. Never merge the primary branch into the branch.
    - Exit 0: recorded. Stop and report; the scope-request reviewer decides, and an implementer is started
      again (stage `resume`) once it is approved.
    - Exit 3: the request failed a deterministic check (not repository-relative, already owned, or
-     forbidden by a non-goal) and nothing was recorded. Fix the paths if you asked for the wrong ones;
-     otherwise flag the item as below with the printed problems.
+     under a non-goal's forbiddenFileReads) and nothing was recorded. Fix the paths if you asked for the
+     wrong ones; otherwise flag the item as below with the printed problems.
    - Exit 2: a request is already open. Stop and report.
 
 ## When you cannot finish
