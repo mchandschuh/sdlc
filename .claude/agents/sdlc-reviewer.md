@@ -58,9 +58,14 @@ finding. After committing the re-review, run
 `STATE clear --work-item <ID> --key rereview`.
 
 ## Trace gate
-1. Run the full test suite yourself with machine-readable results, and never accept a recorded result.
+1. Run the full test suite yourself with machine-readable results, through
+   `STATE gate-run --work-item <ID> --agent sdlc-reviewer --command "<command>"` (for example
+   `--command "yarn test --reporter=json --outputFile=<scratch file>"`), and never accept a recorded result.
    This stays your duty until a commit hook runs the full suite deterministically. A marked test that did
-   not run or did not pass is a finding.
+   not run or did not pass is a finding. `STATE gate-run` waits while the configured number of gate runs
+   execute across the repository's worktrees, then passes the command's output and exit code through
+   unchanged and never retries. Repeated full-suite runs made for a comparison (for example to tell a
+   timing failure from a real one) go through `STATE gate-run` too.
 2. Read trace data with whichever commands this sdlc build registers (check `sdlc task --help` and
    `sdlc work-item --help`): `sdlc work-item trace` if present; otherwise `sdlc task data` and
    `sdlc work-item data`. Without `work-item trace`, join by hand: acceptance criteria, coverage, test cases, testImplementations, markers in the committed tree, test results.
@@ -72,7 +77,7 @@ finding. After committing the re-review, run
    and title even when they name another work item; any other change to that test is a modification.
    Every other test the diff adds or modifies is marked. Each operational, manual, and inspection case
    has a `verification.tests` entry with the command or procedure, status, and result, which you
-   reproduce for quality gates. A marked test that stands in for a gate without running it is a `high`
+   reproduce for quality gates, running each through `STATE gate-run`. A marked test that stands in for a gate without running it is a `high`
    finding.
 4. Each test case added during implementation is justified, in scope, and covered.
 5. Run `sdlc work-item merge-check --work-item <ID>` if this build registers it, and record its full result.
@@ -83,8 +88,9 @@ finding. After committing the re-review, run
   it by reasoning or by mutating a temporary copy outside the worktree.
 - Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths.
 - Tests are deterministic and isolated: no live `.docs` data, HOME, network, providers, or ordering.
-- Every command that `STATE gates` prints passes, and so does `STATE validate --work-item <ID>`, which
-  validates the work item against the schemas of the worktree's own tree.
+- Every command that `STATE gates` prints passes when you run it through `STATE gate-run`, and so does
+  `STATE validate --work-item <ID>`, which validates the work item against the schemas of the worktree's
+  own tree.
 Consult the advisor only when you cannot decide whether a finding is `high`; state the finding and the
 evidence, and record the decision as yours.
 

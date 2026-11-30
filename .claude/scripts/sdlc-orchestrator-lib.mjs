@@ -21,6 +21,8 @@
 //                                       the gate result recorded for the tip of a primary branch
 //                                       (sdlc-orchestrator-state.mjs primary-gates); the branch name is
 //                                       URI-encoded
+//   sdlc-orchestrator/gate-turns/       one file per `gate-run` waiting for or holding a turn, named
+//                                       <pid>-<runId>; a file whose pid is dead holds nothing
 //   sdlc-integrator.lock/               one integrator per repository
 //   sdlc-main-checkout.lock/            short mutex for commands that switch the main checkout
 //   sdlc-steward.lock/                  (sdlc repository only) one steward across all repositories
@@ -52,6 +54,7 @@ export const DEFAULT_CONFIG = {
   strategyRounds: 3,
   staleLock: 'needs-user',
   gates: ['yarn typecheck', 'yarn build', 'yarn test'],
+  gateConcurrency: 2,
   commitTrailer: '',
 };
 
@@ -151,7 +154,7 @@ export function validateConfig(config) {
   }
   if (!positive(config.planner?.upgradeAfterFailedRounds)) errors.push('planner.upgradeAfterFailedRounds must be an integer of at least 1');
   if (config.advisor !== 'off' && (typeof config.advisor !== 'string' || config.advisor.length === 0)) errors.push('advisor must be a model alias, a model id, or "off"');
-  for (const key of ['stewardEvery', 'reviewRounds', 'strategyRounds']) {
+  for (const key of ['stewardEvery', 'reviewRounds', 'strategyRounds', 'gateConcurrency']) {
     if (!positive(config[key])) errors.push(`${key} must be an integer of at least 1`);
   }
   if (config.staleLock !== 'needs-user') errors.push('staleLock supports only "needs-user"');

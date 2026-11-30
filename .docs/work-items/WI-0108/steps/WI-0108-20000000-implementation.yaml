@@ -4,7 +4,7 @@ taskUid: WI-0108-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Add STATE gate-run with a configured limit of concurrent gate runs
 objective: Add the `gate-run` subcommand to .claude/scripts/sdlc-orchestrator-state.mjs and the `gateConcurrency` configuration key to .claude/scripts/sdlc-orchestrator-lib.mjs, make the implementer, reviewer and integrator definitions run gates, the full suite and comparison runs through it, and add the WI-0108 tests.
 references:
@@ -73,7 +73,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -191,4 +191,124 @@ task:
       - "Add tests/orchestrator-gate-run.test.ts (new) with one test per executable case of the strategy except TC-AGENT-DEFINITIONS, and add that case as a new test in tests/agent-definitions.test.ts. Each test is preceded by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0108-10000000_TC-* id, with that id in its title. Coordinate fake gates through files rather than fixed sleeps, and give each test an explicit time limit that covers process start-up under load."
       - Run TC-CONFIGURED-LIMIT-WAITS and TC-AGENT-DEFINITIONS before the production change and record that they fail (fail-without-change evidence); then run them after it.
       - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, work-item validate for WI-0108, and the diff checks).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "`STATE gate-run --work-item <ID> --agent <name> --command <command line>` runs any command line through the shell in its own working directory once fewer than `gateConcurrency` gate runs execute across all worktrees of the repository, and waits for a turn until then. Turns are files under the Git common directory's sdlc-orchestrator/gate-turns/ named <pid>-<runId>, ordered by a k-holder Lamport bakery; a file whose pid is dead (or a zombie) holds nothing and is removed by the next run that lists it, so a SIGKILLed run frees its turn without running any code. Output and exit code pass through unchanged (stdio inherited; 128 plus the signal number for a signal), the command starts once, and every run logs `gate-start` before it waits and `gate-end` with waitMs, runMs and exitCode when its command ends. `gateConcurrency` (default 2, an integer of at least 1) is a new configuration key. The implementer, reviewer and integrator definitions name `STATE gate-run` at every gate and full-suite instruction and for comparison runs."
+      changes:
+        - id: WI-0108-20000000_CHANGE-001
+          type: configuration
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: `gateConcurrency: 2` in DEFAULT_CONFIG, and `validateConfig` checks it with the existing integer-of-at-least-1 rule ('gateConcurrency must be an integer of at least 1'); loadConfig merges DEFAULT_CONFIG under the effective configuration, so a session launched before this change gets 2. The state-layout comment names sdlc-orchestrator/gate-turns/."
+          objectiveRefs:
+            - WI-0108-20000000_OBJ-003
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0108-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new asynchronous command `gate-run` and its usage text. It checks --work-item (a work-item id), --agent and --command and the configured limit before anything else, so a usage or configuration error exits 1 on stderr with no command and no event. It then logs `gate-start` (runId, workItemId, agent, command), creates its turn file empty with O_EXCL (choosing), writes a ticket one above every ticket it sees in place (the file keeps its name, so a concurrent listing never misses it), and polls every 100 ms until no other live run is choosing and fewer than `gateConcurrency` live runs hold a lower (ticket, name). Liveness is `isAlive` plus a /proc/<pid>/stat zombie check; dead runs' files are removed by name, which is unique to the dead run, so no live run's file can be removed. The command runs with spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() }); gate-run removes its turn file when it ends, logs `gate-end` (same fields plus waitMs from its own start to the command start, runMs from command start to exit, exitCode) and exits with the command's code or 128 plus the signal number. SIGINT, SIGTERM and SIGHUP are forwarded to a running command; before the command starts they remove the turn file and end the run. The entry block awaits the command's result (`gate-run` is the only command that returns a promise); no other command changes, and `status` is unchanged. Nothing is built on acquireLock or LOCK_NAMES."
+          objectiveRefs:
+            - WI-0108-20000000_OBJ-001
+            - WI-0108-20000000_OBJ-002
+            - WI-0108-20000000_OBJ-004
+            - WI-0108-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0108-20000000_CHANGE-003
+          type: documentation
+          summary: "Agent definitions. sdlc-implementer.md: the rework paragraph reruns the gates through `STATE gate-run`; the rebase rule reruns every gate through it; 'Gates and commits' runs each `STATE gates` command through `STATE gate-run --work-item <ID> --agent sdlc-implementer --command \"<gate>\"` and gains a bullet saying every gate or full-suite run goes through it (what it does, no retries) and that repeated full-suite runs made for a comparison go through it too; scope-request step 1 runs the gates through it. sdlc-reviewer.md: trace-gate step 1 runs the machine-readable full suite through `STATE gate-run --work-item <ID> --agent sdlc-reviewer --command \"<command>\"` and says comparison runs go through it too; step 3 reproduces quality gates through it; the gates criterion runs them through it. sdlc-integrator.md: a paragraph under '### Gate' says every gate and full-suite run of the stage, including comparison runs, goes through `STATE gate-run --work-item <ID> --agent sdlc-integrator --command \"<command>\"`; step 2's suite run after a rebase, step 4's gates and the suite run on the primary branch after the merge name it. All other text is unchanged."
+          objectiveRefs:
+            - WI-0108-20000000_OBJ-006
+          paths:
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-reviewer.md
+            - .claude/agents/sdlc-integrator.md
+        - id: WI-0108-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/orchestrator-gate-run.test.ts (new): six marked tests, one per executable gate-run case. Each builds a temporary repository (git with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1) with one linked worktree and always writes .git/sdlc-orchestrator/config.json (`{}` for the default case), so the live .claude/sdlc-orchestrator.json, live state and event log are never read; it starts this worktree's state script as a child process in its own process group, with a fake node gate that records its start (time, cwd, pid), counts its starts, holds until a release file appears, writes given stdout and stderr bytes, records its end and exits with a given code or signal. A waiting run is started only after the holding gate started, and the holding run is released or killed only after the waiting run's gate-start event is in the log; where a defect could let the waiting gate start early, the test watches it for 750 ms before releasing (only a broken limit can make it start then). Explicit 60 s test limits, 30 s waits, and afterEach kills every remaining process group and removes the temporary directory. tests/agent-definitions.test.ts: one marked test, TC-AGENT-DEFINITIONS, plus a numberedStep helper; it checks each of the ten sites WI-0108_REQ_006_AC_001 lists (implementer 4, reviewer 3, integrator 3) in its own sentence, bullet or numbered step, and the comparison sentence of each definition. No existing test changed."
+          objectiveRefs:
+            - WI-0108-20000000_OBJ-001
+            - WI-0108-20000000_OBJ-002
+            - WI-0108-20000000_OBJ-003
+            - WI-0108-20000000_OBJ-004
+            - WI-0108-20000000_OBJ-005
+            - WI-0108-20000000_OBJ-006
+          paths:
+            - tests/orchestrator-gate-run.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0108-20000000_CHANGE-005
+          type: documentation
+          summary: "Task records: the test strategy moves from defined to awaiting-review (result.status stays defined, no test case added), and this implementation task from planned to implemented with processingStatus processing_completed. work-item.json was already `active` from the start commit on master, so it is not changed."
+          objectiveRefs:
+            - WI-0108-20000000_OBJ-007
+          paths:
+            - .docs/work-items/WI-0108/steps/WI-0108-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0108/steps/WI-0108-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0108-10000000#test-case/WI-0108-10000000_TC-DEFAULT-LIMIT-ACROSS-WORKTREES
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0108-10000000_TC-DEFAULT-LIMIT-ACROSS-WORKTREES without a configured limit runs two runs from two worktrees at once and makes a third wait for one of them
+          traceMarker: "SDLC-TEST-CASE: WI-0108-10000000_TC-DEFAULT-LIMIT-ACROSS-WORKTREES"
+        - testCaseRef: WI-0108-10000000#test-case/WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS with a configured limit of 1 makes a run in another worktree wait until the running command ends, and logs both runs
+          traceMarker: "SDLC-TEST-CASE: WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS"
+        - testCaseRef: WI-0108-10000000#test-case/WI-0108-10000000_TC-PASS-THROUGH-ONCE
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0108-10000000_TC-PASS-THROUGH-ONCE passes output and exit code through unchanged, runs the command once, and frees the turn of a failed run
+          traceMarker: "SDLC-TEST-CASE: WI-0108-10000000_TC-PASS-THROUGH-ONCE"
+        - testCaseRef: WI-0108-10000000#test-case/WI-0108-10000000_TC-GATE-KILLED-BY-SIGNAL
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0108-10000000_TC-GATE-KILLED-BY-SIGNAL exits 128 plus the signal number when a signal ends the command, and frees its turn
+          traceMarker: "SDLC-TEST-CASE: WI-0108-10000000_TC-GATE-KILLED-BY-SIGNAL"
+        - testCaseRef: WI-0108-10000000#test-case/WI-0108-10000000_TC-RUNNER-KILLED
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0108-10000000_TC-RUNNER-KILLED frees the turn of a run whose gate-run process is killed with SIGKILL, and keeps its gate-start event
+          traceMarker: "SDLC-TEST-CASE: WI-0108-10000000_TC-RUNNER-KILLED"
+        - testCaseRef: WI-0108-10000000#test-case/WI-0108-10000000_TC-INVALID-INPUT
+          path: tests/orchestrator-gate-run.test.ts
+          selector: WI-0108-10000000_TC-INVALID-INPUT refuses a missing option or an invalid configured limit before any command starts
+          traceMarker: "SDLC-TEST-CASE: WI-0108-10000000_TC-INVALID-INPUT"
+        - testCaseRef: WI-0108-10000000#test-case/WI-0108-10000000_TC-AGENT-DEFINITIONS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0108-10000000_TC-AGENT-DEFINITIONS has the implementer, reviewer and integrator run the gates, the full suite and comparison runs through STATE gate-run
+          traceMarker: "SDLC-TEST-CASE: WI-0108-10000000_TC-AGENT-DEFINITIONS"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0108-20000000_OBJ-001
+        - WI-0108-20000000_OBJ-002
+        - WI-0108-20000000_OBJ-003
+        - WI-0108-20000000_OBJ-004
+        - WI-0108-20000000_OBJ-005
+        - WI-0108-20000000_OBJ-006
+        - WI-0108-20000000_OBJ-007
+      tests:
+        - id: WI-0108-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-DEFAULT-LIMIT-ACROSS-WORKTREES
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-CONFIGURED-LIMIT-WAITS
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-PASS-THROUGH-ONCE
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-GATE-KILLED-BY-SIGNAL
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-RUNNER-KILLED
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-INVALID-INPUT
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-AGENT-DEFINITIONS
+          target: tests/orchestrator-gate-run.test.ts and tests/agent-definitions.test.ts in the WI-0108 worktree
+          command: npx vitest run tests/orchestrator-gate-run.test.ts tests/agent-definitions.test.ts -t WI-0108
+          status: passed
+          result: "All seven tests pass with the change (and in the full suite, EXEC-002). Fail without the change: with the tests written and the scripts and definitions as on the start commit, all seven fail (.claude/.scratch/WI-0108/implementer-fail-without-change.txt: 7 failed): TC-AGENT-DEFINITIONS at 'implementer rework: rerun the gates'; TC-DEFAULT-LIMIT-ACROSS-WORKTREES at DEFAULT_CONFIG.gateConcurrency (undefined); TC-CONFIGURED-LIMIT-WAITS, TC-PASS-THROUGH-ONCE, TC-GATE-KILLED-BY-SIGNAL and TC-RUNNER-KILLED time out waiting for the first gate to start (`gate-run` was an unknown command); TC-INVALID-INPUT at 'stderr names the option' (the old error was 'unknown command'). No test passes either way. Per-site proof for TC-AGENT-DEFINITIONS: .claude/.scratch/WI-0108/implementer-mutations.py removes the `STATE gate-run` mention of each of the ten listed sites and of each of the three definitions' comparison sentences, one at a time, and the test fails for all thirteen mutations (implementer-mutations.txt: 'mutations not caught: 0'); the definitions were restored and compared byte for byte afterwards. Limit stress check beyond the tests: .claude/.scratch/WI-0108/implementer-stress.mjs starts 40 concurrent gate-run processes (limit 2, half from the linked worktree, about a quarter SIGKILLed with their process group at random times) three times; every gate counted at most 2 live gates at its start and many counted 2 (implementer-stress.txt)."
+        - id: WI-0108-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0108-10000000#test-case/WI-0108-10000000_TC-QUALITY-GATES
+          target: the WI-0108 context-branch worktree after the final source edit
+          command: yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0108 --json; git diff --name-only master...HEAD; git diff master...HEAD -- tests/agent-definitions.test.ts
+          status: passed
+          result: "Run directly, as the strategy's limitation says (the main checkout's STATE has no gate-run until the merge), after the final source edit, at load average 22 to 47 (.claude/.scratch/WI-0108/implementer-gates-1.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 35 test files passed, 640 tests passed and 1 skipped (641). work-item validate --work-item WI-0108 --json exit 0 and `sdlc hook precommit testCase` without findings after the records were staged (.claude/.scratch/WI-0108/implementer-validate.json, implementer-hook.txt). The branch diff touches only .claude/scripts/sdlc-orchestrator-state.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, the three agent definitions, tests/orchestrator-gate-run.test.ts, tests/agent-definitions.test.ts and the two WI-0108 step records: no path of any non-goal's forbiddenFileWrites. The diff of tests/agent-definitions.test.ts only adds lines (one test and the numberedStep helper; no line removed)."
+    limitations:
+      - "Liveness is a pid check: if a killed gate-run's pid is reused by another live process before any run lists the turn directory, that stale file counts as a held turn until the other process ends; if the reused pid belongs to a run killed between creating its empty turn file and writing its ticket, that file reads as still choosing and blocks every waiting run, not just one turn, until the other process ends. Zombies are detected through /proc on Linux only; elsewhere a killed but unreaped gate-run holds its turn until its parent reaps it."
+      - "A gate-run killed with SIGKILL while its command keeps running (only the gate-run process killed, not its process group) frees its turn while the orphaned command still runs. SIGINT, SIGTERM and SIGHUP are forwarded to the command instead."
+      - "Waiting runs are served in ticket order, but no FIFO order, wait timeout or starvation bound is promised or tested (non-goal)."
+      - "The tests use fake gates in temporary repositories; they do not show how much the limit lowers host load in a live session. The definitions are checked at the listed sites; that agents follow them is not tested."
+      - "`sdlc hook precommit testCase` lists the existing tests of the `sdlc agent definitions` describe block (WI-0067, WI-0070, WI-0076, WI-0084) as `modified` at unchanged lines, without findings, because the new test is added at the end of that block; the diff of tests/agent-definitions.test.ts removes no line."
+      - "The new tests watch a waiting gate for 750 ms before releasing the run ahead of it. On a heavily loaded host a broken limit could let a gate start after that window and go unnoticed; a correct limit never fails because of it."
