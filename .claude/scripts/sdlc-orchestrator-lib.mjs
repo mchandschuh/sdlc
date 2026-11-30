@@ -53,6 +53,9 @@ export const MAIN_CHECKOUT_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
 
 export const DEFAULT_CONFIG = {
   caps: { planner: 2, strategyReviewer: 1, implementer: 2, reviewer: 1, scopeRequestReviewer: 1, integrator: 1 },
+  // Agents of a role reserved for urgent work on top of `caps` (WI-0237): a candidate whose effective priority is
+  // urgent may start while the role runs fewer than caps + urgentCaps agents. The integrator has none.
+  urgentCaps: { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 },
   planner: { model: 'sonnet', upgradeModel: 'opus', upgradeAfterFailedRounds: 2 },
   advisor: 'fable',
   stewardEvery: 5,
@@ -155,6 +158,13 @@ export function validateConfig(config) {
     if (!positive(config.caps?.[role])) errors.push(`caps.${role} must be an integer of at least 1`);
   }
   if (config.caps?.integrator !== 1) errors.push('caps.integrator must be 1: one integrator per repository is an invariant');
+  // urgentCaps: a missing map or role means the default; a role present must be an integer of at least 0.
+  if (config.urgentCaps !== undefined && !isObject(config.urgentCaps)) errors.push('urgentCaps must be an object of integers per role');
+  for (const key of Object.keys(isObject(config.urgentCaps) ? config.urgentCaps : {})) {
+    if (key === 'integrator') errors.push('urgentCaps.integrator is not allowed: the integrator has no urgent cap');
+    else if (!(key in DEFAULT_CONFIG.urgentCaps)) errors.push(`unknown key "urgentCaps.${key}"`);
+    else if (!(Number.isInteger(config.urgentCaps[key]) && config.urgentCaps[key] >= 0)) errors.push(`urgentCaps.${key} must be an integer of at least 0`);
+  }
   for (const key of ['model', 'upgradeModel']) {
     if (!MODEL_ALIASES.includes(config.planner?.[key])) errors.push(`planner.${key} must be one of ${MODEL_ALIASES.join(', ')}`);
   }
@@ -167,6 +177,16 @@ export function validateConfig(config) {
   if (!Array.isArray(config.gates) || config.gates.some((gate) => typeof gate !== 'string' || gate.length === 0)) errors.push('gates must be an array of command strings');
   if (typeof config.commitTrailer !== 'string') errors.push('commitTrailer must be a string');
   return errors;
+}
+
+/**
+ * The urgent cap of every role that has one: `config.urgentCaps` over DEFAULT_CONFIG's, so a missing role, or one whose
+ * value validateConfig would reject, keeps its default. Other keys of `config.urgentCaps` (`integrator`) are ignored.
+ */
+export function effectiveUrgentCaps(config) {
+  const configured = isObject(config?.urgentCaps) ? config.urgentCaps : {};
+  const valid = (value) => Number.isInteger(value) && value >= 0;
+  return Object.fromEntries(Object.keys(DEFAULT_CONFIG.urgentCaps).map((role) => [role, valid(configured[role]) ? configured[role] : DEFAULT_CONFIG.urgentCaps[role]]));
 }
 
 /** DEFAULT_CONFIG overlaid with the configuration file. Throws when the file is not valid JSON. */

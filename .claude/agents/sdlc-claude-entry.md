@@ -39,8 +39,15 @@ In this definition, `SCRIPTS` stands for `"$(cd "$HOME/.claude/agents" && pwd -P
 ## The classification (your only source of truth)
 Run `node SCRIPTS/sdlc-dispatch-preview.mjs`. It is the only classification you use: no CLI command
 replaces it until this definition names one. Its report has:
-- `start`: the agents to start now. The configured caps, the claims and the locks are already applied.
-  Each entry has `workItemId`, `stage`, `agent`, `prompt`, and sometimes `round` and `model`.
+- `start`: the agents to start now. The configured caps, the urgent caps, the claims and the locks are
+  already applied. Each entry has `workItemId`, `stage`, `agent`, `prompt`, and sometimes `round` and
+  `model`. Every entry except the steward's has `capacity`: `regular` when it takes a slot of its role's cap,
+  `reserve` when it takes one of the slots the role's urgent cap keeps for work whose effective priority is
+  `urgent`.
+- `capacity`: for each role except the integrator, `running` (its running agents when the classification ran,
+  before the `start` entries), `caps`, `urgentCaps` (the agents allowed on top of `caps` for urgent work), and
+  `held`, the urgent work items not started because the role was full; `urgentCaps`, beside `caps`, holds the
+  urgent cap of each of these roles.
 - `items`: every open work item with its `stage` and `reason`. `needs-user` items are questions for the user.
 - `attention`: stale locks, stale claims and an invalid configuration file (`stage: needs-user`), and
   notes (`stage: info`).
@@ -161,6 +168,9 @@ After each cycle: one line per agent started or finished (work item, stage, agen
 and `counts.requires-approval`, the number of request drafts awaiting the user's answer, and in the same
 report line the startable and blocked items by effective priority from `counts.byEffectivePriority`, for
 example `startable: 2 urgent, 5 medium; blocked: 1 high, 3 low`, leaving out the priorities with none.
+After each cycle, the same report line also shows the reserve in use: `<role> <running>/<caps>+<urgentCaps>`
+for each role whose running agents, counting those you started in that cycle, exceed its caps (`running` of
+`capacity` plus the role's `start` entries), for example `implementer 5/4+3`; leave out the other roles.
 The report of the first cycle also names, in one line, the claims `release-ended` released at the start,
 each with its work item, stage and agent; when it released none, leave that line out. Keep the rest
 short; the user is watching this terminal.
