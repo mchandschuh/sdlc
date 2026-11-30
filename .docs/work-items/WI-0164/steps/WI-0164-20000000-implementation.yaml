@@ -1,0 +1,111 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0164
+taskUid: WI-0164-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Add the command-location test
+objective: Add the marked tests of the test strategy to tests/command-discovery.test.ts, so a command module whose first command token differs from its top-level file or directory name under the commands directory fails a test with a message naming the module and its expected location, without changing any command, help, exit code, module location, or module selection.
+references:
+  required:
+    - .docs/work-items/WI-0164/work-item.json
+    - .docs/work-items/WI-0164/steps/WI-0164-10000000-test-strategy.yaml
+    - src/cli/command-discovery.ts
+    - tests/command-discovery.test.ts
+  informational:
+    - src/cli/commands/hook.command.ts
+    - src/cli/commands/hook/precommit-test-case.command.ts
+    - .docs/work-items/WI-0089/work-item.json
+dependsOn:
+  - WI-0164-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0164/steps/WI-0164-20000000-implementation.yaml
+    - tests/command-discovery.test.ts
+  commitSubject: "WI-0164: test(cli): pin each command module under its command's first token"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0164
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: A location check in tests/command-discovery.test.ts compares the first token of each command loaded through the two-argument `discoverCommands` with the first path segment of its module file below the commands directory and fails with a message naming each mismatched module and its expected location; two marked tests apply it to the real command modules and to a temporary directory holding a misplaced module.
+    changeTypes:
+      - test-code
+    changeIntent: maintenance
+    inputs:
+      - id: WI-0164-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0164#work-item.json#requirement/WI-0164_REQ_001
+        purpose: Make a misplaced command module fail a test with a message naming the module and its expected location.
+        required: true
+      - id: WI-0164-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0164#work-item.json#requirement/WI-0164_REQ_002
+        purpose: Change only the test, keep the existing tests, and pass the gates.
+        required: true
+    objectives:
+      - id: WI-0164-20000000_OBJ-001
+        statement: The location check passes for every module of src/cli/commands, comparing as many commands as there are module files, and fails for a module in a directory misc declaring `work-item foo`, with a message containing that module's path `misc/foo.command.<ext>` and the expected location `work-item/` and naming no correctly placed module.
+        inputRefs:
+          - WI-0164-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0164-10000000#test-case/WI-0164-10000000_TC-COMMAND-LOCATION-CURRENT
+          - WI-0164-10000000#test-case/WI-0164-10000000_TC-COMMAND-LOCATION-MISPLACED
+      - id: WI-0164-20000000_OBJ-002
+        statement: Only tests/command-discovery.test.ts and the WI-0164 records change, no existing test, assertion, or marker of the test file is removed or changed (import lines may be extended), and the gates pass.
+        inputRefs:
+          - WI-0164-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0164-10000000#test-case/WI-0164-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - tests/command-discovery.test.ts
+    nonGoals:
+      - Do not change, move, or rename any command module, and do not change src/cli/command-discovery.ts, src/cli/main.ts, or the golden help files; see the work item's non-goals.
+      - Do not change, remove, or skip any existing test or assertion in tests/command-discovery.test.ts, including the pinned `expectedCommandFiles` list and the `alpha one` fixture of the duplicate-path test.
+      - Do not edit SKILL.md, README.md, or .cline/README.md, or other work items' records.
+    steps:
+      - "Ordering: WI-0089 (active) also owns tests/command-discovery.test.ts and changes src/cli/command-discovery.ts; WI-0119, WI-0135, WI-0143, WI-0171 (planned) and WI-0165 (active) also own tests/command-discovery.test.ts and add entries to `expectedCommandFiles`. If any has landed on master first, rebase the context branch onto master (never merge master into it) and keep both changes; a command module that one of them adds is checked by the new test too."
+      - Add the two executable tests in the `dynamic command discovery` describe block of tests/command-discovery.test.ts, with the location check as a helper in that file that both use; build FIX-MISPLACED-COMMAND in a temporary directory as the existing duplicate-path test does. Run TC-COMMAND-LOCATION-MISPLACED once with the check made to accept every module, or otherwise show it fails when the check is absent, and record the result.
+      - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0164-10000000_TC-* id, with the id in the test title."
+      - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
+  result: null
