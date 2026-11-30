@@ -12,6 +12,7 @@ import {
   formatRequestDocument,
   isRequestPriority,
   parseRequestDocument,
+  type RequestOrigin,
   type RequestPriority,
 } from './work-item-request.js';
 
@@ -39,6 +40,17 @@ export function titleValue(value: string): string {
   if (title.length === 0) throw new DiscoveryError('--title requires a non-empty title.');
   if (/\r|\n/u.test(title)) throw new DiscoveryError('--title must be a single line.');
   return title;
+}
+
+/**
+ * Trim an origin option value (`--authored-by` or `--from-repository`, WI-0150) and require one non-empty line,
+ * as `--title` is checked. The value is not checked against any registry or identifier format.
+ */
+export function originValue(option: 'authored-by' | 'from-repository', value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) throw new DiscoveryError(`--${option} requires a non-empty value.`);
+  if (/\r|\n/u.test(trimmed)) throw new DiscoveryError(`--${option} must be a single line.`);
+  return trimmed;
 }
 
 /** The request priority: `medium` when none is given, otherwise exactly one of REQUEST_PRIORITIES. */
@@ -89,7 +101,9 @@ export interface RequestFile {
 
 /**
  * Read a `--file` value: an existing regular file that parseRequestDocument reads as a front-matter request
- * document. A legacy `# Title` document, which states no priority, is refused like any other nonconforming file.
+ * document stating its origin. A legacy `# Title` document, which states no priority, and a document without
+ * `authoredBy` or `fromRepository` (WI-0150) are refused like any other nonconforming file: the file is committed
+ * unchanged, so it must record its origin itself.
  */
 export async function requestFile(path: string): Promise<RequestFile> {
   if (path.trim().length === 0) throw new DiscoveryError('--file requires a non-empty file path.');
@@ -104,9 +118,9 @@ export async function requestFile(path: string): Promise<RequestFile> {
   if (!isFile) throw new DiscoveryError(`Request file is not a regular file: ${path}`);
   const bytes = await readFile(path);
   const document = parseRequestDocument(bytes.toString('utf8'));
-  if (document?.priority === undefined) {
+  if (document?.priority === undefined || document.authoredBy === undefined || document.fromRepository === undefined) {
     throw new DiscoveryError(
-      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), and optionally a dependsOn sequence of distinct work-item identifiers, and nothing else, and close with a --- line.`,
+      `Request file is not a front-matter work-item request document: ${path}; it must start with a --- line, hold a non-empty single-line title, a priority (one of ${REQUEST_PRIORITIES.join(', ')}), non-empty single-line authoredBy and fromRepository values, and optionally a dependsOn sequence of distinct work-item identifiers, and nothing else, and close with a --- line.`,
     );
   }
   return { title: document.title, bytes, dependsOn: document.dependsOn ?? [] };
@@ -254,16 +268,21 @@ async function rollBackRequest(
 export async function createWorkItemNew(
   repositoryRoot: string,
   title: string,
+  origin: RequestOrigin,
   request?: string,
   priority?: string,
   dependsOn: readonly string[] = [],
 ): Promise<WorkItemNewReport> {
   const normalizedTitle = titleValue(title);
+  const requestOrigin: RequestOrigin = {
+    authoredBy: originValue('authored-by', origin.authoredBy),
+    fromRepository: originValue('from-repository', origin.fromRepository),
+  };
   const requestPriority = priorityValue(priority);
   const dependencies = dependsOnValues(dependsOn);
   const content = await requestContent(request);
   await assertDependenciesExist(repositoryRoot, dependencies, '--depends-on');
-  const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, dependencies);
+  const markdown = formatRequestDocument(normalizedTitle, requestPriority, content, requestOrigin, dependencies);
   return commitNewRequest(repositoryRoot, normalizedTitle, markdown);
 }
 

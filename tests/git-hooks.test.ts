@@ -1083,7 +1083,7 @@ describe('pre-commit request-only work items', { timeout: HOOK_TEST_TIME_LIMIT_M
 
     const { root, home } = await createRealCliRepository();
     onTestFinished(() => rm(root, { recursive: true, force: true }));
-    const created = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'new', '--title', 'BUG: hook: check', '--priority', 'high', '--json'], { cwd: root, env: { HOME: home } });
+    const created = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'new', '--title', 'BUG: hook: check', '--authored-by', 'git-hooks-tests', '--from-repository', 'fixture-repository', '--priority', 'high', '--json'], { cwd: root, env: { HOME: home } });
     expect(created.code, created.output).toBe(0);
     const { requestPath: path } = JSON.parse(created.output) as { requestPath: string };
     const written = await readFile(join(root, path), 'utf8');

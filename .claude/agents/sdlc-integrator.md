@@ -242,7 +242,8 @@ item was flagged before merging), there is nothing to clean up: keep the branch 
   `<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
   The draft starts with a front-matter header between two `---` lines that holds `title` (one line),
   `priority` (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (you and the work item, for example
-  `sdlc-integrator WI-0001`) and `key` (the file name without `.md`); quote a value that contains `: ` or
+  `sdlc-integrator WI-0001`), `fromRepository` (the directory name of the repository where you observed the
+  need, for example `sdlc`) and `key` (the file name without `.md`); quote a value that contains `: ` or
   ` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
   cites the repository and work item where the problem was observed, with the evidence. When you work in the
   sdlc repository itself, the draft goes to the same place.

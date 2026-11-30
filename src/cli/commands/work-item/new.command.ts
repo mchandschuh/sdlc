@@ -9,13 +9,17 @@ export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item new',
   summary: 'Create and commit a work-item request on master.',
+  synopsis: '(--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>) [--request <request | file path>] [--priority <priority>] [--depends-on <work-item-id>]... [--repository-root <path>] [--json]',
   description: [
-    'Allocates the next WI-#### identifier from the work-item directories on master, writes .docs/work-items/<id>/work-item-request.md as a front-matter document with the title, the priority, and the --depends-on work items as dependsOn when any are given, and the request as its body, and commits only that file to master.',
-    'With --file, the file must be a complete front-matter request document that holds a title and a priority, and optionally a dependsOn; it is committed unchanged as the request, and its title names the commit. --file cannot be combined with --title, --request, --priority, or --depends-on.',
+    'Allocates the next WI-#### identifier from the work-item directories on master, writes .docs/work-items/<id>/work-item-request.md as a front-matter document with the title, the priority, the author (authoredBy), the repository the request comes from (fromRepository), and the --depends-on work items as dependsOn when any are given, and the request as its body, and commits only that file to master.',
+    'With --file, the file must be a complete front-matter request document that holds a title, a priority, authoredBy, and fromRepository, and optionally a dependsOn; it is committed unchanged as the request, and its title names the commit. --file cannot be combined with --title, --authored-by, --from-repository, --request, --priority, or --depends-on.',
   ],
   options: [
     // Not global: `work-item new edit` is nested under this command and must not inherit the conditionally required title.
     { name: 'title', type: 'string', placeholder: 'title', description: 'Work-item title.', requiredWhen: '--file is not given', global: false },
+    // Not global either: the nested edit keeps the origin a request was written with and accepts no origin option.
+    { name: 'authored-by', type: 'string', placeholder: 'author', description: 'Who wrote the request, for example the filing agent\'s name; written as authoredBy.', requiredWhen: '--file is not given', global: false },
+    { name: 'from-repository', type: 'string', placeholder: 'repository', description: 'The repository the request comes from, for example its directory name; written as fromRepository.', requiredWhen: '--file is not given', global: false },
     { name: 'request', type: 'string', placeholder: 'request | file path', description: 'Request text, or the path of a file that contains it.' },
     // Not global either: the nested edit has no priority and must reject `--priority` as unknown.
     { name: 'priority', type: 'string', placeholder: 'priority', description: `Request priority, one of ${REQUEST_PRIORITIES.join(', ')}; medium when omitted.`, global: false },
@@ -27,19 +31,22 @@ export const HELP: CommandHelp = {
     { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-new/v1 JSON response.' },
   ],
   examples: [
-    "sdlc work-item new --title 'Add a summary command'",
-    "sdlc work-item new --title 'Add a summary command' --request request.md --json",
-    "sdlc work-item new --title 'Plan after its dependency' --depends-on WI-0001 --depends-on WI-0003",
+    "sdlc work-item new --title 'Add a summary command' --authored-by sdlc-steward --from-repository sdlc",
+    "sdlc work-item new --title 'Add a command' --authored-by sdlc-steward --from-repository sdlc --request bug.md --json",
+    "sdlc work-item new --title 'Plan after it' --authored-by sdlc-steward --from-repository sdlc --depends-on WI-0001",
     'sdlc work-item new --file work-item-request.md --json',
   ],
   exitStatuses: [
     { code: 0, description: 'The request was created and committed.' },
     {
       code: 1,
-      description: '--title is missing or empty without --file, --priority is not a known priority, a --depends-on value is not a work-item identifier or is given twice, a --depends-on value or an entry of the dependsOn of a --file document names a work item that has neither work-item-request.md nor work-item.json on master, --file is empty, is not a regular file, is not a front-matter request document, or is combined with --title, --request, --priority, or --depends-on, an option was given twice, the request cannot be created or committed, or an option or argument is not recognized.',
+      description: '--title, --authored-by, or --from-repository is missing or empty without --file, or --authored-by or --from-repository spans more than one line, --priority is not a known priority, a --depends-on value is not a work-item identifier or is given twice, a --depends-on value or an entry of the dependsOn of a --file document names a work item that has neither work-item-request.md nor work-item.json on master, --file is empty, is not a regular file, is not a front-matter request document that states its origin, or is combined with --title, --authored-by, --from-repository, --request, --priority, or --depends-on, an option was given twice, the request cannot be created or committed, or an option or argument is not recognized.',
     },
   ],
 };
+
+/** The origin options (WI-0150): demanded without --file, refused with it. */
+const ORIGIN_OPTIONS = ['authored-by', 'from-repository'] as const;
 
 export default function createWorkItemNewCommand(_context: SdlcCommandContext): SdlcCommandModule {
   return {
@@ -52,11 +59,14 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
       if (Array.isArray(argv.request)) throw new DiscoveryError('Duplicate --request option.');
       if (Array.isArray(argv.priority)) throw new DiscoveryError('Duplicate --priority option.');
       if (Array.isArray(argv.file)) throw new DiscoveryError('Duplicate --file option.');
+      for (const name of ORIGIN_OPTIONS) {
+        if (Array.isArray(argv[name])) throw new DiscoveryError(`Duplicate --${name} option.`);
+      }
       const dependsOnOption = argv.dependsOn;
       const dependsOn = dependsOnOption === undefined ? [] : (Array.isArray(dependsOnOption) ? dependsOnOption : [dependsOnOption]).map(String);
       if (argv.file !== undefined) {
-        // The file supplies the title, the priority, the dependencies, and the body; a second source for any of them is refused.
-        const combined = (['title', 'request', 'priority', 'dependsOn'] as const).filter((name) => argv[name] !== undefined)
+        // The file supplies the title, the origin, the priority, the dependencies, and the body; a second source for any of them is refused.
+        const combined = (['title', ...ORIGIN_OPTIONS, 'request', 'priority', 'dependsOn'] as const).filter((name) => argv[name] !== undefined)
           .map((name) => (name === 'dependsOn' ? '--depends-on' : `--${name}`));
         if (combined.length > 0) throw new DiscoveryError(`--file cannot be combined with ${combined.join(', ')}.`);
         const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
@@ -64,10 +74,13 @@ export default function createWorkItemNewCommand(_context: SdlcCommandContext): 
       }
       if (argv.title === undefined) throw new DiscoveryError('Missing required argument: title');
       if (typeof argv.title !== 'string' || argv.title.trim().length === 0) throw new DiscoveryError(renderUsage(HELP));
+      const missing = ORIGIN_OPTIONS.filter((name) => argv[name] === undefined);
+      if (missing.length > 0) throw new DiscoveryError(`Missing required argument${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}`);
+      const origin = { authoredBy: String(argv['authored-by']), fromRepository: String(argv['from-repository']) };
       const priority = priorityValue(argv.priority === undefined ? undefined : String(argv.priority));
       const dependencies = dependsOnValues(dependsOn);
       const context = await resolveCommandContext(typeof argv.repositoryRoot === 'string' ? argv.repositoryRoot : undefined);
-      const report = await createWorkItemNew(context.repositoryRoot, argv.title, typeof argv.request === 'string' ? argv.request : undefined, priority, dependencies);
+      const report = await createWorkItemNew(context.repositoryRoot, argv.title, origin, typeof argv.request === 'string' ? argv.request : undefined, priority, dependencies);
       return print(report, argv.json === true);
     },
   };
