@@ -1046,11 +1046,17 @@ STATE scope-request --work-item WI-0044 --task WI-0044-20000000 \
   of these fail, and nothing is recorded:
   - a path is not repository-relative;
   - a path is already inside the task's ownedPaths;
-  - a path overlaps a `forbiddenFileWrites` entry of one of the work item's
-    non-goals. Forbidden paths can never be requested.
+  - a path overlaps a `forbiddenFileReads` entry of one of the work item's
+    non-goals: a file a non-goal forbids reading is never requested.
 
   Paths that another planned or active work item also owns are not refused:
-  they are recorded as `overlaps` for the reviewer to weigh.
+  they are recorded as `overlaps` for the reviewer to weigh. A path that
+  overlaps a `forbiddenFileWrites` entry of a non-goal is not refused either: it
+  is recorded in the request's `forbidden` list, one `{ path, entry, nonGoal }`
+  for each overlapped entry, which `STATE scope-check` reports too. A request
+  that names no such path has no `forbidden` property. The implementer requests
+  such a path only with a reason that names the non-goal and says why the change
+  does not do the work the non-goal excludes.
 - **Review.** An open request puts the work item in stage
   `scope-request-review`, and the dispatcher starts `sdlc-scope-request-reviewer`.
   That agent re-runs the checks (`STATE scope-check`) and then judges each path:
@@ -1058,6 +1064,9 @@ STATE scope-request --work-item WI-0044 --task WI-0044-20000000 \
   - is it the smallest change that fixes it?
   - does it stay within the requirements and non-goals?
   - is any overlap with another work item acceptable?
+  - for a path listed as `forbidden`: judged by the non-goal's description and
+    reason, does the change it enables stay clear of the work the non-goal
+    excludes?
 - **Before requesting,** commit what is sound with the task `active`; during
   rework, set it back from `implemented` to `active`, so the approved work item
   returns to an implementer instead of going to review.
@@ -1067,6 +1076,15 @@ STATE scope-request --work-item WI-0044 --task WI-0044-20000000 \
   --decision approved`. The work item then returns to an implementer (stage
   `resume`). If any path fails, `scope-resolve --decision rejected --reason …`
   sends the work item to the user (stage `needs-user`) and changes no file.
+  The approval commit's `Decisions` name each forbidden path it grants with
+  its non-goal and its `forbiddenFileWrites` entry.
+- **Granted forbidden paths.** When an approval commit on the branch (`<ID>: scope: extend ownedPaths of <taskUid>`)
+  added a path to the task's ownedPaths and named it as forbidden, only that
+  task may write exactly that path although it overlaps a forbiddenFileWrites
+  entry; the rest of the entry stays forbidden, and an acceptance criterion
+  that only restates the forbiddenFileWrites entries is read with the grant.
+  The grant lives in the task record and the approval commit; work-item.json
+  is not changed.
 - `STATE clear --work-item <ID> --key scope` withdraws an open request.
 
 If a task has executable test cases, use the existing `traceMarker` field when
@@ -1302,7 +1320,8 @@ The important active handlers are:
     and schemas agree. What keeps such a change off the primary branch is the
     review of the schema change before the branch is merged: the reviewer
     checks that every changed path is inside the task's `ownedPaths` and
-    outside every `forbiddenFileWrites`, and that the change satisfies the work
+    outside every `forbiddenFileWrites` entry, apart from a path a scope
+    request granted (section 6), and that the change satisfies the work
     item's requirements and stays within its scope. No hook or merge-time check
     inspects a schema change.
 

@@ -4,7 +4,7 @@ taskUid: WI-0212-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Let scope requests name forbidden paths, and state the rules in the agent definitions and SKILL.md
 objective: Make scopeRequestCheck record paths under forbiddenFileWrites in a `forbidden` list instead of refusing them and refuse paths under forbiddenFileReads, carry the list in scope-request and scope-check, state the forbidden-path rules in the scope-request reviewer, implementer, reviewer and planner definitions and SKILL.md, and add the marked tests.
 references:
@@ -78,7 +78,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -173,4 +173,143 @@ task:
       - "Turn the unmarked test \"refuses the whole request when any path fails a deterministic check\" into TC-FORBIDDEN-REFUSALS: drop its `secret/key.txt` input, which is now accepted, keep its other refusals, add the case's runs, its marker and its id in the title. Re-pin the `refused` entry of the WI-0091-10000000_TC-STATE-COMMITTED-READS snapshot under the WI-0121 re-pin rule (its forbidden problem line goes and a `forbidden` entry appears), keeping that test's marker and title. Change no other existing assertion."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0212-10000000_TC-* id, with the id in the test title. The re-pinned WI-0091 test gets no WI-0212 marker."
       - Run the gates and the diff-scope check after the final edit, and record a verification.tests entry for TC-SCOPE-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "scopeRequestCheck no longer refuses a requested path that overlaps a non-goal's forbiddenFileWrites entry: it returns it in a `forbidden` list of `{ path, entry, nonGoal }` (entry normalized as before, so `secret/` is `secret`), and it now refuses a requested path that overlaps a non-goal's forbiddenFileReads entry with a problem naming the path and the entry, whether or not a forbiddenFileWrites entry also covers it. Every other check is unchanged and the request stays all-or-nothing. `scope-request` writes `forbidden` into the recorded request, its success and refusal output and its event only when the list is not empty, and `scope-check` prints it at the top level under the same condition; the usage comment says so. The scope-request reviewer gains a fifth check for forbidden paths and names each granted forbidden path with its non-goal and entry in the approval commit's Decisions; the implementer may request a forbidden-write path with a reason that addresses the non-goal and never a forbidden-read path; the reviewer's criteria and SKILL.md section 6 state the grant and its limits; the planner's step 5 owns a new command's help fixtures and says no forbiddenFileWrites entry covers an owned path. Dispatch classification, the reviewer prompt and scope-resolve are unchanged."
+      changes:
+        - id: WI-0212-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs, scopeRequestCheck: the non-goal entries are read for both forbiddenFileWrites and forbiddenFileReads; a forbiddenFileReads overlap pushes the problem `<path> overlaps <entry>, a forbiddenFileReads path of non-goal \"<name>\"; a path a non-goal forbids reading is never requested`; a forbiddenFileWrites overlap pushes `{ path, entry, nonGoal }` onto `forbidden` instead of a problem; the full return value gains `forbidden`. The two early returns (no work-item.json, no context branch) are unchanged and carry no `forbidden`. The JSDoc states the new rule."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0212-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: `scope-request` spreads `forbidden` into the refusal output, the refusal event, and the recorded request (after `overlaps`, so the success output and the scope-request event carry it too) only when check.forbidden is not empty; `scope-check` prints `forbidden` beside `problems` and `overlaps` under the same condition. The scope-request usage comment now lists `not under a non-goal's forbiddenFileReads` among the checks and describes the `forbidden` list and when it appears."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0212-20000000_CHANGE-003
+          type: documentation
+          summary: ".claude/agents/sdlc-scope-request-reviewer.md: `Check` step 3 gains a fifth bullet, **Forbidden paths weighed:**, for every path `STATE scope-check` lists as `forbidden`: read the description and reason of the non-goal it names; the path passes only when the request's reason names that non-goal and says why the entry covers the path and the change serves the requirements without doing what the non-goal excludes; fail the path when the change it enables does the work the non-goal excludes; the grant covers exactly that path and this task. `Approve` step 3: Decisions name each forbidden path with its non-goal and its forbiddenFileWrites entry. The statement that the reviewer never edits work-item.json and Approve step 2 (`STATE validate --work-item <ID>`) are unchanged."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-scope-request-reviewer.md
+        - id: WI-0212-20000000_CHANGE-004
+          type: documentation
+          summary: ".claude/agents/sdlc-implementer.md, `Scope requests`: step 1 replaces \"Never ask for a path under a non-goal's forbiddenFileWrites.\" with: such a path may be requested when the work cannot be finished without it, with a reason that names the non-goal and says why the change does not do the work the non-goal excludes; never a path under a non-goal's forbiddenFileReads. The exit-3 bullet now names \"under a non-goal's forbiddenFileReads\" instead of \"forbidden by a non-goal\". The step-1 sentence pinned by WI-0108 (`run the gates through `STATE gate-run``) is unchanged."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-implementer.md
+        - id: WI-0212-20000000_CHANGE-005
+          type: documentation
+          summary: ".claude/agents/sdlc-reviewer.md, `Review criteria`: the forbiddenFileWrites bullet adds the grant: when an approval commit on the branch (`<ID>: scope: extend ownedPaths of <taskUid>`) added a path to the task's ownedPaths and named it as forbidden, only that task may write exactly that path although it overlaps a forbiddenFileWrites entry; the rest of the entry stays forbidden; an acceptance criterion that only restates the forbiddenFileWrites entries is read with the grant. The gates bullet pinned by WI-0108 and WI-0197 is unchanged."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-reviewer.md
+        - id: WI-0212-20000000_CHANGE-006
+          type: documentation
+          summary: "SKILL.md section 6, `Scope requests`: the deterministic-check list replaces the forbiddenFileWrites refusal and \"Forbidden paths can never be requested.\" with the forbiddenFileReads refusal; a following paragraph describes the `forbidden` list ({ path, entry, nonGoal }, reported by scope-check, absent when empty) and the reason the implementer gives; the reviewer's questions gain the forbidden-path question; the All-or-nothing bullet says the approval commit's Decisions name each granted forbidden path; a new **Granted forbidden paths.** bullet states the grant in the reviewer's words and that work-item.json is not changed. Section 7's sentence on reviewing schema changes (\"outside every `forbiddenFileWrites`\") gains \"entry, apart from a path a scope request granted (section 6)\", so no text of SKILL.md contradicts the grant."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-002
+          paths:
+            - SKILL.md
+        - id: WI-0212-20000000_CHANGE-007
+          type: documentation
+          summary: ".claude/agents/sdlc-planner.md, `3. Plan` step 5: the CLI-command sentence now names `tests/command-discovery.test.ts`, `tests/agent-definitions.test.ts`, `tests/support/cli-command-fixture.ts` and the golden help files under `tests/fixtures/cli-help/` (the command group's listing file and the command's own file); after the existing-test sentence, \"No non-goal's forbiddenFileWrites covers a path in ownedPaths: a path the task must write is never forbidden.\" The WI-0084 pinned-list sentence, the WI-0121 re-pin sentences and the marker sentence are unchanged."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-002
+          paths:
+            - .claude/agents/sdlc-planner.md
+        - id: WI-0212-20000000_CHANGE-008
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts, `sdlc-claude-entry scope requests`: the unmarked test \"refuses the whole request when any path fails a deterministic check, and records nothing\" becomes TC-FORBIDDEN-REFUSALS (marker and id in the title): its `secret/key.txt` input is dropped, the `src/a.ts`, `../outside.ts`, `/abs.ts`, `tests/*.ts` and unknown-task refusals are kept, and it commits a second non-goal `no-private-reads` (forbiddenFileReads `private/`, no forbiddenFileWrites) to WI-0009's work-item.json on WI-0009-branch, then adds `private/key.pem`, `secret/key.txt` + `src/a.ts`, and `secret/key.txt` + `../outside.ts`; after every run it asserts exit 3, `requested` false, problems, no recorded scopeRequest and stage `resume`, and for `private/key.pem` a problem naming the path and the entry. TC-FORBIDDEN-RECORDED and TC-NO-FORBIDDEN-UNCHANGED are new tests after it. In the WI-0091 committed-reads snapshot, the `refused` entry is re-pinned under the WI-0121 re-pin rule: its `secret/key.txt ... forbidden paths can never be requested` problem line is removed and `forbidden: [{ path: secret/key.txt, entry: secret, nonGoal: no-secrets }]` follows `overlaps`; the test keeps its WI-0091 marker and title, and no other snapshot entry changed. scopeFixture is unchanged."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-001
+            - WI-0212-20000000_OBJ-003
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0212-20000000_CHANGE-009
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: a new describe block `scope requests that name forbidden paths (WI-0212)` at the end of the file with four marked tests, and three helpers before it: skillScopeRequests (the `### Scope requests` subsection of SKILL.md section 6 up to the trace-marker paragraph, flattened), scopeRequestUsage (the scope-request usage comment of the state script without its `//` prefixes, flattened), and expectGrant (the four grant clauses, applied to the reviewer bullet and SKILL.md). No existing line of the file changed."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-002
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0212-20000000_CHANGE-010
+          type: documentation
+          summary: "Task records: the test strategy moves from defined to awaiting-review (result.status stays defined), and this implementation task from planned to implemented with processingStatus processing_completed. work-item.json was set `active` by the start commit on master and is not changed. No test case was added to the strategy."
+          objectiveRefs:
+            - WI-0212-20000000_OBJ-003
+          paths:
+            - .docs/work-items/WI-0212/steps/WI-0212-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0212/steps/WI-0212-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0212-10000000#test-case/WI-0212-10000000_TC-FORBIDDEN-RECORDED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0212-10000000_TC-FORBIDDEN-RECORDED records a path under forbiddenFileWrites in the forbidden list, and scope-check reports it
+          traceMarker: "SDLC-TEST-CASE: WI-0212-10000000_TC-FORBIDDEN-RECORDED"
+        - testCaseRef: WI-0212-10000000#test-case/WI-0212-10000000_TC-FORBIDDEN-REFUSALS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0212-10000000_TC-FORBIDDEN-REFUSALS refuses the whole request when any path fails a deterministic check, a forbiddenFileReads path included, and records nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0212-10000000_TC-FORBIDDEN-REFUSALS"
+        - testCaseRef: WI-0212-10000000#test-case/WI-0212-10000000_TC-NO-FORBIDDEN-UNCHANGED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0212-10000000_TC-NO-FORBIDDEN-UNCHANGED gives a scope request that names no forbidden path no forbidden property anywhere
+          traceMarker: "SDLC-TEST-CASE: WI-0212-10000000_TC-NO-FORBIDDEN-UNCHANGED"
+        - testCaseRef: WI-0212-10000000#test-case/WI-0212-10000000_TC-SCOPE-REVIEWER-FORBIDDEN
+          path: tests/agent-definitions.test.ts
+          selector: WI-0212-10000000_TC-SCOPE-REVIEWER-FORBIDDEN has the scope-request reviewer judge forbidden paths against their non-goal and record the grant
+          traceMarker: "SDLC-TEST-CASE: WI-0212-10000000_TC-SCOPE-REVIEWER-FORBIDDEN"
+        - testCaseRef: WI-0212-10000000#test-case/WI-0212-10000000_TC-IMPLEMENTER-FORBIDDEN
+          path: tests/agent-definitions.test.ts
+          selector: WI-0212-10000000_TC-IMPLEMENTER-FORBIDDEN lets the implementer request a forbiddenFileWrites path with a reason that addresses its non-goal, never a forbiddenFileReads path
+          traceMarker: "SDLC-TEST-CASE: WI-0212-10000000_TC-IMPLEMENTER-FORBIDDEN"
+        - testCaseRef: WI-0212-10000000#test-case/WI-0212-10000000_TC-GRANT-PRECEDENCE
+          path: tests/agent-definitions.test.ts
+          selector: WI-0212-10000000_TC-GRANT-PRECEDENCE has the reviewer and SKILL.md state that a grant supersedes the forbidden entry for exactly that path and task
+          traceMarker: "SDLC-TEST-CASE: WI-0212-10000000_TC-GRANT-PRECEDENCE"
+        - testCaseRef: WI-0212-10000000#test-case/WI-0212-10000000_TC-PLANNER-HELP-FIXTURES
+          path: tests/agent-definitions.test.ts
+          selector: WI-0212-10000000_TC-PLANNER-HELP-FIXTURES has a work item that adds a CLI command own its help fixtures and forbid no owned path
+          traceMarker: "SDLC-TEST-CASE: WI-0212-10000000_TC-PLANNER-HELP-FIXTURES"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0212-20000000_OBJ-001
+        - WI-0212-20000000_OBJ-002
+        - WI-0212-20000000_OBJ-003
+      tests:
+        - id: WI-0212-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-FORBIDDEN-RECORDED
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-FORBIDDEN-REFUSALS
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-NO-FORBIDDEN-UNCHANGED
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-SCOPE-REVIEWER-FORBIDDEN
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-IMPLEMENTER-FORBIDDEN
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-GRANT-PRECEDENCE
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-PLANNER-HELP-FIXTURES
+          target: tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts in the WI-0212 worktree
+          command: "STATE gate-run --work-item WI-0212 --agent sdlc-implementer --command \"npx vitest run tests/agent-definitions.test.ts tests/claude-entry-dispatch.test.ts [-t 'WI-0212|WI-0091-10000000_TC-STATE-COMMITTED-READS']\"; STATE gate-run ... --command \"bash .claude/.scratch/WI-0212/implementer-mutations.sh\""
+          status: passed
+          result: "With the change, both files pass (.claude/.scratch/WI-0212/implementer-with-change-2.txt: 241 passed). Fail without the change: with the tests written and the scripts, definitions and SKILL.md as on master (.claude/.scratch/WI-0212/implementer-fail-without-change.txt, filtered to WI-0212 and the WI-0091 committed-reads test: 6 failed, 2 passed): TC-FORBIDDEN-RECORDED fails (scope-request exits 3 on secret/key.txt); TC-FORBIDDEN-REFUSALS fails at `tests/fine.test.ts + private/key.pem` (exit 0: the forbiddenFileReads path is accepted); TC-SCOPE-REVIEWER-FORBIDDEN fails at 'the forbidden-path check' (no such bullet); TC-IMPLEMENTER-FORBIDDEN at 'the old rule'; TC-GRANT-PRECEDENCE at 'reviewer: the approval commit'; TC-PLANNER-HELP-FIXTURES at 'the CLI-command sentence names `tests/support/cli-command-fixture.ts`'. Passing either way: TC-NO-FORBIDDEN-UNCHANGED, a boundary case whose request names no forbidden path, so the old script already prints and records no `forbidden` and the same reviewer prompt; it proves the change keeps that shape, and the mutation run shows it fails when `forbidden` is written as an empty list. The WI-0091 committed-reads test passes on master with its old snapshot and, after the change, failed only in its `refused` entry (implementer-with-change-1.txt) until that entry was re-pinned. Mutation run after the final script edit (.claude/.scratch/WI-0212/implementer-mutations.sh, output implementer-mutations.txt; sources restored with unchanged sha256): writing `forbidden` when empty fails TC-NO-FORBIDDEN-UNCHANGED; scope-check without `forbidden` fails TC-FORBIDDEN-RECORDED; ignoring forbiddenFileReads fails TC-FORBIDDEN-REFUSALS; refusing a forbiddenFileReads path only when a forbiddenFileWrites entry also covers it fails TC-FORBIDDEN-REFUSALS; still refusing forbidden-write paths fails TC-FORBIDDEN-RECORDED; accepting them without a `forbidden` entry fails TC-FORBIDDEN-RECORDED."
+        - id: WI-0212-20000000_EXEC-002
+          type: cli-audit
+          testCaseRefs:
+            - WI-0212-10000000#test-case/WI-0212-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0212 context branch worktree after the final edit
+          command: "git diff --name-only master...HEAD; git diff master -- tests/; STATE gate-run --work-item WI-0212 --agent sdlc-implementer --command \"<gate>\" for yarn typecheck, yarn build and yarn test; STATE validate --work-item WI-0212; sdlc hook precommit testCase with the changes staged"
+          status: passed
+          result: "Diff scope (against the start commit 781a4d6e, the branch base; master has since gained the WI-0150 merge, which this branch does not contain): git diff --name-only lists only .claude/agents/sdlc-implementer.md, .claude/agents/sdlc-planner.md, .claude/agents/sdlc-reviewer.md, .claude/agents/sdlc-scope-request-reviewer.md, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, SKILL.md, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts and the two WI-0212 step records; nothing under .claude/hooks/, src/, bin/, schemas/, scripts/ or .docs/work-items/WI-0135/. The removed lines under tests/ are only the four lines of the old refusal test that became TC-FORBIDDEN-REFUSALS (its title and its loop over `secret/key.txt` and the other bad paths) and the WI-0091 snapshot's `secret/key.txt ... forbidden paths can never be requested` problem line; tests/agent-definitions.test.ts has no removed line. Gates, each through STATE gate-run, after the final code and test edit (implementer-gate-yarn-*-1.txt) and again after this record was written (implementer-gate-yarn-*-2.txt): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files passed and 971 tests passed, 1 skipped (972). STATE validate --work-item WI-0212 exit 0 (implementer-validate.json); with every change staged, sdlc hook precommit testCase exit 0 with no findings (implementer-hook.txt)."
+    limitations:
+      - The definition tests prove what the definitions, SKILL.md and the usage comment say, not that an agent run follows them.
+      - "The grant is not enforced by any tool: the agent guard, the hooks and the schemas are unchanged (guard-schemas-cli-and-hooks non-goal), so a granted path is recognized only by the reviewer reading the approval commit's Decisions and the task's ownedPaths."
+      - "`entry` in the `forbidden` list is the forbiddenFileWrites entry normalized as the old problem text showed it (leading `./` and trailing `/` removed), so the `secret/` entry is reported as `secret`."
+      - "The refusal output and the scope-request-refused event also carry `forbidden` when a refused request names a forbidden-write path (the WI-0091 snapshot pins this); scope-check prints `forbidden` at the top level, beside `problems` and `overlaps`, and its `request` carries it from the recorded request."
