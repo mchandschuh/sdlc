@@ -336,6 +336,59 @@ describe('sdlc agent definitions', () => {
     expect(body).toContain('Release it with `STATE unlock --name integrator` on every path out of this definition');
   });
 
+  // SDLC-TEST-CASE: WI-0128-10000000_TC-LANDED-RECORDS-MERGED
+  it('WI-0128-10000000_TC-LANDED-RECORDS-MERGED has the integrator merge the gated tip without a new rebase or gate run when only other work items\' records landed', async () => {
+    const integrate = markdownSection(await integratorBody(), '## Stage `integrate`');
+    // The rule is scoped to stage `integrate`: "Landing and updating branches" also names the merge command.
+    const merge = integrate.indexOf('Run `git merge --no-ff <branch>`');
+    expect(merge, 'the merge instruction of stage integrate').toBeGreaterThan(-1);
+    const beforeMerge = integrate.slice(0, merge);
+    expect(beforeMerge, 'lists the commits the gated tip does not contain').toMatch(/list the commits on the primary branch that the gated tip does not contain, each with the files it changes/u);
+    expect(beforeMerge, 'the listing command').toContain('`git rev-list <gated tip>..<primary>`');
+    // The condition and its consequence are one rule, so a merge sentence elsewhere cannot satisfy it.
+    const rule = /When every one of them changes only files under the `\.docs\/work-items\/<other ID>\/` directory of a work item other than the one being integrated\b(?:(?! - ).)*/u.exec(beforeMerge)?.[0] ?? '';
+    expect(rule, 'restricted to another work item\'s records').not.toBe('');
+    expect(rule, 'merges without a new rebase or gate run').toMatch(/merge the gated tip without a new rebase and without running the gates again/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0128-10000000_TC-TREE-EQUALS-EXCEPT-LANDED
+  it('WI-0128-10000000_TC-TREE-EQUALS-EXCEPT-LANDED has the integrator confirm the merge tree equals the gated tip except for the paths of the commits the merge commit names', async () => {
+    const merge = markdownSection(await integratorBody(), '### Merge');
+    expect(merge, 'Merge subsection').not.toBe('');
+    expect(merge, 'the unconditional confirmation is gone').not.toContain("Confirm the merge commit's tree equals the gated branch tip.");
+    const confirmation = /Confirm that the merge commit's tree equals the gated tip's tree except for (?:(?!\. ).)*\./u.exec(merge)?.[0] ?? '';
+    expect(confirmation, 'the narrowed confirmation').toMatch(/except for the paths of the commits that paragraph names/u);
+    expect(confirmation, 'the comparison').toMatch(/`git diff --name-only <gated tip> <merge commit>` lists no other path/u);
+    expect(confirmation, 'equal trees when none is named').toMatch(/no path at all when it names none/u);
+  });
+
+  // SDLC-TEST-CASE: WI-0128-10000000_TC-MERGE-NAMES-LANDED-COMMITS
+  it('WI-0128-10000000_TC-MERGE-NAMES-LANDED-COMMITS has the integrator name the landed commits and their paths in the merge commit', async () => {
+    const merge = markdownSection(await integratorBody(), '### Merge');
+    const subject = merge.indexOf("the subject `Merge branch '<branch>'`");
+    const paragraph = /when there are landed records, a `Landed records:` paragraph that names each of those commits by its commit id and lists the paths it changed/u.exec(merge);
+    const trailer = merge.indexOf('then the trailer');
+    expect(subject, 'merge subject').toBeGreaterThan(-1);
+    expect(paragraph, 'the landed-records paragraph names commit ids and paths').not.toBeNull();
+    // Order by position, not one contiguous string: other paragraphs may also sit between subject and trailer.
+    expect(paragraph?.index ?? -1, 'after the subject').toBeGreaterThan(subject);
+    expect(trailer, 'before the trailer').toBeGreaterThan(paragraph?.index ?? Number.MAX_SAFE_INTEGER);
+  });
+
+  // SDLC-TEST-CASE: WI-0128-10000000_TC-OTHER-CHANGE-REBASES
+  it('WI-0128-10000000_TC-OTHER-CHANGE-REBASES has the integrator rebase again and run every gate when any other change landed on the primary branch', async () => {
+    const integrate = markdownSection(await integratorBody(), '## Stage `integrate`');
+    const merge = integrate.indexOf('Run `git merge --no-ff <branch>`');
+    expect(merge, 'the merge instruction of stage integrate').toBeGreaterThan(-1);
+    // The rule is a bullet before the merge instruction; it ends at the next bullet or at that instruction.
+    const rule = /When any of them changes a file outside another work item's `\.docs\/work-items\/<other ID>\/` directory(?:(?! - ).)*/u.exec(integrate.slice(0, merge))?.[0] ?? '';
+    expect(rule, 'the rule for any other change').not.toBe('');
+    expect(rule, 'a file of the integrated work item counts').toMatch(/including a file under `\.docs\/work-items\/<ID>\/` of the work item being integrated/u);
+    expect(rule, 'does not merge').toMatch(/do not merge/u);
+    expect(rule, 'back to step 1 of the Gate').toMatch(/return to step 1 of the Gate/u);
+    expect(rule, 'rebases and runs every gate').toMatch(/rebase onto the new primary tip, and run every gate again/u);
+  });
+
   // SDLC-TEST-CASE: WI-0084-10000000_TC-IMPLEMENTER-PINNED-LIST
   it('WI-0084-10000000_TC-IMPLEMENTER-PINNED-LIST has the implementer add no marker or test case for a pinned-list entry', async () => {
     const markers = definitionSection(await agentBody('sdlc-implementer.md'), 'Test cases and trace markers');
