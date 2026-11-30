@@ -4,7 +4,7 @@ taskUid: WI-0166-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0166-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the work-item list priority column
 objective: Independently review the WI-0166 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -99,4 +99,120 @@ task:
         ref: .docs/work-items/WI-0166/steps/WI-0166-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Round 1 review of branch tip 48e80442 (WI-0166-list-priority-column, one implementation commit on merge base 690c73d0). Each plain `sdlc work-item list` line now reads `  <id>  <status padded to 12> <priority padded to 6> <title>`. The handler reads the priority with workItemPriority, the function the `--priority` filter selects by, now exported, and passes it to formatWorkItemListLine, which builds the whole line and then cuts it to the terminal width as before. The `--json` branch still spreads the unchanged report, so the JSON items keep their four keys. The help description names the ID, status, priority, and title, in that order. The four executable cases are marked once each, pass in the reviewer's full suite run, and three of them failed without the change, as recorded; the fourth is the negative JSON case. Five reviewer mutants were each caught by at least one of them. The existing tests change only in their expected plain lines, the WI-0078 line helper, and its prefix-length constant, keeping every marker and title. No high finding; four lesser findings, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+    - criterionRef: "#criterion/CRIT-001"
+      status: satisfied
+      summary: "Read in the diff. formatWorkItemListLine(item, priority, width?) builds `  ${id}  ${status.padEnd(12)} ${priority.padEnd(6)} ${title}`, then keeps only the first `width` characters when the line is longer, so the cut applies to the whole line, priority included. The plain branch of list.command.ts passes `await workItemPriority(context.repositoryRoot, item)` for each listed item. workItemPriority is unchanged in behavior (only exported, with a narrower `Pick<WorkItemSummary, 'path'>` parameter): it returns the JSON `priority` of a work-item.json when it is a request priority, the front-matter priority of a work-item-request.md, and `medium` otherwise, including a `# Title` request and a read or parse error. This is the rule the `--priority` filter uses, because it is the same function. The `--json` branch, `{ schema, ...report }`, is untouched, and the report items are not given a priority. The help description reads `Prints each work item with its ID, status, priority, and title, ...`; options, usage, examples, and exit statuses are unchanged; the golden help file changes only in the two re-wrapped description lines. No schema, discovery.ts, work-item-next.ts, work-item-request.ts, SKILL.md, README.md, or .cline/README.md change; no header row, separator, ordering, or option was added. No consumer of the plain lines exists outside the tests: a grep of scripts/, .claude/scripts/, .claude/agents/, src/, bin/, SKILL.md, and .cline/ for `work-item list` finds no caller that parses the plain output. Tests: TC-PRIORITY-COLUMN (REQ_001_AC_001) asserts the exact stdout off a terminal for all seven FIX-PRIORITY-REPO items, with urgent, medium, and low from work-item.json, urgent and nit from front matter, and `medium` for WI-0004 (no `priority`) and WI-0007 (`# Title`), plus exit 0 and empty stderr. TC-PRIORITY-COLUMN-HELP (REQ_001_AC_002) checks the help contains `ID, status, priority, and title` and not `ID, status, and title`. TC-PRIORITY-COLUMN-WIDTH (REQ_002_AC_001) sets the terminal width to the length of the WI-0001 line (46), checks that line in full and the three longer request lines cut to exactly 46 characters with their priority column intact. TC-PRIORITY-JSON-UNCHANGED (REQ_002_AC_002) validates the `--json` response against cli-work-item-list/v1 and checks every item's keys are exactly path, status, title, workItemId. Reviewer mutants (EVID-003) were all caught. A read-only smoke run of the built CLI prints `  WI-0001  complete     medium Prepare the sdlc app plumbing` (EVID-004)."
+      evidenceRefs:
+      - WI-0166-20000000#result/implementation
+      - EVID-001
+      - EVID-003
+      - EVID-004
+      findingRefs:
+      - "#finding/WI-0166-30000000_FIND-002"
+      - "#finding/WI-0166-30000000_FIND-003"
+    - criterionRef: "#criterion/CRIT-002"
+      status: satisfied
+      summary: "Trace: `work-item trace --work-item WI-0166` exit 0, 13 rows, 0 gaps, 0 unresolved references; every acceptance criterion has a passing test case. Each of the four executable cases has exactly one testImplementations entry (path tests/work-item-list-filter.test.ts, selector equal to the test title) and exactly one marker, directly above the `it(` whose title starts with the id (lines 652, 662, 683, 692); a grep of src, tests, scripts, and .claude finds no other WI-0166 marker. The operational TC-SCOPE-AND-GATES has verification entry EXEC-002, which the reviewer reproduced (EVID-002, EVID-005). No test case was added during implementation. Fail-without-change: .claude/.scratch/WI-0166/implementer-new-tests-before-change.txt shows TC-PRIORITY-COLUMN, -WIDTH, and -HELP failing on the unchanged source and TC-PRIORITY-JSON-UNCHANGED passing, as the strategy expects of a negative case; mutant M4 shows that case fails when a priority leaks into the JSON items. Existing tests: every removed line of `git diff master...HEAD -- tests/work-item-list-filter.test.ts tests/support/cli-command-fixture.ts` is an expected plain line (WI-0042 TC-STATUS-SELECTION, WI-0078 TC-PATH-DROPPED, TC-WIDTH-FITS, TC-WIDTH-SHORTENS, WI-0158 TC-PRIORITY-SELECTION, the two `work-item list` characterization rows), the WI-0078 fullLine helper and its doc comment, WIDTH_PREFIX_LENGTH (24 to 31), or the doc comment explaining it; no marker or title changed. Raising WIDTH_PREFIX_LENGTH shortens the WI-0078 fixture titles derived from it, so WI-0003 is still exactly WIDTH and WI-0004 one wider, preserving the boundary those tests pin. Scope: `git diff --name-only master...HEAD` lists exactly the two WI-0166 step records, src/core/work-item-list-filter.ts, src/cli/commands/work-item/list.command.ts, tests/fixtures/cli-help/work-item-list.txt, tests/support/cli-command-fixture.ts, and tests/work-item-list-filter.test.ts, all in the implementation task's ownedPaths; the strategy record changes only its task.status. The new tests build their own committed fixture repository with createWorkItemFixtureRepository, remove it in afterAll, read only the repository's schemas, and use no .docs data, HOME, network, or providers; runWithTerminal restores stdout's isTTY and columns. Gates: yarn typecheck 0, yarn build 0, full vitest run with the JSON reporter exit 0, `work-item validate --work-item WI-0166 --json` 0, `STATE validate --work-item WI-0166` 0 (EVID-002, EVID-005)."
+      evidenceRefs:
+      - WI-0166-20000000#result/implementation
+      - EVID-001
+      - EVID-002
+      - EVID-005
+      findingRefs:
+      - "#finding/WI-0166-30000000_FIND-001"
+      - "#finding/WI-0166-30000000_FIND-004"
+    findings:
+    - id: WI-0166-30000000_FIND-001
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The full suite run skips one marked test, WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA in tests/live-work-items-guard.test.ts, which runs only under `it.runIf(process.env.SDLC_TEST_WITHOUT_LIVE_DATA === '1')`. The file is unchanged on this branch and the skip predates this work item; it is the opt-in live-data run by design, also recorded by earlier reviews (WI-0158)."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - tests/live-work-items-guard.test.ts
+      evidenceRefs:
+      - EVID-002
+    - id: WI-0166-30000000_FIND-002
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. workItemPriority, now exported and used by the plain output, still duplicates the priority read of readSelectionFacts in src/core/work-item-next.ts, a forbiddenFileWrite of this work item. This is the same matter as WI-0158-30000000_FIND-002, which was not pursued; this work item adds a second caller of the same function, not a second copy. Not pursued for the reason given there: a six-line copy over shared exported primitives, and a shared helper is a refactor beyond the request."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - src/core/work-item-list-filter.ts
+      - src/core/work-item-next.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0166-30000000_FIND-003
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. The plain branch reads each listed item's record once more after discovery to find its priority (and the `--priority` filter reads it again when given), as the implementation result records. A record that changes in between shows `medium`, as the filter would count it. The cost is one small file read per listed item, and the work item's requirements do not cover performance; not worth a separate work item."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-001"
+      affectedRefs:
+      - src/cli/commands/work-item/list.command.ts
+      evidenceRefs:
+      - EVID-001
+    - id: WI-0166-30000000_FIND-004
+      severity: informational
+      status: waived
+      message: "Priority lesser; not pursued. PLAIN_LINE (`/^ {2}(\\S+) {2}(.{12}) (.+)$/u`), used by WI-0042-10000000_TC-JSON-CONTRACT, was left unchanged and now absorbs the priority column into its title group. That test only checks that each plain line matches and has a non-empty status group, so it still passes and still pins what it pinned; the new column is pinned exactly by WI-0166-10000000_TC-PRIORITY-COLUMN. Changing it would modify an existing test beyond the line-format re-pins REQ_002_AC_003 allows only where needed."
+      requestedChange: "None."
+      criterionRefs:
+      - "#criterion/CRIT-002"
+      affectedRefs:
+      - tests/work-item-list-filter.test.ts
+      evidenceRefs:
+      - EVID-001
+    evidence:
+    - id: EVID-001
+      kind: diff
+      ref: WI-0166-20000000#result/implementation
+      claim: "The reviewer read `git diff master...HEAD` at 48e80442: src/core/work-item-list-filter.ts, src/cli/commands/work-item/list.command.ts, tests/work-item-list-filter.test.ts, tests/support/cli-command-fixture.ts, tests/fixtures/cli-help/work-item-list.txt, and the strategy and implementation records. It also read the work item, the request, all three task records, the test helpers and fixtures of tests/work-item-list-filter.test.ts, and searched the repository's scripts, agents, src, bin, SKILL.md, and .cline for consumers of the plain list output."
+      tier: inspection
+      source: repository
+    - id: EVID-002
+      kind: command
+      ref: .claude/.scratch/WI-0166/reviewer-suite-run-1.json
+      claim: "Every `STATE gates` command at 48e80442, each through `STATE gate-run`: yarn typecheck exit 0 (.claude/.scratch/WI-0166/reviewer-typecheck.txt); yarn build exit 0 (reviewer-build.txt); `yarn test --reporter=json` exit 0, success true, 819 tests, 818 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). The four WI-0166 tests and all re-pinned WI-0042, WI-0078, and WI-0158 tests passed (reviewer-suite-run-1.json, reviewer-suite-run-1.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-003
+      kind: test
+      ref: .claude/.scratch/WI-0166/reviewer-mutations.txt
+      claim: "Mutation spot-check on a scratch copy of the tree at 48e80442 (git archive), deleted afterwards, with the worktree unchanged, running the four WI-0166 tests per mutant. All five mutants were killed: M1 handler always passes `medium` (COLUMN, WIDTH); M2 priority padded to 7 (COLUMN, WIDTH); M3 line cut to the width before the priority is inserted (WIDTH, and COLUMN because the mutant also shifted the insertion point by one); M4 priority added to the JSON items (JSON-UNCHANGED); M5 the old help description (HELP)."
+      tier: unit
+      source: host
+    - id: EVID-004
+      kind: command
+      ref: .claude/.scratch/WI-0166/reviewer-smoke.txt
+      claim: "Read-only smoke run of the built CLI in the worktree: `work-item list --limit 3 --status complete` prints `Work items:` and three lines of the form `  WI-0001  complete     medium Prepare the sdlc app plumbing`. `git status --short -- src tests` was empty afterwards (.claude/.scratch/WI-0166/reviewer-smoke.txt)."
+      tier: cli-audit
+      source: host
+    - id: EVID-005
+      kind: command
+      ref: .claude/.scratch/WI-0166/reviewer-validate.json
+      claim: "`work-item trace --work-item WI-0166` exit 0, 13 rows, 0 gaps, 0 unresolved references (.claude/.scratch/WI-0166/reviewer-trace.txt). `work-item validate --work-item WI-0166 --json` through `STATE gate-run` exit 0, valid (reviewer-validate.json); `STATE validate --work-item WI-0166` exit 0 (reviewer-state-validate.txt). `git diff --name-only master...HEAD` and the removed lines of the two existing test files match TC-SCOPE-AND-GATES. `git merge-tree --write-tree master HEAD` merges cleanly."
+      tier: cli-audit
+      source: host
+    limitations:
+    - "This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists."
+    - "The branch is behind master (merge base 690c73d0). Master changed tests/support/cli-command-fixture.ts, which this branch also changes, in WI-0156 (work-item new parser row) and WI-0101 (work-item summary rows); those rows are disjoint from the two `work-item list` rows re-pinned here and a trial merge is clean, but a re-review after the integrator's rebase is expected."
+    - "The opt-in suite run without live work-item data (SDLC_TEST_WITHOUT_LIVE_DATA=1) was not run."
+    nonClaims:
+    - "This review does not approve deployment or publication; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0166-30000000_EXEC-REVIEW-R1
+      status: succeeded
