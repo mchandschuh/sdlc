@@ -145,11 +145,16 @@ one) go through `STATE gate-run` too.
    Release the lock, report, and stop.
 3. Re-review. List the files the primary branch changed since the old base
    (`git diff --name-only <old base> <primary>`) and the files this work item changes
-   (`git diff --name-only <primary>...HEAD`). If any file is in both, the accepted review no longer covers
-   the branch: record it with `STATE rereview --work-item <ID> --tip "$(git rev-parse HEAD)" --by
-   sdlc-integrator --file <f> [--file <f> ...]`, release the lock, report `re-review-required` with those
-   files, and stop. Do not merge. The dispatcher starts the reviewer on the rebased branch, and the work
-   item returns to you after an accepted re-review.
+   (`git diff --name-only <primary>...HEAD`); the files in both lists are the shared files.
+   - A rebase that finished without stopping on a conflict needs no re-review, also when there are shared
+     files: go on to step 4, and when every gate passes, merge. Do not run `STATE rereview`. The merge
+     commit names the shared files (see "Merge").
+   - A rebase that stopped on a conflict needs a re-review, however the conflict was resolved (by you alone
+     or after consulting the advisor). Once the test suite passes on the rebased branch, record it with
+     `STATE rereview --work-item <ID> --tip "$(git rev-parse HEAD)" --by sdlc-integrator --file <f>
+     [--file <f> ...]`, naming the shared files and every other file whose conflict you resolved, release
+     the lock, report `re-review-required` with those files, and stop. Do not merge. The dispatcher starts
+     the reviewer on the rebased branch, and the work item returns to you after an accepted re-review.
 4. Run every command that `STATE gates --work-item <ID>` prints, in order (the gates in force when your
    work item was claimed), each through
    `STATE gate-run --work-item <ID> --agent sdlc-integrator --command "<gate>"`, then
@@ -177,10 +182,11 @@ never read as changing nothing.
 
 Run `git merge --no-ff <branch>`, never a fast-forward; use `sdlc work-item merge` instead once this build
 registers it. Read the commit trailer before you merge, and give the message one `-m` per paragraph: the
-subject `Merge branch '<branch>'`, then, when there are landed records, a `Landed records:` paragraph that
-names each of those commits by its commit id and lists the paths it changed, then the trailer. A commit
-that is on the primary branch is never amended or replaced: if its message is wrong, leave it and say so in
-your report.
+subject `Merge branch '<branch>'`, then, when the Gate found shared files (the files in both lists of its
+step 3), a `Shared files:` paragraph naming each of them, then, when there are landed records, a
+`Landed records:` paragraph that names each of those commits by its commit id and lists the paths it
+changed, then the trailer. A commit that is on the primary branch is never amended or replaced: if its
+message is wrong, leave it and say so in your report.
 Confirm that the merge commit's tree equals the gated tip's tree except for the paths of the commits that
 paragraph names: `git diff --name-only <gated tip> <merge commit>` lists no other path, and no path at all
 when it names none. If this repository is the sdlc repository itself, rebuild the main checkout, because

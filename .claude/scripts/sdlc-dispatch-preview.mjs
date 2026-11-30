@@ -706,18 +706,21 @@ function reviewHistory(order, implementationCommits, reviewCommits) {
 }
 
 /**
- * Files a re-review must cover. Branches are brought up to date by rebasing, which leaves no merge commit,
- * so the integrator records the shared files and the rebased tip in the item state; the request stands
- * until a review commit exists on top of that tip. Merges of the primary branch into the branch (the older
- * practice) are still detected from the history.
+ * Files a re-review must cover, and where they come from. Branches are brought up to date by rebasing,
+ * which leaves no merge commit. A rebase that finished without stopping on a conflict is merged without a
+ * re-review, also when the primary branch changed files the work item changes, so nothing is derived from
+ * a rebase. A rebase that stopped on a conflict, however it was resolved, is recorded in the item state
+ * (`rereview`, source `request`) with the rebased tip and the files both sides changed and every file whose
+ * conflict was resolved; the request stands until a review commit exists on top of that tip. Merges of the
+ * primary branch into the branch (the older practice) are still detected from the history (source `merge`).
  */
 function reReviewFiles(objects, primary, branch, lastReview, request, reviewCommits) {
   if (request?.tip && Array.isArray(request.files) && request.files.length > 0) {
     const onBranch = objects.run(['merge-base', '--is-ancestor', request.tip, branch]) !== undefined;
     const reviewedSince = onBranch && lines(objects.run(['rev-list', `${request.tip}..${branch}`])).some((sha) => reviewCommits.has(sha));
-    if (!reviewedSince) return [...request.files].sort();
+    if (!reviewedSince) return { files: [...request.files].sort(), source: 'request' };
   }
-  return lastReview ? mergedOverlap(objects, primary, branch, lastReview) : [];
+  return { files: lastReview ? mergedOverlap(objects, primary, branch, lastReview) : [], source: 'merge' };
 }
 
 /** Files this work item changed on its branch that a later merge of the primary branch also changed. */
@@ -762,9 +765,12 @@ function classifyBranch(objects, primary, workItemId, record, branch, state, con
     return { stage: 'rework', round: rounds + 1, record: review.path, reason: `review round ${rounds} requested changes` };
   }
   if (workItem?.status === 'complete') {
-    const shared = reReviewFiles(objects, primary, branch, lastReview, state.reReview, reviewCommits);
+    const { files: shared, source } = reReviewFiles(objects, primary, branch, lastReview, state.reReview, reviewCommits);
     if (shared.length > 0) {
-      return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason: 'the primary branch changed files this work item also changed after its last review' };
+      const reason = source === 'request'
+        ? 'its rebase onto the primary branch stopped on a conflict after its last review'
+        : 'the primary branch changed files this work item also changed after its last review';
+      return { stage: 'review', round: rounds, reReview: true, sharedFiles: shared, reason };
     }
     return { stage: 'integrate', reason: 'work item is complete on its context branch' };
   }
