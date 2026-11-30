@@ -7,23 +7,23 @@ import { formatWorkItemSummary, summarizeWorkItem } from '../../../core/work-ite
 export const HELP: CommandHelp = {
   kind: 'command',
   path: 'work-item summary',
-  summary: 'Print the title and request of one work item.',
+  summary: 'Print a work item title, status, objective, task table, and request.',
   description: [
-    'Reads work-item.json when it exists and otherwise the request-only work-item-request.md, and writes nothing. It prints "<work-item>: <title>", then a blank line and the request, wrapped to 120 characters per line; an empty request prints only the title line.',
+    'Reads work-item.json when it exists and otherwise the request-only work-item-request.md, and writes nothing. It prints "<work-item>: <title>", "Status: <status>" (written for a request-only work item), and "Objective: <objective>" from work-item.json, then a blank line and a table of the task records under the work item\'s stepsPath with each task\'s type, status, and title in task list order, or "Tasks: none", then a blank line and the request, wrapped to 120 characters per line; an empty request prints no request.',
   ],
   options: [
     { name: 'work-item', type: 'string', placeholder: 'work-item', description: 'Work-item ID.', required: true },
-    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-summary/v1 JSON response, with the request unwrapped.' },
+    { name: 'json', type: 'boolean', default: false, description: 'Emit the sdlc-cli-work-item-summary/v2 JSON response, with the status, objective, tasks, and the request unwrapped.' },
   ],
   examples: [
     'sdlc work-item summary --work-item WI-0001',
     'sdlc work-item summary --work-item WI-0001 --json',
   ],
   exitStatuses: [
-    { code: 0, description: 'The title and request were printed.' },
+    { code: 0, description: 'The title, status, objective, task table, and request were printed.' },
     {
       code: 1,
-      description: '--work-item is missing, malformed, or given twice, the work item is not found, its work-item.json or work-item-request.md cannot be read or is invalid, or an option or argument is not recognized.',
+      description: '--work-item is missing, malformed, or given twice, the work item is not found, its work-item.json or work-item-request.md cannot be read or is invalid, the work-item.json has no status, objective, or stepsPath, a task record under its stepsPath cannot be read or lacks a type, title, or status, or an option or argument is not recognized.',
     },
   ],
 };

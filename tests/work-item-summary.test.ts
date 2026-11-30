@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import YAML from 'yaml';
 import { main } from '../src/cli/main.js';
 import { SUMMARY_LINE_WIDTH, wrapSummaryLine, wrapSummaryText } from '../src/core/work-item-summary.js';
 import { validateAgainstSchema } from '../src/core/work-item-validation.js';
@@ -14,6 +15,8 @@ const execFileAsync = promisify(execFile);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SUMMARY_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v1';
 const SUMMARY_SCHEMA_PATH = 'sdlc-cli-work-item-summary/v1/sdlc-cli-work-item-summary.schema.json';
+const SUMMARY_V2_SCHEMA = 'https://schemas.handschuh.dev/sdlc/cli-work-item-summary/v2';
+const SUMMARY_V2_SCHEMA_PATH = 'sdlc-cli-work-item-summary/v2/sdlc-cli-work-item-summary.schema.json';
 const USAGE = 'Usage: sdlc work-item summary --work-item <work-item> [--json]';
 const temporaryDirectories: string[] = [];
 
@@ -58,6 +61,11 @@ function recordPath(workItemId: string): string {
 
 async function writeRecord(root: string, workItemId: string, record: unknown): Promise<void> {
   await writeFixture(root, recordPath(workItemId), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** The fields work-item summary reads from work-item.json besides workItemId, title, and request. */
+function recordFields(workItemId: string, objective = 'Fixture objective.'): { status: string; objective: string; stepsPath: string } {
+  return { status: 'active', objective, stepsPath: `.docs/work-items/${workItemId}/steps/` };
 }
 
 interface RunResult {
@@ -133,7 +141,7 @@ describe('work-item summary command', () => {
       const result = await summary(root, workItemId);
       expect(result.code).toBe(0);
       expect(result.stderr).toBe('');
-      expect(result.stdout).toEqual([`${workItemId}: Fixture title`, '', 'Line one.', '', '  Indented line.', 'Line four.']);
+      expect(result.stdout).toEqual([`${workItemId}: Fixture title`, 'Status: written', '', 'Tasks: none', '', 'Line one.', '', '  Indented line.', 'Line four.']);
     }
   });
 
@@ -145,7 +153,7 @@ describe('work-item summary command', () => {
       const plain = await summary(root, 'WI-0003');
       expect(plain.code).toBe(0);
       expect(plain.stderr).toBe('');
-      expect(plain.stdout).toEqual(['WI-0003: Empty body']);
+      expect(plain.stdout).toEqual(['WI-0003: Empty body', 'Status: written', '', 'Tasks: none']);
 
       const json = await summary(root, 'WI-0003', true);
       expect(json.code).toBe(0);
@@ -168,19 +176,19 @@ describe('work-item summary command', () => {
   // SDLC-TEST-CASE: WI-0044-10000000_TC-QUALIFIED-OUTPUT
   it('WI-0044-10000000_TC-QUALIFIED-OUTPUT summarizes a qualified work item from work-item.json', async () => {
     const root = await createRepository();
-    await writeRecord(root, 'WI-0005', { workItemId: 'WI-0005', title: 'Qualified title', request: { text: 'First paragraph.\n\n# Heading kept\nLast line.' } });
+    await writeRecord(root, 'WI-0005', { workItemId: 'WI-0005', title: 'Qualified title', ...recordFields('WI-0005'), request: { text: 'First paragraph.\n\n# Heading kept\nLast line.' } });
     const result = await summary(root, 'WI-0005');
     expect(result.code).toBe(0);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toEqual(['WI-0005: Qualified title', '', 'First paragraph.', '', '# Heading kept', 'Last line.']);
+    expect(result.stdout).toEqual(['WI-0005: Qualified title', 'Status: active', 'Objective: Fixture objective.', '', 'Tasks: none', '', 'First paragraph.', '', '# Heading kept', 'Last line.']);
   });
 
   // SDLC-TEST-CASE: WI-0044-10000000_TC-BOTH-FILES-PRECEDENCE
   it('WI-0044-10000000_TC-BOTH-FILES-PRECEDENCE prefers work-item.json when both files exist', async () => {
     const root = await createRepository();
-    await writeRecord(root, 'WI-0006', { workItemId: 'WI-0006', title: 'Record title', request: { text: 'Record request.' } });
+    await writeRecord(root, 'WI-0006', { workItemId: 'WI-0006', title: 'Record title', ...recordFields('WI-0006'), request: { text: 'Record request.' } });
     await writeFixture(root, requestPath('WI-0006'), '# Request title\n\nRequest body.\n');
-    const expected = ['WI-0006: Record title', '', 'Record request.'];
+    const expected = ['WI-0006: Record title', 'Status: active', 'Objective: Fixture objective.', '', 'Tasks: none', '', 'Record request.'];
 
     const plain = await summary(root, 'WI-0006');
     expect(plain.code).toBe(0);
@@ -207,15 +215,17 @@ describe('work-item summary command', () => {
   it('WI-0044-10000000_TC-INVALID-WORK-ITEM-JSON rejects an unreadable or invalid work-item.json without falling back', async () => {
     const root = await createRepository();
     await writeFixture(root, requestPath('WI-0007'), '# Request title\n\nRequest body must not appear.\n');
-    const valid = { workItemId: 'WI-0007', title: 'Record title', request: { text: 'Record request.' } };
+    const valid = { workItemId: 'WI-0007', title: 'Record title', ...recordFields('WI-0007'), request: { text: 'Record request.' } };
+    const { title: _title, ...withoutTitle } = valid;
+    const { request: _request, ...withoutRequest } = valid;
     const variants: readonly (string | { readonly directory: true })[] = [
       '{not json',
       '[]',
       '"text"',
       JSON.stringify({ ...valid, workItemId: 'WI-0008' }),
-      JSON.stringify({ workItemId: 'WI-0007', request: valid.request }),
+      JSON.stringify(withoutTitle),
       JSON.stringify({ ...valid, title: '' }),
-      JSON.stringify({ workItemId: 'WI-0007', title: 'Record title' }),
+      JSON.stringify(withoutRequest),
       JSON.stringify({ ...valid, request: { text: 42 } }),
       { directory: true },
     ];
@@ -245,10 +255,11 @@ describe('work-item summary command', () => {
     expect(result.stderr).toBe('');
     expect(result.stdout[0]?.startsWith('WI-0009: ')).toBe(true);
     for (const line of result.stdout) expect(codePoints(line)).toBeLessThanOrEqual(SUMMARY_LINE_WIDTH);
-    const separator = result.stdout.indexOf('');
-    expect(separator).toBeGreaterThan(1);
-    expect(wordsOf(result.stdout.slice(0, separator))).toEqual(wordsOf([`WI-0009: ${title}`]));
-    expect(wordsOf(result.stdout.slice(separator + 1))).toEqual(wordsOf([request]));
+    const status = result.stdout.indexOf('Status: written');
+    expect(status).toBeGreaterThan(1);
+    expect(wordsOf(result.stdout.slice(0, status))).toEqual(wordsOf([`WI-0009: ${title}`]));
+    expect(result.stdout.slice(status, status + 4)).toEqual(['Status: written', '', 'Tasks: none', '']);
+    expect(wordsOf(result.stdout.slice(status + 4))).toEqual(wordsOf([request]));
   });
 
   // SDLC-TEST-CASE: WI-0044-10000000_TC-JSON-OUTPUT
@@ -257,15 +268,18 @@ describe('work-item summary command', () => {
     const longLine = [...words(29, 9, 'j'), 'jsonwordxx'].join(' ');
     expect(codePoints(longLine)).toBe(300);
     await writeFixture(root, requestPath('WI-0001'), `# Fixture title\n\nLine one.\n\n  Indented line.   \nLine four.\n${longLine}\n\n`);
-    await writeRecord(root, 'WI-0005', { workItemId: 'WI-0005', title: 'Qualified title', request: { text: 'First paragraph.\n\n# Heading kept\nLast line.' } });
+    await writeRecord(root, 'WI-0005', { workItemId: 'WI-0005', title: 'Qualified title', ...recordFields('WI-0005'), request: { text: 'First paragraph.\n\n# Heading kept\nLast line.' } });
 
     const expected = [
       {
         workItemId: 'WI-0001',
         response: {
-          schema: SUMMARY_SCHEMA,
+          schema: SUMMARY_V2_SCHEMA,
           workItemId: 'WI-0001',
           title: 'Fixture title',
+          status: 'written',
+          objective: null,
+          tasks: [],
           source: 'work-item-request.md',
           path: '.docs/work-items/WI-0001/work-item-request.md',
           request: `Line one.\n\n  Indented line.\nLine four.\n${longLine}`,
@@ -274,9 +288,12 @@ describe('work-item summary command', () => {
       {
         workItemId: 'WI-0005',
         response: {
-          schema: SUMMARY_SCHEMA,
+          schema: SUMMARY_V2_SCHEMA,
           workItemId: 'WI-0005',
           title: 'Qualified title',
+          status: 'active',
+          objective: 'Fixture objective.',
+          tasks: [],
           source: 'work-item.json',
           path: '.docs/work-items/WI-0005/work-item.json',
           request: 'First paragraph.\n\n# Heading kept\nLast line.',
@@ -289,7 +306,7 @@ describe('work-item summary command', () => {
       expect(result.stderr).toBe('');
       const parsed = JSON.parse(result.stdout.join('\n'));
       expect(parsed).toEqual(response);
-      expect(await validateAgainstSchema(SUMMARY_SCHEMA_PATH, parsed)).toEqual([]);
+      expect(await validateAgainstSchema(SUMMARY_V2_SCHEMA_PATH, parsed)).toEqual([]);
     }
   });
 
@@ -359,7 +376,7 @@ describe('work-item summary command', () => {
   it('WI-0044-10000000_TC-READ-ONLY leaves the repository unchanged after successful and failing runs', async () => {
     const root = await createRepository();
     await writeFixture(root, requestPath('WI-0001'), '# Fixture title\n\nLine one.\n');
-    await writeRecord(root, 'WI-0005', { workItemId: 'WI-0005', title: 'Qualified title', request: { text: 'Record request.' } });
+    await writeRecord(root, 'WI-0005', { workItemId: 'WI-0005', title: 'Qualified title', ...recordFields('WI-0005'), request: { text: 'Record request.' } });
     await writeFixture(root, recordPath('WI-0007'), '{not json');
     await writeFixture(root, requestPath('WI-0004'), 'Title without marker\n');
     await git(root, ['add', '--', '.docs']);
@@ -491,7 +508,7 @@ describe('work-item list and summary front-matter requests', { timeout: 60_000 }
     const plain = await summary(root, 'WI-0001');
     expect(plain.code).toBe(0);
     expect(plain.stderr).toBe('');
-    expect(plain.stdout).toEqual([`WI-0001: ${title}`, '', ...normalized.split('\n')]);
+    expect(plain.stdout).toEqual([`WI-0001: ${title}`, 'Status: written', '', 'Tasks: none', '', ...normalized.split('\n')]);
 
     const json = await summary(root, 'WI-0001', true);
     expect(json.code).toBe(0);
@@ -531,5 +548,305 @@ describe('work-item list and summary front-matter requests', { timeout: 60_000 }
         expect(result.stderr, label).toBe('Invalid work-item request document: .docs/work-items/WI-0001/work-item-request.md');
       }
     }
+  });
+});
+
+interface TaskFixture {
+  readonly file: string;
+  readonly taskUid: string;
+  readonly taskType: string;
+  readonly processingStatus: string;
+  readonly title: string;
+  readonly status: string;
+}
+
+function taskPath(workItemId: string, file: string): string {
+  return `.docs/work-items/${workItemId}/steps/${file}`;
+}
+
+function taskEnvelope(workItemId: string, task: TaskFixture): Record<string, unknown> {
+  return {
+    schema: 'https://schemas.handschuh.dev/sdlc/task-envelope/v1',
+    workItemId,
+    taskUid: task.taskUid,
+    orderKey: task.taskUid.slice(-8),
+    parentTaskUid: null,
+    taskType: task.taskType,
+    processingStatus: task.processingStatus,
+    title: task.title,
+    task: { status: task.status, intent: {}, result: null },
+  };
+}
+
+async function writeTask(root: string, workItemId: string, task: TaskFixture): Promise<void> {
+  await writeFixture(root, taskPath(workItemId, task.file), YAML.stringify(taskEnvelope(workItemId, task)));
+}
+
+/**
+ * FIX-SUMMARY-TASKS: three task records whose path order differs from their type and title order, written
+ * out of path order, each with a processingStatus that differs from its task.status.
+ */
+const QUALIFIED_TASKS: readonly TaskFixture[] = [
+  { file: 'WI-0010-30000000-review.yaml', taskUid: 'WI-0010-30000000', taskType: 'review', processingStatus: 'unprocessed', title: 'Check the change', status: 'planned' },
+  { file: 'WI-0010-10000000-test-strategy.yaml', taskUid: 'WI-0010-10000000', taskType: 'test-strategy', processingStatus: 'processing_completed', title: 'Define the strategy', status: 'defined' },
+  { file: 'WI-0010-20000000-implementation.yaml', taskUid: 'WI-0010-20000000', taskType: 'implementation', processingStatus: 'processing_started', title: 'Add the change', status: 'active' },
+];
+
+const QUALIFIED_TABLE = [
+  'Type            Status   Title',
+  'test-strategy   defined  Define the strategy',
+  'implementation  active   Add the change',
+  'review          planned  Check the change',
+];
+
+async function writeQualifiedWithTasks(root: string): Promise<void> {
+  await writeRecord(root, 'WI-0010', {
+    workItemId: 'WI-0010',
+    title: 'Qualified title',
+    ...recordFields('WI-0010', 'Show what the work item is for.'),
+    request: { text: 'First paragraph.\n\nLast line.' },
+  });
+  for (const task of QUALIFIED_TASKS) await writeTask(root, 'WI-0010', task);
+}
+
+describe('work-item summary status, objective, and tasks', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-QUALIFIED-SUMMARY
+  it('WI-0101-10000000_TC-QUALIFIED-SUMMARY shows the status, objective, task table, and request of a qualified work item', async () => {
+    const root = await createRepository();
+    await writeQualifiedWithTasks(root);
+
+    const result = await summary(root, 'WI-0010');
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toEqual([
+      'WI-0010: Qualified title',
+      'Status: active',
+      'Objective: Show what the work item is for.',
+      '',
+      ...QUALIFIED_TABLE,
+      '',
+      'First paragraph.',
+      '',
+      'Last line.',
+    ]);
+    for (const line of result.stdout) expect(line).not.toMatch(/\s$/u);
+
+    const list = await run(['task', 'list', '--work-item', 'WI-0010', '--json'], root);
+    expect(list.code).toBe(0);
+    const listed = (JSON.parse(list.stdout.join('\n')) as { items: Array<{ taskType: string; taskStatus: string }> }).items;
+    expect(listed.map((item) => `${item.taskType} ${item.taskStatus}`)).toEqual(QUALIFIED_TABLE.slice(1).map((row) => row.split(/ +/u).slice(0, 2).join(' ')));
+  });
+
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-REQUEST-ONLY-SUMMARY
+  it('WI-0101-10000000_TC-REQUEST-ONLY-SUMMARY shows status written and no tasks for a request-only work item', async () => {
+    const root = await createRepository();
+    await writeFixture(root, requestPath('WI-0011'), '# Request title\n\nObjective: not a header line.\nSecond line.\n');
+    await writeFixture(root, requestPath('WI-0012'), '# Empty request\n\n');
+
+    const withBody = await summary(root, 'WI-0011');
+    expect(withBody.code).toBe(0);
+    expect(withBody.stderr).toBe('');
+    expect(withBody.stdout).toEqual(['WI-0011: Request title', 'Status: written', '', 'Tasks: none', '', 'Objective: not a header line.', 'Second line.']);
+    expect(withBody.stdout.slice(0, withBody.stdout.indexOf('')).some((line) => line.startsWith('Objective:'))).toBe(false);
+
+    const empty = await summary(root, 'WI-0012');
+    expect(empty.code).toBe(0);
+    expect(empty.stderr).toBe('');
+    expect(empty.stdout).toEqual(['WI-0012: Empty request', 'Status: written', '', 'Tasks: none']);
+  });
+
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-NO-TASK-RECORDS
+  it('WI-0101-10000000_TC-NO-TASK-RECORDS prints Tasks none without task records and ends at the table for an empty request', async () => {
+    const root = await createRepository();
+    for (const workItemId of ['WI-0013', 'WI-0014']) {
+      await writeRecord(root, workItemId, { workItemId, title: 'No tasks', ...recordFields(workItemId), request: { text: 'Request line.' } });
+    }
+    await mkdir(join(root, '.docs/work-items/WI-0014/steps'), { recursive: true });
+
+    for (const workItemId of ['WI-0013', 'WI-0014']) {
+      const plain = await summary(root, workItemId);
+      expect(plain.code, workItemId).toBe(0);
+      expect(plain.stderr, workItemId).toBe('');
+      expect(plain.stdout, workItemId).toEqual([`${workItemId}: No tasks`, 'Status: active', 'Objective: Fixture objective.', '', 'Tasks: none', '', 'Request line.']);
+
+      const json = await summary(root, workItemId, true);
+      expect(json.code, workItemId).toBe(0);
+      expect(json.stderr, workItemId).toBe('');
+      expect(JSON.parse(json.stdout.join('\n')).tasks, workItemId).toEqual([]);
+    }
+
+    await writeRecord(root, 'WI-0015', { workItemId: 'WI-0015', title: 'Empty request', ...recordFields('WI-0015'), request: { text: '  \n\n' } });
+    await writeTask(root, 'WI-0015', { file: 'WI-0015-10000000-implementation.yaml', taskUid: 'WI-0015-10000000', taskType: 'implementation', processingStatus: 'unprocessed', title: 'Only task', status: 'planned' });
+    const emptyRequest = await summary(root, 'WI-0015');
+    expect(emptyRequest.code).toBe(0);
+    expect(emptyRequest.stderr).toBe('');
+    expect(emptyRequest.stdout).toEqual([
+      'WI-0015: Empty request',
+      'Status: active',
+      'Objective: Fixture objective.',
+      '',
+      'Type            Status   Title',
+      'implementation  planned  Only task',
+    ]);
+  });
+
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-INVALID-RECORD-FIELDS
+  it('WI-0101-10000000_TC-INVALID-RECORD-FIELDS rejects a work-item.json without status, objective, or stepsPath', async () => {
+    const root = await createRepository();
+    const valid = { workItemId: 'WI-0016', title: 'Record title', ...recordFields('WI-0016'), request: { text: 'Record request.' } };
+    await writeTask(root, 'WI-0016', { file: 'WI-0016-10000000-implementation.yaml', taskUid: 'WI-0016-10000000', taskType: 'implementation', processingStatus: 'unprocessed', title: 'Valid task', status: 'planned' });
+    const { status: _status, ...withoutStatus } = valid;
+    const { objective: _objective, ...withoutObjective } = valid;
+    const { stepsPath: _stepsPath, ...withoutStepsPath } = valid;
+    const variants: ReadonlyArray<readonly [string, unknown]> = [
+      ['status absent', withoutStatus],
+      ['status empty', { ...valid, status: '' }],
+      ['objective absent', withoutObjective],
+      ['objective not a string', { ...valid, objective: 42 }],
+      ['stepsPath absent', withoutStepsPath],
+    ];
+    for (const [label, record] of variants) {
+      await writeRecord(root, 'WI-0016', record);
+      for (const json of [false, true]) {
+        const result = await summary(root, 'WI-0016', json);
+        expect(result.code, label).toBe(1);
+        expect(result.stdout, label).toEqual([]);
+        expect(result.stderr, label).toBe('Invalid work-item record: .docs/work-items/WI-0016/work-item.json');
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-INVALID-TASK-RECORD
+  it('WI-0101-10000000_TC-INVALID-TASK-RECORD rejects an unparsable or incomplete task record', async () => {
+    const root = await createRepository();
+    await writeRecord(root, 'WI-0017', { workItemId: 'WI-0017', title: 'Record title', ...recordFields('WI-0017'), request: { text: 'Record request.' } });
+    await writeTask(root, 'WI-0017', { file: 'WI-0017-10000000-test-strategy.yaml', taskUid: 'WI-0017-10000000', taskType: 'test-strategy', processingStatus: 'processing_completed', title: 'Valid task', status: 'defined' });
+    const defective: TaskFixture = { file: 'WI-0017-20000000-implementation.yaml', taskUid: 'WI-0017-20000000', taskType: 'implementation', processingStatus: 'unprocessed', title: 'Defective task', status: 'planned' };
+    const envelope = taskEnvelope('WI-0017', defective);
+    const { title: _title, ...withoutTitle } = envelope;
+    const variants: ReadonlyArray<readonly [string, string]> = [
+      ['not YAML', 'taskType: [unclosed\ntitle: "x\n'],
+      ['title absent', YAML.stringify(withoutTitle)],
+      ['taskType empty', YAML.stringify({ ...envelope, taskType: '' })],
+      ['task.status absent', YAML.stringify({ ...envelope, task: { intent: {}, result: null } })],
+    ];
+    for (const [label, content] of variants) {
+      await writeFixture(root, taskPath('WI-0017', defective.file), content);
+      for (const json of [false, true]) {
+        const result = await summary(root, 'WI-0017', json);
+        expect(result.code, label).toBe(1);
+        expect(result.stdout, label).toEqual([]);
+        expect(result.stderr, label).toBe(`Invalid task record: ${taskPath('WI-0017', defective.file)}`);
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-JSON-V2-OUTPUT
+  it('WI-0101-10000000_TC-JSON-V2-OUTPUT reports status, objective, and tasks under cli-work-item-summary/v2', async () => {
+    const root = await createRepository();
+    await writeQualifiedWithTasks(root);
+    await writeFixture(root, requestPath('WI-0011'), '# Request title\n\nObjective: not a header line.\nSecond line.\n');
+
+    const expected = [
+      {
+        workItemId: 'WI-0010',
+        response: {
+          schema: SUMMARY_V2_SCHEMA,
+          workItemId: 'WI-0010',
+          title: 'Qualified title',
+          status: 'active',
+          objective: 'Show what the work item is for.',
+          tasks: [
+            { taskType: 'test-strategy', title: 'Define the strategy', status: 'defined' },
+            { taskType: 'implementation', title: 'Add the change', status: 'active' },
+            { taskType: 'review', title: 'Check the change', status: 'planned' },
+          ],
+          source: 'work-item.json',
+          path: '.docs/work-items/WI-0010/work-item.json',
+          request: 'First paragraph.\n\nLast line.',
+        },
+      },
+      {
+        workItemId: 'WI-0011',
+        response: {
+          schema: SUMMARY_V2_SCHEMA,
+          workItemId: 'WI-0011',
+          title: 'Request title',
+          status: 'written',
+          objective: null,
+          tasks: [],
+          source: 'work-item-request.md',
+          path: '.docs/work-items/WI-0011/work-item-request.md',
+          request: 'Objective: not a header line.\nSecond line.',
+        },
+      },
+    ];
+    for (const { workItemId, response } of expected) {
+      const result = await summary(root, workItemId, true);
+      expect(result.code, workItemId).toBe(0);
+      expect(result.stderr, workItemId).toBe('');
+      const parsed = JSON.parse(result.stdout.join('\n'));
+      expect(parsed, workItemId).toEqual(response);
+      expect(await validateAgainstSchema(SUMMARY_V2_SCHEMA_PATH, parsed), workItemId).toEqual([]);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-JSON-V2-SCHEMA
+  it('WI-0101-10000000_TC-JSON-V2-SCHEMA defines a closed cli-work-item-summary/v2 schema that requires every field', async () => {
+    const schema = JSON.parse(await readFile(join(packageRoot, 'schemas', SUMMARY_V2_SCHEMA_PATH), 'utf8')) as Record<string, any>;
+    expect(schema.$id).toBe(SUMMARY_V2_SCHEMA);
+    expect(schema.type).toBe('object');
+    expect(schema.additionalProperties).toBe(false);
+    expect([...schema.required].sort()).toEqual(['objective', 'path', 'request', 'schema', 'source', 'status', 'tasks', 'title', 'workItemId']);
+    const taskEntry = schema.$defs.Task as Record<string, any>;
+    expect(schema.properties.tasks.items.$ref).toBe('#/$defs/Task');
+    expect(taskEntry.type).toBe('object');
+    expect(taskEntry.additionalProperties).toBe(false);
+    expect([...taskEntry.required].sort()).toEqual(['status', 'taskType', 'title']);
+    expect(Array.isArray(schema.examples) && schema.examples.length > 0).toBe(true);
+    for (const example of schema.examples) expect(await validateAgainstSchema(SUMMARY_V2_SCHEMA_PATH, example)).toEqual([]);
+
+    const example = schema.examples[0] as Record<string, any>;
+    expect(Array.isArray(example.tasks) && example.tasks.length > 0).toBe(true);
+    const withoutTasks = { ...example };
+    delete withoutTasks.tasks;
+    const extendedTask = { ...example, tasks: [{ ...example.tasks[0], taskUid: 'WI-0101-20000000' }] };
+    for (const malformed of [{ ...example, extra: true }, withoutTasks, extendedTask]) {
+      expect((await validateAgainstSchema(SUMMARY_V2_SCHEMA_PATH, malformed)).length).toBeGreaterThan(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0101-10000000_TC-LINE-WIDTH
+  it('WI-0101-10000000_TC-LINE-WIDTH wraps a long objective and a long table row within 120 code points', async () => {
+    const root = await createRepository();
+    const objective = [...words(19, 9, 'o'), 'objectivew'].join(' ');
+    const longTitle = [...words(14, 9, 'l'), 'longtitlew'].join(' ');
+    expect(codePoints(objective)).toBe(200);
+    await writeRecord(root, 'WI-0018', { workItemId: 'WI-0018', title: 'Wide title', ...recordFields('WI-0018', objective), request: { text: '' } });
+    await writeTask(root, 'WI-0018', { file: 'WI-0018-10000000-implementation.yaml', taskUid: 'WI-0018-10000000', taskType: 'implementation', processingStatus: 'unprocessed', title: longTitle, status: 'planned' });
+    await writeTask(root, 'WI-0018', { file: 'WI-0018-20000000-review.yaml', taskUid: 'WI-0018-20000000', taskType: 'review', processingStatus: 'unprocessed', title: 'Short title', status: 'active' });
+    const longRow = `implementation  planned  ${longTitle}`;
+    const shortRow = 'review          active   Short title';
+    expect(codePoints(longRow)).toBeGreaterThan(SUMMARY_LINE_WIDTH);
+
+    const result = await summary(root, 'WI-0018');
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    const objectiveLines = wrapSummaryText(`Objective: ${objective}`);
+    const longRowLines = wrapSummaryLine(longRow);
+    expect(objectiveLines.length).toBeGreaterThan(1);
+    expect(longRowLines.length).toBeGreaterThan(1);
+    expect(result.stdout).toEqual([
+      'WI-0018: Wide title',
+      'Status: active',
+      ...objectiveLines,
+      '',
+      'Type            Status   Title',
+      ...longRowLines,
+      shortRow,
+    ]);
+    for (const line of result.stdout) expect(codePoints(line)).toBeLessThanOrEqual(SUMMARY_LINE_WIDTH);
+    expect(wordsOf(objectiveLines)).toEqual(wordsOf([`Objective: ${objective}`]));
+    expect(wordsOf(longRowLines)).toEqual(wordsOf([longRow]));
   });
 });
