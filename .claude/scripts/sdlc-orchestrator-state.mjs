@@ -85,6 +85,16 @@
 //            one is set) with schemaRegistryRoot set to the repository root. In any other repository the CLI
 //            runs with the caller's environment and the installed CLI's schemas. Nothing is skipped or relaxed.
 //   event --type <name> [--work-item <ID>] [--agent <name>] [--detail <text>]   Append to the event log.
+//   request approve <key>
+//   request reject <key> --reason <text>
+//            Carry out the user's decision on a request draft (WI-0232): move
+//            <main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md to accepted/ (where
+//            sdlc-request-filer.mjs files it) or to rejected/, writing the reason to rejected/<key>.reason, with
+//            one rename, and log a `request-approved` or `request-rejected` event. The key is the draft's file name
+//            without .md (letters, digits, ".", "_" and "-", starting with a letter or digit). The directory moved
+//            into is created when missing. A key that is not a plain file name, a missing draft, a draft already
+//            in the target directory, or a reject without --reason exits 1 before anything is moved or written.
+//            The dispatcher runs these only on the user's answer; the agent guard blocks them for every other agent.
 //   usage [--transcripts <dir>]           Print one usage record per agent run the dispatcher started in this
 //            repository (work item, task, stage, round, agent, model, start and end, duration, finished,
 //            model turns, output and input tokens), built from the Claude Code subagent transcripts under
@@ -109,13 +119,17 @@
 //            <git-common-dir>/sdlc-orchestrator/steward.json, { covered }. Both are outside every working
 //            tree, and neither holds a repository path.
 //
+// Note: this script also moves request drafts (`request`), which live in the main checkout's working tree,
+// under the Git-ignored .claude/.scratch/; it still never touches the index, a ref, or a tracked file.
+//
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
 // 3 overlap found, scope request refused, or a primary-branch gate failed.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
+  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { constants as osConstants, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -124,8 +138,9 @@ import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeReques
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
   acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
-  lockOwner, logEvent, isSdlcRepository, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock, repositoryRoot,
-  SDLC_ROOT, sdlcStewardStateFile, stateDirectory, stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
+  lockOwner, logEvent, isSdlcRepository, mainCheckout, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock,
+  repositoryRoot, REQUEST_DRAFT_KEY, requestDraftDirectory, SDLC_ROOT, sdlcStewardStateFile, stateDirectory, stewardStateFile,
+  updateItemState, withCommonDirectoryMemo, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -233,12 +248,6 @@ function summarize(output) {
 
 function primaryTip(root, branch) {
   return git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])?.trim() || undefined;
-}
-
-/** The working tree of the main checkout (the first worktree Git lists). */
-function mainCheckout(root) {
-  const line = git(root, ['worktree', 'list', '--porcelain'])?.split('\n').find((entry) => entry.startsWith('worktree '));
-  return line?.slice('worktree '.length);
 }
 
 function exists(path) {
@@ -425,6 +434,19 @@ function exitStatus(code, signal) {
   if (code !== null) return code;
   const number = osConstants.signals[signal];
   return Number.isInteger(number) ? 128 + number : 1;
+}
+
+const REQUEST_ACTIONS = { approve: 'accepted', reject: 'rejected' };
+
+/**
+ * `request approve <key>` and `request reject <key> --reason <text>`: the action and the key are positional,
+ * which the option parser does not accept, so they are taken off before it runs.
+ */
+function requestArguments(rest) {
+  const [action, key, ...more] = rest;
+  if (!(action in REQUEST_ACTIONS)) throw new UsageError(`request needs an action: request approve <key> or request reject <key> --reason <text>`);
+  if (key === undefined || key.startsWith('--')) throw new UsageError(`request ${action} needs the key of a draft`);
+  return { action, key, options: parse(more) };
 }
 
 const commands = {
@@ -832,13 +854,43 @@ const commands = {
     logEvent(root, { type: 'steward-reviewed', workItems: ids, added, reviewedAt: recorded });
     print({ repository: root, file, added, covered: covered.length, reviewedAt: recorded });
   },
+
+  // Moves one draft of the main checkout's requires-approval/; see the usage above.
+  request(root, options) {
+    const { action, key } = options.request;
+    if (!REQUEST_DRAFT_KEY.test(key)) throw new UsageError(`"${key}" is not a draft key: the file name of a draft without .md (letters, digits, ".", "_" and "-", starting with a letter or digit)`);
+    const reason = action === 'reject' ? required(options, 'reason') : undefined;
+    const source = join(requestDraftDirectory(root, 'requires-approval'), `${key}.md`);
+    let isFile = false;
+    try {
+      isFile = lstatSync(source).isFile();
+    } catch {
+      // reported below
+    }
+    if (!isFile) throw new Error(`no draft ${key} awaits approval: ${source} does not exist`);
+    const directory = requestDraftDirectory(root, REQUEST_ACTIONS[action]);
+    const target = join(directory, `${key}.md`);
+    if (exists(target)) throw new Error(`${target} already exists; nothing was moved`);
+    mkdirSync(directory, { recursive: true });
+    renameSync(source, target);
+    if (reason !== undefined) writeFileSync(join(directory, `${key}.reason`), `${reason}\n`);
+    const event = { type: action === 'approve' ? 'request-approved' : 'request-rejected', key, path: target, ...(reason !== undefined ? { reason } : {}) };
+    logEvent(root, event);
+    print({ [action === 'approve' ? 'approved' : 'rejected']: true, key, path: target, ...(reason !== undefined ? { reason } : {}) });
+  },
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const [name, ...rest] = process.argv.slice(2);
   try {
     if (!name || !(name in commands)) throw new UsageError(`unknown command "${name ?? ''}"; expected one of ${Object.keys(commands).join(', ')}`);
-    const options = parse(rest, REPEATABLE_FOR[name]);
+    let options;
+    if (name === 'request') {
+      const { action, key, options: parsed } = requestArguments(rest);
+      options = { ...parsed, request: { action, key } };
+    } else {
+      options = parse(rest, REPEATABLE_FOR[name]);
+    }
     const start = options.repository ?? process.cwd();
     const root = repositoryRoot(start);
     if (!root) throw new UsageError(`not inside a Git repository: ${start}`);

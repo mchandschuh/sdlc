@@ -15,6 +15,11 @@
 // rules look at each Git call's subcommand and arguments. A commit message that mentions "push" or a path
 // named "checkout.ts" is therefore not a push or a checkout, and `git merge-base` is not a merge.
 //
+// Request drafts (WI-0232): every role may write a new draft with the Write tool into
+// `.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md` of a repository's main checkout, and nothing
+// else new. No role runs `sdlc work-item new`: the request filer (sdlc-request-filer.mjs) files the drafts the
+// user approved. Only the dispatcher runs `request approve` and `request reject` of the state script.
+//
 // The guard is a best-effort backstop, not a sandbox: shell redirection, indirect writes and scripts
 // that call Git themselves are not analysed. The merge rules are temporary and are to be removed once
 // agents merge through a deterministic `sdlc work-item merge` command.
@@ -34,6 +39,10 @@ const WORK_ITEMS = '.docs/work-items';
 const STRATEGY_REVIEWS = 'strategy-review';
 const STEPS = 'steps';
 const PLANNING_BRANCH = /^([A-Z]{1,10}-[0-9]+)-planning$/u;
+// Where agents queue new work-item requests, in a main checkout (the draft layout of sdlc-orchestrator-lib.mjs).
+const REQUEST_DRAFTS = join('.claude', '.scratch', 'sdlc-work-item-new', 'requires-approval');
+const REQUEST_DRAFT_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/u;
+const STATE_SCRIPT = 'sdlc-orchestrator-state.mjs';
 const CONTEXT_BRANCH = /^([A-Z]{1,10}-[0-9]+)-[a-z0-9][a-z0-9-]*$/u;
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash']);
@@ -181,11 +190,12 @@ function unresolvable(value) {
 }
 
 /**
- * Every Git and sdlc call in a command line: { tool: 'git', subcommand, args, directory, config,
- * configDirectory, gitDir } or { tool: 'sdlc', words }. `directory` follows `cd` and `git -C`.
- * `configDirectory` follows them too, except that a value the guard cannot evaluate (empty, or with a
- * shell expansion) leaves it unchanged; `gitDir` is the value of `--git-dir`, or else of a `GIT_DIR=`
- * assignment before `git`. Command substitutions and `sh -c` strings are analysed too.
+ * Every Git, sdlc and state-script call in a command line: { tool: 'git', subcommand, args, directory, config,
+ * configDirectory, gitDir }, { tool: 'sdlc', words } or { tool: 'state', words } (a word ending in
+ * sdlc-orchestrator-state.mjs). `directory` follows `cd` and `git -C`. `configDirectory` follows them too,
+ * except that a value the guard cannot evaluate (empty, or with a shell expansion) leaves it unchanged;
+ * `gitDir` is the value of `--git-dir`, or else of a `GIT_DIR=` assignment before `git`. Command
+ * substitutions and `sh -c` strings are analysed too.
  */
 export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
   const calls = [];
@@ -240,6 +250,7 @@ export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
       continue;
     }
     if (basename(head) === 'sdlc' || words.some((word) => /(?:^|\/)bin\/cli\.js$/u.test(word))) calls.push({ tool: 'sdlc', words: words.slice(first) });
+    else if (words.some((word, index) => index >= first && word.endsWith(STATE_SCRIPT))) calls.push({ tool: 'state', words: words.slice(first) });
   }
   if (depth < 3) {
     // Substitutions inside double quotes stay inside one word above, so analyse them separately.
@@ -254,6 +265,22 @@ function sdlcAction(call) {
   const ref = call.words.indexOf('ref');
   if (ref >= 0 && call.words[ref + 1]?.startsWith('migrate-')) return 'ref migrate';
   return undefined;
+}
+
+/** `request approve` or `request reject` of the state script: the user's decision on a request draft. */
+function isRequestDecision(call) {
+  const index = call.words.findIndex((word) => word.endsWith(STATE_SCRIPT));
+  return index >= 0 && call.words[index + 1] === 'request' && ['approve', 'reject'].includes(call.words[index + 2]);
+}
+
+/**
+ * A new request draft: a `.md` file directly in `.claude/.scratch/sdlc-work-item-new/requires-approval/` of a
+ * repository's main checkout, never of a linked worktree.
+ */
+function isRequestDraft(path) {
+  if (!REQUEST_DRAFT_FILE.test(basename(path))) return false;
+  const target = repository(path);
+  return target !== undefined && !target.linkedWorktree && canonical(dirname(path)) === canonical(join(target.root, REQUEST_DRAFTS));
 }
 
 function isTagWrite(args) {
@@ -367,6 +394,13 @@ function checkBash(role, command, cwd) {
   if (universal) return universal;
   for (const call of calls) {
     const subcommand = call.subcommand;
+    if (call.tool === 'sdlc' && sdlcAction(call) === 'work-item new') {
+      return 'no agent files work-item requests: write the request as a draft into .claude/.scratch/sdlc-work-item-new/requires-approval/ of the main checkout; the request filer files the drafts the user approves';
+    }
+    if (call.tool === 'state') {
+      if (role !== 'dispatcher' && isRequestDecision(call)) return 'only the dispatcher approves or rejects request drafts, and only on the user\'s answer';
+      continue;
+    }
     if (role === 'read-only' && isReadOnlyViolation(call)) return 'this agent is read-only and may not change repository state';
     if (role === 'strategy-reviewer' && isReadOnlyViolation(call)) {
       // The one change it makes: committing its findings record on the planning branch.
@@ -420,8 +454,10 @@ function checkBash(role, command, cwd) {
   return checkSharedConfig(calls, cwd);
 }
 
-function checkWrite(role, filePath, cwd) {
+function checkWrite(role, tool, filePath, cwd) {
   const path = isAbsolute(filePath) ? filePath : resolve(cwd, filePath);
+  // Every role may queue a new request with the Write tool; Edit and NotebookEdit keep the role's rules.
+  if (tool === 'Write' && isRequestDraft(path)) return undefined;
   if (role === 'read-only') return 'this agent is read-only and may not write files';
   if (role === 'dispatcher') return 'the dispatcher never writes files';
   const target = repository(path);
@@ -486,7 +522,7 @@ export function decide(role, input, agent) {
   if (input?.tool_name === 'Bash') return typeof toolInput.command === 'string' ? checkBash(role, toolInput.command, cwd) : undefined;
   if (input?.tool_name === 'Write' || input?.tool_name === 'Edit' || input?.tool_name === 'NotebookEdit') {
     const filePath = toolInput.file_path ?? toolInput.notebook_path;
-    return typeof filePath === 'string' ? checkWrite(role, filePath, cwd) : 'the tool call names no file path';
+    return typeof filePath === 'string' ? checkWrite(role, input.tool_name, filePath, cwd) : 'the tool call names no file path';
   }
   return undefined;
 }

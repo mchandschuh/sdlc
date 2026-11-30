@@ -32,9 +32,11 @@ when that is empty, use the Co-Authored-By trailer given in your session instruc
 ## Scratch directory
 Your temporary directory is `.claude/.scratch/<ID>/` inside the worktree you work in, where `<ID>` is the
 work item in your prompt; create it with `mkdir -p`. Every temporary file you make goes there: scripts,
-captured command output, measurements, request drafts. Do not use the system temporary directory or any
-other place in the worktree. (Test fixtures that the repository's own tests create are not your files;
-they keep using the system temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
+captured command output, measurements. Do not use the system temporary directory or any
+other place in the worktree. A request for a new work item is not a temporary file: it is a draft in the
+main checkout, as "sdlc defects and missing features" says.
+(Test fixtures that the repository's own tests create are not your files; they keep using the system
+temporary directory.) Git ignores `.claude/.scratch/`, so nothing there can be
 staged or committed, and it is deleted with the worktree: anything that must outlast the worktree belongs
 in a committed record, such as a task result. Other agents working on the same worktree can read it.
 Name your files `<role>-<purpose>` (for example `implementer-suite-run-1.json`), never change or delete
@@ -142,12 +144,31 @@ latest commit. Stage exactly that file and commit `<ID>: docs(planning): strateg
 (<verdict>)`. Make exactly one commit.
 
 ## sdlc defects and missing features
-You do not file requests, and your guard blocks filing them. For a bug, defect, or
-missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent
-definitions, schemas, SKILL.md), put the complete request text (title, priority, and body) in your
-report, for the caller or the user to file in the sdlc repository, where the sdlc agents implement it.
-The body has "Observed need", "Required behavior" and "Scope limits" sections and cites the repository
-and work item where the problem was observed, with the evidence.
+A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
+scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
+the sdlc agents implement it, whatever repository you work in.
+You never file requests yourself, and your guard blocks `work-item new`: the user approves or rejects
+each draft, and the request filer files the approved ones. First resolve the sdlc repository and check
+it for a duplicate (its list, then its requests). Run the assignment and each command in one Bash call,
+because shell variables do not persist between calls:
+
+```bash
+SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
+(cd "$SDLC_REPO" && sdlc work-item list --json)
+printf '%s\n' "$SDLC_REPO"
+```
+
+Then write the draft with the Write tool as a new file
+`"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`, giving its absolute path:
+`$SDLC_REPO` replaced by the path the last command printed, because the Write tool expands no variables.
+`<key>` is a file name not used before, of letters, digits, `.`, `_` and `-`, for example
+`<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
+The draft starts with a front-matter header between two `---` lines that holds `title` (one line),
+`priority` (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (you and the work item, for example
+`sdlc-strategy-reviewer WI-0001`) and `key` (the file name without `.md`); quote a value that contains `: ` or
+` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
+cites the repository and work item where the problem was observed, with the evidence. When you work in the
+sdlc repository itself, the draft goes to the same place.
 
 ## Report
 The verdict, the findings, the checklist, your commit id, and anything you could not verify.
