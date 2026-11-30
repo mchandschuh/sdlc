@@ -4176,6 +4176,7 @@ const BASE_CONFIG = {
   strategyRounds: 3,
   staleLock: 'needs-user',
   gates: ['gate one', 'gate two'],
+  gateConcurrency: 2,
   commitTrailer: '',
 };
 
