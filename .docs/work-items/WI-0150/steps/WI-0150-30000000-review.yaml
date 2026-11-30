@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,74 +115,78 @@ task:
       required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1 review of branch tip a46d6bcb (WI-0150-request-origin; three commits on merge base ba00e679: the implementation, the approved scope extension f7db0c13, and the resumed implementation). The production change meets the request: `work-item new` demands --authored-by and --from-repository without --file, trims and checks each like --title, refuses a repeated one, and writes them as authoredBy and fromRepository after priority; the request-document rule, work-item-request/v1 and work-item/v4 accept the two optional keys; `work-item new edit` keeps them; the planner copies them; SKILL.md and the five filing agent definitions pass them. The gates pass (806 tests, 805 passed, 1 opt-in skip), the trace has 34 rows and 0 gaps, and reviewer mutants M1 and M2 of the new behavior were killed. Two high findings remain. FIND-001: the new origin requirement in requestFile masks WI-0183-10000000_TC-FILE-NONCONFORMING, whose front-matter documents lack the origin keys, so a --file reader that accepts extra keys or unknown priorities survives the whole suite (mutant M4). FIND-002: README.md:61 still documents `sdlc --repository sdlc work-item new --title <title> --request <file>`, which now exits 1, against WI-0150_REQ_001's 'the repository's documented invocations of it must pass both'. Four lesser findings are recorded, none filed: one is covered by WI-0226, and three are not pursued."
+    decision: accepted
+    summary: "Round 2 review of branch tip e060b464 (WI-0150-request-origin, seven commits on merge base 6e240edb: the round 1 implementation and scope extension rebased by the implementer from ff26f743, the round 1 review, the FIND-001 fix 7d83ba5e, the second approved scope extension aa6d36e9, and the resumed implementation e060b464). Both round 1 high findings are resolved. FIND-001: the five front-matter documents of WI-0183-10000000_TC-FILE-NONCONFORMING now state authoredBy and fromRepository, so each is refused for its own defect again. FIND-002: README.md passes both options. The rebase onto WI-0156, WI-0233, WI-0101 and WI-0232 was resolved so both sides hold: the key order is title, priority, authoredBy, fromRepository, dependsOn, and --file and --depends-on keep their behavior. WI-0232 moved filing from the agents to request drafts, so the draft header gains a required fromRepository, the filer passes --authored-by <requestedBy> --from-repository <fromRepository>, and all eight drafting definitions name the key. The dispatch preview's own copy of the request rule accepts the two optional keys, so a request that states its origin keeps its dependsOn blocking. Gates at e060b464 through STATE gate-run: typecheck 0, build 0, full suite 0 (929 tests: 928 passed, 1 opt-in skip; all 11 WI-0150 tests and the 7 WI-0232 filer tests pass), schema-validate of both changed schemas 0, work-item validate 0, STATE validate 0. work-item trace: 45 rows, 0 gaps, 0 unresolved. All 34 changed paths are inside ownedPaths or .docs/work-items/WI-0150/, and none is a forbiddenFileWrites path. No high finding remains. Four new lesser findings (FIND-007 to FIND-010) are recorded and not pursued, and no draft was written. Master has since changed 8 of the branch's files (WI-0099 and others), so the integrator rebases and a re-review follows."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
       authorityRef: repository-local-review-policy
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
-        status: unsatisfied
-        summary: "Code: new.command.ts declares authored-by and from-repository (global: false, requiredWhen '--file is not given') and refuses either one when it is repeated (`Duplicate --<option> option.`). With --file, giving either one is refused (`--file cannot be combined with ...`). Without --file, a missing title is reported first. A missing origin option then gives `Missing required argument(s): authored-by[, from-repository]`, and createWorkItemNew runs originValue on both values before anything is written: trim, then `--<option> requires a non-empty value.` or `--<option> must be a single line.`. The synopsis `(--title <title> --authored-by <author> --from-repository <repository> | --file <file-path>) [--request ...] ...` puts both options outside square brackets. The golden help, the parser snapshot and the captured rows were regenerated under the approved scope extension. TC-NEW-ORIGIN-REJECTED covers 14 invalid invocations, each giving one stderr line naming the option, with master, porcelain status and directories unchanged. TC-NEW-ORIGIN checks the bracket depth of both usage tokens. The reviewer killed mutants without trimming and without the duplicate check (M2: a repeated --authored-by then commits). TC-GUIDANCE was reproduced with `git grep -n 'work-item new --title' -- .claude/agents SKILL.md`. It finds seven filing commands: implementer 195, integrator 201, planner 211, reviewer 98 and 116, steward 90 and 99. Each passes --authored-by with the agent's name and --from-repository <repository>, and says which values to give. SKILL.md section 3.1 shows both options outside brackets in the usage block, and the section 2 --repository example passes both. Not satisfied because of FIND-002: README.md:61 is a documented invocation in this repository that passes neither option, and WI-0150_REQ_001 requires every one to pass both. It lies outside AC_003's file list and the task's ownedPaths, which the planner drew too narrowly."
+        status: satisfied
+        summary: "Code at e060b464: new.command.ts declares authored-by and from-repository (global: false, requiredWhen '--file is not given'). It refuses a repeated one with `Duplicate --<option> option.` and refuses either one next to --file. Without --file, a missing one gives `Missing required argument(s): ...`. createWorkItemNew runs originValue (trim, then non-empty and single line) on both values before requestContent, assertDependenciesExist or any write. The synopsis keeps both options outside square brackets and keeps WI-0156's `[--depends-on <work-item-id>]...`. TC-NEW-ORIGIN-REJECTED and TC-NEW-ORIGIN pass. Documented invocations: SKILL.md section 3.1 usage block and the section 2 example pass both, and README.md:61-62 now passes `--authored-by <author> --from-repository <repository>` (FIND-002 resolved). No agent definition holds a `work-item new --title` command any more, because WI-0232 replaced them with request drafts. The documented filing path is the draft header, which all eight definitions that write drafts describe with fromRepository (checked with grep -L over every definition that names requires-approval: none lacks it, and WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS pins it). The filer passes --authored-by <requestedBy> --from-repository <fromRepository> (sdlc-request-filer.mjs:187-188), proven end to end by TC-FILER-ORIGIN through the built CLI. See FIND-007 on the wording of AC_003."
         evidenceRefs:
           - WI-0150-20000000#result/implementation
           - EVID-001
           - EVID-002
-          - EVID-003
+          - EVID-006
         findingRefs:
           - "#finding/WI-0150-30000000_FIND-002"
+          - "#finding/WI-0150-30000000_FIND-007"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "Code: parseFrontMatter refuses any key outside {title, priority, authoredBy, fromRepository}. It requires title (single-line pattern) and a known priority, and requires each origin key that is present to match the title's single-line pattern. formatRequestDocument writes the two keys after priority through YAML.stringify with lineWidth 0. The reviewer passed 30 awkward values through format and parse (numeric-looking, null/true/yes/~, leading YAML indicators - [ # % @ ` | > * & ! {, `a: b`, quotes, a 300-character value, a tab, U+2028, a date): each came back identical, with four front-matter lines (EVID-005). TC-NEW-ORIGIN checks the exact four-key mapping in order, the trimmed values containing `: ` and ` #`, four lines, schema validity, the byte-identical body, the unchanged subject and report keys, and the `written` list entry. TC-READERS-ORIGIN checks that four-key, two-key and `# Title` documents read as before in list and in plain and JSON summary, and that empty, blank, numeric and list origin values are refused by both with `Invalid work-item request document: <path>`. TC-REQUEST-SCHEMA-ORIGIN checks that the schema stays closed, still requires exactly title and priority, gives both keys string, minLength 1 and the title pattern, has a four-key example that validates, and rejects invalid values. Mutant M1, a looser origin rule, was killed. update-priority (not changed) edits the priority bytes in place and keeps the origin keys. The dispatch preview reads only `priority` from the YAML and is unaffected. The hook checks only `title:`. On --file (added by WI-0183 after planning), see FIND-006: the document must now state both keys."
+        summary: parseFrontMatter requires title and priority and accepts only authoredBy, fromRepository and dependsOn besides. Each origin key that is present must match the title's single-line pattern, and dependsOn keeps WI-0156's rule. formatRequestDocument writes title, priority, authoredBy, fromRepository, then dependsOn only when identifiers are given. The CLI readers (discovery, summary, next, dispatch, update-priority, new edit) all go through parseRequestDocument. The only other copy of the rule is in .claude/scripts/sdlc-dispatch-preview.mjs (requestDependencies); it now accepts the two optional keys under the same value rule, and TC-PREVIEW-ORIGIN proves it both ways. A grep of .claude/scripts, .claude/hooks, scripts and src for YAML readers found no further copy. The hook's request check still looks only for `title:`. TC-NEW-ORIGIN, TC-READERS-ORIGIN, TC-REQUEST-SCHEMA-ORIGIN, TC-NEW-FILE-ORIGIN and TC-FILER-ORIGIN pass. The schema keeps additionalProperties false and required [title, priority], defines both keys with minLength 1 and the title pattern, and has a four-key example. A --file document must state both keys (FIND-006, accepted design).
         evidenceRefs:
           - WI-0150-20000000#result/implementation
           - EVID-001
           - EVID-002
-          - EVID-003
           - EVID-005
         findingRefs:
           - "#finding/WI-0150-30000000_FIND-006"
       - criterionRef: "#criterion/CRIT-003"
         status: satisfied
-        summary: "schemas/work-item/v4/work-item.schema.json adds optional authoredBy and fromRepository: string, minLength 1, the request schema's pattern, described as copied by the planner. `required` is unchanged, and v2 and v3 are untouched. TC-WORK-ITEM-ORIGIN validates a v4 fixture record with both values and with neither (valid, no schema findings). It then checks that '' and 7 for each key make the record invalid with a schema finding whose path names the key and no additional-property finding. TC-REQUEST-SCHEMA-ORIGIN checks that type, minLength and pattern agree between the two schemas. .claude/agents/sdlc-planner.md step 3 says to write authoredBy and fromRepository from the request's front matter exactly, to omit each one the request does not state, and never to invent a value. WI-0150's own work-item.json carries neither key, as the no-migration non-goal requires. schema-validate passes for both changed schemas."
+        summary: Unchanged since round 1 and verified again at e060b464. work-item/v4 has optional authoredBy and fromRepository (string, minLength 1, the request schema's pattern), with `required` unchanged, and v2 and v3 untouched. TC-WORK-ITEM-ORIGIN passes. sdlc-planner.md step 3 tells the planner to copy both values exactly from the request's front matter, to omit each one the request does not state, and never to invent one. WI-0150's own work-item.json carries neither key (no-migration). schema-validate passes for both schemas.
         evidenceRefs:
           - WI-0150-20000000#result/implementation
           - EVID-001
           - EVID-002
         findingRefs: []
       - criterionRef: "#criterion/CRIT-004"
-        status: unsatisfied
-        summary: "Edit: editedRequest now also requires the origin to survive. TC-EDIT-KEEPS-ORIGIN retitles a request (to a title holding `: ` and ` #`), then replaces its body, without origin options. Both edits report changed true, and the key order and both values are kept. Non-goals: the 24 changed paths are all inside the implementation task's ownedPaths or .docs/work-items/WI-0150/. None is under a forbiddenFileWrites entry: schemas/work-item/v2/ and v3/, the five response schemas, new-edit/list/summary command modules, scripts/git_hooks.mjs, src/core/work-item-validation.ts, src/cli/main.ts, scripts/install.mjs and .env are untouched. Trace: `work-item trace` exits 0 with 34 rows, 0 gaps and 0 unresolved. Each of the eight executable cases has one testImplementations entry and exactly one marker directly above a test whose title holds the id (tests/work-item-new.test.ts 706, 752, 796, 828, 857; tests/work-item-summary.test.ts 528; tests/work-item-dependencies.test.ts 1081; tests/work-item-new-edit.test.ts 770). No WI-0150 marker is duplicated or orphaned, and no existing marker or test was removed. TC-NEW-FILE-ORIGIN and TC-NEW-FILE-ORIGIN-REJECTED were added during implementation. They are justified because WI-0183 added --file after planning and a --file document is committed byte for byte. They are in scope (REQ_001, REQ_002), covered in COV-001 and COV-002, and listed in minimumRequiredTestCaseRefs. TC-GUIDANCE (inspection) and TC-SCOPE-AND-GATES (operational) have passed verification entries, which the reviewer reproduced. The tests use mkdtemp repositories and a temporary HOME, with no .docs data, user configuration or network. Fail-without-change is recorded (all 8 fail on master's production paths), and reviewer mutants M1 and M2 were killed. Gates: yarn typecheck 0, yarn build 0, full suite 0, schema-validate 0, work-item validate 0, STATE validate 0. Not satisfied because of FIND-001: the change to requestFile leaves WI-0183-10000000_TC-FILE-NONCONFORMING unable to fail for four of its seven defects, and lax --file reader mutant M4 survives the suite. The unmarked modified tests (FIND-003) are lesser."
+        status: satisfied
+        summary: "Edit: editedRequest also requires the origin to survive. TC-EDIT-KEEPS-ORIGIN passes. Scope: the 34 changed paths (.claude/.scratch/WI-0150/reviewer-r2-diff-names.txt) were checked mechanically, with 0 outside ownedPaths or .docs/work-items/WI-0150/ and 0 under a forbiddenFileWrites entry. The nine paths added in aa6d36e9 rest on an approved scope request. Trace: `work-item trace` exits 0 with 45 rows, 0 gaps and 0 unresolved. Each of the 11 executable cases has one testImplementations entry and exactly one marker, directly above an it() whose title holds the id. No WI-0150 marker is orphaned or duplicated. The three cases added this round (TC-FILER-ORIGIN, TC-FILER-ORIGIN-REJECTED, TC-PREVIEW-ORIGIN) are justified, because WI-0232 and WI-0156 landed after planning. They are in scope (REQ_001, REQ_002, REQ_004), covered (COV-001, COV-002, COV-004), and listed in minimumRequiredTestCaseRefs. TC-GUIDANCE and TC-SCOPE-AND-GATES have passed verification entries, which the reviewer reproduced. Existing tests: FIND-001 is resolved, and the five documents now fail only for their own defect. The rebase resolutions (range-diff ba00e679..ff26f743 against 6e240edb..7d26b87e) keep both sides. The tests of WI-0156 and WI-0233 changed only to pass ORIGIN and to expect the two keys and four front-matter lines. WI-0233's --file document states both keys, so its dependsOn check is not masked, and the test also asserts WI-0099 in the message. The draft() helper and one pinned-list entry change for the draft header (FIND-003). The tests use temporary repositories and HOME only. Fail-without-change: the implementer records that the three new tests fail on the committed lib, filer and preview (implementer-r3-fail-without-change.txt). Reviewer reasoning: removing the preview's origin keys leaves WI-0851 at `plan`, dropping its origin check accepts WI-0853's empty authoredBy, and substituting a default fromRepository in the lib files the no-origin draft. Each of these breaks TC-PREVIEW-ORIGIN or TC-FILER-ORIGIN-REJECTED. Gates pass (EVID-002)."
         evidenceRefs:
           - WI-0150-20000000#result/implementation
           - EVID-001
           - EVID-002
           - EVID-003
           - EVID-004
+          - EVID-006
         findingRefs:
           - "#finding/WI-0150-30000000_FIND-001"
           - "#finding/WI-0150-30000000_FIND-003"
           - "#finding/WI-0150-30000000_FIND-004"
           - "#finding/WI-0150-30000000_FIND-005"
+          - "#finding/WI-0150-30000000_FIND-008"
+          - "#finding/WI-0150-30000000_FIND-009"
+          - "#finding/WI-0150-30000000_FIND-010"
     findings:
       - id: WI-0150-30000000_FIND-001
         severity: required
-        status: open
-        message: "Priority high: a test that cannot fail, and a regression in another work item's test. requestFile in src/core/work-item-new.ts now refuses a --file document unless it parses with authoredBy and fromRepository. WI-0183-10000000_TC-FILE-NONCONFORMING (tests/work-item-new.test.ts, the it() after TC-FILE-HELP) was not updated. Its extra-key.md, no-priority.md, unknown-priority.md and empty-title.md documents hold only title and priority, so each is now refused for the missing origin whatever its own defect. The test can no longer fail if --file starts accepting an extra key, an unknown or missing priority, or an empty title. Reviewer mutant M4 replaces requestFile's parse with a lax reader that requires only a non-empty title and the two origin keys. It passes every test in the suite, including TC-FILE-NONCONFORMING and all WI-0150 tests; the only failures were four environmental ones in the archive copy (EVID-004). On master, where requestFile has no origin requirement, the same lax reader accepts extra-key.md and the test fails. WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS still guards the shared parser through list and summary (mutant M3), but nothing guards the --file path's own conformance check, which WI-0183 required. No other negative `work-item new` test is masked: the WI-0058, WI-0138 and duplicate-option rows assert messages that are produced before the origin check."
-        requestedChange: "In tests/work-item-new.test.ts, WI-0183-10000000_TC-FILE-NONCONFORMING: add `authoredBy` and `fromRepository` lines to every front-matter document that should fail for another reason: unclosed.md, extra-key.md, no-priority.md, unknown-priority.md and empty-title.md. Each is then refused only for its own defect. Keep the title, the marker, the legacy and no-front-matter rows, and every assertion. Show that the test can fail again: on a scratch copy, a requestFile that ignores extra keys or priority must fail it. Record that run in the implementation result, then rerun yarn typecheck, yarn build, yarn test and work-item validate."
+        status: resolved
+        message: "Priority high (round 1): requestFile's origin requirement masked WI-0183-10000000_TC-FILE-NONCONFORMING. Resolved in 7d83ba5e. The unclosed, extra-key, no-priority, unknown-priority and empty-title documents (tests/work-item-new.test.ts:611-615) now state authoredBy and fromRepository, so each is refused only for its own defect. The title, the marker, the legacy and no-front-matter rows and every assertion are unchanged. The implementer applied mutant M4 to a scratch copy: it fails the fixed test and passes the old one (implementer-r2-mutant-fixed-test.txt, implementer-r2-mutant-old-test.txt). The test passes in the reviewer's suite run."
+        requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - tests/work-item-new.test.ts
-          - src/core/work-item-new.ts
         evidenceRefs:
-          - EVID-004
+          - EVID-001
+          - EVID-002
       - id: WI-0150-30000000_FIND-002
         severity: required
-        status: open
-        message: "Priority high: a requirement is unmet. WI-0150_REQ_001 says 'the repository's documented invocations of it must pass both'. The scope item documented-invocations gives the reason: 'Required options make every documented `work-item new --title <title> --request <file>` command fail'. README.md:61-62 documents `sdlc --repository sdlc work-item new --title <title> --request <file>` as the example of the --repository option, and with this change that command exits 1 with `Missing required arguments: authored-by, from-repository`. The planner left README.md out of AC_003's file list and out of the task's ownedPaths, so it needs a scope extension. It is outside every forbiddenFileWrites entry. It is high, not lesser, because the requirement names every documented invocation, the reason it gives applies exactly to this one, and the rework for FIND-001 runs anyway."
-        requestedChange: "Request README.md through `STATE scope-request` (the reason: WI-0150_REQ_001, documented invocation at README.md:61), and once it is approved, change only that example to pass `--authored-by <author> --from-repository <repository>`, as the SKILL.md section 2 example does. Record the change in the implementation result."
+        status: resolved
+        message: "Priority high (round 1): README.md:61 documented `sdlc --repository sdlc work-item new --title <title> --request <file>` without the required options. Resolved in e060b464 after the approved scope request aa6d36e9. The example now reads `... --title <title> --authored-by <author> --from-repository <repository> --request <file>`. A grep for `work-item new` outside tests, src, .docs, SKILL.md and the agent definitions finds no other invocation, only code comments and schema descriptions."
+        requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
@@ -192,18 +196,21 @@ task:
       - id: WI-0150-30000000_FIND-003
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. The trace gate expects every test the diff modifies to be marked. Three unmarked existing tests in tests/work-item-new.test.ts change: 'refuses to overwrite an allocated identifier that exists only in the active worktree' (passes ORIGIN), 'exposes the updated command-specific usage' (new usage line), and the it.each 'rejects %s before repository mutation' (the empty-request row passes ORIGIN). Marked tests of WI-0054, WI-0058, WI-0072, WI-0103, WI-0138, WI-0141 and WI-0183 also change, and they keep their markers and titles. WI-0150_REQ_004_AC_002 explicitly allows these changes: passing the two options, expecting the two keys, the usage line and the missing-option message. TC-SCOPE-AND-GATES traces them, and the reviewer checked each hunk. Re-marking would remove other work items' only markers. This follows the precedent of WI-0183 and WI-0148, where the same situation was also recorded as lesser and not pursued."
+        message: Priority lesser; not pursued (round 1, extended). Unmarked existing tests and marked tests of other work items change only to pass the two options, to expect the two keys, the usage line and the missing-option message (REQ_004_AC_002). After the rebase this also covers WI-0156 and WI-0233 tests, WI-0101's summary lines inside WI-0150's own test, the draft() fixture helper of tests/orchestrator-request-drafts.test.ts (it now writes fromRepository, and no WI-0232 assertion changed), and one pinned-list entry in WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS, which needs no marker. Re-marking would remove other work items' only markers.
         requestedChange: None.
         criterionRefs:
           - "#criterion/CRIT-004"
         affectedRefs:
           - tests/work-item-new.test.ts
+          - tests/orchestrator-request-drafts.test.ts
+          - tests/agent-definitions.test.ts
         evidenceRefs:
           - EVID-001
+          - EVID-004
       - id: WI-0150-30000000_FIND-004
         severity: informational
         status: waived
-        message: Priority lesser; already filed as WI-0226, not filed again. The `work-item new edit` paragraph of SKILL.md section 3.1 (line 386 on the branch) still gives 'a key other than `title` and `priority`' as an example of a request that breaks the rule. After WI-0150, a request with authoredBy or fromRepository follows the rule and is edited. WI-0226 (written, low) asks for exactly this sentence to be corrected. Its scope limits say that if WI-0150 changes the allowed keys first, the sentence names the keys the rule then allows.
+        message: Priority lesser; covered by WI-0226 (round 1, unchanged). The `work-item new edit` paragraph of SKILL.md section 3.1 still gives 'a key other than `title` and `priority`' as an example of a request that breaks the rule. WI-0226 corrects exactly that sentence.
         requestedChange: None in this work item; WI-0226 covers it.
         criterionRefs:
           - "#criterion/CRIT-004"
@@ -214,7 +221,7 @@ task:
       - id: WI-0150-30000000_FIND-005
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. The comment at scripts/git_hooks.mjs:50 says the CLI checks 'the full front-matter rule (priority values, exactly two keys, valid YAML)'. After WI-0150 the rule allows two optional keys more. The file is a forbiddenFileWrites path of this work item (no-hook-or-validation-change), and the hook's behavior, a check for `title:` only, is correct. Not pursued: the error is in a comment only, and the risk is low. WI-0156 is changing the same rule concurrently (an optional dependsOn), so the comment is best corrected the next time the hook's request check changes."
+        message: Priority lesser; not pursued (round 1, unchanged). A comment in scripts/git_hooks.mjs still describes the CLI rule as 'exactly two keys'. The file is forbidden to this work item, and the hook's behavior (a check for `title:` only) is correct.
         requestedChange: None.
         criterionRefs:
           - "#criterion/CRIT-004"
@@ -225,7 +232,7 @@ task:
       - id: WI-0150-30000000_FIND-006
         severity: informational
         status: waived
-        message: Priority lesser; recorded as an accepted design decision, not a defect. WI-0183 added `work-item new --file` after WI-0150 was planned. The implementation makes --file require a document that states authoredBy and fromRepository, and refuses the origin options next to --file. A two-key --file document that master accepts is therefore refused after this change, with one line naming the file and both keys. That is the only reading under which the origin stays required for every new request, because a --file document is committed byte for byte. SKILL.md, the help text and the two cases added to the strategy (TC-NEW-FILE-ORIGIN, TC-NEW-FILE-ORIGIN-REJECTED) document and prove it. The implementation result records the rationale.
+        message: Priority lesser; accepted design decision (round 1, unchanged). A --file document must state authoredBy and fromRepository, because it is committed byte for byte. A two-key --file document that master accepts is refused after this change. SKILL.md, the help and TC-NEW-FILE-ORIGIN(-REJECTED) document and prove it.
         requestedChange: None.
         criterionRefs:
           - "#criterion/CRIT-002"
@@ -234,44 +241,96 @@ task:
           - src/cli/commands/work-item/new.command.ts
         evidenceRefs:
           - EVID-001
+      - id: WI-0150-30000000_FIND-007
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. WI-0150_REQ_001_AC_003 and TC-GUIDANCE name 'every `sdlc work-item new --title` command' in four agent definitions. Since WI-0232 landed, no definition holds such a command, so the literal criterion holds vacuously. Its purpose, that the documented filing path records the origin, is met through the draft header of all eight drafting definitions and the filer, and TC-FILER-ORIGIN proves it end to end. Not pursued: correcting the criterion's wording in a planned record adds no behavior, and the risk of leaving it is nil."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/work-items/WI-0150/work-item.json
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0150-30000000_FIND-008
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The test strategy's non-goal 'Do not test `work-item next` or the dispatch classification separately; they read the request through the same rule' is wrong about .claude/scripts/sdlc-dispatch-preview.mjs, which keeps its own copy of the rule. The implementer found the resulting regression, fixed it, and added TC-PREVIEW-ORIGIN, so the gap is closed in code and test. Not pursued: the stale sentence is record text in a work item that closes with this review."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0150/steps/WI-0150-10000000-test-strategy.yaml
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0150-30000000_FIND-009
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. No objective in the implementation intent names the five cases added during implementation (TC-NEW-FILE-ORIGIN, TC-NEW-FILE-ORIGIN-REJECTED, TC-FILER-ORIGIN, TC-FILER-ORIGIN-REJECTED, TC-PREVIEW-ORIGIN) in its testCaseRefs. work-item trace maps all of them through the strategy's coverage, and each has a testImplementations entry and a passed execution. Not pursued: the intent is the planned record, and the trace is complete without it."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .docs/work-items/WI-0150/steps/WI-0150-20000000-implementation.yaml
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0150-30000000_FIND-010
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued as a work item, but reported to the dispatcher. Drafts written before this lands have no fromRepository and stop parsing once it lands. The filer then moves each settled one to failed/ with its bytes and a reason naming fromRepository, and substitutes no value. The scope-request reviewer accepted this design. The main checkout currently holds such drafts in accepted/: WI-0167-sdlc-reviewer-search-seq-key-test.md, WI-0233-steward-gate-run-without-work-item.md, WI-0234-strategy-reviewer-filer-undo-foreign-request-commit.md, WI-0245-sdlc-planner-guard-dollar-paren-in-single-quotes.md and entry-cloud-agent-execution-evaluation-v2.md. None has a fromRepository line, and the directory was changing while the reviewer read it. A draft the filer has already filed but not yet deleted also goes to failed/ rather than being deleted, because the parse runs before the Request-Draft check. No draft is lost. Not pursued: this is a one-time transition, recoverable by re-queuing with the key or by filing before the merge."
+        requestedChange: None in code. The user re-queues any draft that lands in failed/ for a missing fromRepository.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+          - .claude/scripts/sdlc-request-filer.mjs
+        evidenceRefs:
+          - EVID-001
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0150-20000000#result/implementation
-        claim: "The reviewer read `git diff master...HEAD` at a46d6bcb: the 24 changed paths (.claude/.scratch/WI-0150/reviewer-diff-names.txt), all production, schema, documentation and test hunks, the work item and all three task records. It also read the untouched callers of the request rule: work-item-update-priority.ts, the dispatch preview's requestPriority, and the hook's REQUEST_DOCUMENT_TITLE. A `git grep 'work-item new'` over .claude, scripts, src, SKILL.md and README.md found README.md:61 (FIND-002). The modified tests were listed with their markers by reviewer-modified-tests.mjs."
+        claim: "The reviewer read `git diff master...HEAD` at e060b464: all 34 paths (reviewer-r2-diff-names.txt), the source and schema hunks (reviewer-r2-diff-src.txt), the scripts, agent definitions, SKILL.md, README.md and every changed test file. It also read the rebase's range-diff (reviewer-r2-range-diff.txt), the work item and all three task records. It grepped for other readers of request front matter and other `work-item new` invocations, and compared the files master changed since 6e240edb with the branch diff (reviewer-r2-master-moved.txt): 8 files overlap."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: command
-        ref: .claude/.scratch/WI-0150/reviewer-suite.json
-        claim: "Every `STATE gates` command at a46d6bcb. yarn typecheck exit 0 (reviewer-typecheck.txt). yarn build exit 0 (reviewer-build.txt). The full suite (`vitest run`, the yarn test script, with the JSON reporter) exits 0: 806 tests, 805 passed, 0 failed, 1 skipped (the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), and all eight WI-0150 tests passed. `work-item trace --work-item WI-0150` exit 0, 34 rows, 0 gaps, 0 unresolved (reviewer-trace.txt). `work-item validate --work-item WI-0150 --json` exit 0, valid (reviewer-validate.json). `STATE validate --work-item WI-0150` exit 0. schema-validate of the two changed schemas with HOME pointed at a missing directory and SDLC_CONFIG unset: both PASS."
+        ref: .claude/.scratch/WI-0150/reviewer-r2-suite.json
+        claim: "Through STATE gate-run at e060b464: yarn typecheck exit 0 (reviewer-r2-typecheck.txt), yarn build exit 0 (reviewer-r2-build.txt), and yarn test with the JSON reporter exit 0 (929 tests: 928 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA). All 11 WI-0150 tests, the 7 WI-0232 filer tests, WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS and WI-0183-10000000_TC-FILE-NONCONFORMING passed. Also exit 0: schema-validate of the two changed schemas with HOME pointed at a missing directory and SDLC_CONFIG unset, both PASS (reviewer-r2-schema.txt); `work-item validate --work-item WI-0150 --json`, valid (reviewer-r2-validate.json); `STATE validate --work-item WI-0150` (reviewer-r2-state-validate.txt)."
         tier: cli-audit
         source: host
       - id: EVID-003
-        kind: test
-        ref: .claude/.scratch/WI-0150/reviewer-mutations.txt
-        claim: M1 (a looser origin rule, and requestFile without the origin requirement) is killed by TC-READERS-ORIGIN and TC-NEW-FILE-ORIGIN-REJECTED (reviewer-mutant-run.txt). M2 (no trim, no duplicate check) is killed by TC-NEW-ORIGIN and TC-NEW-ORIGIN-REJECTED (reviewer-mutant-run-2.txt). Both ran on git-archive copies of a46d6bcb, deleted afterwards. The implementer's fail-without-change record (all 8 WI-0150 tests fail on master's production paths) is consistent with these.
-        tier: unit
+        kind: command
+        ref: .claude/.scratch/WI-0150/reviewer-r2-trace.txt
+        claim: "`work-item trace --work-item WI-0150`, run after the build, exits 0: 45 rows, 0 gaps, 0 unresolved references. Each of the 11 WI-0150 markers sits directly above an it() whose title holds its id, at the recorded path and selector."
+        tier: cli-audit
         source: host
       - id: EVID-004
-        kind: test
-        ref: .claude/.scratch/WI-0150/reviewer-mutations.txt
-        claim: "M3 (the parser accepts extra keys and any string priority) is killed only by WI-0072-10000000_TC-FRONT-MATTER-REJECTIONS, and TC-FILE-NONCONFORMING passes (reviewer-mutant-run-3.txt). M4 (a lax --file reader that requires only a title and the two origin keys) survives the full suite. The run gave 801 passed, 4 failed, 1 skipped, and the 4 failures are environmental because the copy is not a Git checkout: tests/cli.test.ts x2 and tests/live-work-items-guard.test.ts x2 (reviewer-mutant-run-4.txt)."
-        tier: unit
-        source: host
+        kind: diff
+        ref: .claude/.scratch/WI-0150/reviewer-r2-range-diff.txt
+        claim: "The range-diff of the rebase (ba00e679..ff26f743 against 6e240edb..7d26b87e) shows the conflicts resolved so both sides hold: WI-0156 dependsOn and WI-0150 origin in the rule, formatter, command, synopsis, help, schema and tests. The WI-0156 and WI-0233 tests change only to pass ORIGIN and to expect the origin keys."
+        tier: inspection
+        source: repository
       - id: EVID-005
         kind: command
         ref: .claude/.scratch/WI-0150/reviewer-roundtrip.mjs
-        claim: "formatRequestDocument followed by parseRequestDocument (built dist) on 30 awkward origin values returns each value unchanged, with a four-line front matter: checked 30, bad 0."
+        claim: "Round 1: formatRequestDocument followed by parseRequestDocument returns 30 awkward origin values unchanged, with a four-line front matter. The rebase changed only the formatter signature (dependsOn last), and TC-NEW-ORIGIN still checks the `: ` and ` #` values."
         tier: unit
         source: host
+      - id: EVID-006
+        kind: repository-state
+        ref: .claude/agents
+        claim: '`grep -L fromRepository` over the agent definitions that name requires-approval returns none (8 definitions). `grep -n "work-item new"` over .claude/agents finds only the sentence saying that the guard blocks it.'
+        tier: inspection
+        source: repository
     limitations:
       - This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists.
-      - "The branch is 49 commits behind master (merge base ba00e679). Master has since changed six files this branch also changes: .claude/agents/sdlc-implementer.md, sdlc-integrator.md, sdlc-planner.md, SKILL.md, tests/agent-definitions.test.ts and tests/git-hooks.test.ts. Master has no new `work-item new` filing site. The rework or integration must rebase, and a re-review will follow. WI-0156 (active) adds an optional dependsOn key to the same request rule, so whichever lands second must keep both."
-      - The pre-existing opt-in test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA is skipped in a normal run (it.runIf on SDLC_TEST_WITHOUT_LIVE_DATA); it is not a WI-0150 test.
-      - Inspection of the agent definitions proves the text, not that agents pass meaningful values.
+      - "Master has moved since the rebase (merge base 6e240edb, master 45b9246b). It changed 8 files this branch also changes: .claude/agents/sdlc-claude-entry.md, sdlc-implementer.md, sdlc-integrator.md, sdlc-reviewer.md, .claude/scripts/sdlc-dispatch-preview.mjs, sdlc-orchestrator-lib.mjs, tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts (mostly WI-0099). The integrator rebases, and a re-review follows. Master has no new `work-item new` invocation and no new copy of the request rule."
+      - The reviewer did not run its own mutants this round. The fail-without-change of the three new tests rests on the implementer's recorded run and on the reviewer's reasoning about the preview, lib and filer changes.
+      - "`hook precommit testCase` was not rerun by the reviewer (nothing was staged); the implementer's run is recorded (implementer-r3-precommit.txt)."
+      - Inspection of the agent definitions proves the text, not that agents write meaningful fromRepository values.
     nonClaims:
       - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0150-30000000_EXEC-REVIEW-R1
+      executionId: WI-0150-30000000_EXEC-REVIEW-R2
       status: succeeded
