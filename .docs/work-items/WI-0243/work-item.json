@@ -1,0 +1,219 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0243",
+  "status": "planned",
+  "title": "Let agents propose edits to request-only work items through the approval queue",
+  "type": "feature",
+  "priority": "medium",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "objective": "Let an agent change the request of a request-only work item without running `work-item new edit`, which the agent guard keeps refusing: the agent writes an edit draft (a request draft whose `workItem` header names the target and that gives a new title, a new body, or both) into the approval queue; the classification and the dispatcher present it to the user as an edit of its target; the request filer refuses, before approval, an edit draft whose target is not request-only on master, and applies an approved one with `sdlc work-item new edit` under the lock and rules it files new requests with. SKILL.md and the implementer and reviewer definitions describe the edit draft, and reviewers prescribe one when a filed request must change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0243-request-edit-drafts",
+      "created": false,
+      "rationale": "Isolates the draft-reader, filer, classification, agent-definition and SKILL.md changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nThis came up in repository /home/michael/src/github/sdlc, on work item WI-0159, in rework round 2\n(worktree /home/michael/src/github/sdlc-WI-0159-release-tagging-strategy).\n\nWI-0159 filed nine request-only work items (WI-0215 to WI-0223) as its deliverable. The round 1 review\n(.docs/work-items/WI-0159/steps/WI-0159-30000000-review.yaml, finding WI-0159-30000000_FIND-001) found\ncontradictions with the methodology in two of them, WI-0216 and WI-0222. It prescribed correcting them\nwith `sdlc work-item new edit --work-item <id> --request <file>`, one `request(edit)` commit each on master.\n\nThe agent guard (.claude/hooks/sdlc-agent-guard.mjs) refuses that command to every role:\n\n- `sdlcAction` returns `work-item new` for any call whose word after `work-item` is `new`, so it also\n  matches `work-item new edit`;\n- `checkBash` then refuses with \"no agent files work-item requests: write the request as a draft ...\".\n\nThe draft queue (`.claude/.scratch/sdlc-work-item-new/requires-approval/`, WI-0232) only files new work\nitems, so an agent has no approved way to change an existing request. The implementer had to flag the work\nitem for the user (`STATE flag`, 2026-11-30) and leave corrected request bodies in its scratch directory for\nthe user to apply by hand.\n\nTwo roles therefore disagree. The reviewer prescribes a fix that no implementer can carry out, and every\nwork item whose deliverable is a set of filed requests stops at needs-user when one request needs\ncorrecting.\n\n## Required behavior\n\n- An agent can propose an edit to a request-only work item, through the same approve/reject queue that\n  new requests use. The draft names the target work item and gives the new title, the new body, or both,\n  as `work-item new edit` takes them.\n- Once the user approves, the request filer applies the edit with `sdlc work-item new edit`, under the\n  same lock and rules it uses to file new requests.\n- Before a draft is approved, the filer refuses it with a clear reason if its target is not request-only\n  on master: there is no request, the work item has a `work-item.json`, or it has a planning branch.\n- The agent guard keeps refusing `work-item new` and `work-item new edit` to every agent role.\n- SKILL.md and the implementer and reviewer definitions describe the edit draft. Reviewers then prescribe\n  an edit draft, not a direct `new edit`, when a filed request must change.\n\n## Scope limits\n\n- Requests of work items that are already qualified are out of scope; the planner owns `request.text`.\n- Nothing is filed or edited without the user's approval.\n- Push nothing and create no tag.\n",
+    "sha256": "cb5f57c929e6bb87f79cca5eb2852942f17ce25e8062dea93d2fc43d9d2d58d5"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "edit-draft-format",
+      "description": "In .claude/scripts/sdlc-orchestrator-lib.mjs, read a draft whose header holds `workItem` as an edit draft (target, optional title, optional body, no priority), next to the new-request draft format of WI-0232.",
+      "reason": "Request, Required behavior 1."
+    },
+    {
+      "name": "queue-and-dispatcher",
+      "description": "In .claude/scripts/sdlc-dispatch-preview.mjs, list an edit draft of `requires-approval/` with its target in `requests`; in .claude/agents/sdlc-claude-entry.md, ask the user about an edit draft as an edit of its target.",
+      "reason": "Request, Required behavior 1: \"through the same approve/reject queue that new requests use\"."
+    },
+    {
+      "name": "filer",
+      "description": "In .claude/scripts/sdlc-request-filer.mjs, refuse edit drafts of `requires-approval/` and `accepted/` whose target is not request-only on master, and apply approved edit drafts with `sdlc work-item new edit` under the existing lock and rules.",
+      "reason": "Request, Required behavior 2 and 3."
+    },
+    {
+      "name": "documentation",
+      "description": "Describe the edit draft in SKILL.md, .claude/agents/sdlc-implementer.md and .claude/agents/sdlc-reviewer.md, and have the reviewer prescribe an edit draft when a filed request must change.",
+      "reason": "Request, Required behavior 5."
+    },
+    {
+      "name": "tests",
+      "description": "Draft-reader and filer tests in tests/orchestrator-request-drafts.test.ts, the classification test in tests/claude-entry-dispatch.test.ts, and the guard and definition tests in tests/agent-definitions.test.ts, all on temporary repositories or the checkout's definitions.",
+      "reason": "The requirements need executable proof; the files are the ones WI-0232 created or extended for the same code."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "qualified-work-items",
+      "description": "Do not let any draft change the request or `request.text` of a work item that has a `work-item.json` or a planning branch.",
+      "reason": "Request, Scope limits: \"Requests of work items that are already qualified are out of scope; the planner owns `request.text`.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-edit-without-approval",
+      "description": "Do not add any path by which an edit draft reaches `accepted/` or is applied without the user's answer; `request approve` stays the only way into `accepted/`, and the state script is not changed.",
+      "reason": "Request, Scope limits: \"Nothing is filed or edited without the user's approval.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-state.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-unchanged",
+      "description": "Do not change the agent guard: it already refuses `work-item new` and `work-item new edit` to every role, and keeps doing so.",
+      "reason": "Request, Required behavior 4: \"The agent guard keeps refusing `work-item new` and `work-item new edit` to every agent role.\"",
+      "forbiddenFileWrites": [
+        ".claude/hooks/sdlc-agent-guard.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-and-schemas",
+      "description": "Do not change the sdlc CLI, `work-item new edit` included, its help, or any schema. The filer runs `work-item new edit` as it is.",
+      "reason": "Request, Required behavior 2: \"the request filer applies the edit with `sdlc work-item new edit`\". Nothing in the request asks for a CLI change.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "tests/fixtures/cli-help/",
+        "tests/support/cli-command-fixture.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Request, Scope limits: \"Push nothing and create no tag.\"",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0243_REQ_001",
+        "name": "edit-draft-format",
+        "description": "A request draft must be able to propose an edit to a request-only work item: an edit draft names its target work item in a `workItem` header and gives the new title in `title`, the new body below the header, or both, as `work-item new edit` takes them.",
+        "reason": "Request, Required behavior 1: \"An agent can propose an edit to a request-only work item, through the same approve/reject queue that new requests use. The draft names the target work item and gives the new title, the new body, or both, as `work-item new edit` takes them.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0243_REQ_001_AC_001",
+            "description": "The draft reader of .claude/scripts/sdlc-orchestrator-lib.mjs (`parseRequestDraft`, `readRequestDraft`) reads a draft whose header holds `workItem` as an edit draft: `workItem` is a `WI-` identifier with four digits, `requestedBy` and `key` are required as for a new draft, `title` is optional (a non-empty single line when present), there is no `priority`, and the body below the header, when it holds a character other than whitespace, is the new request body. The result gives the target, the title or none, and the body or none. A draft without `workItem` is read exactly as before."
+          },
+          {
+            "id": "WI-0243_REQ_001_AC_002",
+            "description": "An edit draft does not parse, with a reason naming the problem, when its `workItem` is not a `WI-` identifier with four digits, when it gives neither a title nor a body, or when it holds a `priority` (`work-item new edit` takes none). Such a draft in `accepted/` goes to `failed/` after the settle period, as every draft that does not parse does, and master gets no commit for it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0243_REQ_002",
+        "name": "edit-drafts-in-the-approval-queue",
+        "description": "Edit drafts must go through the approve/reject queue that new requests use: agents write them into `requires-approval/`, the classification lists them with their target, the dispatcher asks the user about each as an edit of its target, and `request approve` moves an edit draft to `accepted/` as it moves a new draft.",
+        "reason": "Request, Required behavior 1: \"An agent can propose an edit to a request-only work item, through the same approve/reject queue that new requests use.\" and Scope limits: \"Nothing is filed or edited without the user's approval.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0243_REQ_002_AC_001",
+            "description": "The `requests` entry of .claude/scripts/sdlc-dispatch-preview.mjs for an edit draft in `requires-approval/` holds `workItem` (its target) besides `key`, `title` (null when the draft gives no title), `priority` (null), `requestedBy` and `path`; the entry of a new-request draft is unchanged and has no `workItem` key; `counts.requires-approval` counts both kinds."
+          },
+          {
+            "id": "WI-0243_REQ_002_AC_002",
+            "description": "The `## Ask the user (AskUserQuestion), never decide` section of .claude/agents/sdlc-claude-entry.md tells the dispatcher to ask about a `requests` entry that has `workItem` as an edit of that work item's request, naming the work item, and to carry out the answer with `request approve` or `request reject` as for a new draft; `request approve <key>` moves an edit draft from `requires-approval/` to `accepted/`, where the filer applies it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0243_REQ_003",
+        "name": "filer-applies-approved-edits",
+        "description": "Once the user approves an edit draft, the request filer must apply it with `sdlc work-item new edit`, under the same lock and rules it uses to file new requests, and change nothing else.",
+        "reason": "Request, Required behavior 2: \"Once the user approves, the request filer applies the edit with `sdlc work-item new edit`, under the same lock and rules it uses to file new requests.\" The criterion that everything else is unchanged is the one allowed addition.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0243_REQ_003_AC_001",
+            "description": "For each edit draft in `accepted/`, a filing pass of .claude/scripts/sdlc-request-filer.mjs (locks free, main checkout on master with no tracked changes) applies the edit with `work-item new edit --work-item <target>`, with `--title` when the draft gives a title and `--request` holding the body when it gives a body, and leaves one commit per draft on master that changes only `.docs/work-items/<target>/work-item-request.md`, whose subject is `<target>: request(edit): <resulting title>` and whose message holds the line `Request-Draft: <key>` and, when it is set, the configured commit trailer. The request on master then has the new title, the new body, or both, and keeps its priority and the part the draft does not replace. The pass prints `filed <key> as <target> at <commit>` and deletes the draft once the commit is on master; it creates no work-item directory. A new-request draft in the same pass is filed as before."
+          },
+          {
+            "id": "WI-0243_REQ_003_AC_002",
+            "description": "The filer's rules hold for edit drafts as for new drafts: while the integrator lock or the main-checkout lock is held, the pass prints `waiting for lock`, applies no edit and leaves the drafts in `accepted/`; an edit draft whose key a `Request-Draft: <key>` line on master already names is deleted without being applied again, with a `filed <key> as <target> at <commit>` line; and a filing that fails after `work-item new edit` has run is undone: master is back at its tip from before that filing, the request in the main checkout's working tree and index is master's request again (it is not removed), the draft is in `failed/` with the reason, and the main-checkout lock is released."
+          },
+          {
+            "id": "WI-0243_REQ_003_AC_003",
+            "description": "Apart from edit drafts, the draft reader, the request filer, the state commands, the classification and the agent definitions behave as before: every existing test passes with its expected values unless the implementation result names the re-pin and the rule that requires it, the diff stays within the implementation task's ownedPaths and .docs/work-items/WI-0243/, and `yarn typecheck`, `yarn build`, `yarn test` and the work-item validation exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0243_REQ_004",
+        "name": "refuse-edits-of-non-request-only-work-items",
+        "description": "Before an edit draft is approved, the filer must refuse it with a clear reason when its target is not request-only on master: there is no request, the work item has a `work-item.json`, or it has a planning branch.",
+        "reason": "Request, Required behavior 3: \"Before a draft is approved, the filer refuses it with a clear reason if its target is not request-only on master: there is no request, the work item has a `work-item.json`, or it has a planning branch.\" AC_002 applies the same check when the approved draft is applied, because of Scope limits: \"Requests of work items that are already qualified are out of scope; the planner owns `request.text`.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0243_REQ_004_AC_001",
+            "description": "Each filing pass moves every edit draft of `requires-approval/` whose target has no `work-item-request.md` on master, has a `work-item.json` on master, or has a branch `<target>-planning` to `failed/<key>.md`, writes `failed/<key>.reason` with one line naming the target and which of the three causes applies, and prints `failed <key>: <reason>`. Edit drafts whose target is request-only on master, and new-request drafts, stay in `requires-approval/`; master, every other ref, the index and the tracked files of the main checkout are unchanged."
+          },
+          {
+            "id": "WI-0243_REQ_004_AC_002",
+            "description": "Before it applies an edit draft of `accepted/`, the filer checks its target again: an edit draft whose target has a `work-item.json` on master or a branch `<target>-planning` is moved to `failed/` with a reason naming the target and the cause, and master gets no commit for it."
+          }
+        ]
+      },
+      {
+        "id": "WI-0243_REQ_005",
+        "name": "guard-keeps-refusing",
+        "description": "The agent guard must keep refusing `work-item new` and `work-item new edit` to every agent role.",
+        "reason": "Request, Required behavior 4: \"The agent guard keeps refusing `work-item new` and `work-item new edit` to every agent role.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0243_REQ_005_AC_001",
+            "description": "For every role of the guard's `ROLES`, `decide` of .claude/hooks/sdlc-agent-guard.mjs refuses a Bash call of `sdlc work-item new edit --work-item WI-0001 --title t`, of `node ./bin/cli.js work-item new edit --work-item WI-0001 --request r.md`, of `(cd \"$SDLC_REPO\" && sdlc work-item new edit --work-item WI-0001 --title t --json)` and of `sdlc work-item new --title t`; this work item does not change .claude/hooks/sdlc-agent-guard.mjs."
+          }
+        ]
+      },
+      {
+        "id": "WI-0243_REQ_006",
+        "name": "documentation",
+        "description": "SKILL.md and the implementer and reviewer definitions must describe the edit draft, and reviewers must prescribe an edit draft, not a direct `work-item new edit`, when a filed request must change.",
+        "reason": "Request, Required behavior 5: \"SKILL.md and the implementer and reviewer definitions describe the edit draft. Reviewers then prescribe an edit draft, not a direct `new edit`, when a filed request must change.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0243_REQ_006_AC_001",
+            "description": "SKILL.md, .claude/agents/sdlc-implementer.md and .claude/agents/sdlc-reviewer.md each describe the edit draft: it is written into `requires-approval/` of the main checkout like a new draft; its header names the request-only target in `workItem` and holds no `priority`; it gives the new title, the new body, or both; and the request filer applies it with `work-item new edit` once the user approves it."
+          },
+          {
+            "id": "WI-0243_REQ_006_AC_002",
+            "description": "The `## Findings and priority` section of .claude/agents/sdlc-reviewer.md says that when a request a work item filed must change, the finding prescribes an edit draft, not running `work-item new edit`; no agent definition contains `sdlc work-item new`."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0243/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds the edit-draft form to the request-draft queue, a `workItem` key to edit-draft entries of the classification's `requests`, and edit filing to the request filer; new-request drafts and every existing output stay as they are.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
