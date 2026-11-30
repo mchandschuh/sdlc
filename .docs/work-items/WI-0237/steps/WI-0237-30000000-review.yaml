@@ -4,7 +4,7 @@ taskUid: WI-0237-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0237-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the urgent-only dispatch reserve
 objective: Independently review the WI-0237 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -53,7 +53,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -105,4 +105,139 @@ task:
         ref: .docs/work-items/WI-0237/steps/WI-0237-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: |-
+      Round 1 review of branch WI-0237-urgent-caps at 108607bc (implementation commit 108607bc) on master 6e240edb, which is the merge base; `git merge-tree --write-tree HEAD master` exits 0. Decision: accepted, with no high finding.
+      The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` (8 paths): the configuration and validation in sdlc-orchestrator-lib.mjs, the start-list loop and report keys in sdlc-dispatch-preview.mjs, the summary line of sdlc-status.mjs, the dispatcher definition, the 13 new tests and the two re-pins.
+      Gates run by the reviewer through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 with JSON results (45 files, 931 tests: 930 passed, 0 failed, 1 skipped). The skip is the pre-existing env-gated WI-0056 TC-SUITE-WITHOUT-LIVE-DATA. All 13 WI-0237 tests, the re-pinned WI-0091 tests and WI-0233 TC-WEIGHTS pass.
+      `sdlc work-item trace --work-item WI-0237` exits 0 (60 rows, 0 gaps, 0 unresolved references); the traces of the re-pinned WI-0091 and WI-0233 have 0 gaps. `STATE validate --work-item WI-0237` is valid. `work-item merge-check` is not registered in this build.
+      Three mutations of a copy of the branch outside the worktree were each caught by the WI-0237 tests.
+      Three lesser findings, none pursued.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: |-
+          Met in the code.
+          - DEFAULT_CONFIG.urgentCaps is { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 }, with no integrator key. mergeConfig already merges objects key by key, so loadConfig and loadFileConfig keep the default of every role the configuration leaves out; launch.mjs writes that merged configuration, so the defaults reach the effective configuration.
+          - validateConfig adds errors only about urgentCaps: a non-object map, an `integrator` key whatever its value, an unknown key, and a role value that is not an integer of at least 0. A missing map or role is no error. The caps checks and the caps.integrator rule are unchanged.
+          - effectiveUrgentCaps returns the five roles, the configured value when valid and otherwise the default, so an explicit configuration passed to classifyRepository without urgentCaps gets 3 per role.
+          - .claude/sdlc-orchestrator.json and scripts/launch.mjs are unchanged.
+          TC-URGENT-CAPS-CONFIG (defaults, the zero map, a one-role override through the fixture's effective configuration, `urgentCaps` after `caps`) and TC-URGENT-CAPS-INVALID (integrator 0 and 1, an unknown role, -1, 1.5 and "3", each adding only urgentCaps errors) cover it.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0237-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: |-
+          Met in the code.
+          - The candidates and their WI-0233 sort are unchanged. For each candidate the loop takes count = the role's claims plus this list's earlier starts, as before, and urgent = the effectivePriority that waitingSets computed in this classification run is `urgent`; no priority is read from a record on its own.
+          - A candidate is skipped when count >= caps[role] + (urgent ? urgentCaps[role] ?? 0 : 0) and the loop continues with the next candidate, so a skipped non-urgent candidate never stops a later urgent one. The integrator has no urgentCaps entry, so its limit stays caps.integrator (1), and the integrator and main-checkout lock checks follow as before. Claimed items are still filtered out of the candidates, and their claims count in running.
+          - No claim is labelled; replenishment follows from counting running agents only.
+          - The only writes are to in-memory objects: TC-CLAIMS-NO-WRITES compares refs, index, status and orchestrator state bytes before and after.
+          Tests: TC-URGENT-REGULAR-FIRST, TC-RESERVE-LIMIT (including urgentCaps 0), TC-NON-URGENT-HELD, TC-REPLENISHMENT (the request's example step by step), TC-INHERITED-URGENT-RESERVE (work-item.json dependsOn, request front-matter dependsOn, a recorded planning wait, three levels), TC-REREVIEW-HOLD-RESERVE, TC-NOT-URGENT-NO-RESERVE (an unrelated urgent item, a completed waiter, a waiter that stopped waiting), TC-INTEGRATOR-ONE and TC-CLAIMS-NO-WRITES.
+          Mutation checks on a copy of the branch outside the worktree (git archive of HEAD), each run with `vitest -t WI-0237`:
+          - letting non-urgent candidates use the reserve (and showing the status text at running == caps): NON-URGENT-HELD, REPLENISHMENT, NOT-URGENT-NO-RESERVE and STATUS-RESERVE fail;
+          - taking urgency from the own priority instead of effectivePriority: INHERITED-URGENT-RESERVE, REREVIEW-HOLD-RESERVE and NOT-URGENT-NO-RESERVE fail;
+          - giving the integrator an urgent cap of 3, labelling every start `regular` and never filling `held`: eight tests fail, INTEGRATOR-ONE among them.
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0237-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: |-
+          Met.
+          - The report has `urgentCaps` directly after `caps`, then `capacity`: one entry for each of the five roles with running (the claims when classified), caps, urgentCaps and held (the urgent candidates skipped at caps + urgentCaps, in start order). `counts` stays a stage-to-count map. Every non-steward start entry has `capacity`, `regular` when count < caps[role], otherwise `reserve`, and keeps the WI-0233 fields effectivePriority and priorityFrom.
+          - sdlc-status.mjs carries `capacity` into its result and appends `reserve: <role> <running>/<caps>+<urgentCaps>` to the summary line for each role whose running exceeds its caps; TC-STATUS-RESERVE runs the script with --line and without it, at 5/4 and at 4/4.
+          - The dispatcher definition's `start` bullet says "The configured caps, the urgent caps, the claims and the locks are already applied." and names `capacity` `regular`/`reserve`; a new `capacity` bullet describes the top-level object; `## Report` adds the `<role> <running>/<caps>+<urgentCaps>` text for each role whose running agents, counting those started in the cycle, exceed its caps. The old sentence is gone and no other document states it. TC-DISPATCHER-DEFINITION pins this.
+          - Scope: `git diff --name-only master...HEAD` lists the six implementation ownedPaths and two WI-0237 task records only; no forbiddenFileWrites path changes (.claude/sdlc-orchestrator.json, scripts/launch.mjs, src/core/work-item-dispatch.ts, .claude/scripts/sdlc-orchestrator-state.mjs, .claude/hooks/, the integrator and reviewer definitions).
+          - Re-pins: the WI0091_EXPECTED literal gains only the new keys (urgentCaps, capacity, each start entry's capacity), and WI-0233 TC-WEIGHTS passes `urgentCaps: { implementer: 0 }` so its two urgent candidates still share one slot. Both are named in CHANGE-005 with the rule that requires them and keep their markers and titles; the only removed test line is the TC-WEIGHTS call that the re-pin replaces. 13 markers are added, none removed.
+          - The tests use temporary repositories with fixture-local configurations; the classification reads HOME only for the repositories registry when a dependsOn entry is not a bare id, which no WI-0237 fixture has.
+          - The gates pass (EVID-002).
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0237-30000000_FIND-002"
+    findings:
+      - id: WI-0237-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. `sdlc work-item dispatch` (src/core/work-item-dispatch.ts) does not apply urgent caps, as the non-goal cli-dispatch states, and the planned WI-0119, which moves the start list into a CLI command and turns the interim script into an adapter, does not mention urgent caps (nor WI-0233's ordering). Not drafted: WI-0119_REQ_001 already requires the command to give the same values the script's classification gives for the same state, and WI-0119 keeps tests/claude-entry-dispatch.test.ts running through the adapter, so the WI-0237 tests fail if the command drops the reserve or the new report keys. The implementation result records the same limitation."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - src/core/work-item-dispatch.ts
+          - .docs/work-items/WI-0119/work-item.json
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0237-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. `capacity.<role>.running` counts every claim of the role, stale claims included, as the cap rule did before; sdlc-status lists only live claims in its running rows but takes the reserve text from `capacity`, so a stale claim can show in the reserve text and not in the rows. This keeps the cap rule's existing counting, which the request does not ask to change, and the implementation result records it as a limitation; stale claims already surface as attention entries."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-status.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0237-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. effectiveUrgentCaps silently uses the default for a role whose effective-configuration value is invalid, rather than refusing. launch.mjs validates the merged configuration with validateConfig before writing it, so only a hand-edited effective configuration reaches the fallback, and the fallback is the documented default; the value of a refusal there is low."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0237-20000000#result/implementation
+        tier: inspection
+        source: agent
+        claim: "The reviewer read work-item.json, the three task records, the full `git diff master...HEAD` at 108607bc (8 paths), the start-list loop and report of sdlc-dispatch-preview.mjs, mergeConfig, validateConfig, loadConfig and the steward-state path of sdlc-orchestrator-lib.mjs, the config handling of scripts/launch.mjs, the report consumers sdlc-status.mjs and sdlc-dispatch-watch.mjs, and WI-0119's plan."
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        tier: integration
+        source: host
+        claim: "Through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0, and `yarn test --reporter=json --outputFile=.claude/.scratch/WI-0237/reviewer-r1b-suite.json` exit 0: 931 tests, 930 passed, 0 failed, 1 skipped (the env-gated WI-0056 TC-SUITE-WITHOUT-LIVE-DATA). `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0237` through gate-run exit 0, and STATE validate --work-item WI-0237 valid with no findings (.claude/.scratch/WI-0237/reviewer-r1b-validate.txt)."
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0237/reviewer-r1b-trace.txt
+        tier: cli-audit
+        source: host
+        claim: "`sdlc work-item trace --work-item WI-0237` exits 0 with 60 rows, 0 gaps and 0 unresolved references; each of the 13 executable cases has one testImplementations entry and one marker directly above a test whose title starts with its id, and the operational case TC-EXISTING-AND-GATES has an execution, which the reviewer reproduced (diff paths, gates, STATE validate). The traces of WI-0091 and WI-0233 report 0 gaps (reviewer-r1b-trace-WI-0091.txt, reviewer-r1b-trace-WI-0233.txt). `work-item merge-check` is not registered in this build."
+      - id: EVID-004
+        kind: test
+        ref: WI-0237-20000000#result/verification
+        tier: integration
+        source: host
+        claim: "The implementer's fail-without-change runs (.claude/.scratch/WI-0237/implementer-fail-before.txt, implementer-fail-before-verbose.txt) show all 13 WI-0237 tests failing against the unchanged scripts. The reviewer's three mutations of a git-archive copy of HEAD outside the worktree (listed in CRIT-002) were each caught; the copy was deleted afterwards."
+    limitations:
+      - "Round 1 review of tip 108607bc on master 6e240edb. A later change to master that touches the same files needs a re-review."
+      - The tests classify temporary repositories and read definition text; they do not prove that a live dispatcher starts urgent work sooner or that it writes the reserve text in its report line.
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+      - An earlier, unfinished reviewer run left reviewer-* files in .claude/.scratch/WI-0237/ (11:57); this review relies only on the reviewer-r1b-* files it produced.
+    nonClaims:
+      - This review is not an approval to deploy or publish; integration into master is the integrator's step.
+    executionReceipt:
+      executionId: WI-0237-30000000_EXEC-REVIEW-R1
+      status: succeeded
