@@ -1,0 +1,113 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0243
+taskUid: WI-0243-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0243-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review edit drafts of request-only work items
+objective: Independently review the WI-0243 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0243/work-item.json
+    - .docs/work-items/WI-0243/steps/WI-0243-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0243/steps/WI-0243-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-request-filer.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - SKILL.md
+    - tests/orchestrator-request-drafts.test.ts
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0232/work-item.json
+    - src/core/work-item-new-edit.ts
+dependsOn:
+  - WI-0243-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0243/steps/WI-0243-30000000-review.yaml
+  commitSubject: "WI-0243: review(orchestrator): inspect edit drafts of request-only work items"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0243
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the edit-draft reader, the classification entry, the filer's target check and edit filing under its lock and rules, the unchanged guard, the documentation, the tests, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0243-20000000
+      result:
+        ref: WI-0243-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: The draft reader and the classification follow WI-0243_REQ_001 and WI-0243_REQ_002; new-request drafts and their entries are unchanged.
+        purpose: Verify the edit-draft format and its listing.
+        required: true
+        evidenceRefs:
+          - WI-0243-20000000#result/implementation
+      - id: CRIT-002
+        statement: "The filer follows WI-0243_REQ_003 and WI-0243_REQ_004: it refuses edit drafts whose target is not request-only before approval and before applying them, applies approved ones only with `work-item new edit` under the main-checkout lock with the Request-Draft line and the trailer, never applies one twice, and undoes a failed edit filing without removing the request."
+        purpose: Verify the filer.
+        required: true
+        evidenceRefs:
+          - WI-0243-20000000#result/implementation
+      - id: CRIT-003
+        statement: The guard is unchanged and refuses as WI-0243_REQ_005 states; the definitions and SKILL.md follow WI-0243_REQ_002_AC_002 and WI-0243_REQ_006; the diff stays in ownedPaths and outside every forbiddenFileWrites; existing tests keep their expectations except named re-pins; tests use temporary repositories only; the gates pass.
+        purpose: Verify the guard, the documentation, scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0243-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0243-20000000#result/implementation
+        purpose: Inspect the reader, classification, filer and documentation changes, the tests and the recorded fail-before runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0243/steps/WI-0243-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
