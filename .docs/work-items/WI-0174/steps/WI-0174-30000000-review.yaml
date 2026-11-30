@@ -4,7 +4,7 @@ taskUid: WI-0174-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0174-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review work-item overrides
 objective: Independently review the WI-0174 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -57,7 +57,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -115,4 +115,149 @@ task:
       ref: .docs/work-items/WI-0174/steps/WI-0174-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip 35092495 (WI-0174-work-item-overrides, base aaa6a17f, one implementation commit). The decision is changes_requested: one high finding, WI-0174-30000000_FIND-001. src/core/work-item-new-edit.ts now replaces the front-matter title by its source range instead of re-serializing the YAML. For a title written as a block scalar (`title: >-` or `title: |-` with the text on the next line), which the request document rule accepts and `work-item new --file` commits unchanged, the range of the value includes its trailing line break, so the splice joins the new title and the `priority:` line, the check of the edited document fails, and `work-item new edit --title` exits 1 where master's build edits the same request and exits 0. This breaks WI-0174_REQ_008 (editing behaves as before). Everything else holds: `--override` parses a data-path pointer and a JSON value, refuses malformed, overlapping, identity and lifecycle overrides (also through an object value), members the work-item/v4 schema does not define and values it rejects at their place, and `--depends-on` with `/dependsOn`, each with one line before anything is written; the request rule accepts only a mapping; the v2 schema adds the member to every v1 property; `work-item validate` reports one `Override policy:` finding per missing array, scalar or empty object; the planner definition states the application rule. Gates on 35092495: yarn typecheck 0, yarn build 0, yarn test with JSON results exit 0 (946 tests, 945 passed, 0 failed, 1 skipped: the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA; all fifteen WI-0174 tests passed), the schema gate 0 (79 schemas), work-item validate valid with 0 findings, STATE validate 0, task validate 0 for all three tasks; work-item trace 18 rows, 0 gaps, 0 unresolved. Three lesser findings, one already drafted by the implementer, none newly pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "parseOverride splits at the first `=`, checks the pointer with parseDataPath and parses the value with JSON.parse with no fallback, so `\"1\"` stays a string (TC-NEW-OVERRIDES asserts `typeof objective === 'string'`). overridesFromOptions refuses equal or nested pointers and builds one nested mapping with defineProperty; formatRequestDocument writes it after dependsOn. The help lists `--override <pointer>=<json>` as repeatable, says the value is JSON and a string is a quoted JSON string, and has the `/context/mergeTarget/branch=\"master\"` example; the option is not global, so `work-item new edit` refuses it as unknown. assertNoRefusedOverride checks every leaf against /workItemId, /status, /request, /context/branch/created, /title and /priority, so `/context={\"branch\":{\"created\":false}}` is refused naming /context/branch/created. assertOverridesFitSchema walks `properties` for undefined members and validates the overrides against a copy of work-item/v4 whose `required` is removed only along the objects the overrides descend through, naming the first rejected leaf. The `--depends-on` / `/dependsOn` conflict is one line naming both; a `--file` document gets the same checks and `--file` with `--override` is refused. Every check runs before commitNewRequest. The reviewer probed the built CLI in a scratch repository: realistic overrides (/scope with a complete item, /complexity/planning, /stepsPath, /schema, /nonGoals=[], /repository/authority, /context/branch/name, a global dependsOn reference, /versionSuggestion/impact, a multi-line /objective, /context/mergeTarget={}) were committed and round-trip; /requirements/items=[], /type=1 and /scope=[{\"name\":\"a\"}] were refused with one line naming the pointer and the validator message (EVID-005)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-005
+        findingRefs:
+          - "#finding/WI-0174-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: unsatisfied
+        summary: "Request rule and schema: satisfied. parseFrontMatter accepts `workItemOverrides` only when it is a mapping (a string, sequence or null breaks the rule; TC-REQUEST-RULE-MALFORMED) and returns it; list and summary read such a request (TC-REQUEST-RULE-OVERRIDES). schemas/work-item-request/v2 has the v2 `$id`, every v1 property deep-equal, the same `required`, `additionalProperties: false` and `workItemOverrides` of type object; schemas/work-item-request/v1/ is unchanged (TC-REQUEST-SCHEMA-V2, git diff). Edit: the member is kept byte for byte for both hand-formatted forms (TC-EDIT-KEEPS-OVERRIDES); with the old yaml.set and toString path the four-space block form is re-indented, so the test fails without the new splice (EVID-003). Unsatisfied because the new splice breaks editing the title of a request whose title is a block scalar, which master edits (FIND-001)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0174-30000000_FIND-001"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "overrideValidation reads .docs/work-items/<id>/work-item-request.md from the same root as work-item.json, only when the whole work item is validated, and missingOverrides selects each leaf with selectDataSegments and compares with isDeepStrictEqual, so an overridden array must be equal, not a floor, while other members beside an overridden one are allowed; an empty-object leaf needs an object at its place. Each missing value adds one `Override policy: <pointer> must be ...` finding and a remediation entry and makes the work-item object invalid; a missing, legacy, member-less or rule-breaking request adds nothing (TC-VALIDATE-OVERRIDES-HELD compares the reports of the no-override and legacy items with their reports before the request was written; TC-VALIDATE-OVERRIDES-VIOLATED requires exactly the three pointers and a report valid against sdlc-work-item-validation/v2). The branch policy still applies to an override of /context/mergeTarget/branch (TC-UNCHECKABLE-OVERRIDE). Step 3 of section 3 of .claude/agents/sdlc-planner.md says every value of `workItemOverrides` is written into work-item.json, objects merge and arrays and scalars replace, an override wins over the planner's judgment, and a disagreement may go to Decisions without deviating (TC-PLANNER-OVERRIDES)."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs:
+          - "#finding/WI-0174-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-004"
+        status: unsatisfied
+        summary: "Trace: each of the fifteen executable cases has one testImplementations entry and exactly one committed marker directly above a test whose title holds the id; no WI-0174 marker is orphaned or duplicated; work-item trace reports 18 rows, 0 gaps, 0 unresolved (EVID-004). TC-SCOPE-AND-GATES has EXEC-002, which the reviewer reproduced. TC-FILE-OVERRIDES, added during implementation, is justified (without it a --file document could carry an override that --override is refused for) and within REQ_006 and REQ_007. The recorded pre-change run reproduces as recorded: 13 failed, and TC-REQUEST-RULE-MALFORMED and TC-VALIDATE-OVERRIDES-HELD pass either way as planned (.claude/.scratch/WI-0174/implementer-fail-first.log). Changed existing assertions are only the WI-0058 usage literal, the work-item new parser row and the golden help file, which the AC allows; the import line of tests/work-item-new.test.ts gains validateWorkItem. SKILL.md sections 3.1 and 3.3 describe the member, the option, the refusals and the finding. Every changed path is inside the implementation task's ownedPaths or .docs/work-items/WI-0174/, and no forbiddenFileWrites path changed. The gates pass (EVID-002, EVID-004). Unsatisfied because WI-0174_REQ_008_AC_001 also covers existing editing behavior, which FIND-001 breaks."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0174-30000000_FIND-001"
+          - "#finding/WI-0174-30000000_FIND-003"
+    findings:
+      - id: WI-0174-30000000_FIND-001
+        severity: required
+        status: open
+        message: "Priority high (regression, WI-0174_REQ_008). frontMatterWithTitle in src/core/work-item-new-edit.ts now cuts the old title out by `node.range[0]..node.range[1]` of the YAML node and inserts formatRequestTitle(title). For a block-scalar title the value range includes the scalar's trailing line break: for `title: >-\\n  Folded title\\npriority: medium\\n` the range is [7, 25] and covers `>-\\n  Folded title\\n`. The splice therefore writes `title: \"New: title #1\"priority: medium`, the check of the edited document fails, and the command exits 1 with \"The edited .docs/work-items/WI-0001/work-item-request.md would not be a valid work-item request document\". The request document rule accepts such a title (its value is a single line), and `work-item new --file` commits it unchanged. Reproduced with the same script against both builds (.claude/.scratch/WI-0174/reviewer-edit-probe.sh): for `title: >-` and `title: |-` front matter, master's build exits 0 and writes the new title, the branch's build exits 1 and changes nothing (.claude/.scratch/WI-0174/reviewer-edit-master.txt, .claude/.scratch/WI-0174/reviewer-edit-branch.txt). Single-quoted, double-quoted, last-key and extra-spaced titles, and titles with a trailing comment, edit successfully on the branch. No request on master uses a block-scalar title today, but REQ_008 requires editing to behave as before, and it did for these documents. The failure is safe (nothing is written or committed), and no test covers block-scalar titles."
+        requestedChange: "In src/core/work-item-new-edit.ts, make the title splice keep the line structure for every title form the rule accepts: for example, when the replaced slice ends with a line break, keep that line break (or cut only up to the end of the scalar's content). A plain or quoted title must keep the current byte-preserving result. Add a marked test, either an extension of an existing WI-0174 edit case or a new strategy case added during implementation, that edits a request whose title is `>-` and one whose title is `|-` and requires exit 0, the new title, and every other front-matter byte unchanged. No other change is required."
+        criterionRefs:
+          - "#criterion/CRIT-002"
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - src/core/work-item-new-edit.ts
+          - tests/work-item-new-edit.test.ts
+        evidenceRefs:
+          - EVID-004
+          - EVID-006
+      - id: WI-0174-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser; already queued, no new draft. .claude/scripts/sdlc-dispatch-preview.mjs keeps its own copy of the request rule (REQUEST_KEYS and OPTIONAL_REQUEST_KEYS = ['dependsOn'], around line 591), so requestDependencies reads no front-matter dependsOn from a request that also has workItemOverrides. Once this merges, the interim classifier will not hold a request that combines `--depends-on` with `--override` while a declared dependency has no work-item.json: it may classify it `plan` instead of `blocked`. src/core/work-item-dispatch.ts and work-item next use parseRequestDocument and are not affected. It is not high: no document that was valid before changes classification (such a front matter broke the rule before, and the preview read no dependencies from it then either), the planner still records a planning wait for a dependency that has no work-item.json, so the cost is one extra planner dispatch, and the file is a forbiddenFileWrites path of the non-goal primary-merge-targets-only, so it cannot be fixed here. The implementer recorded it as a limitation and drafted it for approval: /home/michael/src/github/sdlc/.claude/.scratch/sdlc-work-item-new/requires-approval/WI-0174-implementer-dispatch-preview-overrides.md. The reviewer checked it and wrote no duplicate; WI-0119, which retires the interim script, would also resolve it."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-dispatch-preview.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0174-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. The marked test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA in the unchanged tests/live-work-items-guard.test.ts is skipped in the full run: it is `it.runIf(process.env.SDLC_TEST_WITHOUT_LIVE_DATA === '1')` by design, and runs only in its own nested suite run. WI-0174 does not touch it."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-004"
+        affectedRefs:
+          - tests/live-work-items-guard.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0174-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. assertOverridesFitSchema in src/core/work-item-new.ts checks overrides against the work-item/v4 schema of the installed package (packageRoot/schemas), not a schemaRegistryRoot the configuration may select, and copies the whole package schema registry (about 1.8 MB) to a temporary directory on every `work-item new` call that has overrides. Not worth a request: work-item/v4 is a package-owned schema, the planning-time `work-item validate` of the written record uses the configured registry and catches any difference, and the copy is made only when overrides are given, which the implementation result records as a limitation."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-new.ts
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0174-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 35092495 (19 files): the whole of src/core/work-item-overrides.ts, the hunks of work-item-new.ts, new.command.ts, work-item-request.ts, work-item-new-edit.ts and work-item-validation.ts, the v2 schema, the planner and SKILL.md hunks, the fifteen new tests and their helpers, the re-pinned literals, and the test-strategy and implementation records; also requestWithPriority in src/core/work-item-update-priority.ts (already range-based), the parseRequestDocument users (work-item-dispatch.ts reads dependsOn through it), and the request-rule copy in .claude/scripts/sdlc-dispatch-preview.mjs."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/work-item-new.test.ts
+        claim: "Full suite by the reviewer at 35092495 through STATE gate-run: `yarn test --reporter=json` exit 0, 946 tests, 945 passed, 0 failed, 1 skipped (the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA); all fifteen WI-0174 tests passed by full name (.claude/.scratch/WI-0174/reviewer-suite-run-1.json). yarn typecheck 0 and yarn build 0 (.claude/.scratch/WI-0174/reviewer-typecheck.log, .claude/.scratch/WI-0174/reviewer-build.log). These are the three gates `STATE gates --work-item WI-0174` prints."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/work-item-new-edit.test.ts
+        claim: "Fail-without-change: the recorded pre-change run (.claude/.scratch/WI-0174/implementer-fail-first.log) shows 13 WI-0174 tests failing and TC-REQUEST-RULE-MALFORMED and TC-VALIDATE-OVERRIDES-HELD passing, as the record states. Because that run reverted all of src/, TC-EDIT-KEEPS-OVERRIDES failed there on the key rule; the reviewer checked separately with the yaml library that the former yaml.set and toString edit keeps the flow form but re-indents the four-space block form, so the test also fails with only the rule change. By reasoning: treating an overridden array as a floor would accept the longer dependsOn and fail TC-VALIDATE-OVERRIDES-VIOLATED; checking only equal refused pointers would commit the /context object and fail TC-NEW-OVERRIDE-REFUSED."
+        tier: unit
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0174/steps/WI-0174-20000000-implementation.yaml
+        claim: TC-SCOPE-AND-GATES reproduced. Schema gate of SKILL.md section 8 through STATE gate-run exit 0, 79 schemas PASS (.claude/.scratch/WI-0174/reviewer-schema-gate.log). `node ./bin/cli.js work-item validate --work-item WI-0174 --json` through STATE gate-run exit 0, valid (.claude/.scratch/WI-0174/reviewer-validate.json); `STATE validate --work-item WI-0174` exit 0 (.claude/.scratch/WI-0174/reviewer-state-validate.txt); `task validate` exit 0 for the three tasks (.claude/.scratch/WI-0174/reviewer-task-validate-*.json). `sdlc work-item trace --work-item WI-0174 --json` exit 0, valid, 18 rows, 0 gaps, 0 unresolved (.claude/.scratch/WI-0174/reviewer-trace.json); `git grep` finds each of the fifteen WI-0174 markers once. `git diff --name-only master...HEAD` lists only ownedPaths and the two WI-0174 step records. `work-item merge-check` is not registered in this build.
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: src/core/work-item-new.ts
+        claim: 'CLI probe of the branch build in a scratch repository (.claude/.scratch/WI-0174/reviewer-probe-repo): eleven realistic overrides were committed and round-trip in the front matter (a multi-line objective as a block scalar, a global dependsOn reference, an empty /context/mergeTarget object); /requirements/items=[], /type=1 and /scope=[{"name":"a"}] exited 1 with one line naming the pointer and the schema message, and nothing was committed.'
+        tier: cli-audit
+        source: agent
+      - id: EVID-006
+        kind: command
+        ref: src/core/work-item-new-edit.ts
+        claim: "Title-edit probe (.claude/.scratch/WI-0174/reviewer-edit-probe.sh) run with master's build (/home/michael/src/github/sdlc/bin/cli.js, whose dist still holds the yaml.set path) and the branch build on the same seven requests: `>-` and `|-` block-scalar titles exit 0 on master and exit 1 on the branch with nothing written; single-quoted, double-quoted, last-key, extra-spaced and commented titles exit 0 on both, the branch keeping the comment and the spacing (.claude/.scratch/WI-0174/reviewer-edit-master.txt, .claude/.scratch/WI-0174/reviewer-edit-branch.txt). With the yaml library, the title node of `title: >-\\n  Folded title\\npriority: medium\\n` has range [7, 25, 25], which includes the trailing line break."
+        tier: cli-audit
+        source: agent
+    limitations:
+      - The fail-without-change proof was checked by reading the recorded run, by one library-level check of the former edit path and by reasoning; the reviewer did not mutate a copy of the source and rerun the tests.
+      - The title-edit comparison used the main checkout's current build as master's behavior; that build holds the former yaml.set edit path, which master's src/core/work-item-new-edit.ts still has.
+      - Master has moved 59 commits past the branch base aaa6a17f and changed SKILL.md and tests/agent-definitions.test.ts, both changed here; the review covers the branch as it is, not a rebase.
+      - This diff rewrites the SKILL.md work-item new edit paragraph that the written request WI-0226 targets (a key other than title and priority breaking the rule); WI-0226 may be moot once this merges.
+      - The planner-definition test proves the instruction text, not that a planner run follows it; enforcement is the Override policy finding.
+      - Local checks do not establish remote publication, deployment, or production readiness.
+    nonClaims:
+      - This decision does not mutate the implementation or test-strategy task lifecycle.
+      - This decision does not authorize merge, deployment or release.
+    executionReceipt:
+      executionId: WI-0174-30000000_EXEC-REVIEW-R1
+      status: succeeded
