@@ -1,0 +1,132 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0241",
+  "status": "planned",
+  "title": "Dispatcher: a planner that records a planning wait has not stopped on a failed precondition",
+  "type": "bugfix",
+  "priority": "low",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make rule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md say that a planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition, so the dispatcher does not count it toward the two stops that flag a work item, and the classification offers the item again once the plans it waits for land. Today rule 4 names only the integrator waiting for the main-checkout lock as such an exception, so a dispatcher that counts a planner's first and second recorded wait (step 2 of section 3 of .claude/agents/sdlc-planner.md allows a later run to record a new wait) flags the item for the user, the manual flag WI-0233 set out to remove. A test in tests/agent-definitions.test.ts pins the new sentence next to the WI-0232 test that pins the integrator exception. The planner definition, the classification, the state script and the rule for every other failed precondition are not changed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0241-dispatcher-planning-wait",
+      "created": false,
+      "rationale": "Isolates the dispatcher definition change and its test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nFound while reviewing WI-0233 in repository /home/michael/src/github/sdlc (branch\nWI-0233-dispatch-effective-priority at dbbd5179), review finding WI-0233-30000000_FIND-001.\n\nWI-0233 lets a planner wait for unplanned dependencies instead of flagging the user: step 2 of\n.claude/agents/sdlc-planner.md has it run `STATE wait-planning --work-item <ID> --on <ID> ...`, \"report it,\nand stop\", and says \"A later run may record a new wait when its analysis finds further unplanned\ndependencies\". The classification holds the item `blocked` and returns it to `plan` once the plans land,\n\"with no user action\" (WI-0233 request item 2).\n\nRule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md says: \"If an agent stops on a failed\nprecondition twice for the same work item and stage, do not start it a third time: flag the item\". The rule\nalready says that an integrator waiting for the main-checkout lock \"has not stopped on a failed\nprecondition\", but it says nothing about a planner that recorded a planning wait. A planner that waits,\nis started again once the plans land, and records a second wait (allowed by the planner definition) has\nstopped twice for the same work item and stage `plan`. A dispatcher that reads each wait as a failed\nprecondition flags the item for the user, which is the manual flag WI-0233 set out to remove.\n\n## Required behavior\n\n- Rule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md states that a planner that reports a\n  recorded planning wait (`wait-planning`) has not stopped on a failed precondition: the dispatcher does\n  not count it, and the classification offers the item again once the plans it waits for land.\n- A test in tests/agent-definitions.test.ts pins that sentence next to the existing integrator exception.\n\n## Scope limits\n\n- Only the dispatcher definition and its test; no change to the planner definition, the classification or\n  the state script.\n- The rule for every other failed precondition stays as it is.\n",
+    "sha256": "a11ca5ffd6a59d18e4f0f4069c24142e7a4c00bbfd3d99922ed074a74b1fc9da"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "dispatcher-rule-4",
+      "description": "In rule 4 of the `## Dispatch cycle` section of .claude/agents/sdlc-claude-entry.md, after the sentence on the integrator waiting for the main-checkout lock, add the sentence: \"A planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition: do not count it; the classification offers the item again once the plans it waits for land.\"",
+      "reason": "Request, Required behavior: \"Rule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md states that a planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition: the dispatcher does not count it, and the classification offers the item again once the plans it waits for land.\""
+    },
+    {
+      "name": "definition-test",
+      "description": "Add one test to tests/agent-definitions.test.ts, directly after the WI-0232 test `WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP`, which pins the integrator exception, that pins the new sentence in rule 4.",
+      "reason": "Request, Required behavior: \"A test in tests/agent-definitions.test.ts pins that sentence next to the existing integrator exception.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "planner-classification-state-unchanged",
+      "description": "Do not change the planner definition, the dispatch classification, the dispatch watcher or the orchestrator state script, and no other agent definition.",
+      "reason": "Scope limit: \"Only the dispatcher definition and its test; no change to the planner definition, the classification or the state script.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-planner.md",
+        ".claude/scripts/",
+        "scripts/",
+        "src/",
+        "schemas/",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-failed-preconditions-unchanged",
+      "description": "The rule for every other failed precondition stays as it is: the first sentence of rule 4 (flag after two stops on a failed precondition for the same work item and stage) and the integrator's main-checkout lock exception keep their text, and no other stop is exempted.",
+      "reason": "Scope limit: \"The rule for every other failed precondition stays as it is.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests read only the agent definitions; they never read or write this repository's .docs data, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0241_REQ_001",
+        "name": "planning-wait-not-a-failed-precondition",
+        "description": "Rule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md must state that a planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition: the dispatcher does not count it, and the classification offers the item again once the plans it waits for land.",
+        "reason": "Request, Required behavior, first bullet: \"Rule 4 of the dispatch cycle in .claude/agents/sdlc-claude-entry.md states that a planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition: the dispatcher does not count it, and the classification offers the item again once the plans it waits for land.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0241_REQ_001_AC_001",
+            "description": "Item 4 of the `## Dispatch cycle` section of .claude/agents/sdlc-claude-entry.md contains, with whitespace collapsed, the sentence \"A planner that reports a recorded planning wait (`wait-planning`) has not stopped on a failed precondition: do not count it; the classification offers the item again once the plans it waits for land.\", after the sentence on the integrator waiting for the main-checkout lock."
+          }
+        ]
+      },
+      {
+        "id": "WI-0241_REQ_002",
+        "name": "test-pins-the-sentence",
+        "description": "A test in tests/agent-definitions.test.ts must pin the sentence of WI-0241_REQ_001 next to the existing test of the integrator exception.",
+        "reason": "Request, Required behavior, second bullet: \"A test in tests/agent-definitions.test.ts pins that sentence next to the existing integrator exception.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0241_REQ_002_AC_001",
+            "description": "tests/agent-definitions.test.ts holds a test marked `// SDLC-TEST-CASE: WI-0241-10000000_TC-DISPATCHER-PLANNING-WAIT`, placed directly after the WI-0232 test `WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP` that pins the integrator exception, which asserts the sentence of WI-0241_REQ_001_AC_001 in rule 4; it fails against the unchanged definition."
+          }
+        ]
+      },
+      {
+        "id": "WI-0241_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "The rule for every other failed precondition must stay as it is, and only the dispatcher definition and its test change.",
+        "reason": "Scope limits: \"Only the dispatcher definition and its test; no change to the planner definition, the classification or the state script.\" and \"The rule for every other failed precondition stays as it is.\"; this is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0241_REQ_003_AC_001",
+            "description": "Item 4 of the `## Dispatch cycle` section still begins with \"If an agent stops on a failed precondition twice for the same work item and stage, do not start it a third time: flag the item\", still contains \"An integrator that reports that it is waiting for the main-checkout lock has not stopped on a failed precondition: do not count it; the classification offers the item again once the lock is free.\", and contains the phrase \"has not stopped on a failed precondition\" exactly twice: in the integrator sentence and in the planner sentence."
+          },
+          {
+            "id": "WI-0241_REQ_003_AC_002",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-claude-entry.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0241/, and the diff of tests/agent-definitions.test.ts removes no line; `yarn typecheck`, `yarn build`, `yarn test` and the work-item validation of WI-0241 exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0241/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Clarifies one rule of the dispatcher agent definition and adds a definition test; no CLI command, schema, hook or script changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
