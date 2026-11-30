@@ -1,0 +1,57 @@
+{
+  "workItemId": "WI-0244",
+  "round": 1,
+  "commit": "79c91e4512a514c29541815233c6423120ee792d",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 4,
+      "subject": "WI-0244-10000000_TC-DRAFTS / WI-0244_REQ_002_AC_001",
+      "problem": "The plan counts a draft filed on master as prepared, but it then checks requestedBy, key and the parser result for every draft. A filed draft keeps neither. The request filer (.claude/scripts/sdlc-request-filer.mjs, steps 5 and the filing function) runs `work-item new --title --request <body> --priority` and deletes the draft file once its commit is on master. The filed work-item-request.md holds only title and priority (see WI-0245, filed by commit 15a56777 from draft WI-0110-entry-guard-backticks-in-single-quotes-medium). Its commit message holds only the subject, `Request-Draft: <key>` and the trailer. For a filed draft, TC-DRAFTS steps 3 and 4 cannot be carried out. The pass criterion 'fails when requestedBy does not name sdlc-implementer and WI-0244' would also fail a correct implementation whose drafts the user approved and the filer filed before review. That is likely for an urgent work item.",
+      "fix": "In TC-DRAFTS and in WI-0244_REQ_002_AC_001, split the checks by where the draft is found. For a draft file in requires-approval/, accepted/, rejected/ or failed/: readRequestDraft returns ok: true, its key equals the file name, requestedBy names sdlc-implementer and WI-0244, the title matches the document, and the body has the three sections. For a filed draft: the master commit with the whole line `Request-Draft: <key>` is the evidence that the draft parsed with that key, because the filer files only drafts that parse. Check only that the filed work-item-request.md title matches the document and that its body has the three sections. Remove the requestedBy and parser requirement for filed drafts from both the criterion and the case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0244_REQ_002_AC_001 (and the 'unless' clause of WI-0244_REQ_002)",
+      "problem": "A class may name an existing non-complete work item instead of a draft. TC-DRAFTS checks only that the class names 'a draft or an existing work item'. No step in TC-DRAFTS, TC-DRAFT-CONTENT or TC-NO-DUPLICATES checks that the named work item was not complete at the recorded commit, or that it asks for the tests of that class. TC-NO-DUPLICATES step 3 looks only at classes that have a draft and are tested in part. An implementation could therefore name, say, WI-0223 for the whole multi-version class, or a completed work item, and leave the class with no work item that tests it. All seven cases would still pass. That breaks the request's 'prepare a series of work items to test various functionality'.",
+      "fix": "Add one step and one fail condition to TC-DRAFTS; add no new case. For each class that names an existing work item instead of a draft, check with `git show <recorded commit>:.docs/work-items/<id>/...` that the work item was not complete at the recorded commit. Then check that its request or work-item.json asks for tests covering every use case the document lists for that class. The case fails when the named work item was complete, does not exist, or leaves a listed use case of the class untested."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0244-10000000_TC-NO-DUPLICATES / WI-0244-10000000_TC-DRAFT-CONTENT",
+      "problem": "Agents may never edit, move or delete a draft (sdlc-implementer.md, 'sdlc defects and missing features'). If the review sends the use cases of a class back for rework after its draft is queued, the implementer cannot correct that draft. The only way to fix it is a second draft for the same class under a new key. TC-NO-DUPLICATES then fails on two drafts for one class, and TC-DRAFT-CONTENT fails on the stale one.",
+      "fix": "State in the implementation task, and in TC-NO-DUPLICATES and TC-DRAFT-CONTENT, how a superseded draft is handled. For example: a replacement draft names the key it supersedes in its Observed need. The cases ignore a superseded draft once it is in rejected/, or treat it as superseded when the replacement names it. Alternatively, have the implementer queue drafts only after the document's review passes."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0244-10000000_TC-DRAFTS step 2",
+      "problem": "`git log master --grep='^Request-Draft: <key>$'` treats the key as a regular expression. Keys may contain `.` (REQUEST_DRAFT_KEY in .claude/scripts/sdlc-orchestrator-lib.mjs), so the search can match a different key. The filer's own lookup, filedCommit in sdlc-request-filer.mjs, uses `--fixed-strings` followed by a whole-line comparison.",
+      "fix": "Use `git log master --fixed-strings --grep='Request-Draft: <key>' --format=%H%n%B`, then keep only the commits that have a line exactly equal to `Request-Draft: <key>`, as filedCommit does."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-2"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-1", "SR-4"],
+    "5": "pass",
+    "6": ["SR-3"],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "Whether .docs/release-methodology.md reaches master unchanged when WI-0159 merges. It exists today only on branch WI-0159-release-tagging-strategy, and the dependsOn on WI-0159 is justified on that basis.",
+    "Ratings: planning 'high' fits the request's explicit 'upgrade to Opus' and the non-obvious dependency on the active WI-0159. On the planner's change-risk scale, a documentation-only implementation alone would rate lower. 'high' was accepted for the breadth of research the request demands ('the complete set of requirements'). This judgment was not tested further.",
+    "Whether the request filer's handling of draft bodies preserves the three section headings byte for byte. This was checked only for WI-0245."
+  ]
+}
