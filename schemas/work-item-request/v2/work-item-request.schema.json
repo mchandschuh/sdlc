@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.handschuh.dev/sdlc/work-item-request/v2",
+  "title": "SDLC Work-Item Request Front Matter v2",
+  "description": "The YAML front matter of a work-item-request.md request document. The document starts with a line `---`, then this YAML mapping, then a closing line `---`; the Markdown body below the closing line is the request. `sdlc work-item new` writes the front matter with the title and a priority (`medium` unless `--priority` names another), the `--depends-on` work items as `dependsOn` when any are given, and the `--override` values as `workItemOverrides` when any are given, followed by a blank line and the request. v2 is v1 with the optional `workItemOverrides`; every v1 property is unchanged. A legacy request document whose first line is a level-one heading `# Title` has no front matter, states no priority, and stays valid.",
+  "$comment": "The sdlc CLI checks this rule in code (src/core/work-item-request.ts) when `work-item list`, `work-item summary`, `work-item new edit` and `work-item validate` read a request document; this schema documents the same rule. The pre-commit hook checks only that a request-only document opens with a level-one heading or with a closed front-matter block that has a `title` key.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title",
+    "priority"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+      "description": "The work-item title: a non-empty, single-line string. Quote it in YAML when it contains `: `, ` #`, or starts with a YAML indicator character.",
+      "examples": [
+        "Add priority to work-item.json/work-item-request.md",
+        "BUG: work-item list: titles with # characters"
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "urgent",
+        "high",
+        "medium",
+        "low",
+        "nit"
+      ],
+      "default": "medium",
+      "description": "The request priority, from highest to lowest: urgent, high, medium, low, nit. `sdlc work-item new` writes `medium` unless `--priority` names another value.",
+      "examples": [
+        "medium",
+        "high",
+        "nit"
+      ]
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z]{1,10}-[0-9]+$"
+      },
+      "uniqueItems": true,
+      "description": "Optional. The work items this request depends on, as distinct bare work-item identifiers in declaration order. `sdlc work-item next` does not select the request, and dispatch classifies it `blocked` instead of `plan`, while a declared work item has no work-item.json; once each has one, whatever its status, the request is planned in its normal priority order. Planning copies every declared work item into `dependsOn` of work-item.json. `sdlc work-item new` writes it from `--depends-on`, in the given order, and leaves it out when none is given. Global references and work items of other repositories are not accepted here.",
+      "examples": [
+        [
+          "WI-0138"
+        ],
+        [
+          "WI-0001",
+          "WI-0003"
+        ]
+      ]
+    },
+    "workItemOverrides": {
+      "type": "object",
+      "description": "Optional. Values the work-item.json that planning writes must contain, as one mapping that mirrors work-item.json: each member stands where it stands in work-item.json, for example `context: { mergeTarget: { branch: master } }` for `/context/mergeTarget/branch`. `sdlc work-item new` writes it from the repeatable `--override <pointer>=<json>`, whose pointer has the syntax of `work-item data --path` and whose value is JSON, so every value keeps its JSON type. Intake refuses an override of the work-item ID, `status`, `request` or a member below it, `context.branch.created`, `title` and `priority`, a member the work-item/v4 schema does not define at its place, a value that schema rejects there, and an override of `dependsOn` beside the front-matter `dependsOn`. The planner writes every override into work-item.json: objects merge, arrays and scalars replace, and an override wins over the planner's judgment. `sdlc work-item validate` reports an `Override policy:` finding for every overridden value work-item.json does not contain. `sdlc work-item new edit` keeps it byte for byte.",
+      "examples": [
+        {
+          "context": {
+            "mergeTarget": {
+              "branch": "master"
+            }
+          }
+        },
+        {
+          "versionSuggestion": {
+            "impact": "minor"
+          },
+          "type": "feature"
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "title": "Add priority to work-item.json/work-item-request.md",
+      "priority": "medium"
+    },
+    {
+      "title": "BUG: work-item list: titles with # characters",
+      "priority": "urgent"
+    },
+    {
+      "title": "Plan after its dependency is planned",
+      "priority": "high",
+      "dependsOn": [
+        "WI-0138"
+      ]
+    },
+    {
+      "title": "Plan milestone work",
+      "priority": "medium",
+      "workItemOverrides": {
+        "context": {
+          "mergeTarget": {
+            "branch": "master"
+          }
+        },
+        "versionSuggestion": {
+          "impact": "minor"
+        }
+      }
+    }
+  ]
+}

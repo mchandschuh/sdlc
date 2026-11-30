@@ -1500,3 +1500,116 @@ describe('work-item update-dependents', { timeout: 60_000 }, () => {
     expect(existsSync(join(absent, DEPENDENTS_PATH))).toBe(false);
   });
 });
+
+/** The request of the WI-0174 cases: overrides of a merge target, a version impact, a type and a dependency. */
+const OVERRIDE_REQUEST = [
+  '---',
+  'title: Fixture WI-0001',
+  'priority: medium',
+  'workItemOverrides:',
+  '  context:',
+  '    mergeTarget:',
+  '      branch: master',
+  '  versionSuggestion:',
+  '    impact: minor',
+  '  type: feature',
+  '  dependsOn:',
+  '    - WI-0002',
+  '---',
+  '',
+  'Fixture request.',
+  '',
+].join('\n');
+
+async function writeWorkItemRequest(root: string, workItemId: string, content: string): Promise<void> {
+  await writeFile(join(root, '.docs', 'work-items', workItemId, 'work-item-request.md'), content);
+}
+
+/** Change fields of a fixture work-item record; `undefined` removes a field. */
+async function updateRecord(root: string, workItemId: string, update: (record: Record<string, any>) => void): Promise<void> {
+  const path = join(root, '.docs', 'work-items', workItemId, 'work-item.json');
+  const record = JSON.parse(await readFile(path, 'utf8')) as Record<string, any>;
+  update(record);
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+function overrideFindings(report: WorkItemValidationReport): string[] {
+  return workItemObject(report).findings.filter((finding) => finding.startsWith('Override policy:'));
+}
+
+describe('work-item overrides validation (WI-0174)', { timeout: 60_000 }, () => {
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD
+  it('WI-0174-10000000_TC-VALIDATE-OVERRIDES-HELD accepts a record that contains every override', async () => {
+    const root = await createDependencyRepository();
+    await setDependsOn(root, 'WI-0001', ['WI-0002']);
+    const withoutOverridesBefore = await validate(root, 'WI-0002');
+    const legacyBefore = await validate(root, 'WI-0003');
+    await writeWorkItemRequest(root, 'WI-0001', OVERRIDE_REQUEST);
+    await writeWorkItemRequest(root, 'WI-0002', '---\ntitle: Fixture WI-0002\npriority: low\n---\n\nNo overrides.\n');
+    await writeWorkItemRequest(root, 'WI-0003', '# Fixture WI-0003\n\nA legacy request.\n');
+
+    const report = await validate(root);
+    // The record holds every overridden value beside members the overrides do not set.
+    const record = JSON.parse(await readFile(join(root, '.docs', 'work-items', 'WI-0001', 'work-item.json'), 'utf8')) as Record<string, any>;
+    expect(Object.keys(record.versionSuggestion).length).toBeGreaterThan(1);
+    expect(Object.keys(record.context).length).toBeGreaterThan(1);
+    expect(overrideFindings(report)).toEqual([]);
+    expect(workItemObject(report).valid, report.findings.join('\n')).toBe(true);
+    expect(report.findings).toEqual([]);
+    expect(report.valid).toBe(true);
+
+    const withoutOverrides = await validate(root, 'WI-0002');
+    expect(withoutOverrides.valid).toBe(true);
+    expect(withoutOverrides).toEqual(withoutOverridesBefore);
+    const legacy = await validate(root, 'WI-0003');
+    expect(legacy.valid).toBe(true);
+    expect(legacy).toEqual(legacyBefore);
+  });
+
+  // SDLC-TEST-CASE: WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED
+  it('WI-0174-10000000_TC-VALIDATE-OVERRIDES-VIOLATED reports each overridden value work-item.json lacks', async () => {
+    const root = await createDependencyRepository();
+    await writeWorkItemRequest(root, 'WI-0001', OVERRIDE_REQUEST);
+    await updateRecord(root, 'WI-0001', (record) => {
+      record.versionSuggestion.impact = 'revision';
+      delete record.type;
+      record.dependsOn = ['WI-0002', 'WI-0003'];
+    });
+
+    const report = await validate(root);
+    const object = workItemObject(report);
+    const findings = overrideFindings(report);
+    const label = object.findings.join('\n');
+    expect(report.valid, label).toBe(false);
+    expect(object.valid, label).toBe(false);
+    expect(findings, label).toHaveLength(3);
+    for (const pointer of ['/versionSuggestion/impact', '/type', '/dependsOn']) {
+      expect(findings.filter((finding) => finding.startsWith(`Override policy: ${pointer} `)), pointer).toHaveLength(1);
+    }
+    expect(findings.some((finding) => finding.includes('/context/mergeTarget/branch')), label).toBe(false);
+    expect(object.findings.filter((finding) => !finding.startsWith('Override policy:')), label).toEqual([]);
+
+    const home = await mkdtemp(join(tmpdir(), 'sdlc-work-item-overrides-home-'));
+    temporaryDirectories.push(home);
+    const output: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => output.push(values.join(' ')));
+    const previous = { cwd: process.cwd(), home: process.env.HOME, config: process.env.SDLC_CONFIG };
+    let code: number;
+    try {
+      process.chdir(root);
+      process.env.HOME = home;
+      delete process.env.SDLC_CONFIG;
+      code = await main(['work-item', 'validate', '--work-item', 'WI-0001', '--json']);
+    } finally {
+      process.chdir(previous.cwd);
+      process.env.HOME = previous.home;
+      if (previous.config === undefined) delete process.env.SDLC_CONFIG;
+      else process.env.SDLC_CONFIG = previous.config;
+      log.mockRestore();
+    }
+    expect(code).toBe(1);
+    const cliReport = JSON.parse(output.join('\n')) as WorkItemValidationReport;
+    expect(overrideFindings(cliReport)).toEqual(findings);
+    expect(await validateAgainstSchema('sdlc-work-item-validation/v2/sdlc-work-item-validation.schema.json', cliReport, packageRoot)).toEqual([]);
+  });
+});

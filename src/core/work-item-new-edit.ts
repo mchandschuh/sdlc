@@ -59,7 +59,7 @@ const LINE_BREAK_END = /\r?\n$/u;
 
 function invalidRequestDocument(requestPath: string): DiscoveryError {
   return new DiscoveryError(
-    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values, a dependsOn sequence of distinct work-item identifiers, a \`status: withdrawn\`, an \`acceptance\` decision mapping, and no other key, or a legacy "# <title>" heading document, can be edited.`,
+    `Invalid work-item request document on ${TARGET_BRANCH}: ${requestPath}; only a front-matter document with exactly a single-line title, a priority, optionally single-line authoredBy and fromRepository values, a dependsOn sequence of distinct work-item identifiers, a workItemOverrides mapping, a \`status: withdrawn\`, an \`acceptance\` decision mapping, and no other key, or a legacy "# <title>" heading document, can be edited.`,
   );
 }
 
@@ -251,9 +251,10 @@ function editedRequest(
     || JSON.stringify(result.dependsOn) !== JSON.stringify(expectedDependencies)
     || result.status !== document.status
     || !isDeepStrictEqual(result.acceptance, document.acceptance)
+    || !isDeepStrictEqual(result.workItemOverrides, document.workItemOverrides)
     || result.body !== expectedBody
   ) {
-    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, the dependencies, the acceptance mapping, and the body, so nothing was written or committed.`);
+    throw new DiscoveryError(`The edited ${requestPath} would not keep the requested title, the priority, the origin, the dependencies, the overrides, the acceptance mapping, and the body, so nothing was written or committed.`);
   }
   return { bytes, title: expectedTitle };
 }
