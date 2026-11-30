@@ -107,14 +107,21 @@ you are resuming. Do all further work in the planning worktree.
 1. Orient. Read any existing work-item.json and steps/, and the most recently completed work item as the
    structural model; follow the repository's own task numbering and task types.
 2. Dependencies. Compare the request with every other work item that is not complete, on the primary
-   branch. Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist
+   branch. This comparison includes the request-only work items and the most recently added work items,
+   and looks for the work items this item needs whether or not its request names them.
+   Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist
    first. Files shared with another item are ordering notes, not dependencies. Never derive a dependency
    from identifiers, order, or prose alone. Include every work item that the `dependsOn` of the request's
    front matter declares in the `dependsOn` of work-item.json; that declaration is not prose, and it is
    the only dependency a request states. A dependency may name a work item in another registered
    repository: declare it in the global form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`,
    and never write a bare ID for another repository's work item. Every repository numbers its items
-   `WI-####`, and a bare ID always names the current repository's work item. Always write `dependsOn` in
+   `WI-####`, and a bare ID always names the current repository's work item. A work item this item needs
+   that has no work-item.json on the primary branch of its own repository cannot be declared, because
+   `work-item validate` rejects a `dependsOn` entry that names a request-only or missing work item: do not
+   declare it in `dependsOn`, write and commit no plan, run
+   `STATE flag --work-item <ID> --by sdlc-planner --reason "<the dependency's ID and why this item needs it>"`,
+   report it, and stop. Always write `dependsOn` in
    work-item.json, as `[]` when you checked and found none, so an absent field means "never checked".
    Record the reason for each dependency, and each candidate you considered and rejected, in the commit's
    Decisions section.
