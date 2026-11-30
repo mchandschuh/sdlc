@@ -1,0 +1,125 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0199",
+  "status": "planned",
+  "title": "BUG: the agent guard reads a quoted git config value that starts with < or > as a redirection and allows the write",
+  "type": "bug",
+  "priority": "low",
+  "objective": "Stop the agent guard, .claude/hooks/sdlc-agent-guard.mjs, from reading a quoted word of a Git call as a redirection. WI-0126 (context branch WI-0126-shared-git-config-guard, reviewed but not yet on master) adds the rule that blocks writes to the shared repository's Git configuration; its `isConfigWrite` skips every argument word that matches `REDIRECTION` (a leading `<` or `>`, optionally after a file-descriptor number or `&`) so that a redirected read such as `git config user.name 2>/dev/null` is not counted as a write. `simpleCommands` drops quoting, so a quoted value such as `\"<me@example.invalid>\"` or `\">x\"` is skipped too and the write is allowed. Reproduced against the WI-0126 guard at a32e887 in a linked worktree of a fixture repository: `git config user.email \"<me@example.invalid>\"`, `git config user.name \">x\"`, `git config user.name '<'x`, `git config user.name \\>x` and `git config user.name \"2>x\"` are allowed, while `git config user.name x` is blocked; on master the rule does not exist yet. After this work item, a word whose `<` or `>` was quoted, entirely or in its leading `<` or `>`, is never treated as a redirection when the guard classifies a Git call's arguments, so those writes are blocked with the shared Git configuration reason, and the redirected reads of WI-0126 stay allowed.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0199-quoted-redirection-words",
+      "created": false,
+      "rationale": "Isolates the agent guard's redirection-word change and its guard test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Observed while reviewing WI-0126 (branch WI-0126-shared-git-config-guard, tip bce9284), whose\nnew rule in `.claude/hooks/sdlc-agent-guard.mjs` blocks writes to the shared repository's Git configuration.\n\n`isConfigWrite` skips the redirection words that `simpleCommands` keeps in a Git call (`2>/dev/null`, `>&2`, or an\noperator such as `>` and its target), so that a redirected read such as `git config user.name 2>/dev/null` is not\ncounted as a write. `simpleCommands` drops quoting, so a quoted value whose first character is `<` or `>` looks like\na redirection and is skipped too. With the hook's working directory in a linked worktree, the guard allows:\n\n- `git config user.email \"<me@example.invalid>\"`\n- `git config user.name \">x\"`\n\nBoth set a value in the shared repository's configuration, which WI-0126_REQ_001 says the guard blocks. The\nunquoted equivalent `git config user.name x` is blocked. Evidence: the reviewer probe\n`.claude/.scratch/WI-0126/reviewer-probe.mjs` and its output `reviewer-probe.txt` in the WI-0126 worktree (rows\nmarked `DIFF` for these two commands).\n\n## Required behavior\n\nA word that was quoted, entirely or in its leading `<` or `>`, is never treated as a redirection when the guard\nclassifies a Git call's arguments. With the hook's working directory in a linked worktree:\n\n- `git config user.email \"<me@example.invalid>\"` and `git config user.name \">x\"` are blocked with the shared\n  Git configuration reason;\n- `git config user.name 2>/dev/null`, `git config user.name > out.txt` and the other redirected reads of WI-0126's\n  TC-READS-WITH-REDIRECTION-ALLOWED stay allowed.\n\nA test in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts covers both.\n\n## Scope limits\n\nThe guard's recognition of redirection words only. Not included: the splitter defects of WI-0196 (unquoted command\nsubstitution) and WI-0198 (unquoted `${...}`), heredoc handling (WI-0102), and any other rule of the guard. WI-0102\nalso changes `simpleCommands`; whichever lands second keeps both changes.\n",
+    "sha256": "8fe6d6ca17a9f3492e6f12d5ffe457f034937802c90c2ceeb487aebb707682bc"
+  },
+  "dependsOn": [
+    "WI-0126"
+  ],
+  "scope": [
+    {
+      "name": "quoted-words-not-redirections",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, the guard's recognition of redirection words when it classifies a Git call's arguments (today the `REDIRECTION` and `REDIRECTION_OPERATOR` check in WI-0126's `isConfigWrite`, the only place that recognises them) treats a word as a redirection only when its redirection characters were not quoted: a word quoted entirely, or in its leading `<` or `>`, with single quotes, double quotes or a backslash, is an ordinary argument. The splitter may carry what it knows about quoting to that classification, but where it splits a command line into simple commands and words stays as it is.",
+      "reason": "Request, Required behavior: \"A word that was quoted, entirely or in its leading `<` or `>`, is never treated as a redirection when the guard classifies a Git call's arguments.\" Scope limits: \"The guard's recognition of redirection words only.\""
+    },
+    {
+      "name": "guard-test",
+      "description": "Add one marked test to the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, built on its fixtureRepository, runGuard and expectSharedConfigReason helpers, that covers the blocked quoted writes and the allowed redirected reads.",
+      "reason": "Request, Required behavior: \"A test in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts covers both.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "excluded-by-the-request",
+      "description": "Do not change how the splitter handles unquoted command substitutions (WI-0196) or unquoted `${...}` expansions (WI-0198), heredoc handling or heredoc redirections (WI-0102), or any other rule of the guard: the decisions of every rule other than the redirection-word recognition, the shared-configuration reason, block logging, and the `git remote` classification stay as they are.",
+      "reason": "Request, Scope limits: \"Not included: the splitter defects of WI-0196 (unquoted command substitution) and WI-0198 (unquoted `${...}`), heredoc handling (WI-0102), and any other rule of the guard.\"",
+      "forbiddenFileWrites": [
+        ".claude/settings.json",
+        ".claude/settings.local.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-only",
+      "description": "Change only the agent guard and its test file: not the agent definitions, SKILL.md, the orchestrator scripts, the CLI, schemas, or Git hooks.",
+      "reason": "Request, Scope limits: \"The guard's recognition of redirection words only.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/scripts/",
+        "SKILL.md",
+        "src/",
+        "schemas/",
+        "scripts/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories built by the describe block's fixtureRepository helper; they never read this repository's .docs data, its orchestrator state or event log, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0199_REQ_001",
+        "name": "quoted-word-not-a-redirection",
+        "description": "When the guard classifies a Git call's arguments, a word that was quoted, entirely or in its leading `<` or `>`, must never be treated as a redirection, so a `git config` write whose value is such a word is blocked on the shared repository like any other write.",
+        "reason": "Request, Required behavior: \"A word that was quoted, entirely or in its leading `<` or `>`, is never treated as a redirection when the guard classifies a Git call's arguments.\" and \"`git config user.email \"<me@example.invalid>\"` and `git config user.name \">x\"` are blocked with the shared Git configuration reason\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0199_REQ_001_AC_001",
+            "description": "With the hook's working directory in a linked worktree, the guard blocks `git config user.email \"<me@example.invalid>\"` and `git config user.name \">x\"` with the shared Git configuration reason (a reason containing `Git configuration` and `shared repository`)."
+          },
+          {
+            "id": "WI-0199_REQ_001_AC_002",
+            "description": "With the hook's working directory in a linked worktree, the guard blocks with the same reason a value whose leading `<` alone is quoted (`git config user.name '<'x`) or whose leading `>` is escaped (`git config user.name \\>x`), and a quoted value that starts with a file-descriptor number and `>` (`git config user.name \"2>x\"`)."
+          }
+        ]
+      },
+      {
+        "id": "WI-0199_REQ_002",
+        "name": "redirections-still-recognised",
+        "description": "Unquoted redirection words must still be recognised, so the redirected reads of the shared repository's configuration that WI-0126 allows stay allowed, and every other decision of the guard is unchanged.",
+        "reason": "Request, Required behavior: \"`git config user.name 2>/dev/null`, `git config user.name > out.txt` and the other redirected reads of WI-0126's TC-READS-WITH-REDIRECTION-ALLOWED stay allowed.\" AC_002 is the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0199_REQ_002_AC_001",
+            "description": "With the hook's working directory in a linked worktree, the guard allows `git config user.name 2>/dev/null`, `git config user.name > out.txt`, `git config remote.origin.url 2>/dev/null`, `git config remote.origin.url > out.txt`, `git config --type bool --default false core.bare 2>&1` and `git config user.name >> out.txt 2>&1`."
+          },
+          {
+            "id": "WI-0199_REQ_002_AC_002",
+            "description": "Every existing test of tests/agent-definitions.test.ts, the WI-0126 guard tests among them, passes with its commands and expected values unchanged; only the implementation task's ownedPaths and WI-0199 records change; and the gates exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0199/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the agent guard and its tests change; no sdlc command, schema, Git hook, or published output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

@@ -1,0 +1,106 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0199
+taskUid: WI-0199-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0199-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review not reading quoted words as redirections in the agent guard
+objective: Independently review the WI-0199 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0199/work-item.json
+    - .docs/work-items/WI-0199/steps/WI-0199-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0199/steps/WI-0199-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0126/work-item.json
+dependsOn:
+  - WI-0199-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0199/steps/WI-0199-30000000-review.yaml
+  commitSubject: "WI-0199: review(agents): inspect quoted words in the guard's redirection check"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0199
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the redirection-word check, the guard test, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0199-20000000
+      result:
+        ref: WI-0199-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: A word whose leading `<` or `>` was quoted by single quotes, double quotes or a backslash is never treated as a redirection when the guard classifies a Git call's arguments; the five write rows of the WI-0199 test are blocked with the shared Git configuration reason, and the fail-before evidence shows them allowed before the change.
+        purpose: Verify WI-0199_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0199-20000000#result/implementation
+      - id: CRIT-002
+        statement: Unquoted redirection words are still recognised, the six redirected reads are allowed, every existing guard test keeps its commands and expected values, and the splitter still ends words and commands where it did.
+        purpose: Verify WI-0199_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0199-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0199/, and no forbidden path; the executable WI-0199 test case has exactly one marker; the gates pass.
+        purpose: Verify the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0199-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0199-20000000#result/implementation
+        purpose: Inspect the guard and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0199/steps/WI-0199-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
