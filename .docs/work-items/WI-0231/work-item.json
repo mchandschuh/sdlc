@@ -1,0 +1,239 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0231",
+  "status": "planned",
+  "title": "Pause and resume dispatching of a stage with a state command",
+  "type": "feature",
+  "priority": "medium",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "moderate"
+  },
+  "objective": "Let the user pause dispatching of one stage, or of all stages, durably instead of in the dispatcher's conversation. Two new commands of .claude/scripts/sdlc-orchestrator-state.mjs, `pause --stage <stage>|all [--reason <text>]` and `resume --stage <stage>|all`, record and remove a pause in a repository-level file under `<git-common-dir>/sdlc-orchestrator/`, refuse a stage name that no start entry can have, and log a `pause` or `resume` event. While a stage is paused, `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs leaves that stage's candidates out of the start list before the caps are applied, so they take no agent slot, while every work item keeps its stage, reason and counts; the report names each pause with its stage, reason and time in a new top-level `pauses` list. Nothing else changes: claims, locks and item states are untouched and every other stage is dispatched as it would be without the paused candidates. The agent guard lets only the dispatcher run the two commands, and the dispatcher definition .claude/agents/sdlc-claude-entry.md runs them when the user asks to pause or resume dispatching and reports the pauses in force after each cycle instead of remembering the instruction. `sdlc work-item dispatch` has no start list and reads no orchestrator state, so it keeps agreeing with the interim classifier without a change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0231-pause-dispatch-stages",
+      "created": false,
+      "rationale": "Isolates the pause commands, the start-list filter, the guard rule, the dispatcher definition and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Observed in the dispatcher session that started at 2026-11-29T15:48:43Z (event log\n`.git/sdlc-orchestrator/events.jsonl`, `entry-started`, pid 958932), and recorded in the process reviews of\n2026-11-29 (first review, issue 7, watch item W14; fourteenth review).\n\nThe user can pause dispatching only by telling the dispatcher, and the dispatcher can keep the instruction\nonly in its conversation:\n\n- 2026-11-29T21:02:11Z: the user wrote \"stop dispatching planning on new work items.\" The dispatcher answered\n  that it would start no `plan` entry, and that \"This rule lives only in my session. If I restart or my\n  context is compacted, it relies on the summary carrying it over. To make it durable, set the `planner` cap\n  to 0 in `.claude/sdlc-orchestrator.json` and relaunch, but that also stops plan revisions, since they use\n  the same cap.\" The context of that session had already been compacted twice (17:26:37Z and 19:14:05Z).\n- From then on the classification kept offering what the user had paused: at 21:37Z\n  `sdlc-dispatch-preview.mjs` listed five `plan` entries in `start` (WI-0214 to WI-0218) with 14 work items\n  in stage `plan`, and the dispatcher had to leave them out by hand in every cycle. No planner was started\n  between 21:02:49Z and 21:37Z, so the instruction held, on the dispatcher's memory alone.\n- 2026-11-28T20:18:36Z: the user told the dispatcher to stop dispatching. That instruction was held in the\n  conversation for 3 hours 46 minutes, until the session ended.\n\nTwo instructions in two days, none lost so far. Nothing in the orchestrator state records either, so a\nrelaunch, a compaction that drops the sentence, or a second dispatcher session resumes the paused stage\nwithout the user knowing.\n\nExisting work items do not cover it:\n\n- WI-0178 keeps one work item out of dispatch; here the user paused a stage, whatever work items are in it.\n- WI-0099 applies configuration changes without a relaunch. A cap of 0 is not a pause of a stage: `plan` and\n  `plan-revise` share the planner cap, so it would also stop the revisions the user wanted to continue, and\n  the configuration file is the user's, not a place for the dispatcher to write.\n- WI-0161 is about `needs-user` items holding the dispatcher, not about the user holding a stage.\n\n## Required behavior\n\n- An orchestrator state command records a pause for one stage of the dispatch classification, or for all\n  stages, with an optional reason, and another removes it (for example `STATE pause --stage plan --reason\n  <text>` and `STATE resume --stage plan`; the plan chooses the names). An unknown stage is refused.\n- The pause is kept in the repository's orchestrator state under `<git-common-dir>/sdlc-orchestrator/`, so it\n  outlasts the dispatcher session, a relaunch and context compaction, and it applies to that repository only.\n  Setting and removing it are logged as events.\n- While a stage is paused, the dispatch classification lists no `start` entry for it. The work items stay\n  classified in that stage and are counted there, and the classification output names each pause with its\n  reason and time, so the dispatcher, `sdlc-status` and the dispatch watcher can show it.\n- A pause changes nothing else: agents that are running continue, and every other stage is dispatched as\n  before (a paused `plan` does not hold `plan-revise`, `strategy-review` or `plan-integrate`).\n- The dispatcher definition tells the dispatcher to run these commands when the user asks to pause or resume\n  dispatching, and to report the pauses in force in its cycle summary, instead of remembering the instruction.\n\n## Scope limits\n\n- No change to caps or to `.claude/sdlc-orchestrator.json`, and no way for an agent other than the\n  dispatcher, acting on the user's instruction, to set or remove a pause.\n- No hold on a single work item (WI-0178), and no stopping of agents that are already running.\n- The interim classifier `.claude/scripts/sdlc-dispatch-preview.mjs` and `sdlc work-item dispatch` must agree,\n  where both exist when this is implemented.\n- Tests use temporary repositories and state directories, never the live orchestrator state or event log.\n",
+    "sha256": "b02d4a0abf39936482ff6a8d5aa024932e89177dd2893574af62becc20fdac41"
+  },
+  "scope": [
+    {
+      "name": "pause-commands",
+      "description": "Add `pause --stage <stage>|all [--reason <text>]` and `resume --stage <stage>|all` to .claude/scripts/sdlc-orchestrator-state.mjs. The accepted stage names are the stages a start entry of the classification can have (the start-order stages of sdlc-dispatch-preview.mjs and `steward`), taken from the classifier's own list, and `all`. The pauses are kept in one repository-level file under `<git-common-dir>/sdlc-orchestrator/`, documented in the runtime-state comment of .claude/scripts/sdlc-orchestrator-lib.mjs; each command logs a `pause` or `resume` event.",
+      "reason": "Request: \"An orchestrator state command records a pause for one stage of the dispatch classification, or for all stages, with an optional reason, and another removes it\", \"An unknown stage is refused.\", \"The pause is kept in the repository's orchestrator state under `<git-common-dir>/sdlc-orchestrator/`\" and \"Setting and removing it are logged as events.\""
+    },
+    {
+      "name": "classification-honours-pauses",
+      "description": "In `classifyRepository` of .claude/scripts/sdlc-dispatch-preview.mjs, read the recorded pauses, skip a candidate whose stage is paused (or every candidate and the steward entry while `all` is paused) before the caps are applied, and add a top-level `pauses` list naming each recorded pause with its stage, reason and time; items, counts and every other report key stay as they are.",
+      "reason": "Request: \"While a stage is paused, the dispatch classification lists no `start` entry for it. The work items stay classified in that stage and are counted there, and the classification output names each pause with its reason and time\" and \"A pause changes nothing else\"."
+    },
+    {
+      "name": "dispatcher-only",
+      "description": "In .claude/hooks/sdlc-agent-guard.mjs, block `pause` and `resume` of the state script for every guard role except `dispatcher`, as `request approve` and `request reject` are blocked (WI-0232).",
+      "reason": "Scope limit: \"no way for an agent other than the dispatcher, acting on the user's instruction, to set or remove a pause.\""
+    },
+    {
+      "name": "dispatcher-definition",
+      "description": ".claude/agents/sdlc-claude-entry.md runs `pause` and `resume` when the user asks to pause or resume dispatching, only on the user's instruction, lists `pauses` among the keys of the classification, and reports the pauses in force after each cycle.",
+      "reason": "Request: \"The dispatcher definition tells the dispatcher to run these commands when the user asks to pause or resume dispatching, and to report the pauses in force in its cycle summary, instead of remembering the instruction.\""
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/claude-entry-dispatch.test.ts on its temporary-repository fixtures and helpers, and in tests/agent-definitions.test.ts with its guard and definition-section helpers; re-pin the one full-report characterization (`WI0091_EXPECTED['context-branches/base']`) for the new `pauses` key.",
+      "reason": "Scope limit: \"Tests use temporary repositories and state directories, never the live orchestrator state or event log.\" Every acceptance criterion is proven by a test case."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "no-caps-or-configuration",
+      "description": "Do not change the caps, how they are applied to the stages that are not paused, or .claude/sdlc-orchestrator.json and its loading; a pause is not a cap of 0.",
+      "reason": "Scope limit: \"No change to caps or to `.claude/sdlc-orchestrator.json`\".",
+      "forbiddenFileWrites": [
+        ".claude/sdlc-orchestrator.json",
+        "scripts/launch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-item-hold-or-agent-stop",
+      "description": "Do not add a hold on a single work item (WI-0178), change any work item's stage, or release, stop or flag an agent that is running: a pause only keeps the paused stages out of the start list.",
+      "reason": "Scope limit: \"No hold on a single work item (WI-0178), and no stopping of agents that are already running.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-and-schemas-unchanged",
+      "description": "Do not change `sdlc work-item dispatch` or anything else under src/ or schemas/. That command has no start list and reads no orchestrator state, and a pause changes no stage, so it agrees with the interim classifier on every work item's stage as it is.",
+      "reason": "Scope limit: \"The interim classifier `.claude/scripts/sdlc-dispatch-preview.mjs` and `sdlc work-item dispatch` must agree, where both exist when this is implemented.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "status-and-watch-unchanged",
+      "description": "Do not change .claude/scripts/sdlc-status.mjs or .claude/scripts/sdlc-dispatch-watch.mjs: the request asks that the classification output name the pauses so that they can show them, and only the dispatcher's report is required to.",
+      "reason": "Request: \"the classification output names each pause with its reason and time, so the dispatcher, `sdlc-status` and the dispatch watcher can show it.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/scripts/sdlc-dispatch-watch.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network; they use temporary repositories. Do not push, tag, or publish.",
+      "reason": "Scope limit: \"Tests use temporary repositories and state directories, never the live orchestrator state or event log.\" and the delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0231_REQ_001",
+        "name": "pause-and-resume-commands",
+        "description": "The orchestrator state script must record a pause for one stage of the dispatch classification, or for all stages, with an optional reason, remove it with another command, and refuse an unknown stage.",
+        "reason": "Request: \"An orchestrator state command records a pause for one stage of the dispatch classification, or for all stages, with an optional reason, and another removes it (for example `STATE pause --stage plan --reason <text>` and `STATE resume --stage plan`; the plan chooses the names). An unknown stage is refused.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0231_REQ_001_AC_001",
+            "description": "`sdlc-orchestrator-state.mjs pause --stage <stage> [--reason <text>]` exits 0 and records a pause for that stage, with the reason when one is given; `<stage>` is any stage a start entry of the classification can have (the start-order stages of sdlc-dispatch-preview.mjs and `steward`), and `--stage all` records a pause for all stages."
+          },
+          {
+            "id": "WI-0231_REQ_001_AC_002",
+            "description": "`sdlc-orchestrator-state.mjs resume --stage <stage>|all` exits 0 and removes the pause recorded for that name; a pause recorded for any other name stays in force."
+          },
+          {
+            "id": "WI-0231_REQ_001_AC_003",
+            "description": "`pause` or `resume` without `--stage`, or with a `--stage` value that is neither such a stage nor `all`, exits 1 with an error on standard error, and records, removes and logs nothing: every file of the repository's orchestrator state directory, the event log included, is unchanged."
+          }
+        ]
+      },
+      {
+        "id": "WI-0231_REQ_002",
+        "name": "repository-orchestrator-state",
+        "description": "The pause must be kept in the repository's orchestrator state under `<git-common-dir>/sdlc-orchestrator/`, outlast the dispatcher session, a relaunch and context compaction, apply to that repository only, and be logged as an event when it is set and when it is removed.",
+        "reason": "Request: \"The pause is kept in the repository's orchestrator state under `<git-common-dir>/sdlc-orchestrator/`, so it outlasts the dispatcher session, a relaunch and context compaction, and it applies to that repository only. Setting and removing it are logged as events.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0231_REQ_002_AC_001",
+            "description": "A recorded pause is read from a file under `<git-common-dir>/sdlc-orchestrator/` of the repository the command ran in: a classification run in a later process, or from a linked worktree of that repository, reports it and applies it; a classification of another repository reports no pause; and setting or removing a pause changes nothing in the working tree or the index."
+          },
+          {
+            "id": "WI-0231_REQ_002_AC_002",
+            "description": "A pause recorded while an entry session was alive is still reported and applied after that session has ended and `release-ended` has run, as the dispatcher runs it when a new session starts."
+          },
+          {
+            "id": "WI-0231_REQ_002_AC_003",
+            "description": "Every successful `pause` appends one event of type `pause` naming the stage and the reason to `<git-common-dir>/sdlc-orchestrator/events.jsonl`, and every successful `resume` one event of type `resume` naming the stage."
+          }
+        ]
+      },
+      {
+        "id": "WI-0231_REQ_003",
+        "name": "classification-honours-pauses",
+        "description": "While a stage is paused, the dispatch classification must list no start entry for it, keep its work items classified and counted in that stage, and name each pause with its reason and time.",
+        "reason": "Request: \"While a stage is paused, the dispatch classification lists no `start` entry for it. The work items stay classified in that stage and are counted there, and the classification output names each pause with its reason and time, so the dispatcher, `sdlc-status` and the dispatch watcher can show it.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0231_REQ_003_AC_001",
+            "description": "While a stage is paused, the `start` list of `classifyRepository` has no entry with that stage; while `all` is paused, `start` is empty, without the steward's entry when the steward is due."
+          },
+          {
+            "id": "WI-0231_REQ_003_AC_002",
+            "description": "The report with a pause equals the report without it except for `start` and `pauses`: every item keeps its stage and reason, and `counts` keeps every value."
+          },
+          {
+            "id": "WI-0231_REQ_003_AC_003",
+            "description": "The report has a top-level `pauses` list with one entry per recorded pause, giving its `stage` (a stage name or `all`), its `reason` (null when none was given) and `at`, the time the `pause` command recorded; the list is empty when no pause is recorded."
+          },
+          {
+            "id": "WI-0231_REQ_003_AC_004",
+            "description": "Once the pause is removed, the classification's `start` list and `pauses` list equal those before it was set."
+          }
+        ]
+      },
+      {
+        "id": "WI-0231_REQ_004",
+        "name": "nothing-else-changes",
+        "description": "A pause must change nothing else: running agents continue, and every stage that is not paused is dispatched as before, so a paused `plan` does not hold `plan-revise`, `strategy-review` or `plan-integrate`.",
+        "reason": "Request: \"A pause changes nothing else: agents that are running continue, and every other stage is dispatched as before (a paused `plan` does not hold `plan-revise`, `strategy-review` or `plan-integrate`).\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0231_REQ_004_AC_001",
+            "description": "Setting or removing a pause releases no claim and changes no lock and no work item's orchestrator state: the claims, locks and item states that the state script's `status` command prints are the same before and after."
+          },
+          {
+            "id": "WI-0231_REQ_004_AC_002",
+            "description": "The start entries of the stages that are not paused are those the classification lists when the paused stages' candidates are left out before the caps are applied: with `plan` paused, the `plan-revise`, `strategy-review` and `plan-integrate` entries are the same as without the pause, and a paused candidate takes no agent slot of its role's cap."
+          }
+        ]
+      },
+      {
+        "id": "WI-0231_REQ_005",
+        "name": "dispatcher-uses-the-commands",
+        "description": "The dispatcher definition must tell the dispatcher to run the pause and resume commands when the user asks to pause or resume dispatching, and to report the pauses in force in its cycle summary, instead of remembering the instruction.",
+        "reason": "Request: \"The dispatcher definition tells the dispatcher to run these commands when the user asks to pause or resume dispatching, and to report the pauses in force in its cycle summary, instead of remembering the instruction.\" Scope limit: \"no way for an agent other than the dispatcher, acting on the user's instruction, to set or remove a pause.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0231_REQ_005_AC_001",
+            "description": ".claude/agents/sdlc-claude-entry.md tells the dispatcher, when the user asks to pause dispatching of a stage or of all stages, to run `pause --stage <stage>|all` with the user's reason, and when the user asks to resume, to run `resume --stage <stage>|all`, only on the user's instruction, and not to keep such an instruction in its conversation instead; it lists `pauses` among the keys of the classification report; and its `## Report` section names, after each cycle, every pause in force from `pauses` with its stage, reason and time. The sentences existing tests pin in `## The classification`, `## Ask the user` and `## Report` stay."
+          }
+        ]
+      },
+      {
+        "id": "WI-0231_REQ_006",
+        "name": "dispatcher-only",
+        "description": "No agent other than the dispatcher may set or remove a pause.",
+        "reason": "Scope limit: \"no way for an agent other than the dispatcher, acting on the user's instruction, to set or remove a pause.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0231_REQ_006_AC_001",
+            "description": "The agent guard blocks (exit 2) `pause` and `resume` of the state script, in every form the guard recognises as a call of that script, for every guard role except `dispatcher`, and allows them for `dispatcher`; a state-script call of another command whose option value is `pause` or `resume` (for example `claim --stage resume`) is decided as before."
+          }
+        ]
+      },
+      {
+        "id": "WI-0231_REQ_007",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it also carries the scope limit that the interim classifier and `sdlc work-item dispatch` agree.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0231_REQ_007_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0231/, and nothing under src/ or schemas/; no existing test is removed, and the one existing assertion that changes is the characterization `WI0091_EXPECTED['context-branches/base']` of tests/claude-entry-dispatch.test.ts, which gains `\"pauses\": []` and nothing else; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0231 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "dependsOn": [],
+  "stepsPath": ".docs/work-items/WI-0231/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds two state-script commands, a new top-level key in the dispatch classification report, a guard rule and dispatcher instructions; existing records, commands and report keys stay as they are.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

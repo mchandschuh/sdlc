@@ -1,0 +1,66 @@
+{
+  "workItemId": "WI-0231",
+  "round": 1,
+  "commit": "dcb442f33805cea716f95f9efc429def6a391d3a",
+  "verdict": "revise",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0231_REQ_003_AC_001",
+      "problem": "The plan accepts `steward` as a pausable stage (scope pause-commands, REQ_001_AC_001: the start-order stages \"and `steward`\"), and REQ_003_AC_001 says that while a stage is paused no start entry has that stage. The steward entry is not a candidate: classify() in .claude/scripts/sdlc-dispatch-preview.mjs pushes it after the candidates loop (`if (steward.due && !locks.steward && !claimOf.has('steward'))`), so the stage filter the implementation adds to the candidates loop does not reach it, and implementation step 3 needs a separate check (\"skip the steward entry while `steward` or `all` is paused\"). No case pauses `steward` alone: TC-PAUSE-ALL covers only `all`, and the other cases pause `plan` and `implement`. An implementation that hides the steward entry only under `all` passes every case while violating REQ_003_AC_001 for the stage `steward`.",
+      "fix": "Extend WI-0231-10000000_TC-PAUSE-ALL, which already has the steward due on the disposable sdlc copy. Before `pause --stage all`, add a step that runs `pause --stage steward`, classifies, and runs `resume --stage steward`. Add pass criteria: while `steward` is paused, `start` has no entry with stage `steward`, and its work-item entries deep-equal those of the first classification. Add no new case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "required",
+      "checklistItem": 1,
+      "subject": "WI-0231_REQ_002_AC_001",
+      "problem": "The request says the pause \"is kept in the repository's orchestrator state under `<git-common-dir>/sdlc-orchestrator/`\", and REQ_002_AC_001 says it is read from a file there. No case checks where the record is written. TC-PAUSE-REFUSED snapshots the state directory around refused runs only. TC-PAUSE-REPOSITORY-SCOPE passes for any per-repository location, for example a file directly in the common directory or a per-repository file under the user's HOME (as the sdlc repository's steward state is kept). TC-PAUSE-RECORDED checks only the event log and that the working tree and index are unchanged. A pause stored outside `<git-common-dir>/sdlc-orchestrator/` passes every case.",
+      "fix": "In WI-0231-10000000_TC-PAUSE-RECORDED, list the files and their bytes under the fixture's `<git-common-dir>/sdlc-orchestrator/` before and after the two pause runs. Add the pass criterion that a file other than events.jsonl was added or changed there and holds the stage `plan` with its reason. Use the same file-listing approach as TC-PAUSE-REFUSED. Add no new case."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 8,
+      "subject": "WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED, WI-0231-10000000_TC-PAUSE-ALL",
+      "problem": "The repository's own scripts read the steward lock from the live sdlc checkout: lockDirectory in .claude/scripts/sdlc-orchestrator-lib.mjs uses SDLC_ROOT for `steward`. That lock appears in `locks.steward` of every classification the real scripts make, and in the `locks` that `status` prints. TC-PAUSED-STAGE-NOT-STARTED deep-equals the whole report apart from `start` and `pauses`, so it includes `locks.steward`. TC-PAUSE-ALL deep-equals the `locks` of three `status` runs of the real state script. Either comparison fails if the live steward takes or releases its lock between the calls, and both read live orchestrator state, which INV-001 and the request's scope limit exclude. The WI-0091 characterization strips this with `withoutSteward` for the same reason.",
+      "fix": "In TC-PAUSED-STAGE-NOT-STARTED, compare the two reports through the existing `withoutSteward` helper, with `start` and `pauses` left out. In TC-PAUSE-ALL, run `status` through `sdlcState` of the disposable copy, which the case already uses for the classification, or leave `locks.steward` out of the comparison."
+    },
+    {
+      "id": "SR-4",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0231_REQ_002_AC_001",
+      "problem": "REQ_002_AC_001 says \"setting or removing a pause changes nothing in the working tree or the index\". Only TC-PAUSE-RECORDED checks this, and only for `pause`. No case checks the working tree or the index around `resume`.",
+      "fix": "In WI-0231-10000000_TC-RESUME-ONE, compare `git status --porcelain` and `git ls-files --stage` before the first resume and after the second, as TC-PAUSE-RECORDED does for the pause runs."
+    },
+    {
+      "id": "SR-5",
+      "severity": "advisory",
+      "checklistItem": 9,
+      "subject": "complexity.implementation",
+      "problem": "The implementation task changes an agent guard rule in .claude/hooks/sdlc-agent-guard.mjs (scope dispatcher-only, REQ_006). The planner's scale in .claude/agents/sdlc-planner.md section 1 rates a change to an agent guard `high`, and the Decisions section gives that same reason for planning `high`. `implementation` is rated `moderate` without a reason for the difference. The guard change is small and copies `isRequestDecision`, so `moderate` may be what the planner intended, but the record does not say so.",
+      "fix": "Set `complexity.implementation` to `high`, or add one Decisions line explaining why a guard rule that mirrors `isRequestDecision` keeps the implementation at `moderate`."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-2", "SR-4"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": ["SR-3"],
+    "9": ["SR-5"],
+    "10": "pass"
+  },
+  "unverified": [
+    "work-item validate ran with the main checkout's CLI (node /home/michael/src/github/sdlc/bin/cli.js ... --repository-root <planning worktree>), because the planning worktree has no dist/: valid true, pendingReferenceCount 6, no findings (.claude/.scratch/WI-0231/strategy-reviewer-validate.json).",
+    "No test or gate was run. Whether the FIX-PLANNING-STAGES helper combination (planningFixture, addPlanning, requested and a planning branch without a strategy-review record) yields exactly one work item per planning stage was checked by reading the helpers, not by building it.",
+    "No case runs scripts/launch.mjs or a context compaction. The claim that a relaunch keeps the pause rests on launch.mjs removing only the entry lock (rmSync at lines 250 and 310), which was read but not exercised.",
+    "Since the planning branch was cut, master has moved: WI-0099 is now complete and changed classify() to use reloadConfig, and claim records now pin the configuration. reloadConfig writes and logs only when a session file exists, which the fixtures do not create, so the plan's event-log assertions are unaffected. The implementer still has to rebase onto master."
+  ]
+}
