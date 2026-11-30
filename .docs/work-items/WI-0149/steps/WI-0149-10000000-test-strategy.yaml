@@ -48,7 +48,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -410,6 +410,22 @@ task:
         fixtureRefs: *launch
         limitations:
           - Reads the sdlc checkout's configuration file without writing it and asserts no value of it.
+      - id: WI-0149-10000000_TC-LEGACY-SESSION-NO-REPOSITORY-LAYER
+        title: Keep a session recorded without a repository file as it was launched
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: covers WI-0149_REQ_006_AC_001. A session recorded by the previous launch.mjs (session.json without a repository file, as the session running when this work item lands) must not gain a repository layer at a reload: classifications run from a linked worktree resolve the worktree's top-level as the root, and in the sdlc repository every worktree has its branch's copy of `.claude/sdlc-orchestrator.json`, which would flip config.json to that branch's values."
+        procedure:
+          executionMode: executable
+          target: the dispatch classification of a temporary repository from the file's fixtures whose session.json names only a fixture sdlc file and launch overrides (no repository file), with a `.claude/sdlc-orchestrator.json` at the repository root that sets a key to a value other than the session's
+          steps:
+            - Write session.json and config.json as the previous launch.mjs recorded them, write the repository file, and classify twice.
+        expectedOutcome: Each classification reports the session's value, config.json keeps its bytes, no `config-changed` event is logged, and no `config-invalid` entry is reported.
+        passCriteria: The test passes when the repository file has no effect on the legacy session, and fails when a reload layers the repository file of the classified root into a session that did not record one.
+        evidenceTier: integration
+        fixtureRefs: *session
+        limitations:
+          - A session recorded by this work item's launch.mjs records its repository file and is covered by TC-SESSION-LAYERED-RELOAD.
       - id: WI-0149-10000000_TC-SCOPE-AND-GATES
         title: Existing tests unchanged, scope respected, and gates pass
         type: operational
@@ -513,8 +529,9 @@ task:
           - WI-0149-10000000_OBJ-004
         testCaseRefs:
           - WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE
+          - WI-0149-10000000_TC-LEGACY-SESSION-NO-REPOSITORY-LAYER
           - WI-0149-10000000_TC-SCOPE-AND-GATES
-        rationale: A repository without its own file and the sdlc repository get the sdlc file's configuration; the existing tests, the scope and the gates are a recorded run.
+        rationale: A repository without its own file and the sdlc repository get the sdlc file's configuration, and a session recorded without a repository file keeps it at a reload; the existing tests, the scope and the gates are a recorded run.
     minimumRequiredTestCaseRefs:
       - WI-0149-10000000_TC-LAYERED-PRINT-CONFIG
       - WI-0149-10000000_TC-GATES-REPLACE
@@ -523,6 +540,7 @@ task:
       - WI-0149-10000000_TC-SESSION-LAYERED-RELOAD
       - WI-0149-10000000_TC-SESSION-INVALID-REPOSITORY-FILE
       - WI-0149-10000000_TC-WITHOUT-REPOSITORY-FILE
+      - WI-0149-10000000_TC-LEGACY-SESSION-NO-REPOSITORY-LAYER
       - WI-0149-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
