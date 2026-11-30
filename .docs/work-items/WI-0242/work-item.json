@@ -1,0 +1,221 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0242",
+  "status": "planned",
+  "title": "Minimal Git hook output with agent notices, and remediation-focused hook failures",
+  "type": "feature",
+  "priority": "high",
+  "objective": "Give the Git hook handlers of scripts/git_hooks.mjs one output contract. A hook that succeeds prints nothing except a notice from one list of allowed notices, kept in scripts/git_hooks.mjs and in SKILL.md section 7: the post-merge reminder, WI-0187's notice that pre-commit validates with the schemas of the tree being committed, and the two pre-push lines that say a release check was skipped (WI-0146). The request-only notice and the forwarded output of a passing `work-item validate` or trace check are removed. A hook that fails prints its findings first, one per problem, each followed by the likely remedial action (`Remediation: ...`) needed to pass the hook, also for findings whose source gives none; the complete JSON validation report and the trace check's per-marker listing are no longer printed, and only the existing closing lines and the notices that apply follow the findings. SKILL.md section 7 and .cline/README.md describe the contract consistently, the hook tests pin silence, the notices and the finding form, and what the hooks check and when they block do not change. This work item supersedes WI-0118 and absorbs WI-0184.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0242-hook-output-contract",
+      "created": false,
+      "rationale": "Isolates the hook output change, the hook tests and the SKILL.md and .cline/README.md text from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nIn repository /home/michael/src/github/sdlc, WI-0118 (\"Reduce git hook noise\", branch\n`WI-0118-quiet-git-hooks`) stalled at rework round 3 and was flagged for the user. Its REQ_001/REQ_002 require\na successful hook to print nothing. WI-0187 (complete on master) added a pre-commit notice in\n`scripts/git_hooks.mjs` (\"Validating staged work items with the schemas of the tree being committed ...\")\nthat its REQ_003 and tests TC-BRANCH-SCHEMA-ACCEPTED / TC-BRANCH-SCHEMA-REFUSED require\n(review finding WI-0118-30000000_FIND-005). WI-0184 hit the same tension with the pre-push skip lines.\nThe \"print nothing\" rule is wrong: a hook's output is sometimes how an agent is reminded to act.\n\nThe user decided (dispatcher session, 2026-11-30): replace WI-0118 with a new work item addressing the same\nroot cause. Successful hooks print minimal information but may carry a message to the agent. Failed hooks\nfocus on findings and include the likely remedial actions the agent needs to take to pass the hook.\n\n## Required behavior\n\n- A successful Git hook (pre-commit, commit-msg, post-merge, pre-push and any other installed handler)\n  prints nothing except deliberate, short notices addressed to the agent or user (for example a reminder\n  to perform an action, or the WI-0187 schema notice). Progress, banners and diagnostic chatter are removed.\n- Each notice a successful hook may print is listed in one place (code and SKILL.md section 7), so a new\n  notice is a deliberate decision.\n- A failed hook prints its findings first, one per problem, each with the likely remedial action (the\n  command to run or the change to make) needed to pass the hook. No unrelated output precedes or buries them.\n- SKILL.md section 7 and `.cline/README.md` describe this contract consistently.\n- Existing hook tests are updated; tests pin silence on success, the allowed notices, and the\n  finding + remedy form on failure.\n\n## Scope limits\n\n- Supersedes WI-0118; the planner should take over its useful work from branch `WI-0118-quiet-git-hooks`\n  and account for WI-0184 (pre-push skip lines), either absorbing it or ordering after it.\n- WI-0187's schema notice may stay as an allowed notice; its behavior otherwise unchanged.\n- No change to what the hooks check or when they block; only what they print.\n",
+    "sha256": "d2e96fa9190b497b0fa17f43bc7806b154133147e28b647d813173897b3c5b8b"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "success-notices-only",
+      "description": "In scripts/git_hooks.mjs, a handler that succeeds writes nothing except notices taken from one exported list of allowed notices: preCommit no longer prints the request-only notice and does not forward the stdout or stderr of a passing `work-item validate` or a passing `hook precommit testCase`; postMerge prints the post-merge reminder, preCommit the WI-0187 tree-schemas notice and prePush the two release-check skip lines, each from its entry in the list.",
+      "reason": "Request, Required behavior: \"A successful Git hook (pre-commit, commit-msg, post-merge, pre-push and any other installed handler) prints nothing except deliberate, short notices addressed to the agent or user ... Progress, banners and diagnostic chatter are removed.\" and \"Each notice a successful hook may print is listed in one place (code and SKILL.md section 7)\"."
+    },
+    {
+      "name": "findings-first-with-remediation",
+      "description": "In scripts/git_hooks.mjs, a handler that fails prints its findings before anything else, one per problem, each followed by `Remediation:` and the command to run or the change to make: the findings of a failed `work-item validate` from its report instead of the report, with a remediation for each, the finding lines of a failed trace check without its per-marker listing, and every message pre-commit, pre-push and the dispatcher print before a non-zero exit. The existing closing lines of a failed validation and trace check, and the notices that apply, follow the findings.",
+      "reason": "Request, Required behavior: \"A failed hook prints its findings first, one per problem, each with the likely remedial action (the command to run or the change to make) needed to pass the hook. No unrelated output precedes or buries them.\""
+    },
+    {
+      "name": "guide-and-tests",
+      "description": "Describe the contract and the list of notices in SKILL.md section 7 and the contract in the \"Git hook installation\" section of .cline/README.md; add the WI-0242 tests to tests/git-hooks.test.ts and tests/precommit-trace-enforcement.test.ts, and change the assertions of the existing hook tests that pin the removed or reworded output.",
+      "reason": "Request, Required behavior: \"SKILL.md section 7 and `.cline/README.md` describe this contract consistently.\" and \"Existing hook tests are updated; tests pin silence on success, the allowed notices, and the finding + remedy form on failure.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "checks-and-blocking-unchanged",
+      "description": "Do not change what the hooks check or when they block: which commits and pushes are refused, the exit codes, the order of the checks, the classification and branch checks of pre-commit, WI-0187's schema selection, the `work-item validate` and `hook precommit testCase` runs, and the pre-push release checks stay as they are. Only what the handlers print changes.",
+      "reason": "Request, Scope limits: \"No change to what the hooks check or when they block; only what they print.\" and \"WI-0187's schema notice may stay as an allowed notice; its behavior otherwise unchanged.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-output-unchanged",
+      "description": "Do not change the output of `sdlc work-item validate` or `sdlc hook precommit testCase`, in plain or --json mode, or any other CLI command, schema or response contract; the hook selects and completes what it prints from their output.",
+      "reason": "The request concerns what the Git hooks print. The CLI commands are run directly too, and their reports are documented contracts.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "bin/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "installation-unchanged",
+      "description": "Do not change scripts/install.mjs, the installed wrapper forms or DISPATCHING_GIT_HOOKS.",
+      "reason": "The request changes what the handlers print, not how hooks are installed; WI-0132 and WI-0220 own the wrapper forms.",
+      "forbiddenFileWrites": [
+        "scripts/install.mjs"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "agents-and-orchestrator-unchanged",
+      "description": "Do not change the sdlc agent definitions, the agent guard, the orchestrator scripts or the Claude Code hooks under .claude/, including the agent instruction to ignore hook reminders to push or tag.",
+      "reason": "The request concerns the Git hooks only.",
+      "forbiddenFileWrites": [
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-work-item-records",
+      "description": "Do not change the records of WI-0118, WI-0184, WI-0187 or any other work item, and do not merge, rebase or cherry-pick commits of the WI-0118-quiet-git-hooks branch; its useful code and tests are carried over by hand.",
+      "reason": "Request, Scope limits: \"Supersedes WI-0118; the planner should take over its useful work from branch `WI-0118-quiet-git-hooks` and account for WI-0184\". The WI-0118 branch commits also change WI-0118's own records, which are not this work item's to change; withdrawing WI-0118 and WI-0184 is a separate user decision.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0118/",
+        ".docs/work-items/WI-0184/",
+        ".docs/work-items/WI-0187/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-work-item-data-in-tests",
+      "description": "Tests do not read or copy the repository's own .docs/work-items data, the user's HOME or Git configuration, a caller's SDLC_CONFIG, or the network; they use temporary repositories.",
+      "reason": "Repository test policy; the existing hook test fixtures already build temporary repositories.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0242_REQ_001",
+        "name": "success-prints-only-notices",
+        "description": "A Git hook that succeeds prints nothing except the allowed notices; progress, banners and diagnostic chatter are removed.",
+        "reason": "Request, Required behavior: \"A successful Git hook (pre-commit, commit-msg, post-merge, pre-push and any other installed handler) prints nothing except deliberate, short notices addressed to the agent or user (for example a reminder to perform an action, or the WI-0187 schema notice). Progress, banners and diagnostic chatter are removed.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0242_REQ_001_AC_001",
+            "description": "In a temporary repository with the hooks installed, the installed wrapper of every hook in ALL_GIT_HOOKS, run with an argument and stdin so that it exits 0, writes nothing to stdout or stderr, except post-merge, which writes exactly the post-merge reminder of the notice list and nothing else."
+          },
+          {
+            "id": "WI-0242_REQ_001_AC_002",
+            "description": "A `git commit --quiet` through the installed hooks that stages a qualified work item's work-item.json, a task record under it and a request-only work item's work-item-request.md, with a `work-item validate` and a trace check that pass while writing to stdout and stderr, succeeds with empty output: no request-only notice, no validation output and no trace check output is printed, and both the validation and the trace check still ran."
+          },
+          {
+            "id": "WI-0242_REQ_001_AC_003",
+            "description": "A successful hook run that prints an allowed notice prints exactly that notice and nothing else: a primary-branch pre-push with sdlc.releasePolicy false, a primary-branch pre-push that skips the release version check because package.json does not exist, and a `git commit --quiet` on a context branch whose index holds schemas that differ from the main checkout's (WI-0187) each print exactly the text of their notice's entry in the list."
+          }
+        ]
+      },
+      {
+        "id": "WI-0242_REQ_002",
+        "name": "one-list-of-notices",
+        "description": "Each notice a successful hook may print is listed in one place, in scripts/git_hooks.mjs and in SKILL.md section 7, so that a new notice is a deliberate decision.",
+        "reason": "Request, Required behavior: \"Each notice a successful hook may print is listed in one place (code and SKILL.md section 7), so a new notice is a deliberate decision.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0242_REQ_002_AC_001",
+            "description": "scripts/git_hooks.mjs exports one list of the notices a successful hook may print, holding exactly four entries, each naming its hook: the post-merge reminder (post-merge), the tree-schemas notice of WI-0187 (pre-commit), the sdlc.releasePolicy opt-out line and the missing package.json line (pre-push). Every notice the hooks print is produced from its entry in that list, and no other success path of a handler writes output."
+          },
+          {
+            "id": "WI-0242_REQ_002_AC_002",
+            "description": "SKILL.md section 7 lists the same four notices, with the hook that prints each and when, and says that the list in scripts/git_hooks.mjs and this list are changed together when a notice is added or removed."
+          }
+        ]
+      },
+      {
+        "id": "WI-0242_REQ_003",
+        "name": "failures-print-findings-first-with-remediation",
+        "description": "A failed hook prints its findings first, one per problem, each with the likely remedial action needed to pass the hook, and no unrelated output precedes or buries them.",
+        "reason": "Request, Required behavior: \"A failed hook prints its findings first, one per problem, each with the likely remedial action (the command to run or the change to make) needed to pass the hook. No unrelated output precedes or buries them.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0242_REQ_003_AC_001",
+            "description": "When the real `work-item validate --json` fails for a staged work item with a report whose findings include at least one that carries no `Remediation:` text of its own (a branch-policy finding), the commit is blocked with nothing committed and the index unchanged, and the hook output begins with the report's findings, and each finding carries `Remediation:` and a non-empty action before the next finding begins: in its own text when the report gives one, otherwise added by the hook. The JSON report itself is not printed (neither its schema id `https://schemas.handschuh.dev/sdlc/work-item-validation/v2` nor its `\"objects\"`, `\"references\"`, `\"branch\"` or `\"delivery\"` properties), and after the last finding come only the line `Work-item validation failed for <id>. Commit blocked.` and the notices of the list that apply."
+          },
+          {
+            "id": "WI-0242_REQ_003_AC_002",
+            "description": "When the test-case trace check fails for a commit that adds a marker for a defined test case and a marker for an undefined one, the commit is blocked and the hook output begins with the `finding TEST_CASE_UNDEFINED ...` line with its `Remediation:`, followed by the existing `Test-case trace check failed` closing line, and contains no per-marker listing line (no `added <test-case-id> <path>:<line>` line for either marker)."
+          },
+          {
+            "id": "WI-0242_REQ_003_AC_003",
+            "description": "When two staged work items fail validation and the trace check fails in the same commit, every finding of the three failed checks, each followed by its `Remediation:`, is printed before the first closing line; no closing line, notice or other output appears before or between the findings."
+          },
+          {
+            "id": "WI-0242_REQ_003_AC_004",
+            "description": "Every other message that the handlers of pre-commit and pre-push, or the dispatcher, print before a non-zero exit is a finding that carries `Remediation:` and a non-empty action, with nothing printed before the first finding; where one check finds several problems, such as several staged paths outside .docs/work-items/<id>/ on an <id>-planning branch, it prints one finding per problem."
+          },
+          {
+            "id": "WI-0242_REQ_003_AC_005",
+            "description": "On a commit refused by validation with the schemas of the tree being committed (WI-0187), the tree-schemas notice is printed after the findings, not before them, and still exactly once."
+          }
+        ]
+      },
+      {
+        "id": "WI-0242_REQ_004",
+        "name": "guide-describes-contract",
+        "description": "SKILL.md section 7 and .cline/README.md describe the hook output contract consistently.",
+        "reason": "Request, Required behavior: \"SKILL.md section 7 and `.cline/README.md` describe this contract consistently.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0242_REQ_004_AC_001",
+            "description": "SKILL.md section 7 states that a hook that succeeds prints nothing except the listed notices, and that a hook that fails prints its findings first, one per problem, each with `Remediation:`, followed only by the closing line of each failed check and the notices that apply; it no longer says that pre-commit prints a request-only notice or that a blocked pre-commit prints the validation report. The \"Git hook installation\" section of .cline/README.md states the same contract and refers to SKILL.md section 7 for the list of notices. Neither file contains a statement that contradicts the contract or the code, such as that every successful hook prints nothing."
+          }
+        ]
+      },
+      {
+        "id": "WI-0242_REQ_005",
+        "name": "otherwise-unchanged-tests-updated",
+        "description": "Besides the output, the hooks behave as before; the existing hook tests are updated where they pinned the changed output and are otherwise kept, and the gates pass.",
+        "reason": "Request, Required behavior: \"Existing hook tests are updated\"; Scope limits: \"No change to what the hooks check or when they block; only what they print.\" and \"WI-0187's schema notice may stay as an allowed notice; its behavior otherwise unchanged.\" This is the one criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0242_REQ_005_AC_001",
+            "description": "On the context branch, `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0242/. The scripts/git_hooks.mjs diff changes only what the handlers print and where: no check, exit status, blocking condition, CLI run or schema selection changes. Existing hook tests change only assertions about printed text; none is deleted or skipped. `yarn typecheck`, `yarn build`, `yarn test`, the schema gate of SKILL.md section 8 and `node ./bin/cli.js work-item validate --work-item WI-0242 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0242/steps/",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Changes the documented output of the installed Git hooks: the request-only notice and the forwarded validation output are removed, failures print findings with remediation instead of the validation report, and the allowed notices are listed. No command, option, schema, exit code or blocking rule changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
