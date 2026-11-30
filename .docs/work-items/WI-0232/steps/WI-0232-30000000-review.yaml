@@ -1,0 +1,168 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0232
+taskUid: WI-0232-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0232-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review request drafts, their approval, and the lock-holding filer
+objective: Independently review the WI-0232 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0232/work-item.json
+    - .docs/work-items/WI-0232/steps/WI-0232-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0232/steps/WI-0232-20000000-implementation.yaml
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-dispatch-watch.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - .claude/agents/sdlc-planner.md
+    - .claude/agents/sdlc-strategy-reviewer.md
+    - .claude/agents/sdlc-implementer.md
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-scope-request-reviewer.md
+    - .claude/agents/sdlc-integrator.md
+    - .claude/agents/sdlc-steward.md
+    - tests/agent-definitions.test.ts
+    - tests/claude-entry-dispatch.test.ts
+  informational:
+    - .docs/work-items/WI-0141/work-item.json
+    - src/core/work-item-new.ts
+dependsOn:
+  - WI-0232-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0232/steps/WI-0232-30000000-review.yaml
+  commitSubject: "WI-0232: review(orchestrator): inspect request drafts and the filer"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0232
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the draft reader, the guard rules, the approve and reject commands, the classification and watcher changes, the filer, the agent definitions, the re-pins, the tests, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0232-20000000
+      result:
+        ref: WI-0232-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: Drafts must live in `.claude/.scratch/sdlc-work-item-new/requires-approval/`, `accepted/`, `rejected/` and `failed/` of the main checkout, each a `<key>.md` file whose header holds a title, a priority, `requestedBy` (agent and work item) and a key equal to the file name without `.md`, with a body of "Observed need", "Required behavior" and "Scope limits"; `.claude/.scratch/` must stay gitignored.
+        purpose: Verify WI-0232_REQ_001.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-002
+        statement: The guard of the dispatcher and of every sdlc agent must allow writing new drafts only into `requires-approval/` of a main checkout and allow nothing else new; no agent may run `sdlc work-item new`; and the dispatcher's guard must allow `request approve` and `request reject`.
+        purpose: Verify WI-0232_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-003
+        statement: The agent definitions must have agents queue requests as drafts in `requires-approval/` instead of running `sdlc work-item new` or handing request texts to the user.
+        purpose: Verify WI-0232_REQ_003.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-004
+        statement: The state script must provide `request approve <key>`, which moves a draft from `requires-approval/` to `accepted/`, and `request reject <key> --reason <text>`, which moves it to `rejected/` and records the reason; both log events.
+        purpose: Verify WI-0232_REQ_004.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-005
+        statement: The dispatch classification must report the number of drafts awaiting approval and list them, and the dispatch watcher must include that list in its change signature.
+        purpose: Verify WI-0232_REQ_005.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-006
+        statement: The dispatcher definition must start the filer as a Monitor, show the draft count in every report, show a draft's full text on request, ask the user to approve or reject each draft, and run `request approve` or `request reject` only on the user's answer.
+        purpose: Verify WI-0232_REQ_006.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-007
+        statement: "A filer script started as a Monitor must watch only `accepted/`, file only while the integrator and main-checkout locks are free, holding the main-checkout lock on a main checkout that is on the primary branch with no tracked changes, file each draft with `sdlc work-item new` in a commit carrying the configured trailer and a `Request-Draft: <key>` line, delete the draft only once that commit is on the primary branch, release the lock, and print one line per outcome."
+        purpose: Verify WI-0232_REQ_007.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-008
+        statement: The filer must never file a draft twice, must move a draft whose header does not parse after a settle period to `failed/` with the reason, and must undo its own changes on any failure before releasing the lock.
+        purpose: Verify WI-0232_REQ_008.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-009
+        statement: The classification must not offer `integrate` or `plan-integrate` while the filer holds the main-checkout lock, and an integrator that finds the main-checkout lock held must report that as waiting, not as a failed precondition, so that filing never sends a work item to the user.
+        purpose: Verify WI-0232_REQ_009.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-010
+        statement: Apart from these changes, the guard, the classification, the state script, the watcher and the agent definitions must behave as before, and the gates must pass.
+        purpose: Verify WI-0232_REQ_010.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+      - id: CRIT-011
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0232/, and no forbidden path; each executable WI-0232 test case has exactly one marker; the re-pinned existing tests keep their markers; the filer's way of giving the request commit its message is recorded, with any crash window named; the gates pass.
+        purpose: Verify the non-goals and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0232-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0232-20000000#result/implementation
+        purpose: Inspect the script, guard, definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0232/steps/WI-0232-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
