@@ -1,0 +1,49 @@
+{
+  "workItemId": "WI-0213",
+  "round": 1,
+  "commit": "1c7cac84131136099abc8781ed868d2adc94ab03",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0213_REQ_002",
+      "problem": "The fix removes the kept tip only when `clear --key rereview` runs after the merge. The integrator runs that clear only on the success path (.claude/agents/sdlc-integrator.md, \"Clean up\", lines 171-173). When the merge lands but the suite on the primary branch fails, the integrator cleans up, flags the item and stops (lines 167-169), without that clear. The user's resolution is `clear --work-item <ID> --key needs-user` (.claude/agents/sdlc-claude-entry.md:114), which leaves `clearedReReview` in place. The merged work item's state file then remains, and `STATE status` lists it only because of the kept tip. The request's general sentence covers this path, but its Observed need names only the success-path clear.",
+      "fix": "Add one sentence to Decisions, or to the `no-sweep-or-status-filter` non-goal, saying that this post-merge-failure path is not covered and that the remedy is the same as for files left by earlier merges: run `STATE clear --work-item <ID> --key rereview` once. Add no requirement or test case."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 4,
+      "subject": "WI-0213_REQ_003_AC_001",
+      "problem": "WI-0213_REQ_003_AC_001 and the purpose of FIX-REREVIEW-REPO call X a higher-priority `integrate` work item. `rereviewFixture` sets no priority, and `workItem` in tests/claude-entry-dispatch.test.ts adds none by default, so W and X have the same priority. Only WI-0201's TC-HOLD-AFTER-ACCEPT sets W medium and X high, through `commitOnPrimary`. The case can still be written: `expectHeld` passes on the bare fixture, as WI-0201-10000000_TC-RELEASE-MERGED (line 916) shows.",
+      "fix": "Drop \"of higher priority\" and \"higher-priority\" from the criterion and the fixture purpose, or state that the test sets the priorities as WI-0201-10000000_TC-HOLD-AFTER-ACCEPT does."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0213-10000000_TC-UNMERGED-TIP-KEPT",
+      "problem": "In the real flow, the reviewer runs the first clear, the one that has an open request, in the context worktree, where W's work-item.json is already `complete` (.claude/agents/sdlc-reviewer.md:60). The case runs only the second clear, the one without an open request, in a checkout of W's branch. The first clear runs through `acceptAndClearReReview` on the primary checkout. An implementation that reads the checkout's record only when it turns an open request into a kept tip would pass, yet it would break the WI-0201 hold in practice.",
+      "fix": "In TC-UNMERGED-TIP-KEPT, also run the first clear (with the request open) in the checkout of W's branch, using `requestReReview` and `commitReview` followed by the clear instead of `acceptAndClearReReview`. After each clear, assert that `clearedReReview.tip` equals the recorded tip. This stays within the same case."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1", "SR-3"],
+    "2": "pass",
+    "3": "pass",
+    "4": ["SR-2"],
+    "5": "pass",
+    "6": "pass",
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "The planner's reproduction on master (.claude/.scratch/WI-0213/planner-repro-clear-after-merge.json, planner-repro-status.json) was not re-run.",
+    "`work-item validate` was run with the main checkout's built CLI and --repository-root, because the planning worktree has no dist/. It reported valid, no findings and 5 pending references.",
+    "SR-1 rests on reading the prose of the integrator and entry agent definitions, not on a test."
+  ]
+}
