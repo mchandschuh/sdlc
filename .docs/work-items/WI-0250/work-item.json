@@ -1,0 +1,172 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0250",
+  "status": "planned",
+  "title": "Research and document options for running sdlc agents and their gates remotely to relieve the local machine",
+  "priority": "high",
+  "type": "documentation",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "moderate",
+    "testing": "routine"
+  },
+  "objective": "Write one new design document, .docs/infrastructure/remote-agent-execution.md, that measures the local baseline of a dispatcher session from data the repository already has and states which resource limits throughput today, compares the requested options for running gates, agents or both remotely (or staying local with tuning) against one set of criteria, with prices cited from public price pages, and ends with a summary of the options and their trade-offs as input to the user's decision. The implementer's and the reviewer's final reports remind the user to review the options and decide. This work item produces documentation only: it changes no code, configuration, infrastructure, account or credential, creates no cloud resource, uses no paid service, and creates no further work item or request draft.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0250-remote-agent-execution",
+      "created": false,
+      "rationale": "Isolates the remote agent execution research document from master until it is reviewed."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n\n## Observed need\n\nObserved in the sdlc repository (/home/michael/src/github/sdlc) during the dispatcher session of\n2026-11-30. All agents, their worktrees and every gate (`yarn typecheck`, `yarn build`, `yarn test`) run on\none local WSL2 machine: 18 CPUs, 23 GB of memory.\n\n- Claude Code allows 20 concurrent subagents per session. The dispatcher filled all 20 for most of the\n  session, with up to 5 start entries waiting for a free slot.\n- Load average reached 80 (19:03 UTC) and stayed between 38 and 60. Memory use was 14 GB of 23 GB with\n  8 GB available.\n- `gateConcurrency` is 2, but the steward's suite run is not counted (request\n  WI-0233-steward-gate-run-without-work-item), and STATE primary-gates is not counted either (WI-0228).\n  WI-0166's integration gate failed one test at 19:06 while it overlapped another full-suite run. It passed\n  when rerun at a lower load.\n- Load-related test timeouts already produced WI-0104 (complete) and WI-0106 (active).\n- The integrator is single-slot. A slow, loaded gate run holds it for long: WI-0166 held it for more than an\n  hour while 14 work items and 16 plans waited to merge.\n\nThe user wants the options for running agent execution, test execution or both remotely researched and\ndocumented. The options should stay cheap and keep throughput high. The user decides what to do after\nreading the documentation.\n\n## Required behavior\n\nThis work item produces documentation only. It delivers a design document in the repository, for example\n`.docs/infrastructure/remote-agent-execution.md`, that:\n\n- Measures the local baseline from data the repository already has. That means the orchestrator event log\n  (`gate-start`/`gate-end` durations, agent-finished events) and the run-usage tooling, plus the CPU and\n  memory cost of one full `yarn test` run and of one agent session. It states which resource limits\n  throughput today: CPU, memory, the subagent cap, the integrator slot, or model rate limits. Each claim\n  cites its evidence.\n- Researches and compares at least these options against one set of criteria:\n  - only the gate runs (typecheck, build, test) move to a remote runner, and agents stay local;\n  - whole agents run remotely, for example Claude Code remote or cloud agents, or agents in containers on\n    a cloud VM;\n  - a single larger cloud VM or dev box that runs the whole dispatcher session;\n  - CI-hosted runners, for example GitHub Actions, for gates or for whole work items;\n  - staying local with tuning: lower caps, `gateConcurrency`, test sharding, and memory limits per agent.\n- Uses these criteria: cost per completed work item and per month at today's throughput; throughput and\n  latency; setup and maintenance effort; how each option keeps the sdlc invariants (one integrator, the\n  main-checkout lock, the guard, worktree isolation, no push without the user's approval, credentials kept\n  off agents); how it fits the orchestrator's claims, locks and dispatch preview; and failure modes.\n- Ends with a summary of the options and their trade-offs. It may state a preferred option with a rough\n  cost estimate, as input to the user's decision.\n- The implementer's final report, and the review's, remind the user to review the options in the document\n  and decide which option, if any, to pursue. They name the document's path.\n\n## Scope limits\n\n- Documentation only: no code, configuration, infrastructure, account or credential changes. No cloud\n  resources are created and no paid service is used.\n- No further work items and no request drafts are created at any stage, by any agent working on this item.\n  Follow-up work is described in prose only; the user decides on it after reviewing the options.\n- No push and no tag.\n- Pricing comes from public price pages. The document cites each one with the date it was read.\n- Does not replace WI-0106, WI-0228 or the steward gate-run request; it may reference them.\n",
+    "sha256": "b0f4597414722e1a313e2985168245b1e9eb69c4e35e8b1fc460dd8239d0e2c3"
+  },
+  "dependsOn": [],
+  "scope": [
+    {
+      "name": "local-baseline",
+      "description": "In a new document, .docs/infrastructure/remote-agent-execution.md, measure the local baseline of a dispatcher session from the orchestrator event log, the run-usage tooling, and the CPU and memory cost of one full `yarn test` run and of one agent session, and state which resource limits throughput today.",
+      "reason": "The request asks the document to measure the local baseline from data the repository already has and to state which resource limits throughput today, each claim citing its evidence."
+    },
+    {
+      "name": "remote-execution-options",
+      "description": "In the same document, compare the five requested options against the requested criteria, with prices from public price pages, and end with a summary of the options and their trade-offs.",
+      "reason": "The request asks for the options for running agent execution, test execution or both remotely to be researched, compared against one set of criteria, and summarized for the user's decision."
+    },
+    {
+      "name": "decision-reminder",
+      "description": "The implementer's and the reviewer's final reports remind the user to review the options in the document and decide which option, if any, to pursue, naming the document's path.",
+      "reason": "The request asks for this reminder in both final reports."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "documentation-only",
+      "description": "Do not change code, configuration, infrastructure, accounts or credentials: no change to schemas, the sdlc CLI, Git hooks, agent definitions, the agent guard, orchestrator or dispatch scripts, the orchestrator configuration (caps, gateConcurrency), the installer, SKILL.md, README files, package files or tests, and no CI configuration. Create no cloud resource and use no paid service; prices come from public price pages only.",
+      "reason": "The request's scope limits: documentation only: no code, configuration, infrastructure, account or credential changes. No cloud resources are created and no paid service is used.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        "tests/",
+        "bin/",
+        ".github/",
+        ".claude/agents/",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/sdlc-orchestrator.json",
+        ".claude/settings.json",
+        ".cline/",
+        "SKILL.md",
+        "README.md",
+        "package.json",
+        "yarn.lock"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-work-items-or-request-drafts",
+      "description": "No agent working on this item creates, files, plans or edits another work item, or writes a request draft, at any stage; follow-up work is described in prose in the document only.",
+      "reason": "The request's scope limits: no further work items and no request drafts are created at any stage, by any agent working on this item. Follow-up work is described in prose only; the user decides on it after reviewing the options.",
+      "forbiddenFileWrites": [
+        ".claude/.scratch/sdlc-work-item-new/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-replacement-of-related-work-items",
+      "description": "The document does not replace WI-0106, WI-0228 or WI-0247 (the steward gate-run request); it may reference them.",
+      "reason": "The request's scope limits: does not replace WI-0106, WI-0228 or the steward gate-run request; it may reference them.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push or tag.",
+      "reason": "The request's scope limits: no push and no tag.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0250_REQ_001",
+        "name": "local-baseline",
+        "description": "The document must measure the local baseline from data the repository already has and state which resource limits throughput today, each claim citing its evidence.",
+        "reason": "The request: Measures the local baseline from data the repository already has. That means the orchestrator event log (`gate-start`/`gate-end` durations, agent-finished events) and the run-usage tooling, plus the CPU and memory cost of one full `yarn test` run and of one agent session. It states which resource limits throughput today: CPU, memory, the subagent cap, the integrator slot, or model rate limits. Each claim cites its evidence.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0250_REQ_001_AC_001",
+            "description": ".docs/infrastructure/remote-agent-execution.md has a baseline section that gives gate run durations from the `gate-start` and `gate-end` events of the orchestrator event log, agent run counts and durations from the event log's `claim` and `release` events (the log has no event named agent-finished) or from the run-usage tooling (`sdlc-orchestrator-state.mjs usage`), today's throughput in completed work items per day, and the measured CPU and memory cost of one full `yarn test` run and of one agent session. It states which of CPU, memory, the subagent cap, the integrator slot, and model rate limits limits throughput today. Every number and every conclusion in the section cites its evidence: the data source or command and the value it gave."
+          }
+        ]
+      },
+      {
+        "id": "WI-0250_REQ_002",
+        "name": "remote-execution-options",
+        "description": "The document must compare the requested options against one set of criteria, with prices from public price pages cited with the date read, and end with a summary of the options and their trade-offs.",
+        "reason": "The request: Researches and compares at least these options against one set of criteria (gates only on a remote runner with agents local; whole agents remote; a single larger cloud VM or dev box for the whole dispatcher session; CI-hosted runners for gates or whole work items; staying local with tuning). Uses these criteria: cost per completed work item and per month at today's throughput; throughput and latency; setup and maintenance effort; how each option keeps the sdlc invariants (one integrator, the main-checkout lock, the guard, worktree isolation, no push without the user's approval, credentials kept off agents); how it fits the orchestrator's claims, locks and dispatch preview; and failure modes. Ends with a summary of the options and their trade-offs. It may state a preferred option with a rough cost estimate, as input to the user's decision. Scope limits: Pricing comes from public price pages. The document cites each one with the date it was read.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0250_REQ_002_AC_001",
+            "description": "The document compares at least these five options: only the gate runs (typecheck, build, test) on a remote runner with agents local; whole agents run remotely (for example Claude Code remote or cloud agents, or agents in containers on a cloud VM); a single larger cloud VM or dev box running the whole dispatcher session; CI-hosted runners (for example GitHub Actions) for gates or for whole work items; and staying local with tuning (lower caps, `gateConcurrency`, test sharding, memory limits per agent). Each option is assessed against every one of these criteria: cost per completed work item and per month at the throughput the baseline measured; throughput and latency; setup and maintenance effort; how it keeps each named sdlc invariant (one integrator, the main-checkout lock, the agent guard, worktree isolation, no push without the user's approval, credentials kept off agents); how it fits the orchestrator's claims, locks and dispatch preview; and its failure modes. Every statement about how the orchestrator works today agrees with the source on the context branch."
+          },
+          {
+            "id": "WI-0250_REQ_002_AC_002",
+            "description": "Every price in the document comes from a public price page that the document cites with its URL and the date it was read."
+          },
+          {
+            "id": "WI-0250_REQ_002_AC_003",
+            "description": "The document ends with a summary of the options and their trade-offs. When it states a preferred option, it gives a rough cost estimate for it and presents it as input to the user's decision, not as a decision."
+          }
+        ]
+      },
+      {
+        "id": "WI-0250_REQ_003",
+        "name": "decision-reminder",
+        "description": "The implementer's and the reviewer's final reports must remind the user to review the options in the document and decide which option, if any, to pursue, naming the document's path.",
+        "reason": "The request: The implementer's final report, and the review's, remind the user to review the options in the document and decide which option, if any, to pursue. They name the document's path.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0250_REQ_003_AC_001",
+            "description": "The implementer's final report and the Next section of the implementation commit message name .docs/infrastructure/remote-agent-execution.md and remind the user to review the options in it and decide which option, if any, to pursue; the review task's intent requires the reviewer's final report and the Next section of the review commit message to do the same."
+          }
+        ]
+      },
+      {
+        "id": "WI-0250_REQ_004",
+        "name": "documentation-only",
+        "description": "The work item must change nothing outside the document and its own directory, create no work item or request draft, and the gates must pass.",
+        "reason": "The request's scope limits: Documentation only: no code, configuration, infrastructure, account or credential changes. No further work items and no request drafts are created at any stage, by any agent working on this item. This is also the one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0250_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .docs/infrastructure/remote-agent-execution.md and paths under .docs/work-items/WI-0250/; no request draft whose `requestedBy` names WI-0250 exists under the main checkout's .claude/.scratch/sdlc-work-item-new/; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0250 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0250/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Adds documentation only; no command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
