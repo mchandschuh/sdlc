@@ -109,6 +109,11 @@ task:
     status: complete
     decision: accepted
     summary: |-
+      Re-review in round 1, of the rebased branch tip 74b82849 (WI-0237-urgent-caps, merge base 36205248, master 5b9a1922; `git merge-tree --write-tree HEAD master` exits 0). Decision: accepted, with no high finding.
+      Why the named files changed on master: all five (.claude/agents/sdlc-claude-entry.md, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts) changed between the old base 6e240edb and master only through WI-0099 (configuration changes without a relaunch, merge 6b276e4f; commits 94af8a93, 7479b4a8, 73c116e3, babc0d52). WI-0099_REQ_001 to REQ_005: each classification recomputes the effective configuration from the recorded session (reloadConfig, resolveConfig, recordSession), a claim pins the configuration for its agent, an invalid file keeps the last valid configuration and is reported as a `config-invalid` attention entry, and each change is logged as a `config-changed` event; the dispatcher definition gained the reload sentence and the `config-invalid` attention and answer text.
+      Competing demands and the merged content: none conflict. The WI-0237 request names WI-0099 as related ("applies to urgentCaps as to caps"). In the merged code classify takes `config` from reloadConfig and derives `urgentCaps` from it with effectiveUrgentCaps; resolveConfig merges DEFAULT_CONFIG (now with urgentCaps), the file and the overrides and validates with the extended validateConfig, so an edit of `urgentCaps` in the configuration file applies at the next classification and an invalid `urgentCaps` (for example `urgentCaps.integrator`) becomes a `config-invalid` entry with the last valid configuration in force. The reviewer reproduced both on a scratch repository (.claude/.scratch/WI-0237/reviewer-rr-reload-check.txt). The dispatcher definition keeps WI-0099's reload sentence, its `attention` bullet and its `config-invalid` answer beside WI-0237's `start` and `capacity` bullets and report-line text; agent-definitions.test.ts keeps both describe blocks. `git range-diff 6e240edb..108607bc master..3c8891d7` shows the replayed implementation commit differs from the accepted 108607bc only in context lines and the preview's import line (loadConfig replaced by WI-0099's reloadConfig). The one non-replay change is the integrator's 74b82849, which changes the expected value of WI-0099's TC-LEGACY-SESSION-KEEPS-CONFIG to the stored configuration plus the default urgentCaps, as WI-0237_REQ_001 (a missing urgentCaps means the default) requires; the test keeps its marker, title, and its stored-bytes and no-event assertions (FIND-004).
+      Gates rerun on 74b82849 through STATE gate-run (EVID-005): yarn typecheck 0, yarn build 0, yarn test (see EVID-005 for both runs). `sdlc work-item trace` exits 0 with 0 gaps for WI-0237 and for WI-0091, WI-0233 and WI-0099. STATE validate and work-item validate are valid. `work-item merge-check` is not registered in this build.
+      The original round 1 review of 108607bc follows; its criterion evaluations hold for 74b82849, with the re-review notes added to each.
       Round 1 review of branch WI-0237-urgent-caps at 108607bc (implementation commit 108607bc) on master 6e240edb, which is the merge base; `git merge-tree --write-tree HEAD master` exits 0. Decision: accepted, with no high finding.
       The reviewer read work-item.json, the three task records and the full `git diff master...HEAD` (8 paths): the configuration and validation in sdlc-orchestrator-lib.mjs, the start-list loop and report keys in sdlc-dispatch-preview.mjs, the summary line of sdlc-status.mjs, the dispatcher definition, the 13 new tests and the two re-pins.
       Gates run by the reviewer through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 with JSON results (45 files, 931 tests: 930 passed, 0 failed, 1 skipped). The skip is the pre-existing env-gated WI-0056 TC-SUITE-WITHOUT-LIVE-DATA. All 13 WI-0237 tests, the re-pinned WI-0091 tests and WI-0233 TC-WEIGHTS pass.
@@ -129,12 +134,17 @@ task:
           - effectiveUrgentCaps returns the five roles, the configured value when valid and otherwise the default, so an explicit configuration passed to classifyRepository without urgentCaps gets 3 per role.
           - .claude/sdlc-orchestrator.json and scripts/launch.mjs are unchanged.
           TC-URGENT-CAPS-CONFIG (defaults, the zero map, a one-role override through the fixture's effective configuration, `urgentCaps` after `caps`) and TC-URGENT-CAPS-INVALID (integrator 0 and 1, an unknown role, -1, 1.5 and "3", each adding only urgentCaps errors) cover it.
+          Re-review at 74b82849: still met. WI-0099's resolveConfig and recordSession merge DEFAULT_CONFIG, with urgentCaps, under the file and the overrides and refuse what validateConfig rejects; loadConfig with a claim merges the pinned configuration over DEFAULT_CONFIG. A file edit to urgentCaps applies at the next classification and an invalid one is reported as config-invalid (.claude/.scratch/WI-0237/reviewer-rr-reload-check.txt). Both config tests pass in EVID-005.
         evidenceRefs:
           - EVID-001
           - EVID-002
           - EVID-003
+          - EVID-005
+          - EVID-006
         findingRefs:
           - "#finding/WI-0237-30000000_FIND-003"
+          - "#finding/WI-0237-30000000_FIND-005"
+          - "#finding/WI-0237-30000000_FIND-006"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
         summary: |-
@@ -148,10 +158,13 @@ task:
           - letting non-urgent candidates use the reserve (and showing the status text at running == caps): NON-URGENT-HELD, REPLENISHMENT, NOT-URGENT-NO-RESERVE and STATUS-RESERVE fail;
           - taking urgency from the own priority instead of effectivePriority: INHERITED-URGENT-RESERVE, REREVIEW-HOLD-RESERVE and NOT-URGENT-NO-RESERVE fail;
           - giving the integrator an urgent cap of 3, labelling every start `regular` and never filling `held`: eight tests fail, INTEGRATOR-ONE among them.
+          Re-review at 74b82849: the start-list loop is byte-identical to the accepted 108607bc (range-diff); only `config` now comes from WI-0099's reloadConfig, and the WI-0237 start-rule tests pass in EVID-005.
         evidenceRefs:
           - EVID-001
           - EVID-002
           - EVID-004
+          - EVID-005
+          - EVID-006
         findingRefs:
           - "#finding/WI-0237-30000000_FIND-001"
       - criterionRef: "#criterion/CRIT-003"
@@ -165,12 +178,16 @@ task:
           - Re-pins: the WI0091_EXPECTED literal gains only the new keys (urgentCaps, capacity, each start entry's capacity), and WI-0233 TC-WEIGHTS passes `urgentCaps: { implementer: 0 }` so its two urgent candidates still share one slot. Both are named in CHANGE-005 with the rule that requires them and keep their markers and titles; the only removed test line is the TC-WEIGHTS call that the re-pin replaces. 13 markers are added, none removed.
           - The tests use temporary repositories with fixture-local configurations; the classification reads HOME only for the repositories registry when a dependsOn entry is not a bare id, which no WI-0237 fixture has.
           - The gates pass (EVID-002).
+          Re-review at 74b82849: still met. `git diff --name-only master...HEAD` lists the six implementation ownedPaths and the WI-0237 records only; no forbiddenFileWrites path changes. The dispatcher definition holds WI-0237's text beside WI-0099's. The one additional change to an existing test is the integrator's 74b82849 to WI-0099's TC-LEGACY-SESSION-KEEPS-CONFIG, which WI-0237_REQ_001 requires and which keeps its marker and title; it is not named in the implementation result (FIND-004). The trace of WI-0237 and of WI-0091, WI-0233 and WI-0099 has 0 gaps (EVID-006); the gates pass (EVID-005).
         evidenceRefs:
           - EVID-001
           - EVID-002
           - EVID-003
+          - EVID-005
+          - EVID-006
         findingRefs:
           - "#finding/WI-0237-30000000_FIND-002"
+          - "#finding/WI-0237-30000000_FIND-004"
     findings:
       - id: WI-0237-30000000_FIND-001
         severity: informational
@@ -206,6 +223,41 @@ task:
           - .claude/scripts/sdlc-orchestrator-lib.mjs
         evidenceRefs:
           - EVID-001
+      - id: WI-0237-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: "Priority lesser (re-review; the classification is the reviewer's decision); drafted for the sdlc repository as requires-approval/WI-0237-sdlc-reviewer-rebase-test-changes-record.md. WI-0237_REQ_006_AC_001 asks every changed existing test to be named in the implementation result with the key or rule that requires it. The integrator's rebase commit 74b82849 changes WI-0099's TC-LEGACY-SESSION-KEEPS-CONFIG (expected printed configuration = the stored one plus the default urgentCaps), and the implementation result, complete before WI-0099 reached master, does not name it; the commit body does. Not high: the behavior the criterion protects holds (the change is the one WI-0237_REQ_001 requires, a missing urgentCaps reads as the default; the test keeps its marker and title and still asserts that the stored file is not rewritten and that no change is logged, and it passes), and this re-review records the change, its rule and its proof, as WI-0099's re-reviews did for the same kind of rebase change (WI-0099-30000000_FIND-007, FIND-009). No agent definition says where a rebase-time change to an existing test is recorded, hence the draft."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .docs/work-items/WI-0237/steps/WI-0237-20000000-implementation.yaml
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-005
+          - EVID-006
+      - id: WI-0237-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. Interaction with WI-0099's config-changed event: in a session that recorded session.json before WI-0237, the stored config.json has no urgentCaps, so the first classification after the update finds the recomputed configuration different, rewrites config.json and logs one config-changed event although the file did not change (.claude/.scratch/WI-0237/reviewer-rr-reload-check.txt, step 4). Not pursued: the recomputed effective configuration really gains urgentCaps, the event happens once per session and carries the new values as WI-0099_REQ_005 asks, and any new default key causes the same, which is WI-0099's design."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-006
+      - id: WI-0237-30000000_FIND-006
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. No committed test pins that a configuration-file edit of urgentCaps applies at the next classification (WI-0099's reload) or that an invalid urgentCaps becomes a config-invalid entry; the reviewer checked both on a scratch repository (.claude/.scratch/WI-0237/reviewer-rr-reload-check.txt). Not pursued: no WI-0237 criterion asks for it (the request names WI-0099 as related, not a dependency), reloadConfig works on the whole configuration rather than per key, and WI-0099's tests pin the reload of caps through the same path."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-006
     evidence:
       - id: EVID-001
         kind: diff
@@ -231,7 +283,20 @@ task:
         tier: integration
         source: host
         claim: "The implementer's fail-without-change runs (.claude/.scratch/WI-0237/implementer-fail-before.txt, implementer-fail-before-verbose.txt) show all 13 WI-0237 tests failing against the unchanged scripts. The reviewer's three mutations of a git-archive copy of HEAD outside the worktree (listed in CRIT-002) were each caught; the copy was deleted afterwards."
+      - id: EVID-005
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        tier: integration
+        source: host
+        claim: "Re-review at 74b82849, through STATE gate-run --agent sdlc-reviewer: yarn typecheck exit 0, yarn build exit 0 (.claude/.scratch/WI-0237/reviewer-rr-typecheck.txt, reviewer-rr-build.txt). yarn test run 1 (reviewer-rr-suite.json) exit 1: 944 tests, 942 passed, 1 failed, 1 skipped; the failure is the 5000 ms timeout of cli.test.ts \"validates every object in a complete work item\" (WI-0013-05000000_TC-VALIDATE-COMPLETE-OBJECTS; 5294 ms), a file and code path (`work-item validate` of a fixture) WI-0237 does not touch. yarn test run 2, also through gate-run for the comparison (reviewer-rr-suite-2.json), exit 0: 944 tests, 943 passed, 0 failed, 1 skipped, the same test passing in 1220 ms, so the run 1 failure is a timing failure under load, not a WI-0237 regression (the integrator's run after its fix, integrator-suite-after-fix.txt, also passed it). In both runs all 13 WI-0237 tests, the re-pinned WI-0091 tests, WI-0233 TC-WEIGHTS and WI-0099 TC-LEGACY-SESSION-KEEPS-CONFIG passed; the skip is the env-gated WI-0056 TC-SUITE-WITHOUT-LIVE-DATA. `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0237` through gate-run exit 0 and valid (reviewer-rr-validate-gate.txt); STATE validate and `work-item validate --work-item WI-0237 --json` valid with no findings (reviewer-rr-state-validate.txt, reviewer-rr-wi-validate.json)."
+      - id: EVID-006
+        kind: command
+        ref: .claude/.scratch/WI-0237/reviewer-rr-trace.txt
+        tier: cli-audit
+        source: host
+        claim: "Re-review at 74b82849: `sdlc work-item trace` exits 0 with 0 gaps for WI-0237 (13 executable cases, each with one testImplementations entry and one marker directly above a test whose title starts with its id; the operational TC-EXISTING-AND-GATES reproduced by EVID-005 and the scope check) and for WI-0091, WI-0233 and WI-0099 (reviewer-rr-trace-WI-*.txt). `git range-diff 6e240edb..108607bc master..3c8891d7` shows only context and the preview's import line changed in the replayed implementation commit. A scratch repository with a recorded session (reviewer-rr-reload-check.mjs, reviewer-rr-reload-check.txt) showed an urgentCaps file edit applied at the next classification with one config-changed event, urgentCaps.integrator reported as config-invalid with the last valid urgentCaps kept, and one config-changed event for a stored configuration that predates urgentCaps."
     limitations:
+      - "Re-review of tip 74b82849 on master 5b9a1922; the round 1 review was of 108607bc on master 6e240edb."
       - "Round 1 review of tip 108607bc on master 6e240edb. A later change to master that touches the same files needs a re-review."
       - The tests classify temporary repositories and read definition text; they do not prove that a live dispatcher starts urgent work sooner or that it writes the reserve text in its report line.
       - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
@@ -239,5 +304,5 @@ task:
     nonClaims:
       - This review is not an approval to deploy or publish; integration into master is the integrator's step.
     executionReceipt:
-      executionId: WI-0237-30000000_EXEC-REVIEW-R1
+      executionId: WI-0237-30000000_EXEC-REVIEW-R1-REREVIEW
       status: succeeded
