@@ -710,8 +710,11 @@ describe('WI-0166 work-item list priority column', { timeout: 120_000 }, () => {
  * names, YAML task-record keys, nested ones included); WI-0004 mentions it in its request body.
  * WI-0011 to WI-0015 hold SEARCH_VALUE_TOKEN once each: in a front-matter title value, a JSON value,
  * a YAML value, and, in a field-name position, in a `.json` and a `.yaml` file that do not parse.
+ * WI-0021 declares WI-0042 only in its request front-matter `dependsOn`. WI-0031 and WI-0032 hold
+ * SEARCH_COMMENT_TOKEN only in a `#` comment: of a YAML task record, and of request front matter.
  */
 const SEARCH_VALUE_TOKEN = 'kept-value-token';
+const SEARCH_COMMENT_TOKEN = 'kept-comment-token';
 
 function searchRequest(title: string, body: string): string {
   return `---\ntitle: ${title}\npriority: high\n---\n\n${body}\n`;
@@ -731,6 +734,10 @@ const SEARCH_FIXTURE_FILES: Readonly<Record<string, string>> = {
   '.docs/work-items/WI-0014/notes/broken.json': `{ "${SEARCH_VALUE_TOKEN}": \n`,
   '.docs/work-items/WI-0015/work-item.json': record('WI-0015', 'planned'),
   '.docs/work-items/WI-0015/notes/broken.yaml': `${SEARCH_VALUE_TOKEN}: [unclosed\n`,
+  '.docs/work-items/WI-0021/work-item-request.md': '---\ntitle: Fixture request WI-0021\npriority: high\ndependsOn:\n  - WI-0042\n---\n\nRequest body.\n',
+  '.docs/work-items/WI-0031/work-item.json': record('WI-0031', 'planned'),
+  '.docs/work-items/WI-0031/steps/WI-0031-10000000.yaml': `# ${SEARCH_COMMENT_TOKEN} in a task-record comment\ntaskUid: WI-0031-10000000\ntask:\n  intent: {} # trailing comment\n`,
+  '.docs/work-items/WI-0032/work-item-request.md': `---\n# ${SEARCH_COMMENT_TOKEN} in a front-matter comment\ntitle: Fixture request WI-0032\npriority: high\n---\n\nRequest body.\n`,
 };
 
 /** The `--search` description of the help, its wrapped lines joined with single spaces. */
@@ -778,5 +785,16 @@ describe('WI-0167 work-item list --search without field names', { timeout: 120_0
     const result = await run(root, ['--help']);
     expect(result.code).toBe(0);
     expect(searchHelpDescription(result.stdout.join('\n'))).toContain('field names');
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON
+  it('WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON matches a request front-matter dependsOn entry but not its key', async () => {
+    expect(await ids(root, ['--search', 'WI-0042'])).toEqual(['WI-0021']);
+    expect(await ids(root, ['--search', 'dependsOn'])).toEqual([]);
+  });
+
+  // SDLC-TEST-CASE: WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS
+  it('WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS keeps matching comments of YAML task records and of request front matter', async () => {
+    expect(await ids(root, ['--search', SEARCH_COMMENT_TOKEN])).toEqual(['WI-0031', 'WI-0032']);
   });
 });

@@ -134,33 +134,85 @@ function jsonValues(value: unknown, values: string[]): string[] {
   return values;
 }
 
+/** A range of a source text, from its start offset up to, not including, its end offset. */
+type SourceRange = readonly [start: number, end: number];
+
 /**
- * The scalar values of a YAML node, nested ones included, without its mapping keys. A scalar that is
- * not a string is searched as written in the source, so an empty value (`key:`) is the empty string.
- * An alias repeats a value that is searched where it is anchored.
+ * The source ranges of the mapping keys of a YAML node, nested ones included: the key as written, quotes
+ * included, without the `:` that follows it. A key that is itself a collection is one range; the values,
+ * comments, and every other part of the source are not in a range.
  */
-function yamlValues(node: unknown, values: string[]): string[] {
-  if (YAML.isMap(node)) {
-    for (const pair of node.items) yamlValues(pair.value, values);
-  } else if (YAML.isSeq(node)) {
-    for (const item of node.items) yamlValues(item, values);
-  } else if (YAML.isScalar(node)) {
-    values.push(typeof node.value === 'string' ? node.value : node.source ?? String(node.value));
+function yamlKeyRanges(node: unknown, ranges: SourceRange[]): SourceRange[] {
+  if (YAML.isMap(node) || YAML.isSeq(node)) {
+    for (const item of node.items) {
+      if (YAML.isPair(item)) {
+        const range = YAML.isNode(item.key) ? item.key.range : undefined;
+        if (range) ranges.push([range[0], range[1]]);
+        yamlKeyRanges(item.value, ranges);
+      } else {
+        yamlKeyRanges(item, ranges);
+      }
+    }
   }
-  return values;
+  return ranges;
 }
 
 /**
- * The texts of one file that `--search` matches against: the file without its field names. A front-matter
- * work-item-request.md gives its front-matter values and its body; a `.json` file its values; a `.yaml` or
- * `.yml` file its values. Every other file, a `# Title` request, and a request, JSON, or YAML file that does
- * not parse give their whole text.
+ * The source ranges of the mapping keys of every document of the YAML text that starts at `offset` of the
+ * file and ends at `end`, or undefined when any document has errors.
+ */
+function yamlTextKeyRanges(source: string, offset: number, end: number): SourceRange[] | undefined {
+  const documents = YAML.parseAllDocuments(source.slice(offset, end));
+  if (!Array.isArray(documents) || documents.some((document) => document.errors.length > 0)) return undefined;
+  const ranges: SourceRange[] = [];
+  for (const document of documents) yamlKeyRanges(document.contents, ranges);
+  return ranges.map(([start, stop]) => [start + offset, stop + offset] as const);
+}
+
+/**
+ * The offsets of the front matter of a request document, as parseRequestDocument finds it: the text after a
+ * first line `---` up to the start of the next line that is `---`; undefined when there is none.
+ */
+function frontMatterBounds(source: string): { readonly start: number; readonly end: number } | undefined {
+  const lineBreak = /\r?\n/gu;
+  const first = lineBreak.exec(source);
+  if (first === null || source.slice(0, first.index) !== '---') return undefined;
+  const start = first.index + first[0].length;
+  let lineStart = start;
+  for (;;) {
+    const match = lineBreak.exec(source);
+    if (source.slice(lineStart, match === null ? source.length : match.index) === '---') return { start, end: lineStart };
+    if (match === null) return undefined;
+    lineStart = match.index + match[0].length;
+  }
+}
+
+/** The parts of `source` between the given ranges, so that no text spanning a range is searched. */
+function withoutRanges(source: string, ranges: readonly SourceRange[]): string[] {
+  const parts: string[] = [];
+  let next = 0;
+  for (const [start, end] of [...ranges].sort((left, right) => left[0] - right[0])) {
+    if (start > next) parts.push(source.slice(next, start));
+    next = Math.max(next, end);
+  }
+  parts.push(source.slice(next));
+  return parts;
+}
+
+/**
+ * The texts of one file that `--search` matches against: the file without its field names. A
+ * work-item-request.md whose front matter parses gives its source with the front-matter keys cut out, so its
+ * front-matter values, whatever keys hold them, its comments, and its body are searched; a `.json` file gives
+ * its values; a `.yaml` or `.yml` file gives its source with its mapping keys cut out, so its values and
+ * comments are searched as written. A text is never matched across a cut. Every other file, a `# Title`
+ * request, and a request, JSON, or YAML file that does not parse give their whole text.
  */
 function searchableTexts(path: string, source: string): readonly string[] {
   const extension = extname(path);
   if (basename(path) === 'work-item-request.md') {
-    const request = parseRequestDocument(source);
-    if (request?.priority !== undefined) return [request.title, request.priority, request.body];
+    const bounds = frontMatterBounds(source);
+    const ranges = bounds === undefined ? undefined : yamlTextKeyRanges(source, bounds.start, bounds.end);
+    if (ranges !== undefined) return withoutRanges(source, ranges);
   } else if (extension === '.json') {
     try {
       return jsonValues(JSON.parse(source), []);
@@ -168,12 +220,8 @@ function searchableTexts(path: string, source: string): readonly string[] {
       return [source];
     }
   } else if (extension === '.yaml' || extension === '.yml') {
-    const documents = YAML.parseAllDocuments(source);
-    if (Array.isArray(documents) && documents.every((document) => document.errors.length === 0)) {
-      const values: string[] = [];
-      for (const document of documents) yamlValues(document.contents, values);
-      return values;
-    }
+    const ranges = yamlTextKeyRanges(source, 0, source.length);
+    if (ranges !== undefined) return withoutRanges(source, ranges);
   }
   return [source];
 }

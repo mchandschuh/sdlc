@@ -253,10 +253,43 @@ task:
         fixtureRefs:
           - FIX-QUALITY-GATES
         limitations: []
+      - id: WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON
+        title: Match a request front-matter dependsOn entry, but not its key
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive and negative case for WI-0167_REQ_002 ('the front-matter values ... of its work-item-request.md'), from review finding WI-0167-30000000_FIND-001. After the rebase onto master, the request rule (WI-0156) accepts a front-matter `dependsOn`; a search that takes a fixed list of front-matter values (title, priority) drops its entries. Every front-matter value must be searched, whatever key holds it, and the `dependsOn` key itself must not be."
+        procedure:
+          executionMode: executable
+          target: "`work-item list` run through main() in FIX-SEARCH-REPO"
+          steps:
+            - Run `--search WI-0042 --json`, where WI-0042 occurs only as the `dependsOn` entry of one item's request front matter.
+            - Run `--search dependsOn --json`, where `dependsOn` occurs only as that front-matter key.
+        expectedOutcome: Both runs exit 0 with no findings; the first lists exactly the item whose request declares the dependency, and the second lists nothing.
+        passCriteria: The test passes when the first run lists exactly that one ID and the second lists none. It fails when the front-matter values are a fixed list that omits `dependsOn`, and when the `dependsOn` key is searched.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-SEARCH-REPO
+        limitations: []
+      - id: WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS
+        title: Keep matching comments of YAML files and of request front matter
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: positive case for WI-0167_REQ_002 and invariant WI-0167-10000000_INV-001 (only field names stop being content), from review finding WI-0167-30000000_FIND-002. A `#` comment is not a field name, so a search that keeps only parsed values must not drop it."
+        procedure:
+          executionMode: executable
+          target: "`work-item list` run through main() in FIX-SEARCH-REPO"
+          steps:
+            - Run `--search` with a text that FIX-SEARCH-REPO places only in a `#` comment of a YAML task record of one item and only in a `#` comment of the request front matter of another item, with `--json`.
+        expectedOutcome: Exit 0, no findings, and exactly those two items in ascending ID order.
+        passCriteria: The test passes when the listed IDs equal exactly the two expected IDs. It fails when the comments of a YAML file or of request front matter are not searched.
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-SEARCH-REPO
+        limitations: []
     fixtures:
       - id: FIX-SEARCH-REPO
         name: list-search-fixture
-        purpose: "A temporary Git repository, separate from FIX-LIST-REPO (WI-0042) and FIX-PRIORITY-REPO (WI-0158) so their ID lists stay unchanged. For TC-SEARCH-SKIPS-FIELD-NAMES it holds a front-matter request whose only `priority` is its key, a work-item.json whose only `priority` is a property name, a work item whose only `priority` is a mapping key of a YAML task record under its steps directory, and a front-matter request whose body mentions `priority`. For TC-SEARCH-KEEPS-VALUES it holds one token, placed in one item each: a request front-matter `title` value, a work-item.json string value, a YAML task-record value, a `.json` file that does not parse, and a `.yaml` file that does not parse. Neither text occurs anywhere else."
+        purpose: "A temporary Git repository, separate from FIX-LIST-REPO (WI-0042) and FIX-PRIORITY-REPO (WI-0158) so their ID lists stay unchanged. For TC-SEARCH-SKIPS-FIELD-NAMES it holds a front-matter request whose only `priority` is its key, a work-item.json whose only `priority` is a property name, a work item whose only `priority` is a mapping key of a YAML task record under its steps directory, and a front-matter request whose body mentions `priority`. For TC-SEARCH-KEEPS-VALUES it holds one token, placed in one item each: a request front-matter `title` value, a work-item.json string value, a YAML task-record value, a `.json` file that does not parse, and a `.yaml` file that does not parse. Neither text occurs anywhere else. Added during implementation, for TC-SEARCH-FRONT-MATTER-DEPENDS-ON and TC-SEARCH-KEEPS-COMMENTS: a front-matter request that declares WI-0042 in its `dependsOn`, and a third token placed only in a `#` comment of a YAML task record of one item and of the request front matter of another; WI-0042, `dependsOn`, and that token occur nowhere else."
         setup: Built with createWorkItemFixtureRepository from tests/support/work-item-fixture-repository.ts and committed; no repository .docs data, real HOME, configuration, or network is used.
         teardown: Removed with removeFixtureRepository.
         sourceRefs:
@@ -305,11 +338,25 @@ task:
         testCaseRefs:
           - WI-0167-10000000_TC-SCOPE-AND-GATES
         rationale: The existing list tests and CLI characterization rows, unchanged and passing, prove the rest of the command; the diff scope and the gates are a recorded run.
+      - id: COV-004
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0167-10000000_INV-001
+        objectiveRefs:
+          - WI-0167-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON
+          - WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS
+        rationale: "Added during implementation, from review findings WI-0167-30000000_FIND-001 and FIND-002: a front-matter `dependsOn` entry and `#` comments are content that is not a field name, each the only occurrence of its text in its own item, so dropping either fails the exact ID comparison."
     minimumRequiredTestCaseRefs:
       - WI-0167-10000000_TC-SEARCH-SKIPS-FIELD-NAMES
       - WI-0167-10000000_TC-SEARCH-KEEPS-VALUES
       - WI-0167-10000000_TC-SEARCH-HELP
       - WI-0167-10000000_TC-SCOPE-AND-GATES
+      - WI-0167-10000000_TC-SEARCH-FRONT-MATTER-DEPENDS-ON
+      - WI-0167-10000000_TC-SEARCH-KEEPS-COMMENTS
     recommendedTestCaseRefs: []
     evidenceLimitations:
       - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
