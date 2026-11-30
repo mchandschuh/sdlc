@@ -1,0 +1,277 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0177
+taskUid: WI-0177-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for forwarding gate-run's signals to every process of its command
+objective: Define the executable and operational cases that prove a signal gate-run forwards ends every process of its command and nothing outside it, that gate-run exits 128 plus the signal number when the shell it started is ended by a signal, and that nothing else of WI-0108's gate-run changes.
+references:
+  required:
+    - .docs/work-items/WI-0177/work-item.json
+    - .docs/work-items/WI-0177/steps/WI-0177-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - tests/orchestrator-gate-run.test.ts
+  informational:
+    - .docs/work-items/WI-0108/work-item.json
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0177/steps/WI-0177-10000000-test-strategy.yaml
+  commitSubject: "WI-0177: docs(planning): forward gate-run signals to the whole command"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0177
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: Two integration cases in tests/orchestrator-gate-run.test.ts (added by WI-0108) run gate-run in temporary repositories with the file's fake gate; one operational case records the diff scope, the unchanged WI-0108 cases and the gates. The forwarded-signal case fails on the WI-0108 code, where a forwarded SIGTERM ends only the dash shell.
+    inputs:
+      - id: WI-0177-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0177#work-item.json#requirement/WI-0177_REQ_001
+        purpose: Trace WI-0177_REQ_001.
+        required: true
+      - id: WI-0177-10000000_INPUT-AC-001-1
+        kind: acceptanceCriterion
+        ref: WI-0177#work-item.json#acceptance-criterion/WI-0177_REQ_001_AC_001
+        purpose: Trace WI-0177_REQ_001_AC_001.
+        required: true
+      - id: WI-0177-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0177#work-item.json#requirement/WI-0177_REQ_002
+        purpose: Trace WI-0177_REQ_002.
+        required: true
+      - id: WI-0177-10000000_INPUT-AC-002-1
+        kind: acceptanceCriterion
+        ref: WI-0177#work-item.json#acceptance-criterion/WI-0177_REQ_002_AC_001
+        purpose: Trace WI-0177_REQ_002_AC_001.
+        required: true
+      - id: WI-0177-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0177#work-item.json#requirement/WI-0177_REQ_003
+        purpose: Trace WI-0177_REQ_003.
+        required: true
+      - id: WI-0177-10000000_INPUT-AC-003-1
+        kind: acceptanceCriterion
+        ref: WI-0177#work-item.json#acceptance-criterion/WI-0177_REQ_003_AC_001
+        purpose: Trace WI-0177_REQ_003_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: A signal gate-run forwards while its command runs (SIGINT, SIGTERM or SIGHUP) must reach every process of the command, not only the shell gate-run started.
+        inputRefs:
+          - WI-0177-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: "A signal sent to the gate-run process alone while a two-command line runs its first command, a held gate, makes gate-run exit 128 plus the signal number (SIGTERM 143, SIGINT 130, SIGHUP 129) with the same `gate-end` exitCode; the gate's process stops running shortly after gate-run exits, without being released; the second command never runs."
+        inputRefs:
+          - WI-0177-10000000_INPUT-AC-001-1
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: A test must prove that gate-run exits 128 plus the signal number, never 0, when the process it started is itself ended by a signal.
+        inputRefs:
+          - WI-0177-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: "`kill -9 $$` makes gate-run exit 137 and `kill -TERM $$` makes it exit 143, each with the same `gate-end` exitCode."
+        inputRefs:
+          - WI-0177-10000000_INPUT-AC-002-1
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: Existing behavior is otherwise unchanged, a forwarded signal reaches no process outside the command, and the gates pass.
+        inputRefs:
+          - WI-0177-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: Only owned paths and WI-0177 records change; the six WI-0108 cases keep their markers and pass with unchanged assertions; a process sharing gate-run's process group outside the command survives the forwarded signal; the gates and work-item validation exit 0 after the final edit.
+        inputRefs:
+          - WI-0177-10000000_INPUT-AC-003-1
+        required: true
+    invariants:
+      - id: WI-0177-10000000_INV-001
+        statement: Every case runs the gate-run of the checkout under test as a child process in a temporary repository whose effective configuration and event log are in its own Git common directory; no test reads or writes the live event log, the repository's own .docs data, the user's HOME or the network, and every process a case starts is ended when the case ends.
+        inputRefs:
+          - WI-0177-10000000_INPUT-REQ-001
+          - WI-0177-10000000_INPUT-REQ-002
+          - WI-0177-10000000_INPUT-REQ-003
+        required: true
+    objectives:
+      - id: WI-0177-10000000_OBJ-001
+        statement: A forwarded signal ends every process of the command and only those.
+        inputRefs:
+          - WI-0177-10000000_INPUT-REQ-001
+          - WI-0177-10000000_INPUT-AC-001-1
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0177-10000000_INV-001
+      - id: WI-0177-10000000_OBJ-002
+        statement: The signal branch of gate-run's exit status is exercised by a test.
+        inputRefs:
+          - WI-0177-10000000_INPUT-REQ-002
+          - WI-0177-10000000_INPUT-AC-002-1
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0177-10000000_INV-001
+      - id: WI-0177-10000000_OBJ-003
+        statement: Nothing else changes and the gates pass.
+        inputRefs:
+          - WI-0177-10000000_INPUT-REQ-003
+          - WI-0177-10000000_INPUT-AC-003-1
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0177-10000000_INV-001
+    nonGoals:
+      - Do not test a signal that arrives while gate-run waits for its turn, a SIGKILL of gate-run alone, or a command that ignores the forwarded signal or leaves its process group; the request asks about signals forwarded while the command runs.
+      - Do not re-test the limit, the turn files, the configuration key or the event fields beyond the exitCode of `gate-end`; the WI-0108 cases cover them.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+        title: a signal sent to gate-run alone ends every process of its command and no process outside it
+        type: integration
+        requirementLevel: required
+        purpose: "Positive and negative case for WI-0177_REQ_001_AC_001, and the outside-process clause of WI-0177_REQ_003_AC_001: the forwarded signal reaches the gate the shell started, not only the shell, and goes no further than the command."
+        procedure:
+          executionMode: executable
+          target: "`gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs, started as a child process in a temporary repository"
+          steps:
+            - "Input, once for each of SIGTERM, SIGINT and SIGHUP: gate-run with a command line of two commands, the file's fake gate held until released (it records its process id when it starts) followed by a command that would leave a mark; gate-run is not the leader of its process group, and that group also holds another live process the test started outside the command."
+            - Once the gate has started, send the signal to the gate-run process id alone, not to a process group; never release the gate.
+        expectedOutcome: gate-run exits 128 plus the signal number and logs `gate-end` with that exitCode; the gate's process stops running; the second command never runs; the other process of gate-run's group keeps running.
+        passCriteria: "For each signal: gate-run's exit status is 143 (SIGTERM), 130 (SIGINT) or 129 (SIGHUP), and its `gate-end` event has the same exitCode; the process id the gate recorded is gone or a zombie within a few seconds after gate-run exits, well before the gate would have ended on its own; the mark of the second command does not exist; the other process of gate-run's group is still running after gate-run exits. Fails on the WI-0108 code for SIGTERM and SIGHUP, under which the gate keeps running after gate-run exits."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-RUN-REPOSITORY
+        limitations:
+          - Runs under the host's /bin/sh (dash where planning reproduced the defect); on a shell that execs the last command the defect cannot occur, but the case still checks the outcome.
+          - On the WI-0108 code under dash, a SIGINT sent to gate-run alone already ended the gate in planning's reproduction, so the SIGINT run does not discriminate before the change; the SIGTERM and SIGHUP runs do.
+      - id: WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL
+        title: exits 128 plus the signal number, never 0, when the shell it started is itself ended by a signal
+        type: integration
+        requirementLevel: required
+        purpose: "Positive and negative case for WI-0177_REQ_002_AC_001: the signal branch of gate-run's exit status runs and yields 128 plus the signal number, not 0 or a constant."
+        procedure:
+          executionMode: executable
+          target: "`gate-run` of .claude/scripts/sdlc-orchestrator-state.mjs, started as a child process in a temporary repository"
+          steps:
+            - "Input: gate-run with the command line `kill -9 $$`, then gate-run with the command line `kill -TERM $$`; each ends the shell gate-run started."
+        expectedOutcome: The first run exits 137 and the second 143, each logging `gate-end` with its own exit status as exitCode.
+        passCriteria: "Exit status 137 and `gate-end` exitCode 137 for `kill -9 $$`; exit status 143 and `gate-end` exitCode 143 for `kill -TERM $$`; neither is 0. Fails if the signal branch of gate-run's exit status returns 0 or any constant."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-GATE-RUN-REPOSITORY
+        limitations: []
+      - id: WI-0177-10000000_TC-SCOPE-AND-GATES
+        title: Change only the owned paths, keep the WI-0108 cases and contract, and pass the gates
+        type: operational
+        requirementLevel: required
+        purpose: "Positive case for WI-0177_REQ_003_AC_001: nothing else of WI-0108's gate-run changes and the repository gates pass."
+        procedure:
+          executionMode: operational
+          target: The WI-0177 context branch
+          steps:
+            - Run `git diff --name-only master...HEAD` and `git diff master...HEAD -- tests/orchestrator-gate-run.test.ts`.
+            - Run `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0177 --json` after the final edit.
+        expectedOutcome: Only owned paths and WI-0177 records change; no forbidden path changes; the six WI-0108 cases keep their markers and assertions and pass; every command exits 0.
+        passCriteria: "The diff lists only the implementation task's ownedPaths and paths under .docs/work-items/WI-0177/; the test-file diff removes no `SDLC-TEST-CASE` marker and changes no `expect` of the six WI-0108 cases; all four commands exit 0 in one run after the final edit, with the test counts recorded in a verification.tests entry of the implementation result."
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-QUALITY-GATES
+        limitations: []
+    fixtures:
+      - id: FIX-GATE-RUN-REPOSITORY
+        name: gate-run-temporary-repository
+        purpose: The WI-0108 fixture of tests/orchestrator-gate-run.test.ts, a temporary Git repository with its own effective configuration and event log in its Git common directory, and its fake gate, which records its process id when it starts and holds until released.
+        setup: Created per test with the file's existing helpers; the implementer chooses how gate-run is placed in a process group it does not lead.
+        teardown: Every process the case started is ended and the temporary directory is removed after each test.
+        sourceRefs:
+          - WI-0177#work-item.json#requirement/WI-0177_REQ_001
+          - WI-0177#work-item.json#requirement/WI-0177_REQ_002
+      - id: FIX-QUALITY-GATES
+        name: quality-gate-worktree
+        purpose: The clean WI-0177 context-branch worktree.
+        setup: Clean working tree on the WI-0177 context branch.
+        teardown: Remove temporary output only.
+        sourceRefs:
+          - WI-0177#work-item.json#requirement/WI-0177_REQ_003
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+        invariantRefs:
+          - WI-0177-10000000_INV-001
+        objectiveRefs:
+          - WI-0177-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+        rationale: Each forwarded signal, sent to gate-run alone, ends the gate the shell started and the rest of the command line.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs:
+          - WI-0177-10000000_INV-001
+        objectiveRefs:
+          - WI-0177-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL
+        rationale: The shell itself ended by two different signals reaches the signal branch and distinguishes 128 plus the number from 0 or a constant.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs:
+          - WI-0177-10000000_INV-001
+        objectiveRefs:
+          - WI-0177-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+          - WI-0177-10000000_TC-SCOPE-AND-GATES
+        rationale: The process outside the command survives the forwarded signal; diff scope, the unchanged WI-0108 cases and the gates are a recorded command run.
+    minimumRequiredTestCaseRefs:
+      - WI-0177-10000000_TC-FORWARDED-SIGNAL-ENDS-COMMAND
+      - WI-0177-10000000_TC-STARTED-PROCESS-KILLED-BY-SIGNAL
+      - WI-0177-10000000_TC-SCOPE-AND-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - The cases run under the host's /bin/sh; they do not prove behavior under every shell.
+      - A command that ignores the forwarded signal or starts its own process group is outside what these cases prove.
