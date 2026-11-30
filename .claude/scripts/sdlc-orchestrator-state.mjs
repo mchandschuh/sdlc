@@ -44,6 +44,11 @@
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
+//   hold     --work-item <ID> [--reason <text>]
+//            Mark a work item the user handles by hand (WI-0178): the dispatch classification lists it
+//            `blocked` ("held for manual handling", followed by ": <reason>" when one was given), whatever
+//            stage it would otherwise be in, so no agent is started for it. A later hold replaces the reason.
+//            It does not stop an agent that is already running. `clear --key hold` removes the mark.
 //   wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by <agent> --reason <text>
 //            Record that the request-only work item <ID> waits for the plans of the --on work items (WI-0233):
 //            the classification holds it `blocked` ("waits for planning of <IDs>") while one of them has no
@@ -57,7 +62,7 @@
 //            and every file whose conflict was resolved. A rebase that finished without stopping on a
 //            conflict is merged without one. Sends the item back to review until a review commit exists on
 //            top of <sha>.
-//   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|all>
+//   clear    --work-item <ID> --key <planning|handoff|scope|rereview|needs-user|hold|all>
 //            --key rereview keeps the tip of the request it removes as clearedReReview, never an open request:
 //            the dispatch classification reads it to hold integrations until the re-reviewed item lands.
 //
@@ -762,6 +767,15 @@ const commands = {
     print(needsUser);
   },
 
+  hold(root, options) {
+    const id = workItem(options);
+    const reason = options.reason;
+    const hold = { ...(typeof reason === 'string' && reason.length > 0 ? { reason } : {}), at: new Date().toISOString() };
+    updateItemState(root, id, (current) => ({ ...current, hold }));
+    logEvent(root, { type: 'hold', workItemId: id, ...hold });
+    print(hold);
+  },
+
   'wait-planning'(root, options) {
     const id = workItem(options);
     const on = options.on ?? [];
@@ -784,7 +798,7 @@ const commands = {
   clear(root, options) {
     const id = workItem(options);
     const key = required(options, 'key');
-    const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], rereview: ['reReview'], 'needs-user': ['needsUser'], all: null };
+    const keys = { planning: ['planning'], handoff: ['handoff'], scope: ['scopeRequest'], rereview: ['reReview'], 'needs-user': ['needsUser'], hold: ['hold'], all: null };
     if (!(key in keys)) throw new UsageError(`--key must be one of ${Object.keys(keys).join(', ')}`);
     const state = updateItemState(root, id, (current) => {
       if (keys[key] === null) return {};
