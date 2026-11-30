@@ -4,7 +4,7 @@ taskUid: WI-0124-30000000
 orderKey: '30000000'
 parentTaskUid: WI-0124-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the release of an ended dispatcher session's claims
 objective: Independently review the WI-0124 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -55,7 +55,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -107,4 +107,109 @@ task:
       ref: .docs/work-items/WI-0124/steps/WI-0124-10000000-test-strategy.yaml
       purpose: Check each test case against its implementation and evidence.
       required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review in round 1 (same round), of branch tip e269ac37 (WI-0124-release-ended-session-claims), after the integrator rebased the branch from base 66bcee9 onto eb35ca65. The primary branch had also changed three files of this branch: .claude/scripts/sdlc-orchestrator-state.mjs (WI-0108 gate-run, WI-0201 re-review hold, WI-0197 STATE validate, WI-0097 primary gates), tests/agent-definitions.test.ts (WI-0114, WI-0108, WI-0153, WI-0197, WI-0098, WI-0165, WI-0180, WI-0109) and tests/claude-entry-dispatch.test.ts (WI-0111, WI-0188, WI-0201, WI-0197, WI-0152, WI-0097). None of those work items has a demand on claims, the entry session, isStale, the dispatcher's Start section or its report, and WI-0124 touches none of their commands, helpers or tests. The merged content serves both: `git diff master...HEAD` on the three files removes only the two import lines it replaces (lib import now `isAlive, isStale`; child_process import now `execFile, spawnSync`), so every master addition is kept, and the WI-0124 command and tests are byte-identical to the accepted round (git range-diff: only context lines differ). The decision stays accepted: no high finding. Gates rerun at e269ac37 through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (44 files, 855 tests, 854 passed, 0 failed, 1 pre-existing conditional skip; all seven WI-0124 tests passed). STATE validate, work-item validate, task validate (three tasks) and work-item trace (19 rows, 0 gaps, 0 unresolved) all pass; merge-check is not registered in this build. Three mutations on a copy outside the worktree were rerun on the rebased tree; two are caught, and one that narrows isStale to a dead-pid check survives, which is the edge already recorded as FIND-003 and outside the acceptance criteria. Three lesser findings from the first pass remain waived, none pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Code at e269ac37. `release-ended` in .claude/scripts/sdlc-orchestrator-state.mjs (lines 534-552) is unchanged by the rebase: it reads the entry session once with entryOwner(root), walks the sorted `.json` claim files, and for each JSON-object record that the lib's isStale(claim, entry) judges stale removes the file by its own name, appends { type: 'release-ended', workItemId, stage, agent, endedSession: entryPid } with logEvent, and collects the record; it prints { released } and exits 0. isStale, entryOwner, isAlive and listClaims in .claude/scripts/sdlc-orchestrator-lib.mjs were not changed by WI-0108 or WI-0097 in a way that touches claims (WI-0108 adds gate turns, held by gate-run pids, outside the claims directory). REQ_001_AC_001 (TC-RELEASE-ENDED) and REQ_002_AC_001 (TC-EVENT-LOG) pass. REQ_001_AC_002 and REQ_003_AC_001: master did not change .claude/agents/sdlc-claude-entry.md; Start step 1 runs `node SCRIPTS/sdlc-orchestrator-state.mjs release-ended` without asking, before the Monitor, cron and first-cycle steps, and the Report section names the released claims in one line; TC-DISPATCHER-DEFINITION passes."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "REQ_005_AC_001 (TC-KEEP-RUNNING), REQ_004_AC_001 (TC-FLAG-KEPT), REQ_004_AC_002 (TC-UNCLAIMED) and REQ_005_AC_002 (TC-LOCKS-UNCHANGED) pass on the rebased tree. WI-0111's change to classifyRepository (resume an active item with no branch commit) and WI-0188's start order act on unclaimed items and are what a released item meets next, which is what REQ_004 asks for; WI-0201's re-review hold lives in item state, which `release-ended` never writes. The command writes no claim, item state, lock or configuration. scripts/launch.mjs was not changed on master; its stale-entry-lock message says the new session releases the claims and raises the locks as needs-user. `git diff --name-only master...HEAD` on .claude/sdlc-orchestrator.json, the lib, the preview script, .claude/hooks, src, schemas and .env prints nothing; every changed path is inside the implementation task's ownedPaths or the WI-0124 records."
+        evidenceRefs:
+          - EVID-001
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0124-30000000_FIND-003"
+      - criterionRef: "#criterion/CRIT-003"
+        status: satisfied
+        summary: "Trace at e269ac37: each of the seven executable WI-0124 cases has one testImplementations entry and exactly one `// SDLC-TEST-CASE:` marker directly above an `it` whose title holds the id, at the recorded path and selector: tests/claude-entry-dispatch.test.ts lines 3946, 3960, 3976, 3999, 4021 and 4046, tests/agent-definitions.test.ts line 644 (moved by the rebase from 2750-2851 and 526). A grep finds 7 WI-0124 markers: none orphaned or duplicated. work-item trace: valid, 19 rows, 0 gaps, 0 unresolved. TC-QUALITY-GATES (operational) is reproduced by the gate runs of EVID-002. Existing tests: the only removed test line is the child_process import, replaced by one that adds spawnSync; no assertion, marker or title of a master test changed. Isolation unchanged: fixture() repositories in the system temporary directory, explicit configuration, no live .docs data, orchestrator state, HOME or network. STATE gates prints yarn typecheck, yarn build and yarn test; all pass."
+        evidenceRefs:
+          - EVID-002
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0124-30000000_FIND-001"
+          - "#finding/WI-0124-30000000_FIND-002"
+    findings:
+      - id: WI-0124-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued, covered by WI-0115 and WI-0108. In the first pass of this round (at ae00116, before the rebase), the reviewer's full-suite run 1 failed only WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts under a load average of about 65 (.claude/.scratch/WI-0124/reviewer-suite.json); the file passed alone and run 2 passed. The re-review's full-suite run at e269ac37 passed with 0 failures (reviewer-rereview-suite.json), so the failure did not recur."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-002
+      - id: WI-0124-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The usage error of `release-ended` for an option other than --repository has no test case. The implementation records it as a limitation with a manual run, the code is a two-line guard, the requirements do not ask for it, and the dispatcher always runs the command without options, falling back to the stale-claim questions if it fails. A separate work item for one guard adds little."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-003"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-state.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0124-30000000_FIND-003
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. isStale, which the work item prescribes, also judges a claim stale when its entryPid is alive but differs from the pid of the entry session that now holds the repository, so `release-ended` also releases such claims. That needs the entry lock to be replaced while its holder is alive, which scripts/launch.mjs refuses. The re-review confirmed the edge is untested: a mutation that narrows the check to `!isAlive(claim.entryPid)` passes all six state-script tests (EVID-003). That is within the acceptance criteria, which define an ended session as an entryPid that is not a running process, and within the strategy's non-goals (no reused or foreign live pid case). The rebase added no path to this edge: master changed neither `claim`, entryOwner, isStale nor launch.mjs."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+          - scripts/launch.mjs
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0124-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at e269ac37 (merge base eb35ca65): the state script, the dispatcher definition, launch.mjs, the two test files and the WI-0124 records. For the three files the primary branch also changed, it read `git log 66bcee9..master` per file, the objectives of WI-0108, WI-0201, WI-0197, WI-0097, WI-0111, WI-0188, WI-0152, WI-0114, WI-0153, WI-0098, WI-0165, WI-0180 and WI-0109 from their work-item.json on master, `git range-diff 66bcee9..21845c2e eb35ca65..e269ac37` (the implementation commit differs only in context lines and in the lib import line, which now keeps master's isAlive beside isStale; the review commit is identical), and the integrator's scratch files .claude/.scratch/WI-0124/integrator-primary-changed.txt, integrator-branch-changed.txt and integrator-resolve.mjs (a conflict resolver that concatenates both sides with a separator and refuses leftover markers). The only lines the branch removes in the three files are the two import lines it extends."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Gate runs by the reviewer at e269ac37 through STATE gate-run: yarn typecheck exit 0 (.claude/.scratch/WI-0124/reviewer-rereview-typecheck.txt), yarn build exit 0 (reviewer-rereview-build.txt), `yarn test --reporter=json` exit 0, success true, 44 files, 855 tests, 854 passed, 0 failed, 1 skipped (reviewer-rereview-suite.json, reviewer-rereview-suite.txt). The skipped test is WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, an it.runIf case unrelated to this diff. All seven WI-0124 tests passed."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/claude-entry-dispatch.test.ts
+        claim: "Fail-without-change: the implementer's .claude/.scratch/WI-0124/implementer-fail-first.txt shows all seven WI-0124 tests failing on the unchanged sources, and the first pass caught five mutations (m1-m5). The test bodies are unchanged by the rebase (range-diff), so those results carry over. On a `git archive HEAD` copy of e269ac37 in the session scratchpad, outside the worktree, the reviewer reran: release every claim (no isStale check) fails TC-EVENT-LOG and TC-KEEP-RUNNING; replacing 'Do not ask the user' in the definition fails TC-DISPATCHER-DEFINITION; narrowing the check to `!isAlive(claim.entryPid)` passes all six state-script tests (FIND-003). The per-run output stayed in the session scratchpad; this record holds the results."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0124/steps/WI-0124-20000000-implementation.yaml
+        claim: "At e269ac37: STATE validate --work-item WI-0124 through STATE gate-run exit 0, no findings (reviewer-rereview-state-validate.txt); `work-item validate --work-item WI-0124 --json` exit 0 (reviewer-rereview-validate.json); `task validate` exit 0 for WI-0124-10000000, -20000000 and -30000000 (reviewer-rereview-task-*.json); `work-item trace --work-item WI-0124 --json` exit 0, valid, 19 rows, 0 gaps, 0 unresolved (reviewer-rereview-trace.json). `work-item merge-check --work-item WI-0124` exits 2 with 'Unknown arguments': not registered in this build. STATE status shows the open re-review request for tip e269ac37 naming the three files. The forbidden-path diff against master is empty."
+        tier: cli-audit
+        source: host
+    limitations:
+      - "The dispatcher's runtime behavior (running release-ended first and reporting the released claims in one line) is verified as definition text only; no dispatcher agent was run."
+      - "scripts/launch.mjs was not run; its change is the text of one error message."
+      - "Master moved after the rebase, from eb35ca65 to e8b5af6e (WI-0101, WI-0156, WI-0163 and WI-0233 records, the work-item summary command and its tests and help, SKILL.md). None of those paths is a file this branch changes, so the integrator's next rebase needs no re-review unless master changes one of this branch's files first; the gates were run on the branch as it is, not on a rebase onto e8b5af6e."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0124-30000000_EXEC-REVIEW-R1-REREVIEW
+      status: succeeded

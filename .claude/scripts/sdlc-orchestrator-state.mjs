@@ -19,6 +19,11 @@
 //
 //   claim   --work-item <ID|steward> --stage <stage> --agent <name> [--round <n>]
 //   release --work-item <ID|steward>
+//   release-ended                         Release every claim whose entry session has ended (isStale in
+//                                         sdlc-orchestrator-lib.mjs), without asking: its agents cannot still be
+//                                         running. Logs one release-ended event per claim (work item, stage,
+//                                         agent, ended session) and prints { released: [claims] }. Claims of
+//                                         the running session, locks and item state are left as they are.
 //   lock    --name <integrator|main-checkout|steward> --owner <agent> [--work-item <ID>]
 //   unlock  --name <integrator|main-checkout|steward>
 //
@@ -118,7 +123,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
-  acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
+  acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, isStale, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
   lockOwner, logEvent, isSdlcRepository, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock, repositoryRoot,
   SDLC_ROOT, sdlcStewardStateFile, stateDirectory, stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
@@ -524,6 +529,26 @@ const commands = {
     rmSync(path, { force: true });
     logEvent(root, { type: 'release', workItemId: id, agent: existing?.agent, stage: existing?.stage });
     print({ released: existing !== undefined, claim: existing ?? null });
+  },
+
+  // Run by the dispatcher when its session starts. Only claims are released: a lock of an ended session
+  // keeps its stale handling, and a needs-user flag stays, so the classification decides what follows.
+  'release-ended'(root, options) {
+    const unexpected = Object.keys(options);
+    if (unexpected.length > 0) throw new UsageError(`release-ended takes no options besides --repository; got --${unexpected[0]}`);
+    const entry = entryOwner(root);
+    const directory = join(stateDirectory(root), 'claims');
+    const released = [];
+    // The claim files listClaims reads, in its order; each file is removed by its own name, never by a
+    // path built from the record it holds.
+    for (const name of existsSync(directory) ? readdirSync(directory).filter((file) => file.endsWith('.json')).sort() : []) {
+      const claim = readJsonFile(join(directory, name));
+      if (typeof claim !== 'object' || claim === null || Array.isArray(claim) || !isStale(claim, entry)) continue;
+      rmSync(join(directory, name), { force: true });
+      logEvent(root, { type: 'release-ended', workItemId: claim.workItemId, stage: claim.stage, agent: claim.agent, endedSession: claim.entryPid });
+      released.push(claim);
+    }
+    print({ released });
   },
 
   lock(root, options) {
