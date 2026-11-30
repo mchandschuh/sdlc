@@ -8,6 +8,13 @@
 //   config [--key <name>]                 Print the effective configuration (or one top-level key; a string
 //                                         value is printed as it is, without JSON quotes).
 //   gates                                 Print the gate commands, one per line, in order.
+//   gate-run --work-item <ID> --agent <name> --command <command line>
+//            Run one gate (or any other full-suite run) through the shell, in the current directory, once
+//            fewer than `gateConcurrency` gate runs execute across all worktrees of the repository; until
+//            then it waits for a turn. The command's output and exit code pass through unchanged (128 plus
+//            the signal number when a signal ended it); gate-run adds no output of its own, never retries,
+//            and logs a `gate-start` event before it waits and a `gate-end` event when the command ends.
+//            A turn is held only while its gate-run process is alive, so a killed run frees it.
 //   status                                Print the entry session, claims, locks and per-item state.
 //
 //   claim   --work-item <ID|steward> --stage <stage> --agent <name> [--round <n>]
@@ -100,18 +107,20 @@
 // Exit codes: 0 done; 1 usage or state error; 2 lock, claim or scope request is held by someone else;
 // 3 overlap found, scope request refused, or a primary-branch gate failed.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants as osConstants, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { classifyRepository, fallbackPrimaryBranch, planningOverlap, scopeRequestCheck } from './sdlc-dispatch-preview.mjs';
 import { defaultTranscriptsDirectory, isDirectory, mainWorkingTree, planningTiers, runRecords, usageReport } from './sdlc-run-usage.mjs';
 import {
-  acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, itemStatePath, listClaims, loadConfig, LOCK_NAMES, lockOwner,
-  logEvent, isSdlcRepository, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock, repositoryRoot, SDLC_ROOT,
-  sdlcStewardStateFile, stateDirectory, stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
+  acquireLock, claimPath, COMMITTED_STEWARD_STATE_PATH, entryOwner, git, isAlive, itemStatePath, listClaims, loadConfig, LOCK_NAMES,
+  lockOwner, logEvent, isSdlcRepository, primaryGatesPath, readItemState, readJsonFile, readPrimaryGates, releaseLock, repositoryRoot,
+  SDLC_ROOT, sdlcStewardStateFile, stateDirectory, stewardStateFile, updateItemState, withCommonDirectoryMemo, writeJsonFile,
 } from './sdlc-orchestrator-lib.mjs';
 
 const WORK_ITEM_ID = /^[A-Z]{1,10}-[0-9]+$/u;
@@ -236,6 +245,21 @@ function exists(path) {
   }
 }
 
+const GATE_TURN_POLL_MS = 100;
+const GATE_TURN_FILE = /^([1-9][0-9]*)-[0-9a-f-]+$/u;
+const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/** Alive and not a zombie: a killed process that its parent has not reaped yet holds no turn. */
+function holdsTurn(pid) {
+  if (!isAlive(pid)) return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.charAt(stat.lastIndexOf(')') + 2) !== 'Z';
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Make the checkout able to run the gates without changing what they check: a package.json checkout gets
  * the installed node_modules of the repository the command was run from, else of the main checkout.
@@ -342,6 +366,62 @@ function runPassingThrough(args, cwd, environment) {
   return run.status;
 }
 
+/**
+ * The turn files of the other live gate-run processes, each with its ticket number, or null while that
+ * process is still choosing one. A file whose process is dead is removed: its name is unique to that dead
+ * run, so no live run can lose its file this way.
+ */
+function otherTurns(directory, own) {
+  const turns = [];
+  for (const name of readdirSync(directory)) {
+    const match = GATE_TURN_FILE.exec(name);
+    if (name === own || !match) continue;
+    if (!holdsTurn(Number(match[1]))) {
+      rmSync(join(directory, name), { force: true });
+      continue;
+    }
+    let content;
+    try {
+      content = readFileSync(join(directory, name), 'utf8');
+    } catch {
+      continue; // removed in the meantime: that run has ended
+    }
+    turns.push({ name, number: /^[1-9][0-9]*$/u.test(content) ? Number(content) : null });
+  }
+  return turns;
+}
+
+/**
+ * Waits until this run holds one of `limit` turns shared by every worktree of the repository (Lamport's
+ * bakery, for `limit` holders). The file is created empty (choosing), then given a ticket one above every
+ * ticket it can see; a run starts once no other run is choosing and fewer than `limit` live runs hold a
+ * lower ticket (ties broken by name). The file keeps its name while it changes from choosing to a ticket,
+ * so a concurrent directory listing never misses it. Nothing is ever freed by a cleanup the run itself has
+ * to perform: a run whose process has died holds nothing.
+ */
+async function takeGateTurn(directory, own, limit) {
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, own);
+  closeSync(openSync(path, 'wx'));
+  const number = 1 + Math.max(0, ...otherTurns(directory, own).map((turn) => turn.number ?? 0));
+  writeFileSync(path, String(number));
+  for (;;) {
+    const others = otherTurns(directory, own);
+    if (!others.some((turn) => turn.number === null)) {
+      const ahead = others.filter((turn) => turn.number < number || (turn.number === number && turn.name < own)).length;
+      if (ahead < limit) return path;
+    }
+    await sleep(GATE_TURN_POLL_MS);
+  }
+}
+
+/** The exit status a shell reports: the exit code, or 128 plus the number of the signal that ended it. */
+function exitStatus(code, signal) {
+  if (code !== null) return code;
+  const number = osConstants.signals[signal];
+  return Number.isInteger(number) ? 128 + number : 1;
+}
+
 const commands = {
   config(root, options) {
     const config = loadConfig(root);
@@ -353,6 +433,53 @@ const commands = {
 
   gates(root) {
     for (const gate of loadConfig(root).gates) console.log(gate);
+  },
+
+  // Writes nothing to stdout, and to stderr only its own errors, all of them before any command starts.
+  async 'gate-run'(root, options) {
+    const workItemId = workItem(options);
+    const agent = required(options, 'agent');
+    const command = required(options, 'command');
+    const limit = loadConfig(root).gateConcurrency;
+    if (!Number.isInteger(limit) || limit < 1) throw new UsageError(`gateConcurrency must be an integer of at least 1, not ${JSON.stringify(limit)}`);
+    const directory = join(stateDirectory(root), 'gate-turns');
+    const runId = randomUUID();
+    const own = `${process.pid}-${runId}`;
+    const run = { runId, workItemId, agent, command };
+    const startedAt = Date.now();
+    logEvent(root, { type: 'gate-start', ...run });
+
+    // A signal to gate-run goes to its command while it runs; before that, the run ends without starting it.
+    let child;
+    const onSignal = (signal) => {
+      if (child) {
+        child.kill(signal);
+        return;
+      }
+      rmSync(join(directory, own), { force: true });
+      process.exit(exitStatus(null, signal));
+    };
+    for (const signal of FORWARDED_SIGNALS) process.on(signal, onSignal);
+    try {
+      const turnPath = await takeGateTurn(directory, own, limit);
+      const commandStart = Date.now();
+      const ended = await new Promise((resolveRun) => {
+        child = spawn(command, { shell: true, stdio: 'inherit', cwd: process.cwd() });
+        child.on('error', (error) => resolveRun({ error }));
+        child.on('exit', (code, signal) => resolveRun({ code, signal }));
+      });
+      const commandEnd = Date.now();
+      rmSync(turnPath, { force: true });
+      if (ended.error) {
+        console.error(`sdlc-orchestrator-state: could not start the command: ${ended.error.message}`);
+      }
+      const exitCode = ended.error ? 127 : exitStatus(ended.code, ended.signal);
+      logEvent(root, { type: 'gate-end', ...run, waitMs: commandStart - startedAt, runMs: commandEnd - commandStart, exitCode });
+      return exitCode;
+    } finally {
+      for (const signal of FORWARDED_SIGNALS) process.off(signal, onSignal);
+      rmSync(join(directory, own), { force: true });
+    }
   },
 
   status(root) {
@@ -691,7 +818,8 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     const root = repositoryRoot(start);
     if (!root) throw new UsageError(`not inside a Git repository: ${start}`);
     delete options.repository;
-    process.exitCode = withCommonDirectoryMemo(() => commands[name](root, options)) ?? 0;
+    // gate-run is the one asynchronous command: it waits for a turn and for its command.
+    process.exitCode = (await withCommonDirectoryMemo(() => commands[name](root, options))) ?? 0;
   } catch (error) {
     console.error(`sdlc-orchestrator-state: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
