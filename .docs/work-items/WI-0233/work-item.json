@@ -1,0 +1,331 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0233",
+  "status": "planned",
+  "title": "Order dispatch by inherited priority and priority-weighted unblocking, and let planners wait for unplanned dependencies",
+  "type": "feature",
+  "priority": "high",
+  "complexity": {
+    "planning": "high",
+    "implementation": "high",
+    "testing": "high"
+  },
+  "objective": "Make the dispatch start list of .claude/scripts/sdlc-dispatch-preview.mjs favour the work items that other open work items wait on, and let a planner wait for unplanned dependencies instead of flagging the user. For every open work item the classification computes the open work items that transitively wait on it (unblocks), through work-item.json `dependsOn`, the front-matter `dependsOn` of a request-only work item, a recorded planning wait, and the re-review holds on integrations; the highest priority among the item and those waiters is its effective priority, and the sum of the waiters' own priority weights is its unblocks weight. Every role starts its candidates by effective priority, then unblocks weight, then unblocks count, then the existing stage order (with the integrators' waited-longest rule after these keys), then work-item id; every items and start entry reports these values and `counts` breaks startable and blocked items down by effective priority, without writing them into any record. A new state-script command, `wait-planning`, records that a request-only work item waits for the plans of named work items; the classification holds such an item, and a request whose front-matter `dependsOn` names an unplanned work item, `blocked` with the reason `waits for planning of <IDs>` until every one of them has a work-item.json on the primary branch, then returns it to `plan`. The planner owns the accuracy and completeness of `dependsOn`, treats the request's front-matter list as a hint, and records a wait instead of a flag; the strategy reviewer checks `dependsOn`; `sdlc work-item new` refuses a front-matter `dependsOn` naming a work item that does not exist; and the dispatcher report line shows the breakdown. The front-matter `dependsOn`, `--depends-on` and the request-level block come from WI-0156, and the planner's flag rule that this item replaces comes from WI-0163.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0233-dispatch-effective-priority",
+      "created": false,
+      "rationale": "Isolates the start-order, planning-wait, work-item new and agent-definition changes from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nObserved need\nIn repository /home/michael/src/github/sdlc on 2026-11-30, 31 work items were blocked:\n- 16 were held by the re-reviews of WI-0101 and WI-0114, because landing them would outdate those re-reviews.\n- 11 more depended (dependsOn) on items in that held group: WI-0099, WI-0110, WI-0121, WI-0126, WI-0128 and WI-0156.\n- So 27 of the 31 waited on two review starts. The WI-0118 and WI-0150 reworks accounted for 3 of the other 4.\n\nThe start order in .claude/scripts/sdlc-dispatch-preview.mjs (WI-0188) is the item's own priority, then stage, then work-item ID, with the two integrator stages ordered by time waited. That causes four problems:\n- Priority isn't inherited. An item blocking urgent or high work is ranked by its own lower priority.\n- Ties go by ID. When a role's cap binds (implementer cap 4 with 28 implement and 5 rework items), an item that unblocks high-priority work can start after one that unblocks nothing, purely because of its ID.\n- The integrator ignores priority. Its single slot serves integrate and plan-integrate in waited-longest order, so an urgent merge waits behind lower-priority planning merges. In this session, 18 planning merges ran one at a time.\n- Waiting on an unplanned dependency means a manual flag. WI-0161, WI-0200 and WI-0206 each spent a planner run only to stop and be flagged for the user, because a dependsOn naming a request-only item fails work-item validate. Their planners identified the missing plans (WI-0206 needs WI-0205's; WI-0200 needs WI-0205's and WI-0206's), but the only way to record that was a needs-user flag, cleared by hand.\n\nRequired behavior\n1. The planner owns dependsOn.\n   - sdlc-planner is responsible for the accuracy and completeness of dependsOn in work-item.json. It analyses the request, the design documents it cites, and the open work items for every work item this one needs, and records each one.\n   - Request front matter (WI-0072) may carry an optional dependsOn list as a hint from the requester. sdlc work-item new --request validates that every listed ID exists. The planner treats the list as input to confirm, extend or correct, not as authoritative.\n   - The strategy reviewer checks dependsOn as part of its review.\n   - Update sdlc-planner.md and sdlc-strategy-reviewer.md accordingly.\n2. The planner can wait for unplanned dependencies.\n   - When the planner finds dependencies that are still request-only (not planned on the primary branch), it does not flag the item for the user and commits nothing. It records the wait with a new state-script command: wait-planning --work-item <ID> --on <IDs> --by sdlc-planner --reason <text>.\n   - The classification shows such an item as blocked, with reason waits for planning of <IDs>. Once every listed item's plan is on the primary branch, it returns the item to plan with no user action, and the planner runs again from current master.\n   - The planner may record a new wait on a later run if its analysis finds further unplanned dependencies.\n   - A request-only item whose front-matter dependsOn names a request-only item is classified the same way before any planner runs.\n   - Update the planner definition to use wait-planning instead of flag for this case. flag stays for questions only the user can answer.\n3. Waiting set. For every open work item X, compute unblocks: the sorted list of distinct open items that transitively wait on X.\n   - Direct waiters: items naming X in work-item.json dependsOn, in request front-matter dependsOn while request-only, or in a recorded wait-planning; and items held for X's re-review (holdIntegrationsDuringReReview and holdIntegrationsAfterAcceptedReReview).\n   - Transitive: the items waiting on those, recursively.\n   - Count each item once, ignore complete items, and guard against cycles.\n4. Effective priority. effectivePriority(X) is the highest priority among X and every item in unblocks(X): urgent > high > medium > low > nit, with medium when none is stated. For example, WI-0300 (low) blocks WI-0301 (medium), which blocks WI-0302 (urgent): both WI-0300 and WI-0301 are dispatched as urgent. It is used only for ordering and is never written into any record.\n5. Priority-weighted unblocking.\n   - unblocksWeight(X) is the sum, over every item in unblocks(X), of that item's own priority weight: nit = 0, low = 1, medium = 2, high = 3, urgent = 4, with an unstated priority counting as medium.\n   - It uses each waiting item's own priority, not its effective priority, so priorities are not counted twice along a chain.\n   - For example, X unblocks one urgent item (weight 4) and Y unblocks three low items (weight 3): X ranks first.\n6. Start order for every role:\n   - effectivePriority;\n   - then unblocksWeight, higher first;\n   - then unblocksCount, higher first, so an item that unblocks only nit work still ranks above one that unblocks nothing;\n   - then the existing stage order;\n   - then work-item ID.\n7. Integrator order. For integrate and plan-integrate, the same four keys apply before the waited-longest rule. That rule only breaks ties after them. Update the WI-0188 comment to match.\n8. Reporting.\n   - Every start and items entry carries priority (the item's own), effectivePriority, priorityFrom (the waiting item that set the effective priority, absent if it is the item's own), unblocks, unblocksCount and unblocksWeight.\n   - counts adds a breakdown of startable and blocked items by effective priority.\n   - The dispatcher definition shows that breakdown in its report line.\n9. Tests:\n   - inheritance through one level and through several levels (the WI-0300/0301/0302 example);\n   - the highest priority wins among several waiters;\n   - the weights: one urgent outranks three low; nit waiters add 0 weight but count; an unstated priority counts as medium;\n   - every waiting source counts, for unblocks, weight and inheritance: re-review holds, request-level dependsOn and recorded waits;\n   - complete items are ignored, cycles terminate, and a shared item is not double-counted;\n   - an urgent integrate starts before an older low plan-integrate;\n   - waiting for planning:\n     - wait-planning makes an item blocked, and it returns to plan once its dependencies' plans land;\n     - a recorded wait can be extended by a later planner run;\n     - a request-level dependsOn naming a request-only item is blocked before any planner runs;\n   - work-item new --request rejects unknown dependsOn IDs;\n   - the planner and strategy-reviewer definitions name their dependsOn duties;\n   - no record is modified by ordering;\n   - caps and claims still apply.\n\nScope limits\n- Do not change caps or add slot reservations, claims, locks, re-review hold rules, or merge procedures.\n- Do not write effectivePriority or weights into any record.\n- Do not migrate existing requests. The front-matter dependsOn is optional, and items without it behave as today.\n- Do not add critical-path ranking, starvation aging, or model choice by priority. Those are separate requests if wanted.\n- The steward entry keeps its current place.\n- After this lands, the WI-0200 and WI-0206 needs-user flags can be replaced by wait-planning records. That is an operator step, not part of this work item.\n",
+    "sha256": "86730073148087aa25c9582510cee7e71d681f9a757e87b65671307e1b680a3c"
+  },
+  "dependsOn": [
+    "WI-0156",
+    "WI-0163"
+  ],
+  "scope": [
+    {
+      "name": "waiting-set-and-start-order",
+      "description": "In .claude/scripts/sdlc-dispatch-preview.mjs, after every hold has set the stages, compute for each open work item its unblocks list, unblocks count and unblocks weight, its own priority and its effective priority with the waiter that set it; sort the start candidates of every role by effective priority, unblocks weight, unblocks count, the existing stage order, the waited-longest rule of the two integrator stages, the existing order of those two stages and the work-item id; add the six values to every items entry and every start entry except the steward's; add a `byEffectivePriority` breakdown to `counts`; and rewrite the comment above `START_ORDER`.",
+      "reason": "Request items 3 to 8: \"For every open work item X, compute unblocks\", \"Effective priority\", \"Priority-weighted unblocking\", \"Start order for every role\", \"Integrator order\" and \"Reporting\"."
+    },
+    {
+      "name": "waiting-for-planning",
+      "description": "A `wait-planning` command in .claude/scripts/sdlc-orchestrator-state.mjs that records, in the work item's orchestrator state, the work items whose plans a request-only work item waits for; in the classification, a request-only work item that would be `plan` is `blocked` with the reason `waits for planning of <IDs>` while a work item named by its recorded wait or by its request's front-matter `dependsOn` has no work-item.json on the primary branch, and is `plan` again once each has one.",
+      "reason": "Request item 2: \"It records the wait with a new state-script command: wait-planning --work-item <ID> --on <IDs> --by sdlc-planner --reason <text>.\" and \"The classification shows such an item as blocked, with reason waits for planning of <IDs>.\""
+    },
+    {
+      "name": "work-item-new-checks-depends-on",
+      "description": "In src/core/work-item-new.ts and the `work-item new` command, refuse before anything is written a front-matter `dependsOn` (from `--depends-on`, or in a `--file` document) that names a work item with no work-item-request.md or work-item.json on master; state the refusal in the command's exit-status help.",
+      "reason": "Request item 1: \"sdlc work-item new --request validates that every listed ID exists.\""
+    },
+    {
+      "name": "agent-definitions",
+      "description": "Step 2 (Dependencies) of .claude/agents/sdlc-planner.md states the planner's ownership of `dependsOn`, the front-matter list as a hint, and the planning wait; .claude/agents/sdlc-strategy-reviewer.md checks `dependsOn`; the report of .claude/agents/sdlc-claude-entry.md shows the effective-priority breakdown.",
+      "reason": "Request items 1, 2 and 8: \"Update sdlc-planner.md and sdlc-strategy-reviewer.md accordingly.\", \"Update the planner definition to use wait-planning instead of flag for this case.\" and \"The dispatcher definition shows that breakdown in its report line.\""
+    },
+    {
+      "name": "documents",
+      "description": "The statements of the dispatch start order in SKILL.md and in .docs/work-item-statuses/README.md, approaches.md, current-statuses.md and recommended-statuses.md give the new order; the SKILL.md section 3.1 sentences on how planning uses the front-matter `dependsOn` and on what `work-item new` refuses for it state the new behaviour.",
+      "reason": "Request item 7: \"Update the WI-0188 comment to match.\" The same order is stated in SKILL.md and the four status documents, which WI-0188 updated together with the comment; SKILL.md is updated in the work item that changes the process it describes, and request item 1 changes what planning and `work-item new` do with the front-matter list."
+    },
+    {
+      "name": "tests",
+      "description": "Marked tests in tests/claude-entry-dispatch.test.ts on its temporary-repository fixtures and the WI-0073 and WI-0188 helpers, in tests/work-item-new.test.ts on its fixtures, and in tests/agent-definitions.test.ts with its definition-section helpers; re-pin the existing expectations the new order and the new report keys change.",
+      "reason": "Request item 9 lists the tests."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "caps-claims-locks-holds-merges",
+      "description": "Do not change caps, add slot reservations, claims or locks, change the re-review hold rules (which items are held), or change merge procedures; the holds are only read as a waiting source.",
+      "reason": "Scope limit: \"Do not change caps or add slot reservations, claims, locks, re-review hold rules, or merge procedures.\"",
+      "forbiddenFileWrites": [
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/sdlc-orchestrator.json",
+        ".claude/agents/sdlc-integrator.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/hooks/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-priority-in-records",
+      "description": "Do not write effectivePriority, priorityFrom, unblocks or weights into any work-item.json, work-item-request.md, task record or orchestrator state; they exist only in the classification report.",
+      "reason": "Scope limit: \"Do not write effectivePriority or weights into any record.\" and request item 4: \"It is used only for ordering and is never written into any record.\"",
+      "forbiddenFileWrites": [
+        "schemas/work-item/",
+        "schemas/work-item-request/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-migration-or-operator-steps",
+      "description": "Do not rewrite existing requests or any other work item's records, and do not replace the WI-0200 or WI-0206 needs-user flags with planning waits.",
+      "reason": "Scope limits: \"Do not migrate existing requests. The front-matter dependsOn is optional, and items without it behave as today.\" and \"After this lands, the WI-0200 and WI-0206 needs-user flags can be replaced by wait-planning records. That is an operator step, not part of this work item.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-ranking-rules",
+      "description": "Do not add critical-path ranking, starvation aging, model choice by priority, or a different place for the steward entry.",
+      "reason": "Scope limits: \"Do not add critical-path ranking, starvation aging, or model choice by priority.\" and \"The steward entry keeps its current place.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "cli-selection-and-validation",
+      "description": "Do not change `sdlc work-item dispatch`, `sdlc work-item next`, `sdlc work-item validate`, the request document rule or dependency resolution: the request names the interim classification script, whose start order the CLI does not have, and planning waits live in orchestrator state, which the CLI does not read.",
+      "reason": "Request: \"The start order in .claude/scripts/sdlc-dispatch-preview.mjs (WI-0188)\". WI-0119 moves the start list into `sdlc work-item dispatch` and must then carry this order.",
+      "forbiddenFileWrites": [
+        "src/core/work-item-dispatch.ts",
+        "src/core/work-item-next.ts",
+        "src/core/work-item-validation.ts",
+        "src/core/work-item-dependencies.ts",
+        "src/core/work-item-request.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests do not read, copy or write the repository's own .docs data or orchestrator state, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test policy.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0233_REQ_001",
+        "name": "planner-owns-depends-on",
+        "description": "The planner definition must make the planner responsible for the accuracy and completeness of `dependsOn` in work-item.json: it analyses the request, the design documents the request cites, and the open work items for every work item this one needs, and records each one; it treats a `dependsOn` list in the request's front matter as input to confirm, extend or correct, not as authoritative.",
+        "reason": "Request item 1: \"sdlc-planner is responsible for the accuracy and completeness of dependsOn in work-item.json. It analyses the request, the design documents it cites, and the open work items for every work item this one needs, and records each one.\", \"The planner treats the list as input to confirm, extend or correct, not as authoritative.\" and \"Update sdlc-planner.md ... accordingly.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_001_AC_001",
+            "description": "Step 2 (Dependencies) of section `3. Plan` of .claude/agents/sdlc-planner.md states that the planner is responsible for the accuracy and completeness of `dependsOn`; that it analyses the request, the design documents the request cites, and the open work items for every work item this one needs and records each one; and that the `dependsOn` of the request's front matter is input to confirm, extend or correct, not authoritative. The step no longer states that every work item the front matter declares is included as declared or that it is the only dependency a request states (the rule WI-0156 adds), and it keeps the existing sentences that tests pin: \"Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist first.\", \"Files shared with another item are ordering notes, not dependencies.\", \"Never derive a dependency from identifiers, order, or prose alone.\", the global-form rule for other repositories, the sentence WI-0163 adds that the comparison includes the request-only and the most recently added work items and looks for the work items this item needs whether or not its request names them, \"Always write `dependsOn` in work-item.json, as `[]` when you checked and found none\" and the Decisions-section rule."
+          },
+          {
+            "id": "WI-0233_REQ_001_AC_002",
+            "description": "SKILL.md no longer says that planning copies every work item the front-matter `dependsOn` declares into `dependsOn` of work-item.json (the sentence WI-0156 adds to section 3.1); it says that the planner treats that list as input to confirm, extend or correct."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_002",
+        "name": "work-item-new-checks-depends-on",
+        "description": "`sdlc work-item new` must refuse a front-matter `dependsOn` that names a work item that does not exist on master.",
+        "reason": "Request item 1: \"Request front matter (WI-0072) may carry an optional dependsOn list as a hint from the requester. sdlc work-item new --request validates that every listed ID exists.\" The list reaches the front matter through `--depends-on` (added by WI-0156, used with `--title` and `--request`) or inside a `--file` document; the request asks for the list to be checked, so both are.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_002_AC_001",
+            "description": "`work-item new --title <t> --request <r> --depends-on <id> ...` and `work-item new --file <document whose front-matter dependsOn lists ids>` exit 1 with one stderr line naming every listed id that has neither `.docs/work-items/<id>/work-item-request.md` nor `.docs/work-items/<id>/work-item.json` on master, and then write, commit and stage nothing: master's tip, the checkout's files and its index are as before. When every listed id names a work item on master, whether request-only, planned or complete, the request is created and committed as WI-0156 creates it, with the ids in its front-matter `dependsOn`."
+          },
+          {
+            "id": "WI-0233_REQ_002_AC_002",
+            "description": "The exit-status help of `work-item new` and SKILL.md section 3.1, where it lists what `work-item new` refuses for `dependsOn`, name a listed id that names no work item on master."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_003",
+        "name": "strategy-reviewer-checks-depends-on",
+        "description": "The strategy-reviewer definition must make `dependsOn` part of the review.",
+        "reason": "Request item 1: \"The strategy reviewer checks dependsOn as part of its review.\" and \"Update ... sdlc-strategy-reviewer.md accordingly.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_003_AC_001",
+            "description": "The checklist of .claude/agents/sdlc-strategy-reviewer.md has an item that checks `dependsOn` of work-item.json against the request, the request's front-matter `dependsOn`, the design documents the request cites and the open work items: every work item the plan needs is declared with its reason and none is declared without one."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_004",
+        "name": "wait-planning-command",
+        "description": "The state script must provide `wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by <agent> --reason <text>`, which records in the work item's orchestrator state the work items whose plans it waits for; a later call adds its work items to those already recorded.",
+        "reason": "Request item 2: \"It records the wait with a new state-script command: wait-planning --work-item <ID> --on <IDs> --by sdlc-planner --reason <text>.\" and \"The planner may record a new wait on a later run if its analysis finds further unplanned dependencies.\" `--on` is repeated per id, as `--path` and `--file` are in the same script.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_004_AC_001",
+            "description": "`wait-planning --work-item W --on A --by sdlc-planner --reason r` exits 0 and records A, `by`, `reason` and a time in W's orchestrator state (shown by `status`); a second call for W with `--on B` exits 0 and leaves both A and B recorded, each once."
+          },
+          {
+            "id": "WI-0233_REQ_004_AC_002",
+            "description": "`wait-planning` exits 1 with one stderr line and leaves W's orchestrator state unchanged when `--work-item`, `--on`, `--by` or `--reason` is missing, when `--work-item` or an `--on` value is not a work-item id, or when an `--on` value names W itself."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_005",
+        "name": "classification-waits-for-planning",
+        "description": "The classification must hold a request-only work item `blocked` with the reason `waits for planning of <IDs>` while a work item named by its recorded planning wait, or by its request's front-matter `dependsOn`, has no work-item.json on the primary branch, and return it to `plan` once every one of them has one, with no user action. The ids, in `dependsOn` and in the reason, are the front-matter entries in declaration order, then the recorded wait's entries in the order recorded, each once, separated by `, `.",
+        "reason": "Request item 2: \"The classification shows such an item as blocked, with reason waits for planning of <IDs>. Once every listed item's plan is on the primary branch, it returns the item to plan with no user action\", \"The planner may record a new wait on a later run\" and \"A request-only item whose front-matter dependsOn names a request-only item is classified the same way before any planner runs.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_005_AC_001",
+            "description": "A request-only work item W in stage `plan` for which `wait-planning --on A` was recorded is listed `blocked`, with `dependsOn` [A] and the reason `waits for planning of A`, and has no start entry; after A's work-item.json is committed on the primary branch (a work-item.json on A's planning branch does not count) W is listed in `plan` and started as before, without any state command having run in between."
+          },
+          {
+            "id": "WI-0233_REQ_005_AC_002",
+            "description": "A request-only work item whose front-matter `dependsOn` names a request-only work item A, with no recorded wait and no planner run, is listed `blocked` with `dependsOn` [A] and the reason `waits for planning of A`, and is listed in `plan` once A has a work-item.json on the primary branch. When its request names A and a recorded wait names B, both without a work-item.json, it is listed with `dependsOn` [A, B] and the reason `waits for planning of A, B`."
+          },
+          {
+            "id": "WI-0233_REQ_005_AC_003",
+            "description": "After W's wait on A has ended and a second `wait-planning` for W records B, W is `blocked` again with `dependsOn` [B] and the reason `waits for planning of B` (A, which now has a plan, is not named), and returns to `plan` once B has a work-item.json on the primary branch."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_006",
+        "name": "planner-waits-for-planning",
+        "description": "The planner definition must have the planner record a planning wait, not a flag, when a work item this one needs is still request-only, commit nothing, and start again from the current primary branch when the wait ends; `flag` stays for questions only the user can answer.",
+        "reason": "Request item 2: \"When the planner finds dependencies that are still request-only (not planned on the primary branch), it does not flag the item for the user and commits nothing.\", \"Once every listed item's plan is on the primary branch, it returns the item to plan with no user action, and the planner runs again from current master.\", \"The planner may record a new wait on a later run if its analysis finds further unplanned dependencies.\" and \"Update the planner definition to use wait-planning instead of flag for this case. flag stays for questions only the user can answer.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_006_AC_001",
+            "description": "Step 2 (Dependencies) of .claude/agents/sdlc-planner.md states that when work items this one needs have no work-item.json on the primary branch, the planner declares none of them, writes and commits no plan, runs `STATE wait-planning --work-item <ID> --on <ID> ... --by sdlc-planner --reason \"<text>\"` naming every such work item, reports, and stops, and that a later run may record a new wait for further unplanned dependencies; the definition no longer tells the planner to run `STATE flag` for this case and says that `flag` is for questions only the user can answer. Section `2. Planning worktree` states that a planning branch that exists without commits of its own, as after a wait, is first brought to the current primary branch with `git merge <primary>`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_007",
+        "name": "waiting-set-and-effective-priority",
+        "description": "For every open work item X, the classification must compute unblocks(X), the sorted list of distinct open work items that transitively wait on X; effectivePriority(X), the highest priority among X and unblocks(X); and unblocksWeight(X), the sum of the own priority weights of unblocks(X), and report them, without writing them into any record.",
+        "reason": "Request items 3, 4, 5 and the first bullet of 8: \"For every open work item X, compute unblocks\", \"Direct waiters: items naming X in work-item.json dependsOn, in request front-matter dependsOn while request-only, or in a recorded wait-planning; and items held for X's re-review\", \"Count each item once, ignore complete items, and guard against cycles.\", \"effectivePriority(X) is the highest priority among X and every item in unblocks(X)\", \"It is used only for ordering and is never written into any record.\", \"unblocksWeight(X) is the sum ... of that item's own priority weight: nit = 0, low = 1, medium = 2, high = 3, urgent = 4, with an unstated priority counting as medium\" and \"Every start and items entry carries priority (the item's own), effectivePriority, priorityFrom (the waiting item that set the effective priority, absent if it is the item's own), unblocks, unblocksCount and unblocksWeight.\" A recorded wait counts while its waiter is request-only, as the request states for the front-matter list.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_007_AC_001",
+            "description": "Every items entry and every start entry except the steward's carries `priority` (the item's own: the work-item.json `priority`, or a request-only item's front-matter `priority`, `medium` when none is stated), `effectivePriority`, `unblocks` (work-item ids in numeric id order), `unblocksCount` (its length) and `unblocksWeight`, and carries `priorityFrom` exactly when `effectivePriority` is higher than `priority`."
+          },
+          {
+            "id": "WI-0233_REQ_007_AC_002",
+            "description": "With WI-0300 (low) depended on by WI-0301 (medium), which is depended on by WI-0302 (urgent): WI-0301 has unblocks [WI-0302] and WI-0300 has unblocks [WI-0301, WI-0302]; both have `effectivePriority` `urgent` and `priorityFrom` WI-0302, and WI-0302 has `effectivePriority` `urgent`, no `priorityFrom` and empty unblocks."
+          },
+          {
+            "id": "WI-0233_REQ_007_AC_003",
+            "description": "Among several waiters the highest own priority sets `effectivePriority`, and `priorityFrom` names the waiter with that priority, the lowest id when several have it; an item whose own priority is at least that of every waiter has no `priorityFrom`."
+          },
+          {
+            "id": "WI-0233_REQ_007_AC_004",
+            "description": "`unblocksWeight` sums nit = 0, low = 1, medium = 2, high = 3, urgent = 4 over unblocks, counting a waiter without a stated priority as medium (2), using each waiter's own priority, not its effective priority; a nit waiter adds 0 to the weight and 1 to `unblocksCount`."
+          },
+          {
+            "id": "WI-0233_REQ_007_AC_005",
+            "description": "Each of these makes W a direct waiter of X, counted in unblocks, weight and effective priority of X: W's work-item.json `dependsOn` names X; W is request-only and its front-matter `dependsOn` names X; W is request-only and its recorded planning wait names X; W is held `blocked` by holdIntegrationsDuringReReview for X's re-review; W is held `blocked` by holdIntegrationsAfterAcceptedReReview for X."
+          },
+          {
+            "id": "WI-0233_REQ_007_AC_006",
+            "description": "A complete work item has no entry and is in no unblocks list; a dependency cycle ends the computation, with no item listed in its own unblocks; an item reached through several waiting paths is listed and weighted once."
+          },
+          {
+            "id": "WI-0233_REQ_007_AC_007",
+            "description": "A classification changes no file, ref, index or orchestrator state of the repository, and no committed record names `effectivePriority`, `priorityFrom`, `unblocks` or `unblocksWeight` afterwards."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_008",
+        "name": "start-order",
+        "description": "The start candidates of every role must be ordered by effectivePriority, then unblocksWeight (higher first), then unblocksCount (higher first), then the existing stage order, then work-item id; for `integrate` and `plan-integrate` the waited-longest rule breaks ties only after these keys; caps, claims, locks and the steward's place are unchanged; and the comment above `START_ORDER` and the documents that state the start order give this order.",
+        "reason": "Request items 6 and 7: \"Start order for every role: effectivePriority; then unblocksWeight, higher first; then unblocksCount, higher first, so an item that unblocks only nit work still ranks above one that unblocks nothing; then the existing stage order; then work-item ID.\", \"For integrate and plan-integrate, the same four keys apply before the waited-longest rule. That rule only breaks ties after them. Update the WI-0188 comment to match.\" Scope limits: \"Do not change caps or add slot reservations, claims, locks\" and \"The steward entry keeps its current place.\" The documents are SKILL.md and the four status documents that WI-0188 updated with the comment.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_008_AC_001",
+            "description": "With one slot, between candidates of equal effective priority, the one with the higher unblocksWeight starts first even when another has a higher unblocksCount, a lower id or a stage that comes earlier in the stage order (X, urgent, unblocking one urgent item, starts before Y, urgent, unblocking three low items); between equal weights the higher unblocksCount starts first (an item unblocking one nit item before one unblocking nothing); and a candidate whose effective priority is higher starts before one with a higher own priority but lower effective priority."
+          },
+          {
+            "id": "WI-0233_REQ_008_AC_002",
+            "description": "With the integrator cap of 1, an `urgent` `integrate` work item starts before a `low` `plan-integrate` work item whose planning-branch tip is older, and an integrator candidate with the higher unblocksWeight starts before one of equal effective priority whose branch tip is older; between integrator candidates equal in all four keys, the older tip still starts first."
+          },
+          {
+            "id": "WI-0233_REQ_008_AC_003",
+            "description": "A candidate an agent holds a claim on is not started and counts toward its role's cap, no role starts more agents than its cap, the integrator lock still keeps every integrator entry out, and a due steward entry is still the last start entry."
+          },
+          {
+            "id": "WI-0233_REQ_008_AC_004",
+            "description": "The comment above `START_ORDER` in .claude/scripts/sdlc-dispatch-preview.mjs, the SKILL.md sentence on the dispatch start list's order, and the start order stated in .docs/work-item-statuses/README.md, approaches.md, current-statuses.md and recommended-statuses.md give effective priority, unblocks weight and unblocks count before the stage order, with the waited-longest rule of the two integrator stages after them, and none states that the dispatch start list orders by the item's own priority first."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_009",
+        "name": "effective-priority-breakdown",
+        "description": "`counts` must add a breakdown of startable and blocked items by effective priority, and the dispatcher definition must show it in its report line.",
+        "reason": "Request item 8: \"counts adds a breakdown of startable and blocked items by effective priority.\" and \"The dispatcher definition shows that breakdown in its report line.\" A startable item is a start candidate: an item in a stage of the start order that no agent holds.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_009_AC_001",
+            "description": "`counts.byEffectivePriority` holds `startable` and `blocked`, each mapping `urgent`, `high`, `medium`, `low` and `nit`, in that order, to the number of items with that effective priority among the start candidates (items in a start-order stage that no claim holds, whether or not a cap lets them start) and among the items in stage `blocked`; the per-stage counts are unchanged."
+          },
+          {
+            "id": "WI-0233_REQ_009_AC_002",
+            "description": "The `## Report` section of .claude/agents/sdlc-claude-entry.md tells the dispatcher to show, in its report line after each cycle, the startable and blocked items by effective priority from `counts.byEffectivePriority`, and its description of `counts` in `## The classification (your only source of truth)` names that breakdown beside the number of items per stage."
+          }
+        ]
+      },
+      {
+        "id": "WI-0233_REQ_010",
+        "name": "otherwise-unchanged",
+        "description": "Apart from these changes, classification, prompts, `work-item new`, the agent definitions and existing tests must behave as before, and the gates must pass.",
+        "reason": "Existing behavior otherwise unchanged. Scope limit: \"Do not migrate existing requests. The front-matter dependsOn is optional, and items without it behave as today.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0233_REQ_010_AC_001",
+            "description": "Every existing test passes with its expected values, except where a new report key, a new sort key or the new refusal requires a change, each named in the implementation result with the key or rule that requires it. Known when this plan was written: the WI0091_EXPECTED literals of tests/claude-entry-dispatch.test.ts gain the new item, start and counts keys, and their `start` entries may change order only as the new sort keys require; WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE keeps its expected starts by making WI-0002 and WI-0006 equal in effective priority, unblocks weight and unblocks count (WI-0002 unblocks WI-0003 in the base fixture); WI-0156-10000000_TC-NEW-DEPENDS-ON (added by WI-0156) keeps its expectations with a fixture that also holds WI-0003 on master, because it passes `--depends-on WI-0003`; and WI-0163-10000000_TC-PLANNER-FLAGS-UNPLANNED-DEPENDENCY (added by WI-0163) asserts the wait-planning rule instead of `STATE flag`. Re-pinned tests keep their markers and the canonical id at the start of their titles. `git diff --name-only master...HEAD` lists only the implementation task's ownedPaths and .docs/work-items/WI-0233/, and `yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0233` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0233/steps/",
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds a state-script command, new keys in the dispatch classification report and a new start order, and a new refusal in `sdlc work-item new`; existing records and requests stay valid.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
