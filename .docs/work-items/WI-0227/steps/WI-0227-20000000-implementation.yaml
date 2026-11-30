@@ -1,0 +1,120 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0227
+taskUid: WI-0227-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Refuse to abandon a context worktree that is rebasing or bisecting the context branch
+objective: In `abandonWorkItem`, take a worktree whose rebase or bisect state names the context branch as the context worktree and refuse it before any commit with exit 1, naming the worktree and the operation, and add the tests of the WI-0227 strategy to tests/work-item-abandon.test.ts.
+references:
+  required:
+    - .docs/work-items/WI-0227/work-item.json
+    - .docs/work-items/WI-0227/steps/WI-0227-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0135/work-item.json
+  informational:
+    - .docs/work-items/WI-0135/steps/WI-0135-20000000-implementation.yaml
+    - .docs/work-items/WI-0233/work-item.json
+dependsOn:
+  - WI-0227-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0227/steps/WI-0227-20000000-implementation.yaml
+    - src/core/work-item-abandon.ts
+    - tests/work-item-abandon.test.ts
+  commitSubject: "WI-0227: fix(work-item): refuse abandoning a rebasing context worktree"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0227
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: The rebase and bisect check of the context worktree in src/core/work-item-abandon.ts, and three marked tests in tests/work-item-abandon.test.ts.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0227-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0227#work-item.json#requirement/WI-0227_REQ_001
+        purpose: A worktree rebasing or bisecting the context branch is the context worktree.
+        required: true
+      - id: WI-0227-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0227#work-item.json#requirement/WI-0227_REQ_002
+        purpose: Such a worktree is refused before any commit, naming the worktree and the operation, with nothing changed.
+        required: true
+      - id: WI-0227-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0227#work-item.json#requirement/WI-0227_REQ_003
+        purpose: The abandon contract, start, the guard and the orchestrator are unchanged.
+        required: true
+    objectives:
+      - id: WI-0227-20000000_OBJ-001
+        statement: Abandon takes a worktree rebasing or bisecting the context branch as the context worktree and refuses it before any commit, naming the worktree and the operation, with nothing changed; a worktree rebasing another branch does not block.
+        inputRefs:
+          - WI-0227-20000000_INPUT-REQ-001
+          - WI-0227-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0227-10000000#test-case/WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED
+          - WI-0227-10000000#test-case/WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED
+          - WI-0227-10000000#test-case/WI-0227-10000000_TC-OTHER-BRANCH-REBASE
+      - id: WI-0227-20000000_OBJ-002
+        statement: Nothing else changes, and the gates pass.
+        inputRefs:
+          - WI-0227-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0227-10000000#test-case/WI-0227-10000000_TC-EXISTING-AND-GATES
+    ownedPaths:
+      - src/core/work-item-abandon.ts
+      - tests/work-item-abandon.test.ts
+    nonGoals:
+      - Do not add an option to `work-item abandon`, or change its response schema, its help, or its other refusals.
+      - Do not change `work-item start`, the agent guard, or the orchestrator.
+      - Do not read this repository's .docs data, branches or worktrees, the user's HOME or configuration, or the network in tests.
+    steps:
+      - Start only when WI-0135 is complete on master (dependsOn), because it adds src/core/work-item-abandon.ts and tests/work-item-abandon.test.ts; rebase the context branch onto master first if master has moved, never merge master into it. No other open work item owns these files.
+      - "In `abandonWorkItem` of src/core/work-item-abandon.ts, when no worktree has the context branch checked out, take as the context worktree a worktree whose `rebase-merge/head-name` or `rebase-apply/head-name` (in that worktree's own Git directory) is `refs/heads/<context branch>`, or whose `BISECT_START` names the context branch: Git writes the short branch name there (planning Decisions), so compare it with the branch name, and the test is what decides. Refuse such a worktree before writing the record or committing, with a DiscoveryError (exit 1) that names its path and the operation (`rebase` or `bisect`); say how to finish or abort it. Keep every other refusal, the report and the messages of an abandon that succeeds as they are."
+      - "Add one test per executable case (3): WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED, WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED, WI-0227-10000000_TC-OTHER-BRANCH-REBASE, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title, in tests/work-item-abandon.test.ts, built on its abandonRepository, startWithWork, snapshot and abandon helpers. Do not change the existing tests or their markers."
+      - Record fail-before evidence for WI-0227-10000000_TC-REBASE-CONFLICT-REFUSED and WI-0227-10000000_TC-APPLY-AND-BISECT-REFUSED against the unchanged code, and that every executable WI-0227 case passes after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0227-10000000_TC-EXISTING-AND-GATES.
+  result: null
