@@ -34,8 +34,9 @@
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 export const SDLC_ROOT = resolve(import.meta.dirname, '..', '..');
 export const CONFIG_FILE = join(SDLC_ROOT, '.claude', 'sdlc-orchestrator.json');
@@ -358,6 +359,101 @@ export function stewardCovered(root) {
 }
 
 export const SCRATCH_DIRECTORY = '.claude/.scratch';
+
+// Request drafts (WI-0232): new work-item requests queued as files in the main checkout of a repository,
+// <main checkout>/.claude/.scratch/sdlc-work-item-new/<state>/<key>.md. Agents write new drafts only into
+// `requires-approval/`; `sdlc-orchestrator-state.mjs request approve|reject` moves one to `accepted/` or
+// `rejected/` on the user's answer; sdlc-request-filer.mjs files the drafts of `accepted/` and moves those it
+// cannot file to `failed/`. The directory is under .claude/.scratch/, which Git ignores, so drafts are never
+// committed. A draft has a YAML front-matter header (`title`, `priority`, `requestedBy`, `key`) and a Markdown
+// body with the sections "Observed need", "Required behavior" and "Scope limits".
+export const REQUEST_DRAFTS_DIRECTORY = `${SCRATCH_DIRECTORY}/sdlc-work-item-new`;
+export const REQUEST_DRAFT_STATES = ['requires-approval', 'accepted', 'rejected', 'failed'];
+/** A draft key: a plain file name, so a key never names another directory. */
+export const REQUEST_DRAFT_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+/** The work-item priorities of src/core/work-item-request.ts (REQUEST_PRIORITIES), highest first. */
+export const REQUEST_PRIORITIES = ['urgent', 'high', 'medium', 'low', 'nit'];
+
+/** The working tree of the main checkout of `root`'s repository (the first worktree Git lists). */
+export function mainCheckout(root) {
+  const line = git(root, ['worktree', 'list', '--porcelain'])?.split('\n').find((entry) => entry.startsWith('worktree '));
+  return line?.slice('worktree '.length);
+}
+
+/** `<main checkout>/.claude/.scratch/sdlc-work-item-new/<state>` of `root`'s repository; undefined outside a repository. */
+export function requestDraftDirectory(root, state) {
+  if (!REQUEST_DRAFT_STATES.includes(state)) throw new Error(`unknown draft state "${state}"; expected one of ${REQUEST_DRAFT_STATES.join(', ')}`);
+  const main = mainCheckout(root);
+  return main === undefined ? undefined : join(main, REQUEST_DRAFTS_DIRECTORY, state);
+}
+
+/** The `.md` drafts of `directory`, as { key, path } in key order; [] when the directory does not exist. */
+export function listRequestDrafts(directory) {
+  let names;
+  try {
+    names = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return names
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && entry.name.length > 3)
+    .map((entry) => ({ key: entry.name.slice(0, -3), path: join(directory, entry.name) }))
+    .sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+}
+
+let yamlModule;
+function yaml() {
+  // Loaded on first use: the other users of this library (launch.mjs among them) must not need it.
+  yamlModule ??= createRequire(import.meta.url)('yaml');
+  return yamlModule;
+}
+
+function oneLine(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return typeof value === 'string' && value.trim().length > 0 && !/[\r\n\u2028\u2029]/u.test(value) ? value.trim() : undefined;
+}
+
+/**
+ * Reads the draft text of `<key>.md`. Returns { ok: true, title, priority, requestedBy, key, body }, or
+ * { ok: false, reason, values } when the draft does not parse, `values` holding the header values that could
+ * be read (null for the others). The header is a YAML mapping between a first `---` line and the next `---`
+ * line; `title` and `requestedBy` are non-empty single lines, `priority` is one of REQUEST_PRIORITIES, and
+ * `key` equals the file name without `.md`. The body is everything below the closing line.
+ */
+export function parseRequestDraft(text, key) {
+  const values = { title: null, priority: null, requestedBy: null, key: null };
+  const fail = (reason) => ({ ok: false, reason, values });
+  if (!REQUEST_DRAFT_KEY.test(key)) return fail(`the file name "${key}.md" is not a draft key (letters, digits, ".", "_" and "-", starting with a letter or digit)`);
+  const lines = text.replace(/^\uFEFF/u, '').split(/\r?\n/u);
+  if (lines[0] !== '---') return fail('the draft has no front-matter header: its first line is not ---');
+  const end = lines.indexOf('---', 1);
+  if (end < 0) return fail('the front-matter header is not closed with a --- line');
+  let header;
+  try {
+    header = yaml().parse(lines.slice(1, end).join('\n'));
+  } catch (error) {
+    return fail(`the front-matter header is not valid YAML: ${String(error?.message ?? error).split('\n')[0]}`);
+  }
+  if (typeof header !== 'object' || header === null || Array.isArray(header)) return fail('the front-matter header is not a mapping');
+  for (const name of ['title', 'priority', 'requestedBy', 'key']) values[name] = oneLine(header[name]) ?? null;
+  const missing = ['title', 'priority', 'requestedBy', 'key'].filter((name) => values[name] === null);
+  if (missing.length > 0) return fail(`the header has no non-empty single-line ${missing.join(', ')}`);
+  if (!REQUEST_PRIORITIES.includes(values.priority)) return fail(`the priority "${values.priority}" is not one of ${REQUEST_PRIORITIES.join(', ')}`);
+  if (values.key !== key) return fail(`the header key "${values.key}" does not equal the file name "${key}"`);
+  return { ok: true, ...values, body: lines.slice(end + 1).join('\n') };
+}
+
+/** parseRequestDraft of the file at `path`, whose name gives the key; an unreadable file does not parse. */
+export function readRequestDraft(path) {
+  const key = basename(path).replace(/\.md$/u, '');
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    return { ok: false, reason: `the draft cannot be read: ${error?.message ?? error}`, values: { title: null, priority: null, requestedBy: null, key: null } };
+  }
+  return parseRequestDraft(text, key);
+}
 
 /**
  * Agents keep scratch files under .claude/.scratch/<ID>/ in their worktree. Git must ignore that

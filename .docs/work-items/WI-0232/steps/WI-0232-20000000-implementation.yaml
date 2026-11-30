@@ -4,7 +4,7 @@ taskUid: WI-0232-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Queue requests as drafts, approve them, and file them through a lock-holding filer
 objective: Add the draft reader, the guard rules, the `request approve` and `request reject` state commands, the classification's count, list and filer hold, the watcher's signature, the filer script, and the agent-definition rules; re-pin the existing tests that pin the replaced filing rules and the whole classification report; and add the tests of the WI-0232 strategy.
 references:
@@ -99,7 +99,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -272,4 +272,207 @@ task:
       - "Re-pin the existing tests that assert the replaced behavior, keeping each marker and adding none for them: in tests/agent-definitions.test.ts, the WI-0141 tests TC-FILING-ROLES-COMMANDS (the filing statement and its \"absolute path\", \"one Bash call\" and \"the same commands file there\" statements become the draft rule; FILING_ROLES becomes the roles whose definitions write drafts, adding dispatcher, strategy-reviewer and scope-request-reviewer, and READ_ONLY_ROLES keeps read-only), TC-REQUEST-SECTIONS and TC-SDLC-ROOT-RESOLUTION (the new role sets), TC-TARGET-REPOSITORY-FILING (the reviewer's lesser finding is a draft in the reviewed repository's main checkout, still without `$SDLC_REPO`), TC-READ-ONLY-ROLES-REPORT (only the advisor reports request texts), TC-DISPATCHER-RELAYS-REQUESTS (the dispatcher writes its own requests as drafts and relays no request text), TC-NO-BARE-SDLC-FILING (no definition names `sdlc work-item new`; the two exceptions go) and TC-GUARD-NOT-WIDENED (`work-item new` gives 2 for every role, `work-item list` 0). In tests/claude-entry-dispatch.test.ts, the WI0091_EXPECTED entries that hold a whole report gain `counts[\"requires-approval\"]: 0` and `requests: []`. Any other existing expectation that fails is a finding: change it only if it pins text or behavior this work item replaces, and name it in the result."
       - "Add one test per executable case: WI-0232-10000000_TC-GUARD-DRAFT-WRITES, WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS, WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS, WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP and WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT in tests/agent-definitions.test.ts (built on `fixtureRepository`, `runGuard`, `loadAgents` and `markdownSection`); WI-0232-10000000_TC-PREVIEW-REQUESTS, WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS and WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER in a new describe block of tests/claude-entry-dispatch.test.ts (built on `fixture`, `state` and the WI-0188 queue helpers); WI-0232-10000000_TC-REQUEST-APPROVE-REJECT, WI-0232-10000000_TC-REQUEST-COMMAND-ERRORS, WI-0232-10000000_TC-FILER-FILES, WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS, WI-0232-10000000_TC-FILER-CHECKOUT-PRECONDITIONS, WI-0232-10000000_TC-FILER-IDEMPOTENT, WI-0232-10000000_TC-FILER-PARSE-FAILURE and WI-0232-10000000_TC-FILER-ROLLBACK in the new tests/orchestrator-request-drafts.test.ts, which follows tests/orchestrator-gate-run.test.ts (child processes of this tree's scripts on temporary repositories, Git's global and system configuration ignored, a temporary HOME, generous timeouts). Each test has exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title."
       - Run the gates after the final edit and record a verification.tests entry for WI-0232-10000000_TC-EXISTING-TESTS-AND-GATES, with the re-pins named.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "Request drafts live in <main checkout>/.claude/.scratch/sdlc-work-item-new/{requires-approval,accepted,rejected,failed}/<key>.md, read by one parser in .claude/scripts/sdlc-orchestrator-lib.mjs. The agent guard lets every role Write a new draft directly into requires-approval/ of a main checkout (and nothing else new), blocks `sdlc work-item new` for every role, and lets only the dispatcher run `request approve` and `request reject` of the state script. The state script moves a draft with `request approve <key>` or `request reject <key> --reason <text>` and logs `request-approved` or `request-rejected`. The dispatch classification reports `counts[\"requires-approval\"]` and `requests` (read from the main checkout's working tree, the one exception to committed objects) and starts no integrator while the main-checkout lock is held by `sdlc-request-filer`; the watcher signs `requests`. The new .claude/scripts/sdlc-request-filer.mjs files the drafts of accepted/ with `sdlc work-item new` under the main-checkout lock, rewrites the request commit to add `Request-Draft: <key>` and the configured trailer, never files a draft twice, moves unparsable drafts to failed/ after a 60-second settle period, and undoes a failed filing. Every agent definition with the Write tool queues requests as drafts; the dispatcher starts the filer, reports the draft count, asks about each draft and acts only on the answer; the integrator reports a main-checkout lock still held after its waits as waiting. Sixteen marked WI-0232 tests; the WI-0141 filing tests and the WI-0091 whole report re-pinned."
+      changes:
+        - id: WI-0232-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-lib.mjs: draft constants (REQUEST_DRAFTS_DIRECTORY, REQUEST_DRAFT_STATES, REQUEST_DRAFT_KEY, REQUEST_PRIORITIES), `mainCheckout(root)` (the first worktree `git worktree list --porcelain` prints), `requestDraftDirectory(root, state)`, `listRequestDrafts(directory)` (the .md files in key order, [] for a missing directory), and the one draft reader `parseRequestDraft(text, key)` / `readRequestDraft(path)`: a YAML front matter between a first `---` line and the next `---` line with a non-empty single-line `title` and `requestedBy`, a `priority` of urgent, high, medium, low or nit, and `key` equal to the file name; it returns the values and the body, or the reason with the values it could read. The `yaml` package is loaded on first use through createRequire, so launch.mjs and the other importers do not load it. Nothing else in the library changes."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-001
+          paths:
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+        - id: WI-0232-20000000_CHANGE-002
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: `toolCalls` also reports a state-script call ({ tool: 'state', words }) for a word ending in sdlc-orchestrator-state.mjs; `checkBash` blocks `work-item new` (as `sdlcAction` reports it) for every role and `request approve|reject` of the state script for every role but the dispatcher; `checkWrite` takes the tool name and, before every role rule, allows a Write (not Edit or NotebookEdit) of a `<key>.md` file directly in .claude/.scratch/sdlc-work-item-new/requires-approval/ of a repository that is not a linked worktree. Every other decision is unchanged. The header comment describes the draft rule."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-002
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0232-20000000_CHANGE-003
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: `request approve <key>` and `request reject <key> --reason <text>`, the action and key taken off before the option parser; the key must match the key pattern and requires-approval/<key>.md must be a file of the main checkout, the target must not exist; accepted/ or rejected/ is created when missing, the draft moved with one rename, rejected/<key>.reason written, a `request-approved` or `request-rejected` event logged with the key (and reason), and a JSON result printed. Every refusal exits 1 with a message before anything is written. The command is added last to the command table, so the order of the unknown-command message is unchanged; the private mainCheckout function is replaced by the library one. Usage text updated."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-004
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0232-20000000_CHANGE-004
+          type: production-code
+          summary: ".claude/scripts/sdlc-dispatch-preview.mjs: `pendingRequests` reads requires-approval/ of the main checkout once per classification; the report gains `counts[\"requires-approval\"]` (always present) and a top-level `requests` list (key order; key, title, priority, requestedBy, path, null for a header value that cannot be read); the schema id is kept. The start loop skips integrator candidates (`integrate` and `plan-integrate`) while the main-checkout lock owner is `sdlc-request-filer`; a lock of any other owner keeps today's behavior. The header comment names the working-tree exception. .claude/scripts/sdlc-dispatch-watch.mjs: `actionableSignature` adds the request keys (`report.requests ?? []`), and the printed line lists them."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-005
+            - WI-0232-20000000_OBJ-009
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+            - .claude/scripts/sdlc-dispatch-watch.mjs
+        - id: WI-0232-20000000_CHANGE-005
+          type: production-code
+          summary: "New .claude/scripts/sdlc-request-filer.mjs (`--repository`, `--interval`, `--once`): one filing pass as the header documents. Unparsable drafts older than SETTLE_MS (60 s) go to failed/ with a .reason, without a lock; with no valid draft the pass ends silently; a held integrator or main-checkout lock prints `waiting for lock`; otherwise it takes the main-checkout lock as `sdlc-request-filer` (re-checking the integrator lock), requires master checked out with no tracked changes (a repository without master is refused with a reason naming the CLI limitation), and for each valid draft in key order either finds a commit on master with the whole line `Request-Draft: <key>` (git log --fixed-strings --grep, then a whole-line compare, so a prefix key does not match) and deletes the draft, or runs `node <sdlc>/bin/cli.js work-item new --title --request <temp file with the body> --priority --json` in the main checkout, replaces its request commit C with `git commit-tree` (same tree, parent and author; message: C's subject, `Request-Draft: <key>`, the configured commitTrailer) and `git update-ref master <new> C`, confirms the new commit on master, and deletes the draft. A failure moves master back to its tip from before the filing (compare-and-swap), removes the request from the index and working tree, moves the draft to failed/ with the reason, and continues. The lock is released in a finally. The Monitor loop prints only lines that differ from the previous pass. Test seam: SDLC_REQUEST_FILER_TEST_FAIL_KEY and SDLC_REQUEST_FILER_TEST_REPORT, inert unless set."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-007
+            - WI-0232-20000000_OBJ-008
+          paths:
+            - .claude/scripts/sdlc-request-filer.mjs
+        - id: WI-0232-20000000_CHANGE-006
+          type: documentation
+          summary: "Agent definitions. sdlc-planner.md, sdlc-implementer.md, sdlc-reviewer.md, sdlc-strategy-reviewer.md, sdlc-scope-request-reviewer.md and sdlc-claude-entry.md (\"sdlc defects and missing features\"), sdlc-integrator.md (\"Flagging and tool defects\") and sdlc-steward.md (\"File sdlc improvement requests\") carry one draft rule: resolve SDLC_REPO, check `(cd \"$SDLC_REPO\" && sdlc work-item list --json)`, print the path, and Write the draft `\"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md\"` by its absolute path, with the header fields `title`, `priority`, `requestedBy`, `key` and the three sections citing where the problem was observed; no definition names `sdlc work-item new`. The reviewer writes a worthwhile lesser finding as a draft in requires-approval/ of the reviewed repository's main checkout. The scratch sections of the six worktree definitions no longer list request drafts among temporary files and point to the draft rule; the integrator notes that the main checkout's .claude/.scratch/sdlc-work-item-new/ holds only drafts. The dispatcher: Write only for drafts, `counts.requires-approval` and `requests` in the classification description, a second Monitor on sdlc-request-filer.mjs in Start, AskUserQuestion about each draft, showing a draft's file on request, `request approve <key>` / `request reject <key> --reason <the user's reason>` only on the user's answer, no relay of request texts, step 4 not counting an integrator waiting for the main-checkout lock, the count in Report, that a draft failed on a checkout precondition stays in accepted/ and is retried, and that `requests` lists only the dispatched repository's drafts. The integrator names the request filer as the other change to the primary branch and reports a main-checkout lock still held after its waits as waiting, releasing the integrator lock and flagging nothing. sdlc-advisor.md is unchanged."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-003
+            - WI-0232-20000000_OBJ-006
+            - WI-0232-20000000_OBJ-009
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+            - .claude/agents/sdlc-planner.md
+            - .claude/agents/sdlc-strategy-reviewer.md
+            - .claude/agents/sdlc-implementer.md
+            - .claude/agents/sdlc-reviewer.md
+            - .claude/agents/sdlc-scope-request-reviewer.md
+            - .claude/agents/sdlc-integrator.md
+            - .claude/agents/sdlc-steward.md
+        - id: WI-0232-20000000_CHANGE-007
+          type: test-code
+          summary: "Sixteen marked tests: five in tests/agent-definitions.test.ts (guard and definitions), three in a new describe block of tests/claude-entry-dispatch.test.ts after the WI-0188 block (built on queueRepository, addIntegration, addPlanning, dispatch and state), eight in the new tests/orchestrator-request-drafts.test.ts (TC-REQUEST-COMMAND-ERRORS ends by approving the same draft, so it fails without the change; child processes of this tree's state script and filer on a temporary repository with a local identity, its own orchestrator configuration with a commitTrailer, a temporary HOME, and this tree's built CLI). Re-pins, each keeping its marker and title and adding none, as the task step names them: WI-0141 TC-FILING-ROLES-COMMANDS (statements now the draft rule), TC-REQUEST-SECTIONS and TC-SDLC-ROOT-RESOLUTION (through the role sets: FILING_ROLES gains dispatcher, strategy-reviewer and scope-request-reviewer, READ_ONLY_ROLES keeps read-only), TC-TARGET-REPOSITORY-FILING (the lesser finding is a draft of the reviewed repository, still without $SDLC_REPO), TC-READ-ONLY-ROLES-REPORT (through the role sets: only the advisor), TC-DISPATCHER-RELAYS-REQUESTS (no request text relayed; its own requests are drafts), TC-NO-BARE-SDLC-FILING (no definition names `sdlc work-item new`; both exceptions removed) and TC-GUARD-NOT-WIDENED (`work-item new` 2 for every role, list 0); WI-0091 TC-REPORT-CONTEXT-BRANCHES: the one whole-report entry, `context-branches/base`, gains `\"requires-approval\": 0` in counts and `\"requests\": []`. No other existing expectation changed."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-001
+            - WI-0232-20000000_OBJ-002
+            - WI-0232-20000000_OBJ-003
+            - WI-0232-20000000_OBJ-004
+            - WI-0232-20000000_OBJ-005
+            - WI-0232-20000000_OBJ-006
+            - WI-0232-20000000_OBJ-007
+            - WI-0232-20000000_OBJ-008
+            - WI-0232-20000000_OBJ-009
+            - WI-0232-20000000_OBJ-010
+          paths:
+            - tests/agent-definitions.test.ts
+            - tests/claude-entry-dispatch.test.ts
+            - tests/orchestrator-request-drafts.test.ts
+        - id: WI-0232-20000000_CHANGE-008
+          type: documentation
+          summary: "Task records: this implementation result (task implemented); test strategy WI-0232-10000000 moved from defined to awaiting-review. No test case was added to or changed in the strategy."
+          objectiveRefs:
+            - WI-0232-20000000_OBJ-010
+          paths:
+            - .docs/work-items/WI-0232/steps/WI-0232-20000000-implementation.yaml
+            - .docs/work-items/WI-0232/steps/WI-0232-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-GUARD-DRAFT-WRITES
+          path: tests/agent-definitions.test.ts
+          selector: WI-0232-10000000_TC-GUARD-DRAFT-WRITES lets every guard role write a new draft into requires-approval/ of a main checkout, and nothing else new
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-GUARD-DRAFT-WRITES"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS blocks sdlc work-item new for every guard role and lets only the dispatcher approve or reject a draft
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS
+          path: tests/agent-definitions.test.ts
+          selector: WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS has every agent definition with the Write tool queue requests as drafts, and none file with sdlc work-item new
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP
+          path: tests/agent-definitions.test.ts
+          selector: WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP has the dispatcher start the filer, report the draft count, show drafts on request, ask about each draft, act only on the answer, and not count a lock wait as a failed precondition
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT
+          path: tests/agent-definitions.test.ts
+          selector: WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT has the integrator report a main-checkout lock still held after its waits as waiting, not as a failed precondition
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-PREVIEW-REQUESTS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0232-10000000_TC-PREVIEW-REQUESTS counts and lists the drafts in requires-approval/ of the main checkout, and only those
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-PREVIEW-REQUESTS"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS changes the watcher's change signature when a draft is added to or removed from requests, and only then
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER offers neither integrate nor plan-integrate while the filer holds the main-checkout lock, and offers them when the lock is free or held by another owner
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-REQUEST-APPROVE-REJECT
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-REQUEST-APPROVE-REJECT moves a draft to accepted/ with request approve and to rejected/ with its reason with request reject, logging one event each
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-REQUEST-APPROVE-REJECT"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-REQUEST-COMMAND-ERRORS
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-REQUEST-COMMAND-ERRORS refuses approve and reject of a missing draft, of a key that is not a plain file name, and reject without a reason, changing nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-REQUEST-COMMAND-ERRORS"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-FILES
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-FILER-FILES files every accepted draft in one commit each, with the Request-Draft line and the configured trailer, and leaves the other drafts alone
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-FILER-FILES"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS files nothing and prints waiting for lock while the integrator lock or the main-checkout lock is held
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-CHECKOUT-PRECONDITIONS
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-FILER-CHECKOUT-PRECONDITIONS files nothing when the main checkout is on another branch or has a staged or unstaged change to a tracked file
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-FILER-CHECKOUT-PRECONDITIONS"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-IDEMPOTENT
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-FILER-IDEMPOTENT deletes an accepted draft that is already filed on master without filing it again, and files a draft whose key is a prefix of a filed key
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-FILER-IDEMPOTENT"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-PARSE-FAILURE
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-FILER-PARSE-FAILURE moves a settled draft whose header does not parse to failed/ with the reason, and leaves a young one where it is
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-FILER-PARSE-FAILURE"
+        - testCaseRef: WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-ROLLBACK
+          path: tests/orchestrator-request-drafts.test.ts
+          selector: WI-0232-10000000_TC-FILER-ROLLBACK undoes a filing that fails after sdlc work-item new has run, keeping the drafts filed before it, and releases the lock
+          traceMarker: "SDLC-TEST-CASE: WI-0232-10000000_TC-FILER-ROLLBACK"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0232-20000000_OBJ-001
+        - WI-0232-20000000_OBJ-002
+        - WI-0232-20000000_OBJ-003
+        - WI-0232-20000000_OBJ-004
+        - WI-0232-20000000_OBJ-005
+        - WI-0232-20000000_OBJ-006
+        - WI-0232-20000000_OBJ-007
+        - WI-0232-20000000_OBJ-008
+        - WI-0232-20000000_OBJ-009
+        - WI-0232-20000000_OBJ-010
+      tests:
+        - id: WI-0232-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-GUARD-DRAFT-WRITES
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-GUARD-REQUEST-COMMANDS
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-DEFINITIONS-WRITE-DRAFTS
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-INTEGRATOR-LOCK-WAIT
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-PREVIEW-REQUESTS
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-WATCH-SIGNATURE-REQUESTS
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-HOLD-INTEGRATIONS-FOR-FILER
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-REQUEST-APPROVE-REJECT
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-REQUEST-COMMAND-ERRORS
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-FILES
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-WAITS-FOR-LOCKS
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-CHECKOUT-PRECONDITIONS
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-IDEMPOTENT
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-PARSE-FAILURE
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-FILER-ROLLBACK
+          target: tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts, tests/orchestrator-request-drafts.test.ts
+          command: npx vitest run tests/agent-definitions.test.ts tests/claude-entry-dispatch.test.ts tests/orchestrator-request-drafts.test.ts (through STATE gate-run)
+          status: passed
+          result: 'With the change all 16 WI-0232 tests pass (full suite: .claude/.scratch/WI-0232/implementer-gate-yarn-test-2.log). Fail-without-change: the three test files of this branch run against `git archive HEAD` of the start commit (production as on master, dist and node_modules linked) ran 164 tests and 23 failed (.claude/.scratch/WI-0232/implementer-fail-without-change.log): 15 of the 16 WI-0232 tests (the filer tests at `Cannot find module .../sdlc-request-filer.mjs`, TC-REQUEST-APPROVE-REJECT at `unknown command "request"`, the guard tests at the decision lists, the definition tests at their missing statements, TC-PREVIEW-REQUESTS at `count: expected undefined to be 0`, TC-WATCH-SIGNATURE-REQUESTS at `a draft added`, TC-HOLD-INTEGRATIONS-FOR-FILER at `no integrator start`), the re-pinned WI-0141 TC-FILING-ROLES-COMMANDS, TC-REQUEST-SECTIONS, TC-TARGET-REPOSITORY-FILING, TC-DISPATCHER-RELAYS-REQUESTS, TC-NO-BARE-SDLC-FILING, TC-SDLC-ROOT-RESOLUTION and TC-GUARD-NOT-WIDENED, and the re-pinned WI-0091 TC-REPORT-CONTEXT-BRANCHES. An earlier run with only the new tests and the additive library change (.claude/.scratch/WI-0232/implementer-new-tests-before-change.log) failed the same 15 WI-0232 tests. TC-REQUEST-COMMAND-ERRORS passed either way in those runs (the old state script also refuses the unknown command `request` with exit 1 and no change), so it now ends by approving the same draft by its own key, exit 0, after every refusal assertion; against the start commit it then fails at `the draft itself is approvable: ... unknown command "request"` (.claude/.scratch/WI-0232/implementer-fail-without-change-command-errors.log), so all 16 WI-0232 tests fail without the change. WI-0141 TC-READ-ONLY-ROLES-REPORT passes either way: the advisor text it reads is unchanged.'
+        - id: WI-0232-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0232-10000000#test-case/WI-0232-10000000_TC-EXISTING-TESTS-AND-GATES
+          target: the WI-0232-request-drafts worktree after the final edit
+          command: git diff --name-only master...HEAD; git diff master...HEAD -- .gitignore; git diff master...HEAD -- tests/agent-definitions.test.ts tests/claude-entry-dispatch.test.ts; STATE gate-run for yarn typecheck, yarn build, yarn test; STATE validate --work-item WI-0232; sdlc hook precommit testCase
+          status: passed
+          result: 'Run after the final edit of the scripts, the definitions and the tests (the task records were written afterwards; STATE validate and the hook ran after them). The gates were run twice: after the first commit, and again after the scratch-section wording, the two dispatcher sentences and the strengthened TC-REQUEST-COMMAND-ERRORS. Diff scope (`git diff --name-only master...HEAD` after the commit): the eight agent definitions, .claude/hooks/sdlc-agent-guard.mjs, the five .claude/scripts files including the new sdlc-request-filer.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts, the new tests/orchestrator-request-drafts.test.ts and the two WI-0232 task records: only ownedPaths and .docs/work-items/WI-0232/ (the start commit is on master). `git diff master...HEAD -- .gitignore` is empty: the `.claude/.scratch/` rule is unchanged and no ignore rule changed. Test-file diffs: no test removed; existing expectations change only in the named re-pins (WI-0141 TC-FILING-ROLES-COMMANDS statements, TC-TARGET-REPOSITORY-FILING, TC-DISPATCHER-RELAYS-REQUESTS, TC-NO-BARE-SDLC-FILING, TC-GUARD-NOT-WIDENED, the FILING_ROLES and READ_ONLY_ROLES sets used by TC-REQUEST-SECTIONS, TC-READ-ONLY-ROLES-REPORT and TC-SDLC-ROOT-RESOLUTION; WI-0091 `context-branches/base` gains `"requires-approval": 0` and `"requests": []`), each keeping its marker and title. Gates through STATE gate-run: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 45 test files, 861 tests: 860 passed, 1 skipped (in tests/live-work-items-guard.test.ts, as on master), 0 failed (.claude/.scratch/WI-0232/implementer-gate-yarn-test-2.log). STATE validate --work-item WI-0232 exit 0, valid; sdlc hook precommit testCase exit 0 with no findings.'
+    limitations:
+      - "Key reuse: a new draft whose key equals the key of an earlier filed draft (a commit on master with `Request-Draft: <key>`) is deleted and reported as filed under the earlier work item, by the idempotency rule. The definitions ask for a key not used before, with `<ID>-<role>-<short-slug>` as the example, but give agents no command to check the keys already filed."
+      - "Cross-repository drafts: a draft for the sdlc tooling goes to the sdlc repository's main checkout, so a dispatcher session on a consumer repository neither lists it in `requests` nor files it; only a dispatcher session on the sdlc repository (with its own filer Monitor) asks about and files it."
+      - "Crash window: `sdlc work-item new` moves master to its request commit itself, and the filer replaces that commit with one carrying the Request-Draft line and the trailer only afterwards (commit-tree, then update-ref with a compare-and-swap). A crash between the two leaves the request on master without its Request-Draft line, and the next pass files the draft again. Running `work-item new` elsewhere would close the window but not run it in the main checkout, as the implementation task step requires."
+      - "Only master is a primary branch the filer files to: `sdlc work-item new` commits only to master (src/core/work-item-new.ts TARGET_BRANCH), so a repository whose primary branch is main gets `failed <key>: <reason>` naming that limitation, and its drafts stay in accepted/."
+      - The filer commits through git commit-tree and update-ref, as `work-item new` does, so no Git hook runs on a filing commit.
+      - "The guard decides tool calls only: a shell redirection or a script can still write a file into accepted/; the classification and filer cannot tell how a draft got there."
+      - The filer tests run single passes; the Monitor loop, its 15-second interval and the repeated-line suppression are not tested, and neither is a live dispatcher, AskUserQuestion exchange or Monitor.
+      - A draft whose header parses but whose title `sdlc work-item new` refuses (for example one with a Unicode line separator) fails at filing and goes to failed/ with the CLI's message.

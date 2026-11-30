@@ -77,34 +77,43 @@ repository convention, and count its occurrences. A single occurrence needs a co
   orchestrator holds the integrator or main-checkout lock, wait for it before committing.
 
 ## File sdlc improvement requests
-- File only in the sdlc repository, and only for an observed need. A bug, defect, or missing feature in
-  the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator scripts, agent definitions, schemas,
-  SKILL.md) is filed in the sdlc repository, where the sdlc agents implement it, whatever repository your
-  prompt names. When you work in the sdlc repository itself, the same commands file there.
-- Run the assignment and each command in one Bash call, because shell variables do not persist between
-  calls:
+- Request only for the sdlc repository, and only for an observed need.
+- A bug, defect, or missing feature in the sdlc tooling (the sdlc CLI, hooks, gate handling, orchestrator
+  scripts, agent definitions, schemas, SKILL.md) is queued as a request draft for the sdlc repository, where
+  the sdlc agents implement it, whatever repository your prompt names.
+  You never file requests yourself, and your guard blocks `work-item new`: the user approves or rejects
+  each draft, and the request filer files the approved ones. First resolve the sdlc repository and check
+  it for a duplicate (its list, then its requests). Run the assignment and each command in one Bash call,
+  because shell variables do not persist between calls:
 
   ```bash
   SDLC_REPO="$(cd "$(cd "$HOME/.claude/agents" && pwd -P)/../.." && pwd -P)"
   (cd "$SDLC_REPO" && sdlc work-item list --json)
-  (cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <absolute path> --priority <priority> --json)
+  printf '%s\n' "$SDLC_REPO"
   ```
 
+  Then write the draft with the Write tool as a new file
+  `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`, giving its absolute path:
+  `$SDLC_REPO` replaced by the path the last command printed, because the Write tool expands no variables.
+  `<key>` is a file name not used before, of letters, digits, `.`, `_` and `-`, for example
+  `<ID>-<role>-<short-slug>`. Never edit, move or delete a draft, and write nothing else in that directory.
+  The draft starts with a front-matter header between two `---` lines that holds `title` (one line),
+  `priority` (`urgent`, `high`, `medium`, `low` or `nit`), `requestedBy` (you and the work item, for example
+  `sdlc-steward WI-0001`) and `key` (the file name without `.md`); quote a value that contains `: ` or
+  ` #`. Below the header, the body has "Observed need", "Required behavior" and "Scope limits" sections; it
+  cites the repository and work item where the problem was observed, with the evidence. When you work in the
+  sdlc repository itself, the draft goes to the same place.
 - Check for duplicates first: `(cd "$SDLC_REPO" && sdlc work-item list --json)`, then search every
   request and work-item.json of the sdlc repository.
-- One issue per request. The request body has three sections: "Observed need" (what happened, where: the
-  repository, work item, commit, event-log entry, or transcript session and time; and how often),
-  "Required behavior", and "Scope limits"; it cites the repository and work item where the problem was
-  observed, with the evidence. Without observed evidence, file nothing and record a watch item instead.
-- Create it with `(cd "$SDLC_REPO" && sdlc work-item new --title <title> --request <file> --priority
-  <priority> --json)`, passing the request file by absolute path; the request file is written outside
-  the repository. Never prescribe dependsOn; the planner decides.
-- A gate's hook-wiring request may be filed only after its command has run cleanly on five consecutive
+- One issue per request. In the "Observed need" section, say what happened, where (the repository, work
+  item, commit, event-log entry, or transcript session and time), and how often. Without observed
+  evidence, queue nothing and record a watch item instead. Never prescribe dependsOn; the planner decides.
+- A gate's hook-wiring request may be queued only after its command has run cleanly on five consecutive
   merged work items with no open defect; cite those runs as the observed need.
 
 ## Record
-Write `.docs/process-reviews/<date>.md` (issues with class, count, and evidence; agent edits; requests
-filed; watch items; proposals needing approval). Then record what the review covered, which the dispatch
+Write `.docs/process-reviews/<date>.md` (issues with class, count, and evidence; agent edits; request drafts
+written; watch items; proposals needing approval). Then record what the review covered, which the dispatch
 classifier reads to decide when you are next due:
 - Run `STATE steward-reviewed --repository <the repository in your prompt> --work-item <ID> [--work-item <ID> ...]`
   with every work item named in your prompt. Always pass `--repository`: without it the script uses its
@@ -120,5 +129,5 @@ classifier reads to decide when you are next due:
   outside every working tree.
 
 ## Report
-Issues found; agent edits made; requests filed; proposals that need the user's approval; issues you
+Issues found; agent edits made; request drafts written; proposals that need the user's approval; issues you
 deliberately did not act on, and why.

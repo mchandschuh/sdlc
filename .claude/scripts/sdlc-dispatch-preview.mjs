@@ -11,6 +11,10 @@
 // context branch), never from a working tree, so another agent's uncommitted edits never change the
 // result. Facts Git cannot carry (claims, locks, flags, upgrade and send-back requests) come from the
 // orchestrator state in the Git common directory; see sdlc-orchestrator-lib.mjs.
+// The one exception to reading committed objects only: the request drafts awaiting approval (WI-0232) are
+// read from the working tree of the repository's main checkout, under the Git-ignored
+// .claude/.scratch/sdlc-work-item-new/requires-approval/, because drafts are never committed. They are
+// reported as `counts["requires-approval"]` and `requests`, and change no stage and no start entry.
 // Strategy-review rounds and verdicts are committed on the planning branch and read from there.
 //
 // Committed records, task lists and branch existence are read with a few `git cat-file --batch` processes
@@ -25,8 +29,8 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import {
-  entryOwner, git, isStale, listClaims, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
-  readJsonFile, readPrimaryGates, repositoryRoot, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
+  entryOwner, git, isStale, listClaims, listRequestDrafts, loadConfig, lockOwner, MAIN_CHECKOUT_LOCK_MAX_AGE_MS, readItemState,
+  readJsonFile, readPrimaryGates, readRequestDraft, repositoryRoot, requestDraftDirectory, SDLC_ROOT, stewardCovered, withCommonDirectoryMemo,
 } from './sdlc-orchestrator-lib.mjs';
 
 export const DISPATCH_PREVIEW_SCHEMA = 'sdlc-claude-entry/dispatch-preview/v2';
@@ -1011,6 +1015,25 @@ function holdIntegrationsWhilePrimaryFails(root, fallbackPrimary, items, attenti
   }
 }
 
+// The owner the request filer takes the main-checkout lock as (sdlc-request-filer.mjs). While it holds the
+// lock, no integrator starts: both integrator stages merge in the main checkout the filer is committing to.
+const REQUEST_FILER = 'sdlc-request-filer';
+
+/**
+ * The request drafts awaiting approval in the main checkout of `root`'s repository, in key order: `key`,
+ * `title`, `priority` and `requestedBy` from the draft's header (null for a value that cannot be read), and
+ * the absolute `path`. A missing directory holds none.
+ */
+function pendingRequests(root) {
+  const directory = requestDraftDirectory(root, 'requires-approval');
+  if (directory === undefined) return [];
+  return listRequestDrafts(directory).map(({ key, path }) => {
+    const draft = readRequestDraft(path);
+    const values = draft.ok ? draft : draft.values;
+    return { key, title: values.title ?? null, priority: values.priority ?? null, requestedBy: values.requestedBy ?? null, path };
+  });
+}
+
 /** Classify every work item of `root` and decide what to start. */
 export function classifyRepository(root, options = {}) {
   return withCommonDirectoryMemo(() => classify(root, options));
@@ -1205,7 +1228,7 @@ function classify(root, options) {
   for (const item of candidates) {
     const role = ROLE_OF_STAGE[item.stage];
     if ((running[role] ?? 0) >= config.caps[role]) continue;
-    if (role === 'integrator' && locks.integrator) continue;
+    if (role === 'integrator' && (locks.integrator || locks.mainCheckout?.owner === REQUEST_FILER)) continue;
     running[role] = (running[role] ?? 0) + 1;
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
@@ -1221,6 +1244,8 @@ function classify(root, options) {
 
   const counts = {};
   for (const item of items) counts[item.stage] = (counts[item.stage] ?? 0) + 1;
+  const requests = pendingRequests(root);
+  counts['requires-approval'] = requests.length;
   return {
     schema: DISPATCH_PREVIEW_SCHEMA,
     repository: root,
@@ -1235,6 +1260,7 @@ function classify(root, options) {
     items,
     start,
     completed,
+    requests,
   };
 }
 
