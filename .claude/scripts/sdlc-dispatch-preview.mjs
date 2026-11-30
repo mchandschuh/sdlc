@@ -56,14 +56,18 @@ const GLOBAL_WORK_ITEM = /^sdlc:\/\/repo\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)
 // 3. unblocks count, higher first, so a work item that unblocks only nit work still ranks above one that
 //    unblocks nothing;
 // 4. the stage order below, which finishes what is closest to done first so worktrees and caps are freed
-//    early. The two integrator stages, `plan-integrate` and `integrate`, share the first place: one
-//    integrator serves both, and a fixed order between them let planning merges that keep arriving keep
-//    every integration from starting, although an integration is the one that completes a work item;
+//    early. The two integrator stages, `plan-integrate` and `integrate`, share the first place;
 // 5. only between two work items of these integrator stages that are equal in the four keys above, the one
 //    that has waited longest starts first: it waits since the author date of the commit at the tip of the
 //    branch the integrator lands (the planning branch for `plan-integrate`, the context branch for
-//    `integrate`). Equal author dates keep the order below (`plan-integrate` before `integrate`);
+//    `integrate`);
 // 6. the work-item id.
+// One integrator serves both integrator stages, and an integration is what completes a work item, so the keys
+// above do not decide between the two stages (WI-0251): the start list gives the integrator slot to an
+// `integrate` candidate whenever one can start, whatever the keys above say of the `plan-integrate` candidates,
+// and starts a `plan-integrate` candidate only when no `integrate` candidate can. Within each of the two stages
+// the keys above decide: planning merges that keep arriving cannot keep an integration from starting, and the
+// planning merges start in that order once no integration can.
 // A work item waits on another when its work-item.json `dependsOn` names it, while it is request-only when its
 // request's front-matter `dependsOn` or its recorded planning wait names it, and when a re-review hold keeps it
 // `blocked` for the other. The values are computed for each classification and never written into a record.
@@ -537,7 +541,11 @@ function recordedPlanningWait(state) {
   return Array.isArray(on) ? on.filter((id) => typeof id === 'string' && WORK_ITEM_ID.test(id)) : [];
 }
 
-/** The place of a stage in the start order: the two integrator stages share the first place. */
+/**
+ * The place of a stage in the start order: the two integrator stages share the first place. Which of the two
+ * starts is not decided here: the start list starts a `plan-integrate` candidate only when no `integrate`
+ * candidate can start (WI-0251).
+ */
 function startPlace(stage) {
   return INTEGRATOR_STAGES.includes(stage) ? 0 : START_ORDER.indexOf(stage);
 }
@@ -1360,15 +1368,23 @@ function classify(root, options) {
       || (integrators(left, right) ? compareNumbers(waited(left), waited(right)) : 0)
       || START_ORDER.indexOf(left.stage) - START_ORDER.indexOf(right.stage)
       || compareIds(left.workItemId, right.workItemId));
+  // Whether a candidate's cap, urgent cap and locks let it start while its role runs `count` agents.
+  const capAllows = (item, role, count) => count < config.caps[role] + (ranking.get(item.workItemId).fields.effectivePriority === 'urgent' ? urgentCaps[role] ?? 0 : 0);
+  const locksAllow = (role) => role !== 'integrator' || !(locks.integrator || locks.mainCheckout?.owner === REQUEST_FILER);
+  // WI-0251: while an `integrate` candidate can start, no `plan-integrate` candidate does. Every planning merge
+  // stays a candidate, so the counts still report it.
+  const integrationCanStart = candidates.some((item) => item.stage === 'integrate'
+    && capAllows(item, 'integrator', running.integrator ?? 0) && locksAllow('integrator'));
   for (const item of candidates) {
     const role = ROLE_OF_STAGE[item.stage];
     const count = running[role] ?? 0;
     const urgent = ranking.get(item.workItemId).fields.effectivePriority === 'urgent';
-    if (count >= config.caps[role] + (urgent ? urgentCaps[role] ?? 0 : 0)) {
+    if (!capAllows(item, role, count)) {
       if (urgent) capacity[role]?.held.push(item.workItemId);
       continue;
     }
-    if (role === 'integrator' && (locks.integrator || locks.mainCheckout?.owner === REQUEST_FILER)) continue;
+    if (!locksAllow(role)) continue;
+    if (item.stage === 'plan-integrate' && integrationCanStart) continue;
     running[role] = count + 1;
     start.push({
       workItemId: item.workItemId, stage: item.stage, agent: AGENT_OF_ROLE[role], ...(item.round !== undefined ? { round: item.round } : {}),
