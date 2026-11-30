@@ -31,7 +31,7 @@ const NEXT_RESPONSE_SCHEMA_V3 = 'sdlc-cli-work-item-next/v3/sdlc-cli-work-item-n
 /** One fixture work item: a work-item.json record, a request-only directory, or raw work-item.json text. */
 type ItemSpec =
   | { readonly status: string; readonly dependsOn?: unknown; readonly workItemId?: string; readonly priority?: string }
-  | { readonly request: true; readonly priority?: string }
+  | { readonly request: true; readonly priority?: string; readonly dependsOn?: readonly string[]; readonly body?: string }
   | { readonly raw: string };
 
 const temporaryDirectories: string[] = [];
@@ -54,9 +54,12 @@ function itemFiles(workItemId: string, spec: ItemSpec): Record<string, string> {
   const directory = `.docs/work-items/${workItemId}`;
   if ('request' in spec) {
     // WI-0073: a request with a priority is a front-matter document (WI-0072); without one it is a `# Title` document.
+    // WI-0156: a front matter may also declare dependsOn, and a request may give its own body.
+    const body = spec.body ?? 'Fixture request body.\n';
+    const dependsOn = spec.dependsOn === undefined ? '' : `dependsOn:\n${spec.dependsOn.map((id) => `  - ${id}\n`).join('')}`;
     const request = spec.priority === undefined
-      ? `# Request ${workItemId}\n\nFixture request body.\n`
-      : `---\ntitle: Request ${workItemId}\npriority: ${spec.priority}\n---\n\nFixture request body.\n`;
+      ? `# Request ${workItemId}\n\n${body}`
+      : `---\ntitle: Request ${workItemId}\npriority: ${spec.priority}\n${dependsOn}---\n\n${body}`;
     return { [`${directory}/work-item-request.md`]: request };
   }
   if ('raw' in spec) return { [`${directory}/work-item.json`]: spec.raw };
@@ -884,5 +887,56 @@ describe('work-item next with dependencies on other repositories (WI-0152)', { t
     }
     expect(section).toMatch(/`work-item next` does not select a work item whose `dependsOn` holds an entry it cannot evaluate[^.]*`findings`/u);
     expect(section).not.toContain('cli-work-item-next/v2` JSON response');
+  });
+});
+
+describe('work-item next waits for the work items a request declares (WI-0156)', { timeout: 120_000 }, () => {
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY
+  it('WI-0156-10000000_TC-NEXT-UNPLANNED-DEPENDENCY skips a request while a declared dependency has no work-item.json, and only for the declaration', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { status: 'planned' },
+      'WI-0002': { request: true, priority: 'medium' },
+      'WI-0003': { status: 'planned' },
+      'WI-0004': { request: true, priority: 'high', dependsOn: ['WI-0002', 'WI-0003', 'WI-0009'] },
+      'WI-0005': { request: true, priority: 'high', body: 'Depends on WI-0002, which is request-only.\n' },
+    });
+    const waiting = {
+      ...requestSummary('WI-0004'),
+      blockedBy: [{ workItemId: 'WI-0002', dependency: 'WI-0002', status: 'written', reason: 'incomplete' }, blocker('WI-0009', null)],
+    };
+
+    const first = await nextJson(root);
+    expect(first.code).toBe(0);
+    expect(first.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: requestSummary('WI-0005'), skipped: [waiting], findings: [] });
+    expect(first.response.skipped.flatMap((item) => item.blockedBy.map((entry) => entry.workItemId))).not.toContain('WI-0003');
+    expect(await validateAgainstSchema(NEXT_RESPONSE_SCHEMA_V3, first.response, packageRoot)).toEqual([]);
+
+    const human = await nextLines(root);
+    expect(human.code).toBe(0);
+    expect(human.lines).toContain('Skipped WI-0004  written: waiting on WI-0002 (written), WI-0009 (missing)');
+
+    await setItem(root, 'WI-0005', { status: 'complete' });
+    const second = await nextJson(root);
+    expect(second.code).toBe(0);
+    expect(second.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: summary('WI-0001', 'planned'), skipped: [waiting], findings: [] });
+  });
+
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY
+  it('WI-0156-10000000_TC-NEXT-PLANNED-DEPENDENCY selects a request once its declared dependencies are planned but not complete', async () => {
+    const root = await createNextRepository({
+      'WI-0001': { request: true, priority: 'medium' },
+      'WI-0002': { status: 'planned' },
+      'WI-0003': { request: true, priority: 'high', dependsOn: ['WI-0001', 'WI-0009'] },
+    });
+    const before = await nextJson(root);
+    expect(before.response.workItem).toEqual(requestSummary('WI-0001'));
+    expect(before.response.skipped.map((item) => item.workItemId)).toEqual(['WI-0003']);
+
+    await mkdir(join(root, '.docs', 'work-items', 'WI-0009'), { recursive: true });
+    await setItem(root, 'WI-0001', { status: 'planned' });
+    await setItem(root, 'WI-0009', { status: 'planned' });
+    const after = await nextJson(root);
+    expect(after.code).toBe(0);
+    expect(after.response).toEqual({ schema: NEXT_SCHEMA_V3, selection: 'selected', workItem: requestSummary('WI-0003'), skipped: [], findings: [] });
   });
 });

@@ -139,7 +139,7 @@ The current command registry exposes these families:
 | `work-item new` | Create and commit a titled request artifact on `master`. |
 | `work-item new edit` | Rewrite the title, the body, or both of a request-only work item's request on `master`, in either request document format. |
 | `work-item update-priority` | Set the priority of one work item in its `work-item-request.md` and `work-item.json` on `master` and on its existing context branch together, bringing the checkouts of both branches in line (section 3.4). |
-| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. |
+| `work-item next` | Select, among the non-complete work items whose `dependsOn` work items are all `complete`, the one with the highest priority (`urgent`, `high`, `medium`, `low`, `nit`; `medium` when none is stated), discovery order breaking ties; skip an item while any work item in its `dependsOn` is not `complete`, whatever its priority, and report the blocking dependencies in that order. A dependency on another repository's work item must be `complete` on that repository's primary branch, read through the `repositories` registry. A request-only work item waits while a work item its request's front-matter `dependsOn` declares has no `work-item.json`. |
 | `work-item summary` | Print, read-only and wrapped to 120 characters per line, `<id>: <title>`, `Status: <status>` (`written` for a request-only work item), `Objective: <objective>` from `work-item.json`, a table of the task records under its `stepsPath` with each task's type, `task.status`, and title in `task list` order (or `Tasks: none`), and the request; taken from `work-item.json` when it exists, otherwise from `work-item-request.md`. A record without `status`, `objective`, or `stepsPath`, or an unreadable task record, fails the command. `--json` emits the same information as `cli-work-item-summary/v2`, with the unwrapped request. |
 | `work-item data` | Read-only: print the value at an exact `--path` of one work item's `work-item.json`. |
 | `work-item validate` | Validate one complete work item, its references, tasks, payloads, and dependency graph. |
@@ -265,6 +265,7 @@ node ./bin/cli.js work-item new \
   --title "<title>" \
   [--request "<inline request text | path to request file>"] \
   [--priority urgent|high|medium|low|nit] \
+  [--depends-on <work-item-id> ...] \
   --json
 
 node ./bin/cli.js work-item new --file <path to work-item-request.md> --json
@@ -278,7 +279,8 @@ unsafe target-worktree conditions. Request intake is separate from
 qualification and task materialization.
 
 `--file <file-path>` takes a complete request document instead of `--title`,
-`--request`, and `--priority`, and cannot be combined with any of them. The
+`--request`, `--priority`, and `--depends-on`, and cannot be combined with any of
+them. The
 file must be an existing regular file that is a front-matter document meeting
 the rule below in full; a legacy `# Title` document, or any other file, is
 refused with exit 1 and a message naming the file before anything is written.
@@ -299,15 +301,29 @@ priority: medium
 The request, in Markdown.
 ```
 
-- The first line is `---`; a YAML mapping with exactly the keys `title` and
-  `priority` follows, and a closing `---` line ends it. The Markdown body below
-  the closing line is the request.
+- The first line is `---`; a YAML mapping with the keys `title` and `priority`,
+  and optionally `dependsOn`, and no other key, follows, and a closing `---` line
+  ends it. The Markdown body below the closing line is the request.
 - `title` is a non-empty, single-line string. Quote it in YAML when it contains
   `: ` or ` #`; `work-item new` quotes it as needed and keeps it on one line.
 - `priority` is one of `urgent`, `high`, `medium`, `low`, and `nit`, from highest
   to lowest. `work-item new` writes `medium` unless `--priority` names another
   value; any other value, or a repeated `--priority`, exits 1 before anything is
   written.
+- `dependsOn`, when present, is a YAML sequence of distinct bare work-item
+  identifiers (`^[A-Z]{1,10}-[0-9]+$`): the work items the request depends on, in
+  declaration order. A global reference or a work item of another repository is
+  not accepted. `work-item new` writes it, after `priority`, from the repeatable
+  `--depends-on <work-item-id>` option in the given order, and leaves it out when
+  the option is not given; a value that is not a work-item identifier, or an
+  identifier given twice, exits 1 with one line naming `--depends-on` before
+  anything is written. A `dependsOn` that is not such a sequence (a string, an
+  entry that is not a bare identifier, a repeated entry) breaks the rule like any
+  other violation. While a declared work item has no `work-item.json`, `work-item
+  next` does not select the request and dispatch classifies it `blocked` instead
+  of `plan` (section 5); once each has one, whatever its status, the request is
+  planned in its normal priority order. Dependencies are never read from the
+  request's prose.
 - The schema `schemas/work-item-request/v1/work-item-request.schema.json`
   (`https://schemas.handschuh.dev/sdlc/work-item-request/v1`) documents the front
   matter. The CLI checks the same rule in code: `work-item list` reports a
@@ -318,8 +334,9 @@ The request, in Markdown.
   migrated.
 
 Planning copies the priority into the optional `priority` of `work-item.json`
-(work-item/v4), `medium` when the request states none, and copies the body below
-the front matter, or below the `# Title` line, into `request.text`.
+(work-item/v4), `medium` when the request states none, copies every work item the
+front-matter `dependsOn` declares into `dependsOn` of `work-item.json`, and copies
+the body below the front matter, or below the `# Title` line, into `request.text`.
 
 `work-item new edit` rewrites the request of a work item that has not been
 qualified yet:
@@ -810,8 +827,13 @@ cycle is not `complete`, so it blocks. The command reports every skipped item
 with its blocking dependencies and their statuses, in the order of the walk: in
 the `skipped` array of its `cli-work-item-next/v3` JSON response, and as one line
 per skipped item in human output. Blockers are not findings and do not change the
-exit code. When every work item has the same priority, the order is discovery
-order. The orchestrator's dispatch start list orders its candidates the same way
+exit code. A request-only work item takes its dependencies from the front-matter
+`dependsOn` of its request (section 3.1) and waits only until each has a
+`work-item.json`: it is skipped while a declared work item has no
+`work-item.json`, with `blockedBy` naming each such work item (status `written`
+for a request-only work item, null when none is discovered), and is ready once
+each has one, whatever its status. When every work item has the same priority,
+the order is discovery order. The orchestrator's dispatch start list orders its candidates the same way
 first: by priority, then by stage, then by work-item id, except that within one
 priority the two integrator stages, `plan-integrate` and `integrate`, share one
 place in the stage order and start the work item that has waited longest first:
@@ -855,7 +877,12 @@ repository; an entry that is neither is invalid and never complete. They hold
 back `implement` and `rework` alike. The blocked item lists the blocking entries
 as declared in `dependsOn`, and its reason names each bare ID alone and each other
 entry with its cause: `incomplete`, `missing`, `repository unavailable` or
-`invalid`. They never build a file path from an entry they have not parsed, read
+`invalid`. They classify a request-only work item `blocked` instead of `plan`
+while a work item its request's front-matter `dependsOn` declares has no
+`work-item.json` on the primary branch (one committed only on a planning branch
+does not count), listing those work items in `dependsOn`, in declaration order,
+and naming them in the reason; once each has one, whatever its status, the
+request is classified as before. They never build a file path from an entry they have not parsed, read
 the registry and compute repository IDs only when some entry is not a bare ID, and
 read each other repository's records with a fixed number of Git processes,
 whatever the number of records. Nothing is fetched: `work-item next` and dispatch
