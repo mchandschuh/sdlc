@@ -662,7 +662,7 @@ describe('sdlc agent definitions', () => {
     const writers = agents.filter((agent) => /(?:^|,)\s*Write\s*(?:,|$)/u.test(String(agent.frontmatter.tools)));
     expect(writers.map((agent) => agent.file).sort(), 'definitions with the Write tool').toEqual([
       'sdlc-claude-entry.md', 'sdlc-implementer.md', 'sdlc-integrator.md', 'sdlc-planner.md', 'sdlc-reviewer.md',
-      'sdlc-scope-request-reviewer.md', 'sdlc-steward.md', 'sdlc-strategy-reviewer.md',
+      'sdlc-scope-request-reviewer.md', 'sdlc-stability-improver.md', 'sdlc-steward.md', 'sdlc-strategy-reviewer.md',
     ]);
     const problems: string[] = [];
     for (const agent of writers) {
@@ -1156,7 +1156,7 @@ describe('sdlc agent definitions', () => {
   });
 
   // SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-REMEDIES
-  it('WI-0110-10000000_TC-DEFINITION-REMEDIES has the stability improver prefer deterministic remedies and file each as a work-item request', async () => {
+  it('WI-0110-10000000_TC-DEFINITION-REMEDIES has the stability improver prefer deterministic remedies and queue each as a request draft', async () => {
     const section = definitionSection(await agentBody('sdlc-stability-improver.md'), 'Remedies');
     expect(section, 'remedies section').not.toBe('');
     expect(section, 'category per issue').toMatch(/Give each process-caused issue a category/u);
@@ -1165,10 +1165,13 @@ describe('sdlc agent definitions', () => {
     }
     expect(section, 'preferred over refining definitions').toMatch(/Prefer a change to a deterministic process over refining agent definitions/u);
     expect(section, 'agent-definition change last, with the reason').toMatch(/Propose an agent-definition change only when no deterministic change is possible, and say why/u);
-    expect(section, 'sdlc work-item new').toContain('`sdlc work-item new --title <title> --request <file> --repository-root <sdlc repository>`');
-    expect(section, 'one request per change in the sdlc repository').toMatch(/File each proposed change as one request in the sdlc repository/u);
+    // WI-0232: a remedy is a request draft the user approves, never a request the agent files itself.
+    expect(section, 'one draft per change for the sdlc repository').toMatch(/Queue each proposed change as one request draft for the sdlc repository/u);
+    expect(section, 'the draft in requires-approval/').toContain('write the draft with the Write tool as a new file `"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md"`');
+    expect(section, 'never files').toContain('You never file requests yourself');
+    expect(section, 'no filing command').not.toContain('work-item new --');
     expect(section, 'observed evidence').toMatch(/cite the observed evidence/u);
-    expect(section, 'duplicate check first').toMatch(/First check `sdlc work-item list`, the existing requests, and every work-item\.json for a request or work item that already covers it/u);
+    expect(section, 'duplicate check first').toContain('First check for a duplicate: `(cd "$SDLC_REPO" && sdlc work-item list --json)`, the drafts already in `requires-approval/`, and every request and work-item.json of the sdlc repository, for one that already covers it');
     expect(section, 'changes no file itself').toMatch(/You change no file yourself/u);
   });
 
@@ -1194,7 +1197,7 @@ function plannerDependencyStep(body: string): string {
  * The guard roles whose definitions queue sdlc requests as drafts (WI-0232: every definition with the Write
  * tool), and those that put the complete request text in their report instead (the advisor, which has no Write tool).
  */
-const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer']);
+const FILING_ROLES = new Set(['planner', 'implementer', 'reviewer', 'integrator', 'steward', 'dispatcher', 'strategy-reviewer', 'scope-request-reviewer', 'stability-improver']);
 const READ_ONLY_ROLES = new Set(['read-only']);
 /** What the definitions name as the sdlc tooling. */
 const SDLC_TOOLING = ['the sdlc CLI', 'hooks', 'gate handling', 'orchestrator scripts', 'agent definitions', 'schemas', 'SKILL.md'];
@@ -1917,23 +1920,33 @@ describe('sdlc agent guard', () => {
   });
 
   // SDLC-TEST-CASE: WI-0110-10000000_TC-GUARD-BOUNDARY
-  it('WI-0110-10000000_TC-GUARD-BOUNDARY lets the stability improver read and file requests, and blocks every other change', async () => {
+  it('WI-0110-10000000_TC-GUARD-BOUNDARY lets the stability improver read and queue request drafts, and blocks every other change', async () => {
     const { main, worktree } = await fixtureRepository();
     const role = 'stability-improver';
     const expectStatus = (label: string, result: GuardResult, status: number) => {
       expect(result.status, label).toBe(status);
       if (status === 2) expect(result.stderr, `${label} message`).not.toBe('');
     };
-    // Allowed: a request draft in the temporary directory, filing the request, and reading Git.
-    const draft = join(tmpdir(), 'sdlc-stability-improver-request.md');
-    expectStatus('Write in the temporary directory', await runGuard(role, { tool_name: 'Write', tool_input: { file_path: draft }, cwd: main }), 0);
-    expectStatus('sdlc work-item new', await runGuard(role, { tool_name: 'Bash', tool_input: { command: `sdlc work-item new --title t --request ${draft}` }, cwd: main }), 0);
+    // The fixture main checkout stands in for the sdlc repository's main checkout (the suite itself may run in a
+    // linked worktree, whose requires-approval/ the guard refuses for every role).
+    const draft = join(main, '.claude', '.scratch', 'sdlc-work-item-new', 'requires-approval', 'WI-0001-sdlc-stability-improver-remedy.md');
+    // Allowed: a new request draft with the Write tool, from the main checkout or a worktree, and reading Git.
+    expectStatus('Write of a request draft', await runGuard(role, { tool_name: 'Write', tool_input: { file_path: draft, content: 'x' }, cwd: main }), 0);
+    expectStatus('Write of a request draft from a worktree', await runGuard(role, { tool_name: 'Write', tool_input: { file_path: draft, content: 'x' }, cwd: worktree }), 0);
     expectStatus('git log', await runGuard(role, { tool_name: 'Bash', tool_input: { command: 'git log --oneline -1' }, cwd: main }), 0);
-    // Blocked: any file in the sdlc repository or another repository.
+    expectStatus('work-item list', await runGuard(role, { tool_name: 'Bash', tool_input: { command: `(cd ${main} && sdlc work-item list --json)` }, cwd: main }), 0);
+    // Blocked: filing the request itself, in any form.
+    for (const command of [`sdlc work-item new --title t --request ${draft}`, `(cd ${main} && sdlc work-item new --title t --request ${draft})`]) {
+      expectStatus(command, await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: main }), 2);
+    }
+    // Blocked: every other file, in the temporary directory, the sdlc repository or another repository, and an
+    // Edit of a draft.
     const files = [
-      join(agentsDirectory, 'sdlc-planner.md'), join(repositoryRoot, '.docs', 'process-reviews', 'state.json'), join(repositoryRoot, 'src', 'cli', 'main.ts'),
-      join(main, 'README.md'), join(worktree, 'README.md'),
+      join(tmpdir(), 'sdlc-stability-improver-request.md'), join(agentsDirectory, 'sdlc-planner.md'),
+      join(repositoryRoot, '.docs', 'process-reviews', 'state.json'), join(repositoryRoot, 'src', 'cli', 'main.ts'),
+      join(main, 'README.md'), join(worktree, 'README.md'), join(worktree, '.claude', '.scratch', 'WI-0001', 'notes.md'),
     ];
+    expectStatus('Edit of a request draft', await runGuard(role, { tool_name: 'Edit', tool_input: { file_path: draft }, cwd: main }), 2);
     for (const file of files) {
       for (const tool of ['Edit', 'Write']) {
         expectStatus(`${tool} ${file}`, await runGuard(role, { tool_name: tool, tool_input: { file_path: file }, cwd: main }), 2);
