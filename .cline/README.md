@@ -123,3 +123,11 @@ idempotent and preserves unmanaged hook content. The former
 `scripts/install_sdlc_validate_git_hooks.mjs` installer is removed; pre-commit
 validation, post-merge reminders, and primary-branch pre-push release checks
 remain dispatcher handlers.
+
+Every handler follows one output contract. A hook that succeeds prints nothing
+except the notices listed in `HOOK_NOTICES` of `scripts/git_hooks.mjs`, such as
+the post-merge reminder; a hook that fails prints its findings first, one per
+problem, each with `Remediation:` and the action that makes the hook pass,
+followed only by the closing line of each failed check and the notices that
+apply. SKILL.md section 7 ("Hook output") lists the notices; change that list
+and `HOOK_NOTICES` together.

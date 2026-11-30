@@ -54,7 +54,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: defined
+  status: awaiting-review
   taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
@@ -461,6 +461,22 @@ task:
           - FIX-PRE-PUSH-REPO
         limitations:
           - A failure to prepare the index's schemas and a CLI run that cannot be started are not produced here; the code inspection of WI-0242-10000000_TC-SCOPE-AND-GATES covers them.
+      - id: WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING
+        title: A refused primary-branch push without package.json prints the finding first and the missing package.json notice after it
+        type: integration
+        requirementLevel: required
+        purpose: "Added during implementation: Negative case: covers WI-0242_REQ_003_AC_004 for the one pre-push refusal that also prints a notice (strategy review advisory SR-1). On main without package.json, a push that completes a work item and deletes a SemVer tag printed the missing package.json notice before the deletion finding; the notice must follow the finding, as WI-0242_REQ_003_AC_001 and AC_005 order the notices after the findings."
+        procedure:
+          executionMode: executable
+          target: the pre-push handler of a temporary repository built with createPrePushRepository(null) in tests/git-hooks.test.ts
+          steps:
+            - On main without package.json, push a range that completes a work item together with the deletion of a SemVer tag.
+        expectedOutcome: The push is refused; the output begins with the deletion finding and its `Remediation:`, and the only line after it is the missing package.json notice of the list.
+        passCriteria: "Exit 1; the output starts with `Deleting a primary-branch SemVer release tag is not allowed.`; that finding carries `Remediation:` and non-whitespace text and names the deleted tag ref; the output holds exactly one `Remediation:`; after the finding comes only the text of the package-json-missing entry of the notice list, followed by one newline. The case fails against today's hook, which prints the notice first."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-PRE-PUSH-REPO
+        limitations: []
       - id: WI-0242-10000000_TC-GUIDE-CONTRACT
         title: SKILL.md section 7 lists the four notices and states the contract, and .cline/README.md agrees with it
         type: inspection
@@ -632,6 +648,18 @@ task:
         testCaseRefs:
           - WI-0242-10000000_TC-SCOPE-AND-GATES
         rationale: The diff inspection shows only output changed and the existing tests kept; the gates pass.
+      - id: COV-008
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-004
+        invariantRefs:
+          - WI-0242-10000000_INV-001
+          - WI-0242-10000000_INV-002
+        objectiveRefs:
+          - WI-0242-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING
+        rationale: Added during implementation (strategy review advisory SR-1). The one pre-push refusal that also prints a notice prints its finding first and the notice after it.
     minimumRequiredTestCaseRefs:
       - WI-0242-10000000_TC-EVERY-HOOK-SILENT
       - WI-0242-10000000_TC-PASSING-COMMIT-SILENT
@@ -641,6 +669,7 @@ task:
       - WI-0242-10000000_TC-TRACE-FINDINGS-FIRST
       - WI-0242-10000000_TC-FINDINGS-BEFORE-CLOSING-LINES
       - WI-0242-10000000_TC-BLOCK-MESSAGES-REMEDY
+      - WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING
       - WI-0242-10000000_TC-GUIDE-CONTRACT
       - WI-0242-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []

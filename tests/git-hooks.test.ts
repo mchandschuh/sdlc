@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
-import { ALL_GIT_HOOKS } from '../scripts/git_hooks.mjs';
+import { ALL_GIT_HOOKS, HOOK_NOTICES } from '../scripts/git_hooks.mjs';
 import { defineReferencedTestCases } from './support/test-strategy-fixture.js';
 import { copyStoredWorkItemFixture } from './support/work-item-fixture-repository.js';
 
@@ -105,8 +105,13 @@ async function createRepository(options: TestRepositoryOptions = {}): Promise<{ 
     "const log = process.env.SDLC_HOOK_CLI_LOG;",
     "if (log) appendFileSync(log, `${workItemId}\\n`);",
     "const failed = (process.env.SDLC_HOOK_FAIL_IDS ?? '').split(',').filter(Boolean).includes(workItemId);",
-    "process.stdout.write(JSON.stringify({ schema: 'sdlc-work-item-validation/v1', workItemId, valid: !failed, findings: failed ? ['invalid fixture'] : [] }) + '\\n');",
+    // WI-0242: the trace check (`hook precommit testCase`, logged as `hook`) fails with a marker listing line and a
+    // finding line without a remediation; SDLC_HOOK_NO_REPORT makes a failed validation write no report.
+    "if (args[0] === 'hook' && failed) process.stdout.write('added WI-0001-10000000_TC-STUB tests/stub.test.ts:1\\nfinding STUB_TRACE tests/stub.test.ts:1 trace fixture finding\\n');",
+    "else if (!failed || !process.env.SDLC_HOOK_NO_REPORT) process.stdout.write(JSON.stringify({ schema: 'sdlc-work-item-validation/v1', workItemId, valid: !failed, findings: failed ? [`invalid fixture for ${workItemId}`] : [] }) + '\\n');",
     "if (failed) process.stderr.write(`validation stderr for ${workItemId}\\n`);",
+    // WI-0242: a passing call can also write to stderr, so tests can prove the hook does not forward it.
+    "else if (process.env.SDLC_HOOK_PASS_STDERR) process.stderr.write(`passing stderr for ${workItemId}\\n`);",
     'process.exitCode = failed ? 1 : 0;',
     '',
   ].join('\n'));
@@ -258,7 +263,7 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
     expect(await readFile(repository.log, 'utf8')).toBe('WI-0001\nWI-0002\nhook\n');
   });
 
-  it('prints the complete validation response, blocks the commit, and leaves staged files unchanged', async () => {
+  it('prints the validation findings with a remediation, blocks the commit, and leaves staged files unchanged', async () => {
     const repository = await createRepository();
     const relativePath = '.docs/work-items/WI-0099/work-item.json';
     const content = '{"invalid":true}\n';
@@ -273,8 +278,9 @@ describe('unified Git hook dispatcher', { timeout: HOOK_TEST_TIME_LIMIT_MS }, ()
 
     expect(failure).toBeDefined();
     const output = `${failure?.stdout ?? ''}${failure?.stderr ?? ''}`;
-    expect(output).toContain('"workItemId":"WI-0099"');
-    expect(output).toContain('"valid":false');
+    expect(output).toMatch(/^invalid fixture.*\nRemediation: \S/mu);
+    expect(output).not.toContain('"workItemId":"WI-0099"');
+    expect(output).not.toContain('"valid":false');
     expect(output).toContain('validation stderr for WI-0099');
     expect(await readFile(join(repository.root, relativePath), 'utf8')).toBe(content);
     expect(await git(repository.root, ['status', '--short'])).toContain(`A  ${relativePath}`);
@@ -851,7 +857,7 @@ describe('pre-commit request-only work items', { timeout: HOOK_TEST_TIME_LIMIT_M
     expect(result.code, result.output).toBe(0);
     expect(await cliLog(repository.log)).not.toContain('WI-0004');
     const notices = result.output.split('\n').filter((line) => line.includes('WI-0004') && line.includes('request-only'));
-    expect(notices, result.output).toHaveLength(1);
+    expect(notices, result.output).toHaveLength(0);
   });
 
   // SDLC-TEST-CASE: WI-0049-10000000_TC-INDEX-CLASSIFICATION
@@ -1077,7 +1083,7 @@ describe('pre-commit request-only work items', { timeout: HOOK_TEST_TIME_LIMIT_M
     expect(stubResult.code, stubResult.output).toBe(0);
     expect(stubResult.output).not.toContain('Commit blocked');
     const notices = stubResult.output.split('\n').filter((line) => line.includes('WI-0015') && line.includes('request-only'));
-    expect(notices, stubResult.output).toHaveLength(1);
+    expect(notices, stubResult.output).toHaveLength(0);
     expect(await cliLog(stub.log)).not.toContain('WI-0015');
     expect(await git(stub.root, ['ls-files', '.docs/work-items/WI-0015'])).toBe(stubPath);
 
@@ -1269,5 +1275,390 @@ describe('WI-0187 pre-commit validates with the schemas of the tree being commit
     expect(stillRefused.output).toContain(`Work-item validation failed for ${TREE_SCHEMAS_WORK_ITEM}. Commit blocked.`);
     expect(await git(worktree, ['rev-parse', 'HEAD'])).toBe(head);
     expect((await git(worktree, ['status', '--short'])).split('\n').sort()).toEqual([` M ${TREE_SCHEMAS_SCHEMA}`, `M  ${TREE_SCHEMAS_RECORD}`].sort());
+  });
+});
+
+// WI-0242: one output contract for every handler. A hook that succeeds prints nothing except a notice of HOOK_NOTICES;
+// a hook that fails prints its findings first, one per problem, each carrying `Remediation:`, then only the closing
+// line of each failed check and the notices that apply.
+interface HookNotice {
+  readonly id: string;
+  readonly hook: string;
+  readonly when: string;
+  readonly text: (...values: string[]) => string;
+}
+
+const NOTICES = HOOK_NOTICES as readonly HookNotice[];
+const VALIDATION_CLOSING = (workItemId: string): string => `Work-item validation failed for ${workItemId}. Commit blocked.`;
+const TRACE_CLOSING = 'Test-case trace check failed. Fix the findings above and stage the fixes; nothing was changed. Commit blocked.';
+
+function noticeText(id: string, ...values: string[]): string {
+  const notice = NOTICES.find((entry) => entry.id === id);
+  expect(notice, id).toBeDefined();
+  return notice!.text(...values);
+}
+
+/** The output is exactly the text, followed by at most one newline. */
+function expectExactly(output: string, text: string): void {
+  expect([text, `${text}\n`], output).toContain(output);
+}
+
+/**
+ * The output begins with the first of `starts`, holds every one of them in order, and each finding (from its start to
+ * the next start, the last one to the tail) carries `Remediation:` and an action; after the findings come only the
+ * `tail` lines, and the findings hold exactly one `Remediation:` each, so there is one finding per problem.
+ */
+function expectFindingsFirst(output: string, starts: readonly string[], tail: readonly string[] = []): string[] {
+  expect(output.startsWith(starts[0]!), output).toBe(true);
+  const tailText = tail.map((line) => `${line}\n`).join('');
+  expect(output.endsWith(tailText), output).toBe(true);
+  const body = output.slice(0, output.length - tailText.length);
+  const positions: number[] = [];
+  let cursor = 0;
+  for (const start of starts) {
+    const at = body.indexOf(start, cursor);
+    expect(at, `${start}\n${output}`).toBeGreaterThanOrEqual(cursor);
+    positions.push(at);
+    cursor = at + start.length;
+  }
+  positions.push(body.length);
+  const segments = starts.map((_, index) => body.slice(positions[index], positions[index + 1]));
+  for (const segment of segments) expect(segment, output).toMatch(/Remediation:\s*\S/u);
+  expect(body.match(/Remediation:/gu) ?? [], output).toHaveLength(starts.length);
+  return segments;
+}
+
+/** `git commit --quiet` through the installed hooks, with the given environment. */
+async function quietCommit(root: string, env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string }> {
+  return runProcess('git', ['-C', root, 'commit', '--quiet', '-m', 'quiet commit'], { cwd: root, env });
+}
+
+describe('WI-0242 successful hooks print only the listed notices', { timeout: HOOK_TEST_TIME_LIMIT_MS }, () => {
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-EVERY-HOOK-SILENT
+  it('WI-0242-10000000_TC-EVERY-HOOK-SILENT writes nothing from every installed hook wrapper that succeeds, except the post-merge reminder', async () => {
+    const repository = await createRepository();
+    const branch = await git(repository.root, ['branch', '--show-current']);
+    for (const hook of HOOKS) {
+      const result = await runProcess(join(repository.root, '.git/hooks', hook), ['wrapper-argument'], { cwd: repository.root, input: `stdin for ${hook}\n` });
+      expect(result.code, `${hook}: ${result.output}`).toBe(0);
+      if (hook === 'post-merge') expectExactly(result.output, noticeText('post-merge-reminder', branch));
+      else expect(result.output, hook).toBe('');
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-PASSING-COMMIT-SILENT
+  it('WI-0242-10000000_TC-PASSING-COMMIT-SILENT prints nothing for a passing commit that runs validation and the trace check and stages a request-only request', async () => {
+    const repository = await createRepository();
+    const paths = [
+      '.docs/work-items/WI-0020/work-item.json',
+      '.docs/work-items/WI-0020/steps/WI-0020-10000000-task.yaml',
+      requestPath('WI-0021'),
+    ];
+    await stage(repository.root, paths[0]!, '{"fixture":true}\n');
+    await stage(repository.root, paths[1]!, 'fixture: true\n');
+    await stage(repository.root, paths[2]!, requestContent('WI-0021'));
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+
+    const result = await quietCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_PASS_STDERR: '1' });
+
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toBe('');
+    expect(await git(repository.root, ['rev-parse', 'HEAD~1'])).toBe(head);
+    expect((await git(repository.root, ['show', '--name-only', '--format=', 'HEAD'])).split('\n').sort()).toEqual([...paths].sort());
+    // The stub logs the --work-item value of a validation and the first argument, `hook`, of the trace check.
+    expect(await cliLog(repository.log)).toEqual(['WI-0020', 'hook']);
+  });
+
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-NOTICE-LIST
+  it('WI-0242-10000000_TC-NOTICE-LIST exports exactly the four allowed notices, and the pre-push skips print exactly their entry', async () => {
+    expect(NOTICES).toHaveLength(4);
+    expect(NOTICES.map((notice) => `${notice.hook} ${notice.id}`).sort()).toEqual([
+      'post-merge post-merge-reminder',
+      'pre-commit tree-schemas',
+      'pre-push package-json-missing',
+      'pre-push release-policy-disabled',
+    ]);
+    expect(noticeText('post-merge-reminder', 'main')).toMatch(/^Post-merge reminder for main: verify completed work items/u);
+    expect(noticeText('tree-schemas', '/sdlc/schemas')).toContain('schemas of the tree being committed');
+    expect(noticeText('tree-schemas', '/sdlc/schemas')).toContain('/sdlc/schemas');
+    expect(noticeText('release-policy-disabled')).toContain('sdlc.releasePolicy is false');
+    expect(noticeText('package-json-missing')).toContain('package.json does not exist');
+    for (const notice of NOTICES) expect(notice.when, notice.id).not.toBe('');
+
+    const optedOut = await createPrePushRepository(consumerPackageJson('0.9.0'));
+    const optedOutBase = await git(optedOut, ['rev-parse', 'HEAD']);
+    const optedOutHead = await commitFiles(optedOut, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+    await git(optedOut, ['config', '--local', 'sdlc.releasePolicy', 'false']);
+    const skipped = await runPrePush(optedOut, [mainUpdate(optedOutHead, optedOutBase)]);
+    expect(skipped.code, skipped.output).toBe(0);
+    expectExactly(skipped.output, noticeText('release-policy-disabled'));
+
+    const withoutPackage = await createPrePushRepository(null);
+    const base = await git(withoutPackage, ['rev-parse', 'HEAD']);
+    const head = await commitFiles(withoutPackage, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+    const missing = await runPrePush(withoutPackage, [mainUpdate(head, base)]);
+    expect(missing.code, missing.output).toBe(0);
+    expectExactly(missing.output, noticeText('package-json-missing'));
+  });
+});
+
+describe('WI-0242 the tree-schemas notice', { timeout: HOOK_INTEGRATION_TEST_TIME_LIMIT_MS }, () => {
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-TREE-SCHEMAS-NOTICE
+  it('WI-0242-10000000_TC-TREE-SCHEMAS-NOTICE prints exactly the tree-schemas notice on an accepted quiet commit and once after the findings of a refused one', async () => {
+    const repository = await createTreeSchemasRepository();
+    const { root, worktree, home } = repository;
+    const env = { HOME: home, SDLC_CONFIG: undefined };
+    await editJson(join(worktree, TREE_SCHEMAS_SCHEMA), withoutRequired('objective'));
+    await editJson(join(worktree, TREE_SCHEMAS_RECORD), (workItem) => { delete workItem.objective; });
+    await git(worktree, ['add', '--', TREE_SCHEMAS_SCHEMA, TREE_SCHEMAS_RECORD]);
+    const notice = noticeText('tree-schemas', join(root, 'schemas'));
+
+    const accepted = await quietCommit(worktree, env);
+
+    expect(accepted.code, accepted.output).toBe(0);
+    expectExactly(accepted.output, notice);
+
+    const head = await git(worktree, ['rev-parse', 'HEAD']);
+    await editJson(join(worktree, TREE_SCHEMAS_RECORD), (workItem) => { delete workItem.title; });
+    await git(worktree, ['add', '--', TREE_SCHEMAS_RECORD]);
+
+    const refused = await quietCommit(worktree, env);
+
+    expect(refused.code, refused.output).not.toBe(0);
+    expect(await git(worktree, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await git(worktree, ['status', '--short'])).toBe(`M  ${TREE_SCHEMAS_RECORD}`);
+    const missingAt = refused.output.indexOf("must have required property 'title'");
+    expect(missingAt, refused.output).toBeGreaterThanOrEqual(0);
+    expect(refused.output.slice(missingAt), refused.output).toMatch(/Remediation:\s*\S/u);
+    const lines = refused.output.split('\n').filter((line) => line.length > 0);
+    const noticeAt = lines.findIndex((line) => line.includes(TREE_SCHEMAS_NOTICE));
+    expect(noticeLines(refused.output), refused.output).toHaveLength(1);
+    expect(lines[noticeAt], refused.output).toBe(notice);
+    // The notice is the last line: no finding text and no Remediation: follow it.
+    expect(noticeAt, refused.output).toBe(lines.length - 1);
+    const lastRemediation = lines.map((line, index) => (line.includes('Remediation:') ? index : -1)).filter((index) => index >= 0).at(-1)!;
+    expect(lastRemediation, refused.output).toBeLessThan(noticeAt);
+    expect(lines.slice(lastRemediation + 1), refused.output).toEqual([VALIDATION_CLOSING(TREE_SCHEMAS_WORK_ITEM), notice]);
+  });
+});
+
+describe('WI-0242 failed hooks print their findings first, each with a remediation', { timeout: HOOK_INTEGRATION_TEST_TIME_LIMIT_MS }, () => {
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY
+  it('WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY prints the findings of a failed real validation first, each with a remediation, and not the JSON report', async () => {
+    const { root, home } = await createRealCliRepository();
+    const recordPath = '.docs/work-items/WI-0030/work-item.json';
+    // Schema-invalid (required properties missing) and without a merge target, so the real report holds schema
+    // findings, which carry their remediation, and branch-policy findings, which do not.
+    const content = `${JSON.stringify({ schema: 'https://schemas.handschuh.dev/sdlc/work-item/v4', workItemId: 'WI-0030', status: 'planned', stepsPath: '.docs/work-items/WI-0030/steps/' })}\n`;
+    await stage(root, recordPath, content);
+    const head = await git(root, ['rev-parse', 'HEAD']);
+    const report = await runProcess(process.execPath, [join(root, 'bin/cli.js'), 'work-item', 'validate', '--work-item', 'WI-0030', '--json'], { cwd: root, env: { HOME: home } });
+    expect(report.code, report.output).toBe(1);
+    const { findings } = JSON.parse(report.output) as { findings: string[] };
+    expect(findings.length).toBeGreaterThan(1);
+    expect(findings.filter((finding) => !finding.includes('Remediation:')).length, findings.join('\n---\n')).toBeGreaterThan(0);
+    // Schema findings name a temporary directory whose random suffix differs between runs.
+    const mask = (text: string): string => text.replace(/sdlc-work-item-validation-[^/\s]+/gu, 'sdlc-work-item-validation-<suffix>');
+    const closing = VALIDATION_CLOSING('WI-0030');
+
+    const result = await tryCommit(root, { HOME: home });
+
+    expect(result.code, result.output).not.toBe(0);
+    expect(await git(root, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await git(root, ['status', '--short', '--', recordPath])).toBe(`A  ${recordPath}`);
+    expect(await gitOutputRaw(root, ['show', `:${recordPath}`])).toBe(content);
+    const output = mask(result.output);
+    expect(output.startsWith(mask(findings[0]!)), output).toBe(true);
+    const positions: number[] = [];
+    let cursor = 0;
+    for (const finding of findings) {
+      const at = output.indexOf(mask(finding), cursor);
+      expect(at, `${finding}\n${output}`).toBeGreaterThanOrEqual(cursor);
+      positions.push(at);
+      cursor = at + mask(finding).length;
+    }
+    const closingAt = output.lastIndexOf(closing);
+    expect(closingAt, output).toBeGreaterThan(positions.at(-1)!);
+    positions.push(closingAt);
+    for (let index = 0; index < findings.length; index += 1) {
+      expect(output.slice(positions[index], positions[index + 1]), findings[index]).toMatch(/Remediation:\s*\S/u);
+    }
+    expect(output.slice(closingAt), output).toBe(`${closing}\n`);
+    expect(output.indexOf(closing), output).toBe(closingAt);
+    expect(output).not.toContain('https://schemas.handschuh.dev/sdlc/work-item-validation/v2');
+    for (const property of ['"objects"', '"references"', '"branch"', '"delivery"']) expect(output, property).not.toContain(property);
+  });
+
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-FINDINGS-BEFORE-CLOSING-LINES
+  it('WI-0242-10000000_TC-FINDINGS-BEFORE-CLOSING-LINES prints every finding of two failed validations and a failed trace check before the first closing line', async () => {
+    const repository = await createRepository();
+    const paths = [
+      '.docs/work-items/WI-0030/work-item.json',
+      '.docs/work-items/WI-0031/work-item.json',
+      '.docs/work-items/WI-0030/steps/WI-0030-10000000-task.yaml',
+    ];
+    for (const path of paths) await stage(repository.root, path, '{"fixture":true}\n');
+    const head = await git(repository.root, ['rev-parse', 'HEAD']);
+
+    const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, SDLC_HOOK_FAIL_IDS: 'WI-0030,WI-0031,hook' });
+
+    expect(result.code, result.output).not.toBe(0);
+    expect(await git(repository.root, ['rev-parse', 'HEAD'])).toBe(head);
+    expect((await git(repository.root, ['diff', '--cached', '--name-only'])).split('\n').sort()).toEqual([...paths].sort());
+    expectFindingsFirst(result.output, [
+      'invalid fixture for WI-0030',
+      'validation stderr for WI-0030',
+      'invalid fixture for WI-0031',
+      'validation stderr for WI-0031',
+      'finding STUB_TRACE tests/stub.test.ts:1 trace fixture finding',
+      'validation stderr for hook',
+    ], [VALIDATION_CLOSING('WI-0030'), VALIDATION_CLOSING('WI-0031'), TRACE_CLOSING]);
+    expect(result.output).not.toContain('added WI-0001-10000000_TC-STUB');
+  });
+
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-BLOCK-MESSAGES-REMEDY
+  it('WI-0242-10000000_TC-BLOCK-MESSAGES-REMEDY prints a finding with a remediation, and nothing before it, for every other block of pre-commit, pre-push and the dispatcher', async () => {
+    const outcomes: string[] = [];
+    /** Run one commit row in a fresh stub repository; HEAD must not move. */
+    const commitRow = async (
+      label: string,
+      prepare: (root: string) => Promise<void>,
+      env: NodeJS.ProcessEnv,
+      starts: readonly string[],
+      tail: readonly string[] = [],
+    ): Promise<string[]> => {
+      const repository = await createRepository();
+      await prepare(repository.root);
+      const head = await git(repository.root, ['rev-parse', 'HEAD']);
+      const result = await tryCommit(repository.root, { SDLC_HOOK_CLI_LOG: repository.log, ...env });
+      expect(result.code, `${label}\n${result.output}`).not.toBe(0);
+      expect(await git(repository.root, ['rev-parse', 'HEAD']), label).toBe(head);
+      outcomes.push(label);
+      return expectFindingsFirst(result.output, starts, tail);
+    };
+    const pushRow = async (label: string, run: () => Promise<{ code: number | null; output: string }>, starts: readonly string[]): Promise<string[]> => {
+      const result = await run();
+      expect(result.code, `${label}\n${result.output}`).not.toBe(0);
+      outcomes.push(label);
+      return expectFindingsFirst(result.output, starts);
+    };
+
+    const planning = await commitRow('planning branch', async (root) => {
+      await git(root, ['switch', '--quiet', '-c', 'WI-0002-planning']);
+      await stage(root, 'README.md', 'changed on the planning branch\n');
+      await stage(root, 'src/new.ts', 'export {};\n');
+    }, {}, [
+      'WI-0002-planning is a planning branch: commits there may only change files under .docs/work-items/WI-0002/, but README.md is staged.',
+      'WI-0002-planning is a planning branch: commits there may only change files under .docs/work-items/WI-0002/, but src/new.ts is staged.',
+    ]);
+    expect(planning[0]).toContain('git restore --staged -- README.md');
+    expect(planning[1]).toContain('git restore --staged -- src/new.ts');
+
+    const deletion = await commitRow('work-item.json deletion', async (root) => {
+      await mkdir(join(root, '.docs/work-items/WI-0012'), { recursive: true });
+      await writeFile(join(root, '.docs/work-items/WI-0012/work-item.json'), '{"fixture":true}\n');
+      await commitFixture(root, ['.docs/work-items/WI-0012']);
+      await git(root, ['rm', '--quiet', '--', '.docs/work-items/WI-0012/work-item.json']);
+    }, {}, ['Staged deletion of .docs/work-items/WI-0012/work-item.json is not allowed']);
+    expect(deletion[0]).toContain('Remediation: unstage the deletion and keep the worktree copy with git restore --staged -- .docs/work-items/WI-0012/work-item.json');
+
+    await commitRow('request without a title', async (root) => {
+      await stage(root, requestPath('WI-0006'), 'no heading\n');
+    }, {}, [`Invalid work-item request document: ${requestPath('WI-0006')}`]);
+
+    await commitRow('task record without work-item.json', async (root) => {
+      await mkdir(join(root, '.docs/work-items/WI-0017/steps'), { recursive: true });
+      await writeFile(join(root, requestPath('WI-0017')), requestContent('WI-0017'));
+      await writeFile(join(root, '.docs/work-items/WI-0017/steps/WI-0017-10000000-draft.yaml'), 'draft: true\n');
+      await commitFixture(root, ['.docs/work-items/WI-0017']);
+      await stage(root, '.docs/work-items/WI-0017/steps/WI-0017-10000000-draft.yaml', 'draft: false\n');
+    }, {}, ['Task processing for WI-0017 is staged, but .docs/work-items/WI-0017/work-item.json does not exist.']);
+
+    await commitRow('task record off its context branch', async (root) => {
+      await mkdir(join(root, '.docs/work-items/WI-0018/steps'), { recursive: true });
+      await writeFile(join(root, '.docs/work-items/WI-0018/work-item.json'), `${JSON.stringify({ context: { branch: { name: 'WI-0018-feature' } } })}\n`);
+      await writeFile(join(root, '.docs/work-items/WI-0018/steps/WI-0018-10000000-task.yaml'), 'fixture: true\n');
+      await commitFixture(root, ['.docs/work-items/WI-0018']);
+      await stage(root, '.docs/work-items/WI-0018/steps/WI-0018-10000000-task.yaml', 'fixture: false\n');
+    }, {}, ['Task processing for WI-0018 is staged on']);
+
+    const noReport = await commitRow('validation without a report', async (root) => {
+      await stage(root, '.docs/work-items/WI-0019/work-item.json', '{"fixture":true}\n');
+    }, { SDLC_HOOK_FAIL_IDS: 'WI-0019', SDLC_HOOK_NO_REPORT: '1' }, ['validation stderr for WI-0019'], [VALIDATION_CLOSING('WI-0019')]);
+    expect(noReport[0]).toContain('work-item validate --work-item WI-0019');
+
+    await pushRow('SemVer tag from a non-primary branch', async () => {
+      const root = await createPrePushRepository(consumerPackageJson('0.9.0'));
+      const head = await commitFiles(root, { 'README.md': 'feature\n' }, 'feature change');
+      await git(root, ['checkout', '--quiet', '-b', 'feature']);
+      await git(root, ['tag', '--annotate', '0.8.0', '-m', 'Release 0.8.0']);
+      const tagObject = await git(root, ['rev-parse', 'refs/tags/0.8.0']);
+      return runPrePush(root, [`refs/heads/feature ${head} refs/heads/feature ${PRE_PUSH_ZERO_SHA}`, `refs/tags/0.8.0 ${tagObject} refs/tags/0.8.0 ${PRE_PUSH_ZERO_SHA}`]);
+    }, ['Release tags are only allowed on the primary branch; current branch is feature.']);
+
+    await pushRow('unparsable package.json', async () => {
+      const root = await createPrePushRepository(consumerPackageJson('0.1.0'));
+      const base = await git(root, ['rev-parse', 'HEAD']);
+      const head = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM, 'package.json': 'version: 0.2.0\n' }, 'break package.json');
+      return runPrePush(root, [mainUpdate(head, base)]);
+    }, ['package.json cannot be read or parsed as JSON']);
+
+    await pushRow('release version mismatch', async () => {
+      const root = await createPrePushRepository(consumerPackageJson('0.9.0'));
+      await git(root, ['tag', '--annotate', '0.7.0', '-m', 'Release 0.7.0']);
+      const base = await git(root, ['rev-parse', 'HEAD']);
+      const head = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+      return runPrePush(root, [mainUpdate(head, base)]);
+    }, ['Primary release version mismatch: completed work items require 0.8.0, but package.json contains 0.9.0.']);
+
+    /** A release of 0.4.0 at the tip, from a base whose package.json is 0.3.1 and that no tag reaches. */
+    const release = async (): Promise<{ root: string; base: string; head: string }> => {
+      const root = await createPrePushRepository(consumerPackageJson('0.3.1'));
+      const base = await git(root, ['rev-parse', 'HEAD']);
+      const head = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM, 'package.json': consumerPackageJson('0.4.0') }, 'release 0.4.0');
+      return { root, base, head };
+    };
+
+    await pushRow('release without its annotated tag', async () => {
+      const { root, base, head } = await release();
+      return runPrePush(root, [mainUpdate(head, base)]);
+    }, ['Primary release requires annotated tag 0.4.0 at the primary branch tip']);
+
+    await pushRow('SemVer tag update other than the release tag', async () => {
+      const { root, base, head } = await release();
+      await git(root, ['tag', '--annotate', '0.4.0', '-m', 'Release 0.4.0']);
+      await git(root, ['tag', '--annotate', '0.9.9', '-m', 'Release 0.9.9']);
+      return runPrePush(root, [
+        mainUpdate(head, base),
+        `refs/tags/0.4.0 ${await git(root, ['rev-parse', 'refs/tags/0.4.0'])} refs/tags/0.4.0 ${PRE_PUSH_ZERO_SHA}`,
+        `refs/tags/0.9.9 ${await git(root, ['rev-parse', 'refs/tags/0.9.9'])} refs/tags/0.9.9 ${PRE_PUSH_ZERO_SHA}`,
+      ]);
+    }, ['SemVer tag update 0.9.9 is not the required immutable primary release tag 0.4.0.']);
+
+    await pushRow('SemVer tag deletion', async () => {
+      const root = await createPrePushRepository(consumerPackageJson('0.9.0'));
+      await git(root, ['tag', '--annotate', '0.7.0', '-m', 'Release 0.7.0']);
+      const base = await git(root, ['rev-parse', 'HEAD']);
+      const tagObject = await git(root, ['rev-parse', 'refs/tags/0.7.0']);
+      const head = await commitFiles(root, { 'README.md': 'unrelated\n' }, 'unrelated change');
+      return runPrePush(root, [mainUpdate(head, base), `(delete) ${PRE_PUSH_ZERO_SHA} refs/tags/0.7.0 ${tagObject}`]);
+    }, ['Deleting a primary-branch SemVer release tag is not allowed.']);
+
+    await pushRow('unknown hook name', async () => runDispatcher(await createPrePushRepository(null), 'unknown-hook'), ['Unknown Git hook "unknown-hook".']);
+
+    expect(outcomes).toHaveLength(13);
+  });
+
+  // SDLC-TEST-CASE: WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING
+  it('WI-0242-10000000_TC-PRE-PUSH-NOTICE-AFTER-FINDING prints the missing package.json notice after the finding of a refused push', async () => {
+    const root = await createPrePushRepository(null);
+    const base = await git(root, ['rev-parse', 'HEAD']);
+    const head = await commitFiles(root, { '.docs/work-items/WI-0099/work-item.json': COMPLETED_MINOR_WORK_ITEM }, 'complete work item');
+
+    const refused = await runPrePush(root, [mainUpdate(head, base), `(delete) ${PRE_PUSH_ZERO_SHA} refs/tags/0.1.0 ${head}`]);
+
+    expect(refused.code, refused.output).toBe(1);
+    const [deletion] = expectFindingsFirst(refused.output, ['Deleting a primary-branch SemVer release tag is not allowed.'], [noticeText('package-json-missing')]);
+    expect(deletion).toContain('refs/tags/0.1.0');
   });
 });
