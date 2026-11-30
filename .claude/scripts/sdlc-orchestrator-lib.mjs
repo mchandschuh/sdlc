@@ -514,8 +514,9 @@ export const SCRATCH_DIRECTORY = '.claude/.scratch';
 // `requires-approval/`; `sdlc-orchestrator-state.mjs request approve|reject` moves one to `accepted/` or
 // `rejected/` on the user's answer; sdlc-request-filer.mjs files the drafts of `accepted/` and moves those it
 // cannot file to `failed/`. The directory is under .claude/.scratch/, which Git ignores, so drafts are never
-// committed. A draft has a YAML front-matter header (`title`, `priority`, `requestedBy`, `key`) and a Markdown
-// body with the sections "Observed need", "Required behavior" and "Scope limits".
+// committed. A draft has a YAML front-matter header (`title`, `priority`, `requestedBy`, `fromRepository`, `key`)
+// and a Markdown body with the sections "Observed need", "Required behavior" and "Scope limits". The filer passes
+// `requestedBy` and `fromRepository` to `sdlc work-item new` as `--authored-by` and `--from-repository` (WI-0150).
 export const REQUEST_DRAFTS_DIRECTORY = `${SCRATCH_DIRECTORY}/sdlc-work-item-new`;
 export const REQUEST_DRAFT_STATES = ['requires-approval', 'accepted', 'rejected', 'failed'];
 /** A draft key: a plain file name, so a key never names another directory. */
@@ -562,15 +563,24 @@ function oneLine(value) {
   return typeof value === 'string' && value.trim().length > 0 && !/[\r\n\u2028\u2029]/u.test(value) ? value.trim() : undefined;
 }
 
+/** The header keys every draft must hold, in the order a failure names the missing ones. */
+const REQUEST_DRAFT_HEADER = ['title', 'priority', 'requestedBy', 'fromRepository', 'key'];
+
+function emptyDraftValues() {
+  return Object.fromEntries(REQUEST_DRAFT_HEADER.map((name) => [name, null]));
+}
+
 /**
- * Reads the draft text of `<key>.md`. Returns { ok: true, title, priority, requestedBy, key, body }, or
- * { ok: false, reason, values } when the draft does not parse, `values` holding the header values that could
- * be read (null for the others). The header is a YAML mapping between a first `---` line and the next `---`
- * line; `title` and `requestedBy` are non-empty single lines, `priority` is one of REQUEST_PRIORITIES, and
- * `key` equals the file name without `.md`. The body is everything below the closing line.
+ * Reads the draft text of `<key>.md`. Returns { ok: true, title, priority, requestedBy, fromRepository, key,
+ * body }, or { ok: false, reason, values } when the draft does not parse, `values` holding the header values
+ * that could be read (null for the others). The header is a YAML mapping between a first `---` line and the
+ * next `---` line; `title`, `requestedBy` and `fromRepository` (the directory name of the repository where the
+ * need was observed, WI-0150) are non-empty single lines, `priority` is one of REQUEST_PRIORITIES, and `key`
+ * equals the file name without `.md`. A draft without `fromRepository` does not parse: no value is substituted.
+ * The body is everything below the closing line.
  */
 export function parseRequestDraft(text, key) {
-  const values = { title: null, priority: null, requestedBy: null, key: null };
+  const values = emptyDraftValues();
   const fail = (reason) => ({ ok: false, reason, values });
   if (!REQUEST_DRAFT_KEY.test(key)) return fail(`the file name "${key}.md" is not a draft key (letters, digits, ".", "_" and "-", starting with a letter or digit)`);
   const lines = text.replace(/^\uFEFF/u, '').split(/\r?\n/u);
@@ -584,8 +594,8 @@ export function parseRequestDraft(text, key) {
     return fail(`the front-matter header is not valid YAML: ${String(error?.message ?? error).split('\n')[0]}`);
   }
   if (typeof header !== 'object' || header === null || Array.isArray(header)) return fail('the front-matter header is not a mapping');
-  for (const name of ['title', 'priority', 'requestedBy', 'key']) values[name] = oneLine(header[name]) ?? null;
-  const missing = ['title', 'priority', 'requestedBy', 'key'].filter((name) => values[name] === null);
+  for (const name of REQUEST_DRAFT_HEADER) values[name] = oneLine(header[name]) ?? null;
+  const missing = REQUEST_DRAFT_HEADER.filter((name) => values[name] === null);
   if (missing.length > 0) return fail(`the header has no non-empty single-line ${missing.join(', ')}`);
   if (!REQUEST_PRIORITIES.includes(values.priority)) return fail(`the priority "${values.priority}" is not one of ${REQUEST_PRIORITIES.join(', ')}`);
   if (values.key !== key) return fail(`the header key "${values.key}" does not equal the file name "${key}"`);
@@ -599,7 +609,7 @@ export function readRequestDraft(path) {
   try {
     text = readFileSync(path, 'utf8');
   } catch (error) {
-    return { ok: false, reason: `the draft cannot be read: ${error?.message ?? error}`, values: { title: null, priority: null, requestedBy: null, key: null } };
+    return { ok: false, reason: `the draft cannot be read: ${error?.message ?? error}`, values: emptyDraftValues() };
   }
   return parseRequestDraft(text, key);
 }

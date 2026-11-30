@@ -21,7 +21,8 @@
 //      `failed <key>: <reason>` and stays in accepted/.
 //   5. Each valid draft, in key order: when a commit on master has the line `Request-Draft: <key>`, the draft
 //      is already filed and is deleted. Otherwise `node <sdlc>/bin/cli.js work-item new --title <title>
-//      --request <file holding the body> --priority <priority> --json` runs in the main checkout; its request
+//      --authored-by <requestedBy> --from-repository <fromRepository> --request <file holding the body>
+//      --priority <priority> --json` runs in the main checkout (WI-0150: the draft's origin); its request
 //      commit C is replaced on master by a commit with the same tree, parent and author whose message is C's
 //      subject, a blank line, `Request-Draft: <key>`, and, when `commitTrailer` is set, a blank line and the
 //      trailer (`git commit-tree`, then `git update-ref` from C to the new commit). Once the new commit is
@@ -183,7 +184,8 @@ function fileDraft(root, main, draft, trailer) {
     const bodyFile = join(temporary, 'request.md');
     writeFileSync(bodyFile, draft.body);
     const run = spawnSync(process.execPath, [
-      join(SDLC_ROOT, 'bin', 'cli.js'), 'work-item', 'new', '--title', draft.title, '--request', bodyFile, '--priority', draft.priority, '--json',
+      join(SDLC_ROOT, 'bin', 'cli.js'), 'work-item', 'new', '--title', draft.title, '--authored-by', draft.requestedBy,
+      '--from-repository', draft.fromRepository, '--request', bodyFile, '--priority', draft.priority, '--json',
     ], { cwd: main, encoding: 'utf8', env: environment(), maxBuffer: 16 * 1024 * 1024 });
     if (run.error || run.status !== 0) {
       throw new Error(`sdlc work-item new failed: ${oneLine(run.stderr || run.stdout || run.error?.message || `exit ${run.status}`)}`);

@@ -182,7 +182,7 @@ describe('WI-0138 sdlc --repository <name>', () => {
 
     const title = 'Filed from repository B';
     const result = await run(
-      ['--repository', fixture.name, 'work-item', 'new', '--title', title, '--request', 'notes/bug.md', '--priority', 'high', '--json'],
+      ['--repository', fixture.name, 'work-item', 'new', '--title', title, '--authored-by', 'repository-option-tests', '--from-repository', 'repository-b', '--request', 'notes/bug.md', '--priority', 'high', '--json'],
       fixture.b,
       fixture.home,
     );
@@ -191,7 +191,7 @@ describe('WI-0138 sdlc --repository <name>', () => {
     expect(await git(fixture.a, ['rev-parse', 'master^'])).toBe(masterBefore);
     const changed = await git(fixture.a, ['diff-tree', '--no-commit-id', '--name-only', '-r', 'master']);
     expect(changed).toBe('.docs/work-items/WI-0002/work-item-request.md');
-    expect(await git(fixture.a, ['show', `master:${changed}`])).toBe(`---\ntitle: ${title}\npriority: high\n---\n\n${requestContent.trimEnd()}`);
+    expect(await git(fixture.a, ['show', `master:${changed}`])).toBe(`---\ntitle: ${title}\npriority: high\nauthoredBy: repository-option-tests\nfromRepository: repository-b\n---\n\n${requestContent.trimEnd()}`);
     expect(await branches(fixture.b)).toBe(branchesBefore);
     expect(await git(fixture.b, ['rev-parse', 'HEAD'])).toBe(headBefore);
     expect(await gitOutput(fixture.b, ['status', '--porcelain', '--untracked-files=all'])).toBe(statusBefore);
