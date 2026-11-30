@@ -109,7 +109,9 @@ you are resuming. Do all further work in the planning worktree.
 2. Dependencies. Compare the request with every other work item that is not complete, on the primary
    branch. Declare `dependsOn` only where this item needs another item's behavior or artifacts to exist
    first. Files shared with another item are ordering notes, not dependencies. Never derive a dependency
-   from identifiers, order, or prose alone. A dependency may name a work item in another registered
+   from identifiers, order, or prose alone. Include every work item that the `dependsOn` of the request's
+   front matter declares in the `dependsOn` of work-item.json; that declaration is not prose, and it is
+   the only dependency a request states. A dependency may name a work item in another registered
    repository: declare it in the global form `sdlc://repo/<repository-id>/<WI>#work-item.json%23work-item/<WI>`,
    and never write a bare ID for another repository's work item. Every repository numbers its items
    `WI-####`, and a bare ID always names the current repository's work item. Always write `dependsOn` in

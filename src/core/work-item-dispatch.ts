@@ -6,6 +6,7 @@ import YAML from 'yaml';
 import { ForeignWorkItemReader, type ForeignWorkItem, type RepositoryRegistry } from './foreign-work-items.js';
 import { repositoryIdentifier } from './global-reference.js';
 import { classifyDependency } from './work-item-dependencies.js';
+import { parseRequestDocument } from './work-item-request.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -325,12 +326,31 @@ async function incompleteDependencies(root: string, primary: string, record: unk
   return incomplete;
 }
 
+/**
+ * The work items a committed request declares in its front-matter `dependsOn` (WI-0156) that have no committed
+ * work-item.json at `ref`, in declaration order. A request that breaks the request document rule declares nothing.
+ */
+async function unplannedRequestDependencies(root: string, ref: string, requestPath: string): Promise<string[]> {
+  const source = await git(root, ['show', `${ref}:${requestPath}`]);
+  const declared = source === undefined ? [] : parseRequestDocument(source)?.dependsOn ?? [];
+  const unplanned: string[] = [];
+  for (const dependency of declared) {
+    if (await readJson(root, ref, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined) unplanned.push(dependency);
+  }
+  return unplanned;
+}
+
 /** Classify one work-item directory of the primary branch, given its record there; undefined when it is complete or holds no record. */
 async function classifyWorkItem(root: string, fallbackPrimary: string, workItemId: string, record: unknown, context: DependencyContext | undefined): Promise<DispatchItem | undefined> {
   const base = `${WORK_ITEMS}/${workItemId}`;
   const fallbackRef = branchRef(fallbackPrimary);
   if (record === undefined) {
     if ((await listNames(root, fallbackRef, base)).includes('work-item-request.md')) {
+      // A request waits until every work item it declares has a work-item.json on the primary branch, whatever its status.
+      const unplanned = await unplannedRequestDependencies(root, fallbackRef, `${base}/work-item-request.md`);
+      if (unplanned.length > 0) {
+        return dispatchItem({ workItemId, stage: 'blocked', dependsOn: unplanned, reason: `request waits on dependencies without a work-item.json: ${unplanned.join(', ')}` });
+      }
       return dispatchItem({ workItemId, stage: 'plan', reason: 'work item is written (request only)' });
     }
     return undefined;
@@ -413,10 +433,11 @@ export interface ClassifyWorkItemsOptions {
  * Work-item facts come only from committed Git objects at `refs/heads/<primary>` and at each work item's
  * context branch, never from a working tree or the index. The stage rules are those of `classifyRepository`
  * and `classifyBranch` of .claude/scripts/sdlc-dispatch-preview.mjs with empty orchestrator state, except
- * that every request-only item is `plan`, a complete branch is `integrate` without a re-review check, the
- * review limit is fixed at three rounds, and an in-progress item stays `in-progress`. A dependency on another
- * repository's work item is read from the primary branch of the checkout the registry names for that repository,
- * never fetched; the records of one repository are read with a fixed number of git processes. Nothing is written.
+ * that every request-only item is `plan` (or, as in the script, `blocked` while a work item its request declares in
+ * its front-matter `dependsOn` has no work-item.json on the primary branch), a complete branch is `integrate` without
+ * a re-review check, the review limit is fixed at three rounds, and an in-progress item stays `in-progress`. A
+ * dependency on another repository's work item is read from the primary branch of the checkout the registry names
+ * for that repository, never fetched; the records of one repository are read with a fixed number of git processes. Nothing is written.
  */
 export async function classifyWorkItems(root: string, options: ClassifyWorkItemsOptions = {}): Promise<WorkItemDispatchReport> {
   const primaryBranch = await refExists(root, branchRef('master')) ? 'master' : 'main';

@@ -488,6 +488,43 @@ function requestPriority(text) {
   }
 }
 
+// The request document rule of src/core/work-item-request.ts (parseRequestDocument): the front-matter keys and the
+// title pattern. The script reads the rule here instead of importing the CLI build, as it duplicates PRIORITIES.
+const REQUEST_KEYS = ['title', 'priority'];
+const OPTIONAL_REQUEST_KEYS = ['dependsOn'];
+const REQUEST_TITLE = /^[^\r\n]*\S[^\r\n]*$/u;
+
+/**
+ * The work items a work-item-request.md declares in its front-matter `dependsOn` (WI-0156), in declaration order,
+ * as parseRequestDocument of src/core/work-item-request.ts reads them: a front matter holding a valid `title` and
+ * `priority`, optionally a `dependsOn` that is a sequence of distinct bare work-item identifiers, and no other key.
+ * A request without the key, a `# Title` document, and a document that breaks the rule declare nothing.
+ */
+function requestDependencies(text) {
+  if (typeof text !== 'string') return [];
+  const lines = text.split(/\r?\n/u);
+  if (lines[0] !== '---') return [];
+  const end = lines.indexOf('---', 1);
+  if (end < 0) return [];
+  let value;
+  try {
+    const document = YAML.parseDocument(lines.slice(1, end).join('\n'), { uniqueKeys: true });
+    if (document.errors.length > 0) return [];
+    value = document.toJS();
+  } catch {
+    return [];
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+  const keys = Object.keys(value);
+  if (!REQUEST_KEYS.every((key) => keys.includes(key)) || !keys.every((key) => REQUEST_KEYS.includes(key) || OPTIONAL_REQUEST_KEYS.includes(key))) return [];
+  if (typeof value.title !== 'string' || !REQUEST_TITLE.test(value.title) || !PRIORITIES.includes(value.priority)) return [];
+  if (!('dependsOn' in value)) return [];
+  const declared = value.dependsOn;
+  if (!Array.isArray(declared)) return [];
+  if (!declared.every((entry, index) => typeof entry === 'string' && WORK_ITEM_ID.test(entry) && declared.indexOf(entry) === index)) return [];
+  return declared;
+}
+
 /** Every task envelope of one work item at `ref`, grouped by taskType, in file-name order. */
 function tasksAt(objects, ref, workItemId) {
   const directory = `${WORK_ITEMS}/${workItemId}/steps`;
@@ -1030,8 +1067,17 @@ function classify(root, options) {
 
     if (record === undefined) {
       if (listNames(objects, fallbackPrimary, base).includes('work-item-request.md')) {
-        priorityRanks.set(workItemId, priorityRank(requestPriority(show(objects, fallbackPrimary, `${base}/work-item-request.md`))));
-        push(classifyPlanning(objects, fallbackPrimary, workItemId, state, config));
+        const request = show(objects, fallbackPrimary, `${base}/work-item-request.md`);
+        priorityRanks.set(workItemId, priorityRank(requestPriority(request)));
+        const planning = classifyPlanning(objects, fallbackPrimary, workItemId, state, config);
+        // A request is not planned while a work item it declares has no work-item.json on the primary branch,
+        // whatever that work item's status; a work-item.json on a planning branch does not count.
+        const unplanned = planning.stage === 'plan'
+          ? requestDependencies(request).filter((dependency) => readJson(objects, fallbackPrimary, `${WORK_ITEMS}/${dependency}/work-item.json`) === undefined)
+          : [];
+        push(unplanned.length > 0
+          ? { stage: 'blocked', reason: `request waits on dependencies without a work-item.json: ${unplanned.join(', ')}`, dependsOn: unplanned }
+          : planning);
       }
       continue;
     }

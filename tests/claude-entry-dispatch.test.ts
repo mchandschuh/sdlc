@@ -4061,3 +4061,38 @@ describe('WI-0124 release of the claims of an ended dispatcher session', () => {
     expect(report.attention.find((entry) => entry.kind === 'stale-lock' && entry.lock === 'integrator'), 'stale integrator lock still reported').toMatchObject({ kind: 'stale-lock', lock: 'integrator', stage: 'needs-user' });
   }, WI0124_TIMEOUT);
 });
+
+describe('sdlc-claude-entry dispatch waits for the work items a request declares (WI-0156)', () => {
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED
+  it('WI-0156-10000000_TC-DISPATCH-SCRIPT-REQUEST-BLOCKED holds a waiting request blocked and gives its planner slot to the dependency', async () => {
+    const root = await fixture();
+    await commitOnPrimary(root, {
+      [`${ITEMS}/WI-0012/work-item-request.md`]: '---\ntitle: Waiting request\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n  - WI-0099\n---\n\nPlan after WI-0001.\n',
+    }, 'WI-0012 requested high, waiting on WI-0001');
+    const blocked = (result: PriorityResult): void => {
+      const waiting = result.items.find((entry) => entry.workItemId === 'WI-0012');
+      expect(waiting?.stage).toBe('blocked');
+      expect(waiting?.dependsOn).toEqual(['WI-0001', 'WI-0099']);
+      expect(result.start.some((entry) => entry.workItemId === 'WI-0012')).toBe(false);
+    };
+
+    const first = await dispatchWithCaps(root, { planner: 1 });
+    blocked(first);
+    expect(first.started('sdlc-planner'), 'the medium dependency takes the planner slot').toEqual([['WI-0001', 'plan']]);
+
+    // WI-0001's work-item.json committed only on its planning branch does not count.
+    await git(root, ['switch', '--quiet', '-c', 'WI-0001-planning']);
+    await write(root, `${ITEMS}/WI-0001/work-item.json`, workItem('WI-0001', 'planned'));
+    await commitAll(root, 'WI-0001: docs(planning): plan');
+    await git(root, ['switch', '--quiet', 'master']);
+    blocked(await dispatchWithCaps(root, { planner: 1 }));
+
+    await commitOnPrimary(root, {
+      [`${ITEMS}/WI-0001/work-item.json`]: workItem('WI-0001', 'planned'),
+      [`${ITEMS}/WI-0099/work-item.json`]: workItem('WI-0099', 'planned'),
+    }, 'WI-0001 and WI-0099 planned');
+    const third = await dispatchWithCaps(root, { planner: 1 });
+    expect(third.stageOf('WI-0012')).toBe('plan');
+    expect(third.started('sdlc-planner'), 'the high request takes the planner slot').toEqual([['WI-0012', 'plan']]);
+  }, PRIORITY_TIMEOUT);
+});

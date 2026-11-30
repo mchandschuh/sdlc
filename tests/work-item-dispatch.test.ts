@@ -713,3 +713,34 @@ describe('work-item dispatch with dependencies on other repositories (WI-0152)',
     expect(counts[1]).toBe(counts[0]);
   }, TIMEOUT);
 });
+
+describe('work-item dispatch waits for the work items a request declares (WI-0156)', () => {
+  // SDLC-TEST-CASE: WI-0156-10000000_TC-DISPATCH-COMMAND-REQUEST-BLOCKED
+  it('WI-0156-10000000_TC-DISPATCH-COMMAND-REQUEST-BLOCKED classifies a request blocked while a declared dependency has no work-item.json on the primary branch', async () => {
+    const root = await fixture();
+    await commitOn(root, 'master', {
+      [`${ITEMS}/WI-0020/work-item-request.md`]: '---\ntitle: Waiting request\npriority: high\ndependsOn:\n  - WI-0001\n  - WI-0002\n  - WI-0099\n---\n\nPlan after WI-0001.\n',
+      [`${ITEMS}/WI-0021/work-item-request.md`]: '---\ntitle: Prose request\npriority: high\n---\n\nDepends on WI-0001, which is request-only.\n',
+    }, 'WI-0020 and WI-0021 requested');
+
+    const first = await dispatch(root);
+    expect(await validateAgainstSchema(DISPATCH_SCHEMA_PATH, first)).toEqual([]);
+    const waiting = item(first, 'WI-0020');
+    expect(waiting?.stage).toBe('blocked');
+    expect(waiting?.dependsOn).toEqual(['WI-0001', 'WI-0099']);
+    expect(waiting?.reason).toContain('WI-0001');
+    expect(waiting?.reason).toContain('WI-0099');
+    expect(waiting?.reason).not.toContain('WI-0002');
+    expect(item(first, 'WI-0021')?.stage).toBe('plan');
+
+    // The fixture leaves an untracked WI-0001 draft in the checkout; commitOn commits exactly the given content.
+    await commitOn(root, 'master', {
+      [recordPath('WI-0001')]: workItem('WI-0001', 'planned'),
+      [recordPath('WI-0099')]: workItem('WI-0099', 'planned'),
+    }, 'WI-0001 and WI-0099 planned');
+    const second = await dispatch(root);
+    expect(await validateAgainstSchema(DISPATCH_SCHEMA_PATH, second)).toEqual([]);
+    expect(item(second, 'WI-0020')?.stage).toBe('plan');
+    expect(item(second, 'WI-0020')?.dependsOn).toBeUndefined();
+  }, TIMEOUT);
+});
