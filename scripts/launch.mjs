@@ -19,15 +19,22 @@
 //   --gate <command>             Gate command; repeat for several. Replaces the configured list.
 //   --permission-mode <mode>     Claude Code permission mode (default: acceptEdits).
 //   --take-over                  Replace an entry lock whose process is no longer running.
-//   --print-config               Print the effective configuration and exit.
+//   --print-config               Print { "files": [...], "config": {...} }, the configuration files read and
+//                                the effective configuration, and exit.
 //   --dry-run                    Run every check, print the command, and exit without launching.
 //
-// Configuration precedence: built-in defaults, then <sdlc>/.claude/sdlc-orchestrator.json, then these
-// options. The effective configuration is written to the repository's Git common directory
-// (sdlc-orchestrator/config.json), where the dispatch classifier and the agents read it, and the file and
-// these options are recorded next to it (sdlc-orchestrator/session.json). An edit to the file applies to
+// Configuration precedence: built-in defaults, then the sdlc file (<sdlc>/.claude/sdlc-orchestrator.json),
+// then the repository file (<repository>/.claude/sdlc-orchestrator.json), then the command-line options.
+// The repository file is the target repository's own committed configuration; it is optional, and in the
+// sdlc repository it is the sdlc file itself, which is read once. Each layer is merged over the one before:
+// objects key by key, and arrays and single values replaced, so the repository file's gates replace the sdlc
+// file's gates, and --gate replaces both. Both files are checked with the same rules, and a problem names
+// the file (or the options) that introduced it and the key.
+// The effective configuration is written to the repository's Git common directory
+// (sdlc-orchestrator/config.json), where the dispatch classifier and the agents read it, and both files and
+// these options are recorded next to it (sdlc-orchestrator/session.json). An edit to either file applies to
 // the running session at its next dispatch classification, and these options keep their precedence over
-// it; agents already running keep the values they were started with. The advisor model is fixed when the
+// them; agents already running keep the values they were started with. The advisor model is fixed when the
 // session starts.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -36,8 +43,8 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
 import {
-  CONFIG_FILE, ensureScratchIgnored, entryOwner, git, isAlive, logEvent, recordSession, repositoryRoot, resolveConfig, SCRATCH_DIRECTORY, SDLC_ROOT,
-  stateDirectory, writeJsonFile,
+  CONFIG_FILE, ensureScratchIgnored, entryOwner, git, isAlive, logEvent, recordSession, repositoryConfigFile, repositoryRoot, resolveConfig,
+  SCRATCH_DIRECTORY, SDLC_ROOT, stateDirectory, writeJsonFile,
 } from '../.claude/scripts/sdlc-orchestrator-lib.mjs';
 import { DISPATCHING_GIT_HOOKS } from './git_hooks.mjs';
 
@@ -274,12 +281,13 @@ const root = repositoryRoot(resolve(options.repository ?? process.cwd()));
 if (!root) fail(`not inside a Git repository: ${options.repository ?? process.cwd()}`);
 
 const launchOverrides = overrides(options);
-const { config: resolved, problems: configErrors } = resolveConfig(CONFIG_FILE, launchOverrides);
-if (!resolved) fail(`invalid configuration (${CONFIG_FILE} plus options):\n  - ${configErrors.join('\n  - ')}`);
+const repositoryFile = repositoryConfigFile(root);
+const { config: resolved, problems: configErrors, files: configFiles } = resolveConfig(CONFIG_FILE, launchOverrides, repositoryFile);
+if (!resolved) fail(`invalid configuration:\n  - ${configErrors.join('\n  - ')}`);
 let config = resolved;
 
 if (options['print-config']) {
-  console.log(JSON.stringify(config, null, 2));
+  console.log(JSON.stringify({ files: configFiles, config }, null, 2));
   process.exit(0);
 }
 
@@ -313,7 +321,7 @@ const release = () => {
 process.on('exit', release);
 
 try {
-  config = recordSession(root, { configFile: CONFIG_FILE, overrides: launchOverrides });
+  config = recordSession(root, { configFile: CONFIG_FILE, repositoryFile, overrides: launchOverrides });
 } catch (error) {
   release();
   fail(error instanceof Error ? error.message : String(error));
