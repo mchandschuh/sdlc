@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: reviewed
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -100,27 +100,30 @@ task:
         required: true
   result:
     status: complete
-    decision: changes_requested
-    summary: "Round 1 review of branch tip a1f322ec (WI-0167-search-field-names; one commit on merge base b0502786, which is 181 commits behind master). The change does what the acceptance criteria test: field names of request front matter, JSON files, and YAML files are no longer searched; values, request bodies, other files, and JSON or YAML files that do not parse still are; and the help says so. Gates pass: typecheck, build, and the full suite (818 tests: 817 passed, 0 failed, 1 opt-in skip). The trace has 6 rows and 0 gaps, and the diff stays inside ownedPaths. Six reviewer mutants of the filter were each killed by a WI-0167 test. Two high findings remain. FIND-001: searchableTexts hard-codes the front-matter values as [title, priority, body]. Master's request parser (WI-0156, src/core/work-item-request.ts, not changed by this branch) now also accepts a front-matter dependsOn. After the integrator's rebase, a request whose only occurrence of a text is a dependsOn entry would no longer be found, against WI-0167_REQ_002 ('the front-matter values ... of its work-item-request.md'). The rebase would bring no conflict and no re-review, because this branch does not change that file. FIND-002: YAML comments and request front-matter comments are no longer searched. This contradicts the objective ('Everything else is searched as today'), strategy invariant INV-001 ('only the field names ... stop being content'), and the new help text, which says only field names are excluded. Master lists such an item and the branch does not. One lesser finding is recorded and not pursued, and no draft was filed."
+    decision: accepted
+    summary: "Round 2 review of branch tip 25f52c85 (WI-0167-search-field-names, rebased onto master at merge base 6b276e4f; master has since moved to 15a56777 without touching any path this branch changes, nor src/core/work-item-request.ts or src/core/discovery.ts). Not a re-review: the prompt carries no Re-review line. Both round-1 high findings are resolved. FIND-001: the request front matter is now searched as its source with the YAML key ranges cut out, so every front-matter value, the dependsOn entries that master's request rule (WI-0156) allows included, is searched while the keys are not; TC-SEARCH-FRONT-MATTER-DEPENDS-ON proves it and kills the round-1 behavior (mutant M7). FIND-002: parsed YAML files and request front matter keep their comments; TC-SEARCH-KEEPS-COMMENTS proves it and kills mutants M9 and M10. FIND-003 stays waived. Gates pass at 25f52c85: typecheck, build, the full suite (932 tests: 931 passed, 0 failed, 1 pre-existing opt-in skip), work-item validate, and STATE validate. The trace has 8 rows, 0 gaps, and 0 unresolved references. The diff stays inside ownedPaths and outside every forbiddenFileWrites. Of eight reviewer mutants, six were killed. M12, which stops cutting keys inside YAML sequence items, and M13, which lets a text span a cut key, survived. The code handles keys inside sequence items correctly (probe), and spanning text is no criterion; both are lesser findings. FIND-004 is drafted for approval, and FIND-005 is not pursued. No high finding remains."
     actor:
       id: sdlc-reviewer
       role: code-reviewer
       authorityRef: repository-local-review-policy
     criteriaEvaluations:
       - criterionRef: "#criterion/CRIT-001"
-        status: unsatisfied
-        summary: "Code, src/core/work-item-list-filter.ts: directoryContains keeps its walk and sort and matches the text against searchableTexts(path, source). For a work-item-request.md that parseRequestDocument reads as front matter, searchableTexts gives [title, priority, body]. For a .json file it gives jsonValues(JSON.parse), the leaf values without property names, falling back to [source] when JSON.parse throws. For a .yaml or .yml file it gives yamlValues of every document (only pair.value, sequences, and scalars), falling back to [source] when any document has errors. Every other file, and a `# Title` request, gives [source]. The match stays String.includes, so it is literal and case-sensitive. list.command.ts changes only the search description, and the golden help changes only that entry, wrapped onto two lines. No option, line format, response, or schema changed. TC-SEARCH-SKIPS-FIELD-NAMES, TC-SEARCH-KEEPS-VALUES, and TC-SEARCH-HELP pass. Mutants M1 to M6 were each killed (EVID-003). The intended exclusion is met. Text that spans a key and its value, such as `priority: high`, no longer matches a parsed file; that text contains a field name, so the exclusion requires it, and it is evaluated, not a finding. Unsatisfied for two reasons. FIND-001: once the branch is rebased onto master, front-matter dependsOn values are dropped from the search (EVID-004, probe A against B). FIND-002: comments in parsed YAML files and in request front matter are no longer searched, contrary to the objective, INV-001, and the help (EVID-004, probe A against B for a steps YAML comment; the implementer's own probe gives the same result)."
+        status: satisfied
+        summary: "Code, src/core/work-item-list-filter.ts at 25f52c85: directoryContains keeps its walk and sort and matches String.includes (literal, case-sensitive) against searchableTexts(path, source). A work-item-request.md whose front matter (frontMatterBounds, the same first-line and closing `---` rule as parseRequestDocument, \\n or \\r\\n) parses without errors as YAML gives withoutRanges(source, key ranges): the keys are cut, and the values (title, priority, dependsOn, and any key a later rule adds), comments, delimiter lines, and body stay. A .json file gives jsonValues of JSON.parse, or [source] when it throws. A .yaml or .yml file whose documents all parse gives withoutRanges(source, key ranges of every map, nested maps and maps inside sequence items included), or [source] on errors. Every other file and a `# Title` request give [source]. withoutRanges returns separate parts, so no text spans a cut key. list.command.ts changes only the --search description, which now contains `field names`. The golden help changes only that entry, wrapped onto two lines. No option, line format, response, schema, or discovery code changed. REQ_001 and AC_001: TC-SEARCH-SKIPS-FIELD-NAMES passes, and mutants M8 (front-matter keys searched), M11 (nested YAML keys searched), and M14 (JSON names searched) kill it. Keys inside YAML sequence items are also cut: the probe lists nothing for `--search priority` when `priority` occurs only as a key in block and flow sequence items (EVID-004). REQ_002 and AC_001: TC-SEARCH-KEEPS-VALUES, TC-SEARCH-FRONT-MATTER-DEPENDS-ON, and TC-SEARCH-KEEPS-COMMENTS pass. M7 (the round-1 fixed values) kills DEPENDS-ON and KEEPS-COMMENTS, and M9 and M10 (comments dropped) kill KEEPS-COMMENTS. REQ_002 and AC_002: TC-SEARCH-HELP passes. On this repository's own work items, the built branch lists 69 of 243 for `--search priority`. A check of each listed item finds `priority` outside a key position in every one; the two items the heuristic flagged, WI-0161 and WI-0224, mention it in their request bodies (EVID-005). Lesser findings FIND-004 and FIND-005 are recorded."
         evidenceRefs:
           - EVID-001
           - EVID-003
           - EVID-004
+          - EVID-005
         findingRefs:
           - "#finding/WI-0167-30000000_FIND-001"
           - "#finding/WI-0167-30000000_FIND-002"
           - "#finding/WI-0167-30000000_FIND-003"
+          - "#finding/WI-0167-30000000_FIND-004"
+          - "#finding/WI-0167-30000000_FIND-005"
       - criterionRef: "#criterion/CRIT-002"
         status: satisfied
-        summary: "Trace: `work-item trace --work-item WI-0167` exits 0 with 6 rows, 0 gaps, and 0 unresolved references. Each of the three executable cases has one testImplementations entry and exactly one marker, directly above an it() whose title contains the id: tests/work-item-list-filter.test.ts lines 674, 684, and 689, at the recorded path and selector. No WI-0167 marker is orphaned or duplicated. TC-SCOPE-AND-GATES is operational and has the passed verification entry EXEC-002, which the reviewer reproduced. `git diff --name-only master...HEAD` lists exactly the four owned files plus the two WI-0167 step records. The test file is +79 and -0 with no import changed, and the golden help is +2 and -1, only the --search entry. The test-strategy diff changes only task.status (defined to awaiting-review), so no test case was added during implementation. Non-goals are respected: nothing changed under schemas/, src/core/discovery.ts, SKILL.md, README.md, .cline/README.md, or .env. Fail-without-change is recorded in EXEC-001: SKIPS-FIELD-NAMES and HELP failed on the unchanged code. KEEPS-VALUES passes either way, as the strategy designs it to, as a guard against dropping values; mutants M4, M5, and M6 show that it can fail. The tests use mkdtemp fixture repositories through createWorkItemFixtureRepository and call main() in-process, with no live .docs data, HOME, network, or provider. Gates: yarn typecheck 0, yarn build 0, full suite 0, `work-item validate --work-item WI-0167 --json` 0 (valid, 0 findings, 0 unresolved, 0 pending), and STATE validate 0, all run by the reviewer."
+        summary: "Trace: `work-item trace --work-item WI-0167` exits 0 with 8 rows, 0 gaps, and 0 unresolved references. Each of the five executable cases has exactly one testImplementations entry and exactly one marker, directly above an it() whose title contains the id, at the recorded path and selector: tests/work-item-list-filter.test.ts lines 681, 691, 696, 703, and 709. No WI-0167 marker is orphaned or duplicated. Each acceptance criterion has a passing test case. The operational TC-SCOPE-AND-GATES has the passed verification entry EXEC-002, and the reviewer reproduced it: `git diff --name-only master...HEAD` lists the four owned source and test files and the three WI-0167 step records; the test file is 97 added and 0 removed, with no import line changed; the golden help is 2 added and 1 removed, only the --search entry. The two test cases added during implementation answer round-1 findings FIND-001 and FIND-002. They are in scope under WI-0167_REQ_002 and INV-001, required, in minimumRequiredTestCaseRefs, covered by COV-004, and their fail-without-fix run is recorded in EXEC-003. The reviewer's mutant M7 reproduces that run. Otherwise the strategy diff changes only task.status and appends a sentence to the FIX-SEARCH-REPO purpose; no existing test case changed. The tests build mkdtemp fixture repositories through createWorkItemFixtureRepository, call main() in-process, and use no live .docs data, HOME, network, provider, or test ordering. Gates, all run by the reviewer at 25f52c85 through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0. Also run by the reviewer: `work-item validate --work-item WI-0167 --json` 0 (valid, 0 findings, 0 unresolved, 0 pending) and STATE validate 0."
         evidenceRefs:
           - EVID-001
           - EVID-002
@@ -129,23 +132,22 @@ task:
     findings:
       - id: WI-0167-30000000_FIND-001
         severity: required
-        status: open
-        message: "Priority high: a requirement would be unmet once the branch lands. searchableTexts in src/core/work-item-list-filter.ts returns [request.title, request.priority, request.body] for a front-matter request. Every other front-matter value is dropped. On this branch's base the request rule allows only title and priority, so a dependsOn request is invalid there and is searched as whole text. Master, however, has WI-0156 (1f714d9c, src/core/work-item-request.ts): parseRequestDocument there accepts an optional front-matter dependsOn and returns it as request.dependsOn. The probe (EVID-004) puts the branch's filter beside master's work-item-request.ts, which is exactly the tree the integrator's rebase produces. With a front-matter request declaring dependsOn [WI-0042], `--search WI-0042` lists nothing, where master's whole-text filter lists the item. Positive controls on the title, the body, and a YAML value still list their items, so the probe is sound. This breaks WI-0167_REQ_002, 'the front-matter values and the body of its work-item-request.md' must still match, and the objective. It cannot be reproduced at a1f322ec itself, but it must be fixed now. The rebase touches no file both work items change, so it raises no conflict and no re-review, and the regression would reach master unseen. WI-0150 (authoredBy and fromRepository front-matter keys) would extend the same rule later, so a fixed list of values will drift again."
-        requestedChange: "Rebase the context branch onto master, as implementation step 1 already provides. Then make searchableTexts search every front-matter value of a valid front-matter request, not a fixed list: for example, the scalar values of the parsed front-matter YAML (the yamlValues walk) plus the body, so that each dependsOn entry, and any key a later rule adds, is searched while the keys are not. Add a strategy test case, with a marker and a testImplementations entry, justified as added during implementation under WI-0167_REQ_002. In it, a text occurs in one fixture item only as a front-matter dependsOn entry, and `--search` lists that item. Record its fail-without-fix run. Then rerun the gates and the TC-SCOPE-AND-GATES checks against the new merge base."
+        status: resolved
+        message: "Round 1, priority high: searchableTexts took the fixed front-matter values [title, priority, body], so once the branch carried master's request rule (WI-0156), a front-matter dependsOn entry was no longer searched, against WI-0167_REQ_002. Resolved in round 2: the branch is rebased onto master (merge base 6b276e4f, which contains WI-0156), and the front matter is searched as source with only the key ranges cut out. TC-SEARCH-FRONT-MATTER-DEPENDS-ON lists the dependsOn item for `--search WI-0042` and nothing for `--search dependsOn`. It passes at 25f52c85 and fails under mutant M7, the round-1 behavior."
+        requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
           - src/core/work-item-list-filter.ts
           - tests/work-item-list-filter.test.ts
-          - src/core/work-item-request.ts
         evidenceRefs:
           - EVID-001
-          - EVID-004
+          - EVID-003
       - id: WI-0167-30000000_FIND-002
         severity: required
-        status: open
-        message: "Priority high: a regression against the work item's own stated rule. For a .yaml or .yml file that parses, searchableTexts returns only scalar values. For a valid front-matter request it returns only title, priority, and body. `#` comments in both are therefore no longer searched. The objective says 'the field names of a work item's files are not searched ... Everything else is searched as today'. Strategy invariant WI-0167-10000000_INV-001 says 'only the field names of request front matter, JSON files, and YAML files stop being content'. The new help says the text is matched against directory content and that field names are not searched, which tells the user that nothing else is excluded. Probe (EVID-004): a steps/a.yaml whose only `needle-comment` is in a `# needle-comment here` comment is listed by master's filter and not by the branch's. The implementer recorded the same result in .claude/.scratch/WI-0167/implementer-comment-probe-* and left it to the reviewer, in implementation limitation 2. WI-0167_REQ_002's list of what must stay searchable does not name comments, but the objective, the invariant, and the help all draw the line at field names alone, and nothing in the request asks for comments to be dropped."
-        requestedChange: "Keep comment text searchable in parsed YAML files and in the front matter of a valid front-matter request. Two ways, for example: add the comments that the yaml Document exposes (commentBefore and comment on documents and nodes) to the searched texts, or search the source with only the key ranges of the parsed map pairs masked out. Front-matter field names, JSON property names, and YAML keys must stay excluded. Add a strategy test case under WI-0167_REQ_002, with a marker and a testImplementations entry, in which a text occurs only in a `#` comment of a YAML task record of one item and only in a front-matter comment of another item's request, and `--search` lists both. Record its fail-without-fix run. Alternatively, if the planner and the user decide that comments are not content, that is a change to the objective, INV-001, and the help text, and it needs that decision recorded, not a silent narrowing."
+        status: resolved
+        message: "Round 1, priority high: comments of parsed YAML files and of request front matter were no longer searched, against the objective and INV-001. Resolved in round 2: YAML files and the front matter are searched as source with only the key ranges cut out, so comments stay. TC-SEARCH-KEEPS-COMMENTS lists both comment-only items. It passes at 25f52c85 and fails under mutants M7, M9 (YAML-file comments dropped), and M10 (front-matter comments dropped)."
+        requestedChange: None; resolved.
         criterionRefs:
           - "#criterion/CRIT-001"
         affectedRefs:
@@ -153,11 +155,11 @@ task:
           - tests/work-item-list-filter.test.ts
         evidenceRefs:
           - EVID-001
-          - EVID-004
+          - EVID-003
       - id: WI-0167-30000000_FIND-003
         severity: informational
         status: waived
-        message: "Priority lesser; not pursued. jsonValues gives a non-string JSON leaf as String() gives it, so `1.50` is searched as `1.5` and `1e3` as `1000`. JSON and YAML strings are matched by their decoded value, so a search for an escape as written, such as `\\u00e9` or `\\\"`, no longer matches. Implementation limitation 1 records this. Not pursued: work-item records rarely hold such numbers or escapes, and matching decoded values is a defensible reading of 'values'. A fix for FIND-002 that masks key ranges in the source would also remove this difference."
+        message: "Priority lesser; not pursued, unchanged from round 1. jsonValues matches a JSON leaf as decoded: a number as String() gives it (`1.50` as `1.5`) and a string without its escapes. Implementation limitation 1 records this. YAML files and request front matter are now searched as written, so the difference is limited to .json files that parse. Work-item records rarely hold such numbers or escapes."
         requestedChange: None.
         criterionRefs:
           - "#criterion/CRIT-001"
@@ -165,39 +167,68 @@ task:
           - src/core/work-item-list-filter.ts
         evidenceRefs:
           - EVID-001
+      - id: WI-0167-30000000_FIND-004
+        severity: advisory
+        status: open
+        message: "Priority lesser; drafted for approval. No test pins that keys inside YAML sequence items are not searched. That is where most keys of a real task record live (testCases, inputs, coverage). The code cuts them: yamlKeyRanges recurses into non-pair sequence items, and the probe in EVID-004 lists nothing. But mutant M12, which stops that recursion, passes all five WI-0167 tests, because the fixture's YAML-only `priority` keys are at the top level and in a nested map. AC_001 is met as written: it asks for a mapping key of a YAML task record, and the test proves that. So this is a coverage depth gap, not an unmet criterion and not a test that cannot fail. Value: a later filter change could bring back over-matching on real task records unseen. Risk of leaving it: low, because the code is correct today. Draft: <main checkout>/.claude/.scratch/sdlc-work-item-new/requires-approval/WI-0167-sdlc-reviewer-search-seq-key-test.md."
+        requestedChange: "Not in this work item: a follow-up adds a fixture item whose only `priority` is a key inside a YAML sequence item, and asserts it is not listed."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - tests/work-item-list-filter.test.ts
+        evidenceRefs:
+          - EVID-003
+          - EVID-004
+      - id: WI-0167-30000000_FIND-005
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. No test pins that a text spanning a cut key, such as `priority: high`, does not match. Mutant M13, which joins the parts left by withoutRanges into one text, passes all WI-0167 tests. No requirement or acceptance criterion states this behavior; implementation limitation 2 records it as a consequence of the exclusion. Either outcome is defensible for such a search, so a test would pin an implementation choice and not a requirement."
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - src/core/work-item-list-filter.ts
+        evidenceRefs:
+          - EVID-003
     evidence:
       - id: EVID-001
         kind: diff
         ref: WI-0167-20000000#result/implementation
-        claim: "The reviewer read `git diff master...HEAD` at a1f322ec: six paths, every source, help, and test hunk, the work item, and all three task records. The test-strategy record diff is only its status line. The reviewer also read src/core/work-item-request.ts on the branch and on master, where WI-0156 1f714d9c adds OPTIONAL_KEYS ['dependsOn'] and RequestDocument.dependsOn, and the run, report, ids, and record helpers of tests/work-item-list-filter.test.ts. 1f714d9c is not an ancestor of the merge base b0502786. Master changed none of the four owned source and test files since that base."
+        claim: "The reviewer read `git diff master...HEAD` at 25f52c85: seven paths, every source, help, and test hunk, work-item.json, and all three task records, including the strategy diff (status, two added test cases, the fixture purpose sentence, COV-004). Also read: src/core/work-item-request.ts at the tip (parseRequestDocument, parseFrontMatter with uniqueKeys, OPTIONAL_KEYS dependsOn) and the run, report, and ids helpers of the test file. `ids` requires exit 0 and no findings. `git diff --stat 6b276e4f master` touches none of the owned files, nor work-item-request.ts, discovery.ts, package.json, or yarn.lock."
         tier: inspection
         source: repository
       - id: EVID-002
         kind: command
-        ref: .claude/.scratch/WI-0167/reviewer-suite.json
-        claim: "Every `STATE gates` command was run through STATE gate-run at a1f322ec. yarn typecheck exit 0 (reviewer-typecheck.txt). yarn build exit 0 (reviewer-build.txt). yarn test with the JSON reporter exit 0: 818 tests, 817 passed, 0 failed, 1 skipped (the opt-in it.runIf WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), and the three WI-0167 tests passed. `work-item trace --work-item WI-0167` exit 0, 6 rows, 0 gaps (reviewer-trace.txt). `work-item validate --work-item WI-0167 --json` exit 0, valid, 0 findings, 0 unresolved, 0 pending (reviewer-validate.json). STATE validate --work-item WI-0167 exit 0 (reviewer-state-validate.txt). The TC-SCOPE-AND-GATES diff checks were reproduced: six paths, test file 79/0, golden help 2/1."
+        ref: .claude/.scratch/WI-0167/reviewer-r2-suite.json
+        claim: "Every `STATE gates --work-item WI-0167` command was run through STATE gate-run at 25f52c85: yarn typecheck exit 0 (reviewer-r2-typecheck.txt) and yarn build exit 0 (reviewer-r2-build.txt). yarn test with the JSON reporter exited 0: 932 tests, 931 passed, 0 failed, 1 skipped, the pre-existing opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA. All five WI-0167 tests passed. `work-item trace --work-item WI-0167` exit 0, 8 rows, 0 gaps (reviewer-r2-trace.txt). `work-item validate --work-item WI-0167 --json` exit 0, valid, 0 findings, 0 unresolved, 0 pending (reviewer-r2-validate.json). STATE validate --work-item WI-0167 exit 0 (reviewer-r2-state-validate.txt). TC-SCOPE-AND-GATES diff checks reproduced. `work-item merge-check` is not registered in this build."
         tier: cli-audit
         source: host
       - id: EVID-003
         kind: test
-        ref: .claude/.scratch/WI-0167/reviewer-mutations.txt
-        claim: "Six mutants of src/core/work-item-list-filter.ts, each run on a git-archive copy of a1f322ec outside the worktree with `vitest run tests/work-item-list-filter.test.ts -t WI-0167`, and each killed. M1 (front-matter request searched as whole text), M2 (JSON property names searched), and M3 (YAML keys searched) are killed by TC-SEARCH-SKIPS-FIELD-NAMES. M4 (unparseable JSON skipped), M5 (front-matter title dropped), and M6 (unparseable YAML skipped) are killed by TC-SEARCH-KEEPS-VALUES."
+        ref: .claude/.scratch/WI-0167/reviewer-r2-mutations.txt
+        claim: "Eight mutants of src/core/work-item-list-filter.ts were run one at a time on a git-archive copy of 25f52c85 (reviewer-r2-mutant/, driven by reviewer-r2-mutate.mjs) with `vitest run tests/work-item-list-filter.test.ts -t WI-0167`. The unmutated control passes 5 of 5. Killed: M7, the round-1 fixed front-matter values (DEPENDS-ON, KEEPS-COMMENTS); M8, front-matter keys searched (SKIPS-FIELD-NAMES, DEPENDS-ON); M9, YAML-file comments dropped (KEEPS-COMMENTS); M10, front-matter comments dropped (KEEPS-COMMENTS); M11, nested YAML keys searched (SKIPS-FIELD-NAMES); M14, JSON searched as whole text (SKIPS-FIELD-NAMES). Survived: M12, keys inside YAML sequence items searched (FIND-004), and M13, parts joined so that text spanning a cut key matches (FIND-005)."
         tier: unit
         source: host
       - id: EVID-004
-        kind: test
-        ref: .claude/.scratch/WI-0167/reviewer-dependson-probe.txt
-        claim: "Probe test (reviewer-dependson-probe.test.ts.txt) run in the same copy. Fixture: WI-0001 is a front-matter request with dependsOn [WI-0042]; WI-0002 is a work-item.json plus steps/a.yaml, whose only `needle-comment` is in a `#` comment. A, the branch filter with master's work-item-request.ts (the post-rebase tree): `--search WI-0042` lists [] and `needle-comment` lists []; the controls `Probe one` list [WI-0001], `value` [WI-0002], and `Body.` [WI-0001]. B, master's filter with master's parser: WI-0042 lists [WI-0001], needle-comment [WI-0002], and the same controls. C, the branch as is: its parser rejects dependsOn, so discovery reports WI-0001 invalid (exit 1), and needle-comment still lists []."
-        tier: unit
+        kind: command
+        ref: .claude/.scratch/WI-0167/reviewer-r2-seqprobe.txt
+        claim: "Probe repository in reviewer-r2-seqprobe/, with the built branch CLI. WI-0001 holds `priority` only as its request front-matter key and as keys inside block and flow sequence items of a YAML task record. WI-0002 holds `seq-value-token` only as a value inside a sequence item. `--search priority` lists [], `--search seq-value-token` lists [WI-0002], and `--search taskUid` lists []; no findings."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .claude/.scratch/WI-0167/reviewer-r2-live-search-check.txt
+        claim: "The built branch CLI on this worktree's own work items, read-only: `work-item list --search priority --json` lists 69 of 243, with no findings (reviewer-r2-live-search.json). In each listed item, `priority` was looked for after removing JSON `\"priority\":` and YAML `priority:` key positions. Every item still contains it. The two the heuristic flagged, WI-0161 and WI-0224, have `priority:` lines in their request bodies (example text), which are content. This is evidence only, not a test."
+        tier: cli-audit
         source: host
     limitations:
       - This build registers `work-item trace`, used for the trace gate, but not `work-item merge-check`; no merge-check result exists.
-      - "The branch is 181 commits behind master (merge base b0502786). Master changed none of the branch's four source and test files. It changed src/core/work-item-request.ts (WI-0156), which the branch's filter calls, so FIND-001 was assessed against that file by probe, not by a rebase; reviewers do not rebase."
-      - "Not filed: a request that the integrator's re-review trigger should also consider primary-branch changes to files the branch's changed code depends on. Overlap by file name missed FIND-001's semantic conflict. Such a dependency check is not deterministic, and WI-0122 (active) deliberately narrows re-review triggers; the base-versus-primary check in review covers it."
+      - "Master moved from the merge base 6b276e4f to 15a56777 after the implementer's rebase. Those commits add only request files of other work items, so the gates were run on the branch as it is, not on a rebased tree."
       - The pre-existing opt-in test WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA is skipped in a normal run (it.runIf on SDLC_TEST_WITHOUT_LIVE_DATA). It is not a WI-0167 test.
-      - "The reviewer did not measure the effect on this repository's own work items. The implementer's smoke run (147 items on master, 55 on the branch, for `--search priority`) is the implementer's evidence only."
+      - "WI-0166 (active) also owns src/core/work-item-list-filter.ts, list.command.ts, the golden help, and tests/work-item-list-filter.test.ts. Whichever lands second needs the integrator's rebase and a re-review; this review does not cover that combination."
+      - The live-data check in EVID-005 is a regex heuristic over key positions, confirmed by hand for the two items it flagged. It is evidence of the effect on real data, not proof.
     nonClaims:
       - This review does not approve deployment, remote publication, or production readiness.
     executionReceipt:
-      executionId: WI-0167-30000000_EXEC-REVIEW-R1
+      executionId: WI-0167-30000000_EXEC-REVIEW-R2
       status: succeeded
