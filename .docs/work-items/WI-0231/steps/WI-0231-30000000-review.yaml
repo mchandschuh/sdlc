@@ -1,0 +1,117 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0231
+taskUid: WI-0231-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0231-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review pausing and resuming dispatching of a stage
+objective: Independently review the WI-0231 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0231/work-item.json
+    - .docs/work-items/WI-0231/steps/WI-0231-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0231/steps/WI-0231-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - src/core/work-item-dispatch.ts
+dependsOn:
+  - WI-0231-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0231/steps/WI-0231-30000000-review.yaml
+  commitSubject: "WI-0231: review(orchestrator): inspect pausing dispatch of a stage"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0231
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the pause and resume commands, the pause file, the start-list filter and the `pauses` key, the guard rule, the dispatcher definition, the tests, the one re-pin, the non-goals, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0231-20000000
+      result:
+        ref: WI-0231-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "`pause` and `resume` accept exactly the stages a start entry can have (from the classifier's own list) and `all`, refuse anything else before any write or event, keep the pauses in one repository-level file under `<git-common-dir>/sdlc-orchestrator/`, log a `pause` or `resume` event, and are documented in the usage and runtime-state comments."
+        purpose: Verify WI-0231_REQ_001 and WI-0231_REQ_002.
+        required: true
+        evidenceRefs:
+          - WI-0231-20000000#result/implementation
+      - id: CRIT-002
+        statement: Paused candidates are left out before the caps and locks apply, `all` also leaves out the steward entry, `pauses` names each pause with its stage, reason and recorded time, and items, counts and every other report key are unchanged; claims, locks and item states are not touched.
+        purpose: Verify WI-0231_REQ_003 and WI-0231_REQ_004.
+        required: true
+        evidenceRefs:
+          - WI-0231-20000000#result/implementation
+      - id: CRIT-003
+        statement: The guard blocks `pause` and `resume` of the state script for every role except `dispatcher` and decides every other state call as before; the dispatcher definition runs them only on the user's instruction instead of remembering it, lists `pauses`, reports the pauses in force after each cycle, and keeps the pinned sentences.
+        purpose: Verify WI-0231_REQ_005 and WI-0231_REQ_006.
+        required: true
+        evidenceRefs:
+          - WI-0231-20000000#result/implementation
+      - id: CRIT-004
+        statement: The diff changes only the implementation task's ownedPaths and .docs/work-items/WI-0231/, nothing under src/, schemas/ or another forbidden path; no test reads the repository's live orchestrator state; no existing test is removed and the only changed existing assertion is the `pauses` re-pin of `WI0091_EXPECTED['context-branches/base']`; each executable WI-0231 test case has exactly one marker; the gates pass.
+        purpose: Verify WI-0231_REQ_007, the non-goals, and traceability.
+        required: true
+        evidenceRefs:
+          - WI-0231-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0231-20000000#result/implementation
+        purpose: Inspect the script, guard, definition and test changes.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0231/steps/WI-0231-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

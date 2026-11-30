@@ -1,0 +1,187 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0231
+taskUid: WI-0231-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Pause and resume dispatching of a stage with a state command
+objective: Add `pause` and `resume` to the orchestrator state script, keep the pauses in a repository-level file of the orchestrator state, leave paused stages out of the start list of the dispatch classification before the caps apply and report the pauses, let only the dispatcher run the two commands, have the dispatcher definition use them and report them, and add the tests of the WI-0231 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0231/work-item.json
+    - .docs/work-items/WI-0231/steps/WI-0231-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0178/work-item.json
+    - .docs/work-items/WI-0232/work-item.json
+    - .docs/work-items/WI-0233/work-item.json
+    - .docs/work-items/WI-0119/work-item.json
+    - .docs/work-items/WI-0237/work-item.json
+    - .claude/scripts/sdlc-status.mjs
+    - .claude/scripts/sdlc-dispatch-watch.mjs
+    - src/core/work-item-dispatch.ts
+dependsOn:
+  - WI-0231-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0231/steps/WI-0231-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/hooks/sdlc-agent-guard.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0231: feat(orchestrator): pause and resume dispatching of a stage"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0231
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: "`pause` and `resume` in .claude/scripts/sdlc-orchestrator-state.mjs with a repository-level pause file documented in .claude/scripts/sdlc-orchestrator-lib.mjs; the start-list filter and the `pauses` report key in .claude/scripts/sdlc-dispatch-preview.mjs; the dispatcher-only rule in .claude/hooks/sdlc-agent-guard.mjs; the dispatcher instructions in .claude/agents/sdlc-claude-entry.md; the marked tests and the one re-pin."
+    changeTypes:
+      - production-code
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0231-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0231#work-item.json#requirement/WI-0231_REQ_001
+        purpose: The orchestrator state script must record a pause for one stage of the dispatch classification, or for all stages, with an optional reason, remove it with another command, and refuse an unknown stage.
+        required: true
+      - id: WI-0231-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0231#work-item.json#requirement/WI-0231_REQ_002
+        purpose: The pause must be kept in the repository's orchestrator state under `<git-common-dir>/sdlc-orchestrator/`, outlast the dispatcher session, apply to that repository only, and be logged when set and removed.
+        required: true
+      - id: WI-0231-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0231#work-item.json#requirement/WI-0231_REQ_003
+        purpose: While a stage is paused, the dispatch classification must list no start entry for it, keep its work items classified and counted in that stage, and name each pause with its reason and time.
+        required: true
+      - id: WI-0231-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0231#work-item.json#requirement/WI-0231_REQ_004
+        purpose: A pause must change nothing else.
+        required: true
+      - id: WI-0231-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0231#work-item.json#requirement/WI-0231_REQ_005
+        purpose: The dispatcher definition must run the commands when the user asks and report the pauses in force instead of remembering the instruction.
+        required: true
+      - id: WI-0231-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0231#work-item.json#requirement/WI-0231_REQ_006
+        purpose: No agent other than the dispatcher may set or remove a pause.
+        required: true
+      - id: WI-0231-20000000_INPUT-REQ-007
+        kind: requirement
+        ref: WI-0231#work-item.json#requirement/WI-0231_REQ_007
+        purpose: Existing behavior is otherwise unchanged and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0231-20000000_OBJ-001
+        statement: "`pause --stage <stage>|all [--reason <text>]` and `resume --stage <stage>|all` record and remove pauses in one repository-level file under `<git-common-dir>/sdlc-orchestrator/`, refuse a missing or unknown stage before any write, and log a `pause` or `resume` event."
+        inputRefs:
+          - WI-0231-20000000_INPUT-REQ-001
+          - WI-0231-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-RECORDED
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-REFUSED
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-RESUME-ONE
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE
+      - id: WI-0231-20000000_OBJ-002
+        statement: "`classifyRepository` leaves the candidates of paused stages, and under `all` every candidate and the steward entry, out of the start list before the caps apply, reports a top-level `pauses` list, and leaves items, counts and every other report key as they are."
+        inputRefs:
+          - WI-0231-20000000_INPUT-REQ-003
+          - WI-0231-20000000_INPUT-REQ-004
+        testCaseRefs:
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSED-FREES-SLOT
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-PAUSE-ALL
+      - id: WI-0231-20000000_OBJ-003
+        statement: The guard lets only the dispatcher run `pause` and `resume` of the state script, and the dispatcher definition runs them on the user's instruction and reports the pauses in force.
+        inputRefs:
+          - WI-0231-20000000_INPUT-REQ-005
+          - WI-0231-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES
+      - id: WI-0231-20000000_OBJ-004
+        statement: Only the owned paths change, the one named characterization is re-pinned, and the gates pass.
+        inputRefs:
+          - WI-0231-20000000_INPUT-REQ-007
+        testCaseRefs:
+          - WI-0231-10000000#test-case/WI-0231-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-state.mjs
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - .claude/hooks/sdlc-agent-guard.mjs
+      - .claude/agents/sdlc-claude-entry.md
+      - tests/claude-entry-dispatch.test.ts
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change the caps, how they apply to stages that are not paused, .claude/sdlc-orchestrator.json or scripts/launch.mjs.
+      - Do not add a hold on a single work item, change any work item's stage, or release, stop or flag a running agent.
+      - Do not change `sdlc work-item dispatch` or anything else under src/ or schemas/, sdlc-status.mjs or sdlc-dispatch-watch.mjs.
+      - Do not read or write the repository's own .docs data, its live orchestrator state or event log, the real HOME configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0237 (active) rewrites the cap loop of the start list in sdlc-dispatch-preview.mjs and owns sdlc-orchestrator-lib.mjs, the dispatcher definition and both test files; WI-0099 (active) owns all three scripts, the dispatcher definition and both test files; WI-0160 (active) adds the stage `split` to START_ORDER; WI-0178, WI-0173, WI-0145, WI-0149 and WI-0241 own the classifier, the library, the dispatcher definition or the test files; WI-0133, WI-0157, WI-0196, WI-0198, WI-0199 and WI-0240 change the agent guard. WI-0119 replaces the classification of sdlc-dispatch-preview.mjs with `sdlc work-item dispatch agents` under src/ and schemas/, which this work item forbids: if it has landed when you start, stop and flag the work item for re-planning with `STATE flag`; if it lands second, it carries the pause."
+      - "In .claude/scripts/sdlc-orchestrator-state.mjs, add `pause --stage <stage> [--reason <text>]` and `resume --stage <stage>`. Accept as `<stage>` exactly the stages a start entry can have, taken from the classifier's own list (export START_ORDER from sdlc-dispatch-preview.mjs, or an equivalent list, and add `steward`), and `all`; refuse a missing or other value with a UsageError before anything is written or logged. Keep the pauses in one file under the state directory (for example `<git-common-dir>/sdlc-orchestrator/pauses.json`, one record per name, `{ stage, reason, at }` with `reason` null when none was given), written with writeJsonFile; `pause` of a name already paused replaces its record. Log a `pause` event with the stage and reason and a `resume` event with the stage, and print the record written or removed, as `flag` and `clear` do. Document both commands in the usage comment and the file in the runtime-state comment of sdlc-orchestrator-lib.mjs, where a shared read helper may also live."
+      - "In `classify` of .claude/scripts/sdlc-dispatch-preview.mjs, read the recorded pauses once. In the start-list loop, skip a candidate whose stage is paused, or every candidate while `all` is paused, before the cap and lock checks, so a paused candidate takes no slot; skip the steward entry while `steward` or `all` is paused. Do not change any item's stage or reason, `counts` (including `counts.byEffectivePriority`, whose `startable` keeps counting the candidates whether or not a cap or a pause lets them start), or any other key, and add a top-level `pauses` list with one `{ stage, reason, at }` entry per recorded pause (empty when none). Do not change DISPATCH_PREVIEW_SCHEMA; WI-0232 and WI-0233 added report keys without changing it."
+      - "In .claude/hooks/sdlc-agent-guard.mjs, beside `isRequestDecision`, recognise `pause` and `resume` as the word right after the state script, and return a reason for every role except `dispatcher` (for example 'only the dispatcher pauses or resumes dispatching, and only on the user's instruction'). A state-script call of another command keeps its decision, also when an option value is `pause` or `resume` (`claim --stage resume`). Add the rule to the header comment next to the request-draft sentence."
+      - "In .claude/agents/sdlc-claude-entry.md: add a `pauses` bullet to `## The classification (your only source of truth)`; tell the dispatcher, when the user asks to pause dispatching of a stage or of all stages, to run `node SCRIPTS/sdlc-orchestrator-state.mjs pause --stage <stage>|all --reason \"<the user's reason>\"`, and when the user asks to resume, `resume --stage <stage>|all`, only on the user's instruction, and not to keep such an instruction in its conversation instead; in `## Report`, add a sentence after the first `After each cycle:` sentence that names every pause in force from `pauses` with its stage, reason and time. Keep every sentence that existing tests pin there (WI-0232-10000000_TC-DISPATCHER-APPROVAL-LOOP, WI-0233-10000000_TC-DISPATCHER-BREAKDOWN, the first-cycle release-ended report line)."
+      - "Re-pin `WI0091_EXPECTED['context-branches/base']` in tests/claude-entry-dispatch.test.ts by adding `\"pauses\": []` at the place the report puts it, and change no other existing assertion; this re-pin gets no marker."
+      - "Add one test per executable case, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id in its title: in a new describe block of tests/claude-entry-dispatch.test.ts, on its `fixture`, `state`, `stateResult`, `dispatchWithCaps`, `rank`, `requested`, `planningFixture`, `addPlanning`, `withoutSteward`, `disposableSdlc`, `sdlcPreview`, `sdlcState` and WI-0124 ended-session helpers, WI-0231-10000000_TC-PAUSE-RECORDED, WI-0231-10000000_TC-PAUSE-REFUSED, WI-0231-10000000_TC-PAUSED-STAGE-NOT-STARTED, WI-0231-10000000_TC-PLANNING-STAGES-NOT-HELD, WI-0231-10000000_TC-PAUSED-FREES-SLOT, WI-0231-10000000_TC-PAUSE-ALL, WI-0231-10000000_TC-RESUME-ONE and WI-0231-10000000_TC-PAUSE-REPOSITORY-SCOPE; in tests/agent-definitions.test.ts, WI-0231-10000000_TC-GUARD-PAUSE-COMMANDS in the `sdlc agent guard` block on `fixtureRepository` and `runGuard`, and WI-0231-10000000_TC-DISPATCHER-PAUSE-DUTIES with the definition-section helpers. Leave every other existing test and assertion unchanged."
+      - Record fail-before evidence that the executable cases fail against the unchanged scripts, guard and definition, and pass after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0231-10000000_TC-SCOPE-AND-GATES.
+  result: null
