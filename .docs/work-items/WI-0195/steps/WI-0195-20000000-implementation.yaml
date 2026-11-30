@@ -1,0 +1,114 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0195
+taskUid: WI-0195-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Trim the front-matter title in the work-item new --file subject
+objective: "Make `sdlc work-item new --file` report and record the `<id>: request: <title>` subject with the front-matter title trimmed of leading and trailing whitespace, while committing the file unchanged, with the marked test of the test strategy."
+references:
+  required:
+    - .docs/work-items/WI-0195/work-item.json
+    - .docs/work-items/WI-0195/steps/WI-0195-10000000-test-strategy.yaml
+    - src/core/work-item-new.ts
+    - tests/work-item-new.test.ts
+  informational:
+    - src/core/work-item-request.ts
+    - .docs/work-items/WI-0183/work-item.json
+dependsOn:
+  - WI-0195-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0195/steps/WI-0195-20000000-implementation.yaml
+    - src/core/work-item-new.ts
+    - tests/work-item-new.test.ts
+  commitSubject: "WI-0195: fix(work-item): trim the work-item new --file subject title"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0195
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: "src/core/work-item-new.ts builds the subject and reported `message` of a `--file` run from the trimmed front-matter title and still writes the file's bytes unchanged; one marked test in the `work-item new --file` describe block of tests/work-item-new.test.ts, which WI-0183 adds, proves it."
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0195-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0195#work-item.json#requirement/WI-0195_REQ_001
+        purpose: Use the trimmed front-matter title in the subject and `message` of `work-item new --file`, and commit the file unchanged.
+        required: true
+      - id: WI-0195-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0195#work-item.json#requirement/WI-0195_REQ_002
+        purpose: Leave `work-item new` and the existing tests otherwise unchanged, and pass the gates.
+        required: true
+    objectives:
+      - id: WI-0195-20000000_OBJ-001
+        statement: "`work-item new --file` with a conforming front-matter title that has leading and trailing spaces reports the `message` `<id>: request: <trimmed title>`, which equals the recorded `%s` commit subject, and commits the file byte for byte."
+        inputRefs:
+          - WI-0195-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0195-10000000#test-case/WI-0195-10000000_TC-FILE-TITLE-TRIMMED
+      - id: WI-0195-20000000_OBJ-002
+        statement: The existing tests pass unchanged, only owned paths change, and the gates pass.
+        inputRefs:
+          - WI-0195-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0195-10000000#test-case/WI-0195-10000000_TC-SCOPE-AND-GATES
+    ownedPaths:
+      - src/core/work-item-new.ts
+      - tests/work-item-new.test.ts
+    nonGoals:
+      - Do not change the request document rule, parseRequestDocument, the work-item-request/v1 or cli-work-item-new/v1 schemas, or the bytes of the committed request; see the work item's non-goals.
+      - Do not change the `--title` path, the options or help of `work-item new`, or `work-item new edit`.
+      - Do not change, remove, or skip any existing assertion in tests/work-item-new.test.ts.
+      - Do not edit other work items' records.
+    steps:
+      - "Ordering: start only after WI-0183 is complete on master, because the `--file` code path and its describe block arrive with it; rebase the context branch onto master if master moved (never merge master into it). WI-0103 (active) and WI-0150, WI-0156, and WI-0174 (planned) also own src/core/work-item-new.ts and tests/work-item-new.test.ts, and WI-0143 (planned) also owns tests/work-item-new.test.ts; if any has landed on master first, keep both changes."
+      - Add the executable test to the `work-item new --file` describe block of tests/work-item-new.test.ts, reusing that block's fixture helpers; run it against the unchanged code and record that it fails.
+      - "In src/core/work-item-new.ts, use the front-matter title with leading and trailing whitespace removed for the `<id>: request: <title>` subject and the reported `message` of a `--file` run, and keep writing the file's bytes as read."
+      - "Mark the test with exactly one `// SDLC-TEST-CASE: WI-0195-10000000_TC-FILE-TITLE-TRIMMED` line directly above it, with the id in the test title."
+      - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
+  result: null
