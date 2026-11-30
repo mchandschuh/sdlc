@@ -129,6 +129,8 @@ async function createLayout(options: { readonly version?: string | null; readonl
   await mkdir(join(sdlc, 'dist'));
   await mkdir(join(sdlc, '.claude/scripts'), { recursive: true });
   for (const name of ENTRY_NAMES) await writeFile(targetPath(sdlc, name), STUB_SCRIPT);
+  // WI-0140: an sdlc checkout commits the .claude/.scratch/ ignore rule, so the installer leaves its .gitignore alone.
+  await writeFile(join(sdlc, '.gitignore'), '.claude/.scratch/\n');
   return { parent, sdlc, home: join(parent, 'home'), log: join(parent, 'stub.log'), installer: join(sdlc, 'scripts/install.mjs') };
 }
 
@@ -146,8 +148,10 @@ async function createConsumer(layout: Layout, name: string, options: { readonly 
   }
   await writeFile(join(root, 'README.md'), 'consumer baseline\n');
   await writeFile(join(root, 'notes.txt'), 'baseline notes\n');
+  // WI-0140: a baseline .gitignore with the .claude/.scratch/ rule, so the installer makes no .gitignore commit.
+  await writeFile(join(root, '.gitignore'), '.claude/.scratch/\n');
   if (options.commit !== false) {
-    await git(root, ['add', '--', 'README.md', 'notes.txt']);
+    await git(root, ['add', '--', 'README.md', 'notes.txt', '.gitignore']);
     await git(root, ['commit', '--quiet', '-m', 'consumer baseline']);
   }
   return root;
