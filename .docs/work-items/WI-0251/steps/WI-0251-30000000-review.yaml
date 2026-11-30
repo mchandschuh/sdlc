@@ -1,0 +1,107 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0251
+taskUid: WI-0251-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0251-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review starting integrations before planning merges
+objective: Independently review the WI-0251 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0251/work-item.json
+    - .docs/work-items/WI-0251/steps/WI-0251-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0251/steps/WI-0251-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - SKILL.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0188/work-item.json
+dependsOn:
+  - WI-0251-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0251/steps/WI-0251-30000000-review.yaml
+  commitSubject: "WI-0251: review(orchestrator): inspect integrate-before-plan-integrate"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0251
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the integrate-first start rule, the order within each integrator stage, the unchanged caps, reserves, claims, locks and counts, the dispatcher definition and SKILL.md wording, the tests, the re-pins, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0251-20000000
+      result:
+        ref: WI-0251-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: "The start rule follows WI-0251_REQ_001 to WI-0251_REQ_003: an integration that can start always takes the integrator slot, a planning merge starts only when no integration can, the existing keys decide within each stage, the candidate order stays consistent across roles, and planning merges held back are still reported in `items` and `counts`."
+        purpose: Verify the start rule.
+        required: true
+        evidenceRefs:
+          - WI-0251-20000000#result/implementation
+      - id: CRIT-002
+        statement: The dispatcher definition and SKILL.md state the rule as WI-0251_REQ_004 requires, and the start-order comment of the script matches the code.
+        purpose: Verify the documentation.
+        required: true
+        evidenceRefs:
+          - WI-0251-20000000#result/implementation
+      - id: CRIT-003
+        statement: "The diff stays in ownedPaths and outside every forbiddenFileWrites; caps, urgent reserves, claims, locks, the other stages and `sdlc work-item dispatch` are unchanged; existing tests change only in re-pins named with the rule that requires them, markers kept, and the re-pinned WI-0188 test still shows that planning merges that keep arriving do not keep an integration from starting; tests use temporary repositories only; the gates pass."
+        purpose: Verify scope, re-pins and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0251-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0251-20000000#result/implementation
+        purpose: Inspect the start-rule, comment, definition and SKILL.md changes, the tests, the re-pins and the recorded fail-before run.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0251/steps/WI-0251-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null
