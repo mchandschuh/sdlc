@@ -8,7 +8,8 @@
 // An agent's frontmatter hooks also fire for tool calls made by the subagents it starts (observed with
 // an agent running as the main thread via `claude --agent`). The hook input names the calling agent in
 // `agent_type`, so role rules apply only when it matches `--agent`; calls from other agents get only the
-// rules that hold for every agent (no push, tag, stash, or hook bypass).
+// rules that hold for every agent (no push, tag, stash, hook bypass, or write to the shared repository's
+// Git configuration).
 //
 // Git commands are parsed, not pattern-matched: the command line is split into simple commands, and the
 // rules look at each Git call's subcommand and arguments. A commit message that mentions "push" or a path
@@ -41,6 +42,18 @@ const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', 
 const MUTATING_SUBCOMMANDS = new Set(['add', 'commit', 'merge', 'rebase', 'cherry-pick', 'revert', 'reset', 'restore', 'checkout', 'switch', 'clean', 'rm', 'mv', 'apply', 'am', 'pull', 'update-ref', 'filter-branch', 'gc']);
 const HISTORY_JOINS = new Set(['merge', 'rebase', 'cherry-pick']);
 const TAG_READ_FLAGS = new Set(['-l', '--list', '--points-at', '--contains', '--no-contains', '--merged', '--no-merged', '-v', '--verify', '-n', '--sort', '--format', '--column']);
+// `git config`: options that name another configuration than the repository's, options that take a value,
+// and the subcommands and legacy action options that read or write.
+const CONFIG_ELSEWHERE = new Set(['--global', '--system', '-f', '--file', '--blob']);
+const CONFIG_OPTIONS_WITH_VALUE = new Set(['-f', '--file', '--blob', '-t', '--type', '--default', '--comment', '--value', '--url']);
+const CONFIG_READ_SUBCOMMANDS = new Set(['list', 'get']);
+const CONFIG_WRITE_SUBCOMMANDS = new Set(['set', 'unset', 'rename-section', 'remove-section', 'edit']);
+const CONFIG_READ_ACTIONS = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--get-color', '--get-colorbool', '-l', '--list']);
+const CONFIG_WRITE_ACTIONS = new Set(['--add', '--unset', '--unset-all', '--replace-all', '--rename-section', '--remove-section', '-e', '--edit']);
+const REDIRECTION = /^(?:\d+|&)?(?:>|<)/u;
+const REDIRECTION_OPERATOR = /^(?:\d+|&)?(?:>>?|<|>&|<&|>\|)$/u;
+const REMOTE_WRITE_SUBCOMMANDS = new Set(['add', 'remove', 'rm', 'rename', 'set-url', 'set-branches', 'set-head']);
+const SHARED_CONFIG_REASON = 'writing the Git configuration of the shared repository is never allowed: its main checkout and every worktree share one configuration file. Reading it stays allowed; write configuration only in a repository of your own under a scratch or temporary directory';
 
 function git(directory, args) {
   try {
@@ -162,14 +175,22 @@ function resolveDirectory(target, current) {
   return isAbsolute(expanded) ? expanded : resolve(current, expanded);
 }
 
+/** A `cd`, `-C`, `--git-dir` or `GIT_DIR` value the guard cannot evaluate: empty, or with a shell expansion. */
+function unresolvable(value) {
+  return value === '' || /[$`]/u.test(value);
+}
+
 /**
- * Every Git and sdlc call in a command line: { tool: 'git', subcommand, args, directory, config } or
- * { tool: 'sdlc', words }. `directory` follows `cd` and `git -C`. Command substitutions and `sh -c`
- * strings are analysed too.
+ * Every Git and sdlc call in a command line: { tool: 'git', subcommand, args, directory, config,
+ * configDirectory, gitDir } or { tool: 'sdlc', words }. `directory` follows `cd` and `git -C`.
+ * `configDirectory` follows them too, except that a value the guard cannot evaluate (empty, or with a
+ * shell expansion) leaves it unchanged; `gitDir` is the value of `--git-dir`, or else of a `GIT_DIR=`
+ * assignment before `git`. Command substitutions and `sh -c` strings are analysed too.
  */
-export function toolCalls(command, cwd, depth = 0) {
+export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
   const calls = [];
   let directory = cwd;
+  let configDirectory = configCwd;
   for (const words of simpleCommands(command)) {
     let first = 0;
     while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
@@ -177,34 +198,44 @@ export function toolCalls(command, cwd, depth = 0) {
     if (head === undefined) continue;
     if (head === 'cd' && words[first + 1] !== undefined) {
       directory = resolveDirectory(words[first + 1], directory);
+      if (!unresolvable(words[first + 1])) configDirectory = resolveDirectory(words[first + 1], configDirectory);
       continue;
     }
     if (depth < 3 && SHELLS.has(basename(head))) {
       const flag = words.findIndex((word, index) => index > first && /^-[a-z]*c$/u.test(word));
-      if (flag >= 0 && words[flag + 1] !== undefined) calls.push(...toolCalls(words[flag + 1], directory, depth + 1));
+      if (flag >= 0 && words[flag + 1] !== undefined) calls.push(...toolCalls(words[flag + 1], directory, depth + 1, configDirectory));
       continue;
     }
     if (depth < 3 && head === 'eval') {
-      calls.push(...toolCalls(words.slice(first + 1).join(' '), directory, depth + 1));
+      calls.push(...toolCalls(words.slice(first + 1).join(' '), directory, depth + 1, configDirectory));
       continue;
     }
     const gitIndex = words.findIndex((word, index) => index >= first && (word === 'git' || word.endsWith('/git')));
     if (gitIndex >= 0) {
-      const call = { tool: 'git', subcommand: undefined, args: [], directory, config: [] };
+      const call = { tool: 'git', subcommand: undefined, args: [], directory, config: [], configDirectory, gitDir: undefined };
+      for (const word of words.slice(0, gitIndex)) if (word.startsWith('GIT_DIR=')) call.gitDir = word.slice('GIT_DIR='.length);
+      let gitDirOption;
       for (let index = gitIndex + 1; index < words.length; index += 1) {
         const word = words[index];
         if (GIT_OPTIONS_WITH_VALUE.has(word)) {
           const value = words[++index];
-          if (word === '-C' && value !== undefined) call.directory = resolveDirectory(value, call.directory);
+          if (word === '-C' && value !== undefined) {
+            call.directory = resolveDirectory(value, call.directory);
+            if (!unresolvable(value)) call.configDirectory = resolveDirectory(value, call.configDirectory);
+          }
           if (word === '-c' && value !== undefined) call.config.push(value);
+          if (word === '--git-dir' && value !== undefined) gitDirOption = value;
         } else if (word.startsWith('-')) {
           if (word.startsWith('--config-env=') || word.startsWith('-c')) call.config.push(word);
+          if (word.startsWith('--git-dir=')) gitDirOption = word.slice('--git-dir='.length);
         } else {
           call.subcommand = word;
           call.args = words.slice(index + 1);
           break;
         }
       }
+      // `--git-dir` sets GIT_DIR for the call, so it wins over an assignment.
+      if (gitDirOption !== undefined) call.gitDir = gitDirOption;
       calls.push(call);
       continue;
     }
@@ -212,7 +243,7 @@ export function toolCalls(command, cwd, depth = 0) {
   }
   if (depth < 3) {
     // Substitutions inside double quotes stay inside one word above, so analyse them separately.
-    for (const match of command.matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) calls.push(...toolCalls(match[1] ?? match[2], cwd, depth + 1));
+    for (const match of command.matchAll(/\$\(([^()]+)\)|`([^`]+)`/gu)) calls.push(...toolCalls(match[1] ?? match[2], cwd, depth + 1, configCwd));
   }
   return calls;
 }
@@ -252,6 +283,71 @@ function checkUniversal(calls) {
       if (call.args.some((arg) => arg === '--interactive' || arg === '-i')) return 'interactive rebase is not available to agents; rebase onto the primary branch without -i';
       if (call.args.some((arg) => arg === '--exec' || arg.startsWith('--exec=') || arg === '-x')) return 'git rebase --exec runs arbitrary commands between commits; rebase without it and run the gates afterwards';
     }
+  }
+  return undefined;
+}
+
+/** Whether `git config <args>` writes the configuration of the repository it runs in. */
+function isConfigWrite(args) {
+  const subcommand = CONFIG_READ_SUBCOMMANDS.has(args[0]) || CONFIG_WRITE_SUBCOMMANDS.has(args[0]) ? args[0] : undefined;
+  const options = [];
+  const positionals = [];
+  for (let index = subcommand === undefined ? 0 : 1; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--') {
+      positionals.push(...args.slice(index + 1));
+      break;
+    }
+    // simpleCommands keeps redirections as words: `2>/dev/null`, `>&2`, or an operator and its target.
+    if (REDIRECTION.test(arg)) {
+      if (REDIRECTION_OPERATOR.test(arg)) index += 1;
+      continue;
+    }
+    if (arg.startsWith('-') && arg !== '-') {
+      const name = arg.split('=')[0];
+      options.push(name);
+      if (CONFIG_OPTIONS_WITH_VALUE.has(name) && !arg.includes('=')) index += 1;
+    } else {
+      positionals.push(arg);
+    }
+  }
+  if (options.some((name) => CONFIG_ELSEWHERE.has(name))) return false;
+  if (subcommand !== undefined) return CONFIG_WRITE_SUBCOMMANDS.has(subcommand);
+  if (options.some((name) => CONFIG_WRITE_ACTIONS.has(name))) return true;
+  if (options.some((name) => CONFIG_READ_ACTIONS.has(name))) return false;
+  // Legacy form: `git config <name>` reads, `git config <name> <value> [<value-pattern>]` writes.
+  return positionals.length >= 2;
+}
+
+/** Whether `git remote <args>` changes a remote, which lives in the repository's configuration. */
+function isRemoteWrite(args) {
+  return REMOTE_WRITE_SUBCOMMANDS.has(args.find((arg) => !arg.startsWith('-')));
+}
+
+/**
+ * The Git common directory of the repository Git would use from `directory`, or with `gitDir` as its
+ * Git directory; undefined when there is none. A `gitDir` the guard cannot evaluate is ignored, so the
+ * repository is resolved from the directory, as for an unresolvable `-C`.
+ */
+function commonDirectory(directory, gitDir) {
+  const options = gitDir !== undefined && !unresolvable(gitDir) ? ['--git-dir', resolveDirectory(gitDir, directory)] : [];
+  const output = git(existingDirectory(directory), [...options, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
+  return output === undefined || output === '' ? undefined : canonical(output);
+}
+
+/**
+ * The repository of the hook's working directory is shared: its main checkout and every linked worktree
+ * have one Git common directory and one configuration file. Block a `git config` or `git remote` write
+ * whose repository has that common directory, from wherever inside it the call runs.
+ */
+function checkSharedConfig(calls, cwd) {
+  let shared;
+  for (const call of calls) {
+    if (call.tool !== 'git') continue;
+    if (!(call.subcommand === 'config' && isConfigWrite(call.args)) && !(call.subcommand === 'remote' && isRemoteWrite(call.args))) continue;
+    shared ??= commonDirectory(cwd) ?? null;
+    if (shared === null) return undefined;
+    if (commonDirectory(call.configDirectory, call.gitDir) === shared) return SHARED_CONFIG_REASON;
   }
   return undefined;
 }
@@ -320,7 +416,8 @@ function checkBash(role, command, cwd) {
       return 'the steward never switches branches, merges, or rebases';
     }
   }
-  return undefined;
+  // Checked last, so every block of the rules above keeps its own reason.
+  return checkSharedConfig(calls, cwd);
 }
 
 function checkWrite(role, filePath, cwd) {
@@ -382,7 +479,9 @@ export function decide(role, input, agent) {
   const toolInput = input?.tool_input ?? {};
   const caller = typeof input?.agent_type === 'string' ? input.agent_type : undefined;
   if (agent !== undefined && caller !== undefined && caller !== agent) {
-    return input?.tool_name === 'Bash' && typeof toolInput.command === 'string' ? checkUniversal(toolCalls(toolInput.command, cwd)) : undefined;
+    if (input?.tool_name !== 'Bash' || typeof toolInput.command !== 'string') return undefined;
+    const calls = toolCalls(toolInput.command, cwd);
+    return checkUniversal(calls) ?? checkSharedConfig(calls, cwd);
   }
   if (input?.tool_name === 'Bash') return typeof toolInput.command === 'string' ? checkBash(role, toolInput.command, cwd) : undefined;
   if (input?.tool_name === 'Write' || input?.tool_name === 'Edit' || input?.tool_name === 'NotebookEdit') {
