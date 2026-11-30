@@ -62,7 +62,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -152,4 +152,110 @@ task:
       - "Add the rule to the rules that hold for every agent in .claude/hooks/sdlc-agent-guard.mjs, so it applies on both decision paths. Take the shared repository's Git common directory from the hook input's working directory; when that directory is in no repository, the rule blocks nothing. For each Git call, resolve the repository Git would use from the call's directory and any `-C` (an empty value, or one containing a shell expansion such as `$` or a backquote, leaves the directory unchanged; a directory that does not exist yet resolves as the guard resolves paths today, through its nearest existing parent), `--git-dir` in both spellings, and a `GIT_DIR=` assignment prefixing the command, and compare Git common directories. Classify `git config` reads and writes by its options and subcommand, not by counting positional words alone, and treat `--global`, `--system`, `-f`/`--file` and `--blob` as not writing the repository's configuration."
       - "Mark each executable test with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it for its WI-0126-10000000_TC-* id, with the id in the test title."
       - Run the gates and the diff checks of TC-SCOPE-AND-GATES, and record a verification.tests entry for it.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The agent guard blocks, for every role and for calls from another agent, `git config` in a writing form and `git remote` with `add`, `remove`, `rm`, `rename`, `set-url`, `set-branches` or `set-head` when the repository Git would use for the call has the Git common directory of the hook's working directory. The repository is resolved from the call's directory (following `cd` and `-C`; an empty value or one with `$` or a backquote leaves it unchanged), `--git-dir` in both spellings and a `GIT_DIR=` assignment before `git`, by asking Git for the common directory. Reads, the global, system, file and blob configurations, and repositories with their own common directory stay allowed. The rule runs after every existing rule, so every existing block keeps its reason, and its block goes through the guard's existing stderr and event-log path. Eight marked tests in the `sdlc agent guard` describe block of tests/agent-definitions.test.ts, one of them for a test case added during implementation (redirected reads)."
+      changes:
+        - id: WI-0126-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: toolCalls records on every Git call a `configDirectory` (follows `cd` and `-C` like `directory`, except that an empty value or one containing `$` or a backquote leaves it unchanged; the new optional fourth parameter carries it into `sh -c`, `eval` and substitutions) and a `gitDir` (the `--git-dir <v>` or `--git-dir=<v>` value, which wins, or a `GIT_DIR=` word before `git`). `directory` is computed exactly as before, so the role rules that read it decide as before. New isConfigWrite (location options `--global`, `--system`, `-f`/`--file`, `--blob` exclude the call; a `set`, `unset`, `rename-section`, `remove-section` or `edit` subcommand as first argument writes and `get` or `list` reads; otherwise a legacy write action (`--add`, `--unset`, `--unset-all`, `--replace-all`, `--rename-section`, `--remove-section`, `-e`, `--edit`) writes, a legacy read action (`--get*`, `-l`, `--list`) reads, and else two or more positional words, counted after skipping the values of `-f`, `--file`, `--blob`, `-t`, `--type`, `--default`, `--comment`, `--value` and `--url` and the redirection words that simpleCommands keeps (`2>/dev/null`, `>&2`, or an operator such as `>` or `2>` and its target), write), isRemoteWrite (the first non-option argument), commonDirectory (`git rev-parse --path-format=absolute --git-common-dir` from the nearest existing directory, with `--git-dir` when the call has an evaluable one) and checkSharedConfig, which computes the shared common directory lazily from the hook's working directory, blocks nothing when that is in no repository, and returns a reason containing `Git configuration` and `shared repository`. checkBash returns checkSharedConfig after its role loop instead of undefined, and decide's other-agent branch returns checkUniversal(calls) ?? checkSharedConfig(calls, cwd). The header comment lists the new every-agent rule."
+          objectiveRefs:
+            - WI-0126-20000000_OBJ-001
+            - WI-0126-20000000_OBJ-002
+            - WI-0126-20000000_OBJ-003
+            - WI-0126-20000000_OBJ-004
+            - WI-0126-20000000_OBJ-005
+          paths:
+            - .claude/hooks/sdlc-agent-guard.mjs
+        - id: WI-0126-20000000_CHANGE-002
+          type: test-code
+          summary: "tests/agent-definitions.test.ts: eight marked tests appended to the `sdlc agent guard` describe block, plus the module-level SHARED_CONFIG_URL constant and expectSharedConfigReason helper after it. Repositories come from fixtureRepository; the self-made repositories are created with `git init` under the worktree's `.claude/.scratch/WI-0001/` and in a new directory under the system temporary directory (removed by afterEach). The other-agent call of TC-EVERY-ROLE-BLOCKED uses the module's exported `decide` with the agent argument `sdlc-claude-entry` and `agent_type: sdlc-implementer`; TC-BLOCK-LOGGED starts the guard as a process and reads the fixture's `.git/sdlc-orchestrator/events.jsonl`. No existing test, helper, marker or title changed."
+          objectiveRefs:
+            - WI-0126-20000000_OBJ-001
+            - WI-0126-20000000_OBJ-002
+            - WI-0126-20000000_OBJ-003
+            - WI-0126-20000000_OBJ-004
+          paths:
+            - tests/agent-definitions.test.ts
+        - id: WI-0126-20000000_CHANGE-003
+          type: documentation
+          summary: "The test strategy task status is set to awaiting-review. One test case is added, WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED (purpose beginning \"Added during implementation:\"), with the coverage entry COV-006 for REQ-004 and REQ-004-AC-001 and an entry in minimumRequiredTestCaseRefs: a probe of the first implementation blocked the read `git config user.name 2>/dev/null`, because the guard keeps redirections as words and the legacy form counted them as positional words (.claude/.scratch/WI-0126/implementer-probe-redirect-before.txt). No existing test case was removed or changed."
+          objectiveRefs:
+            - WI-0126-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0126/steps/WI-0126-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-WRITING-FORMS-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-WRITING-FORMS-BLOCKED blocks every listed git config and git remote writing form on the shared repository
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-WRITING-FORMS-BLOCKED"
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-EVERY-ROLE-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-EVERY-ROLE-BLOCKED blocks a shared configuration write for every guard role, also for another agent's call
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-EVERY-ROLE-BLOCKED"
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-SCRATCH-AND-EMPTY-C-BLOCKED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-SCRATCH-AND-EMPTY-C-BLOCKED counts a worktree's scratch directory and an empty or unresolvable -C as the shared repository
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-SCRATCH-AND-EMPTY-C-BLOCKED"
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-GIT-DIR-RESOLUTION
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-GIT-DIR-RESOLUTION resolves the written repository from --git-dir and GIT_DIR, not from the -C path alone
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-GIT-DIR-RESOLUTION"
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-SELF-MADE-WRITABLE
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-SELF-MADE-WRITABLE keeps the configuration of a repository an agent created for itself writable
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-SELF-MADE-WRITABLE"
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-READS-ALLOWED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-READS-ALLOWED allows reading the shared repository's configuration
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-READS-ALLOWED"
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED allows a configuration read whose output or errors are redirected
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED"
+        - testCaseRef: WI-0126-10000000#test-case/WI-0126-10000000_TC-BLOCK-LOGGED
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent guard WI-0126-10000000_TC-BLOCK-LOGGED names the block on stderr and writes it to the event log
+          traceMarker: "SDLC-TEST-CASE: WI-0126-10000000_TC-BLOCK-LOGGED"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0126-20000000_OBJ-001
+        - WI-0126-20000000_OBJ-002
+        - WI-0126-20000000_OBJ-003
+        - WI-0126-20000000_OBJ-004
+        - WI-0126-20000000_OBJ-005
+      tests:
+        - id: WI-0126-20000000_EXEC-001
+          type: unit
+          testCaseRefs:
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-WRITING-FORMS-BLOCKED
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-EVERY-ROLE-BLOCKED
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-SCRATCH-AND-EMPTY-C-BLOCKED
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-GIT-DIR-RESOLUTION
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-SELF-MADE-WRITABLE
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-READS-ALLOWED
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-BLOCK-LOGGED
+          target: tests/agent-definitions.test.ts on the WI-0126 context branch
+          command: "Fail-without-change: npx vitest run tests/agent-definitions.test.ts -t WI-0126 with the seven planned tests written and the guard unchanged (.claude/.scratch/WI-0126/implementer-fail-before.txt); npx vitest run tests/agent-definitions.test.ts -t REDIRECTION with the added test written and the first implementation, before the redirection fix (implementer-redirect-fail-before.txt). After the change: npx vitest run tests/agent-definitions.test.ts (implementer-after.txt), the single-defect mutation runs of .claude/.scratch/WI-0126/implementer-mutate.sh (implementer-mutations.txt; the guard restored from implementer-guard-backup.mjs after each run and compared byte for byte), and the final yarn test gate."
+          status: passed
+          result: "On the unchanged guard 5 of the 7 tests failed and 2 passed (5 failed, 2 passed, 42 skipped). TC-WRITING-FORMS-BLOCKED: `git config user.name x` from the worktree was allowed (status 0). TC-EVERY-ROLE-BLOCKED: `read-only: git config --unset remote.origin.url` was allowed. TC-SCRATCH-AND-EMPTY-C-BLOCKED: `git config --unset remote.origin.url` from the worktree's scratch directory was allowed. TC-GIT-DIR-RESOLUTION: `git -C <own> --git-dir=<main>/.git config user.name x` was allowed. TC-BLOCK-LOGGED: the guard process exited 0. TC-SELF-MADE-WRITABLE and TC-READS-ALLOWED pass either way by design: they pin allowed calls against an overreaching fix. TC-READS-WITH-REDIRECTION-ALLOWED, added during implementation, failed on the first implementation (`git config remote.origin.url 2>/dev/null` was blocked, status 2) and passes after the redirection fix. After the change all 50 tests of the file pass. Mutation runs, one defect each: resolving the written repository from the call's `directory` (the path that follows an unevaluated `-C` literally) and ignoring `--git-dir`/`GIT_DIR` fails TC-SCRATCH-AND-EMPTY-C-BLOCKED and TC-GIT-DIR-RESOLUTION; deciding by path containment in the hook's worktree instead of by common directory fails TC-SCRATCH-AND-EMPTY-C-BLOCKED, TC-GIT-DIR-RESOLUTION and TC-SELF-MADE-WRITABLE; counting `git config` positional words without skipping option values fails TC-READS-ALLOWED and TC-READS-WITH-REDIRECTION-ALLOWED; dropping the `get`/`list` read subcommands fails TC-READS-ALLOWED; counting redirection words as positional words fails TC-READS-WITH-REDIRECTION-ALLOWED."
+        - id: WI-0126-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0126-10000000#test-case/WI-0126-10000000_TC-SCOPE-AND-GATES
+          target: the WI-0126 context-branch worktree after the final guard and test edit
+          command: git diff master...HEAD -- tests/agent-definitions.test.ts; git diff --name-only master...HEAD; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0126 --json; sdlc hook precommit testCase
+          status: passed
+          result: "After the final guard and test edit (the guard compared byte for byte with the copy the mutation runs restored): yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 38 files, 722 passed, 1 skipped (the pre-existing conditional skip; .claude/.scratch/WI-0126/implementer-gate-test.txt, implementer-gate-exits.txt). The test-file diff removes no line: it only appends the eight tests at the end of the `sdlc agent guard` describe block and SHARED_CONFIG_URL and expectSharedConfigReason after it, so every existing guard test runs with its assertions unchanged and passes. `git diff --name-only master...HEAD` lists only .claude/hooks/sdlc-agent-guard.mjs, tests/agent-definitions.test.ts and the two WI-0126 task records (implementer-scope.txt). node ./bin/cli.js work-item validate --work-item WI-0126 --json exit 0, valid, and sdlc hook precommit testCase on the staged commit exit 0 without findings (implementer-validate.json, implementer-precommit.txt). Only the task records changed after the gate run."
+    limitations:
+      - "An unquoted command substitution as a Git option value is not seen: in `git -C $(git rev-parse --show-toplevel) config --unset remote.origin.url` the guard's command splitter (simpleCommands) ends the simple command at `(`, so the Git call has no subcommand and `config ...` becomes a separate command; the write is allowed (.claude/.scratch/WI-0126/implementer-probe.txt). The same splitting lets `git -C $(pwd) push` past the push rule, so it is a defect of the splitter, not of this rule; the quoted form `-C \"$(...)\"` is one word and is blocked. Changing the splitter is outside this work item (WI-0102 changes it for heredocs); filed in the sdlc repository as WI-0196."
+      - "A `-C`, `cd`, `--git-dir` or `GIT_DIR` value with a shell expansion is not evaluated: `-C` and `cd` leave the directory unchanged, and an unevaluable `--git-dir` or `GIT_DIR` is ignored, so the repository is resolved from the directory. A write to a self-made repository named only through a variable, such as `git -C \"$T\" config user.name x` with the hook's working directory in a worktree, is therefore blocked; name the repository by a literal path."
+      - "A `cd` inside a subshell leaks out of it: simpleCommands treats parentheses as separators, so in `(cd /tmp && ls); git config user.name x` the write is resolved from /tmp and allowed (.claude/.scratch/WI-0126/implementer-probe-redirect-after.txt). This is the same splitter family as WI-0196 and affects the existing rules' `directory` equally; not changed here."
+      - "Finding (non-goal, not a defect of this change): `git config --file <main checkout>/.git/config <name> <value>` writes the shared configuration and stays allowed, because the work item's non-goals exclude `--file` from the rule."
+      - "The rule asks Git for `rev-parse --path-format=absolute --git-common-dir`, which needs Git 2.31 or later; on older Git the call fails and the rule blocks nothing (fails open). Verified on Git 2.53.0."
+      - "An exported `GIT_DIR` from an earlier command, `git init` within the same command line, and `--worktree`/`--local` are not analysed separately; `--local` writes are blocked as shared (probe) and `--worktree` writes are classified the same way, but neither is tested."
+      - "The tests prove the guard's decision for the fixture hook inputs named; they do not prove that no command line can write the shared configuration (the guard is a best-effort backstop that parses command lines without running a shell)."
+      - "Ordering: WI-0102, WI-0114 (active) and WI-0110 also change .claude/hooks/sdlc-agent-guard.mjs and tests/agent-definitions.test.ts; whichever lands second rebases and keeps both. This branch adds fields to toolCalls' Git calls and a fourth parameter to toolCalls without changing existing fields."

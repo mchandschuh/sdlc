@@ -1056,7 +1056,182 @@ describe('sdlc agent guard', () => {
     const result = await runGuard('implementer', { tool_name: 'Edit', tool_input: { file_path: join(worktree, 'src', 'a.ts') }, cwd: worktree });
     expect(result).toEqual({ status: 2, stderr: 'the implementer writes only in a work item\'s worktree, on its context branch' });
   });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-WRITING-FORMS-BLOCKED
+  it('WI-0126-10000000_TC-WRITING-FORMS-BLOCKED blocks every listed git config and git remote writing form on the shared repository', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const cases: Array<[string, string]> = [
+      ...[
+        'git config user.name x',
+        'git config --add remote.origin.fetch x',
+        'git config --unset remote.origin.url',
+        'git config --unset-all remote.origin.fetch',
+        'git config --replace-all remote.origin.fetch x',
+        'git config --rename-section remote.origin remote.x',
+        'git config --remove-section remote.origin',
+        'git config --edit',
+        'git config set user.name x',
+        'git config unset remote.origin.url',
+        'git config rename-section remote.origin remote.x',
+        'git config remove-section remote.origin',
+        'git config edit',
+        `git remote add upstream ${SHARED_CONFIG_URL}`,
+        'git remote remove origin',
+        'git remote rm origin',
+        'git remote rename origin x',
+        `git remote set-url origin ${SHARED_CONFIG_URL}`,
+        'git remote set-branches origin master',
+        'git remote set-head origin master',
+      ].map((command): [string, string] => [command, worktree]),
+      ['git config user.name x', main],
+      [`git remote add upstream ${SHARED_CONFIG_URL}`, main],
+    ];
+    for (const [command, cwd] of cases) {
+      const result = await runGuard('implementer', { tool_name: 'Bash', tool_input: { command }, cwd });
+      expect(result.status, `${command} in ${cwd}`).toBe(2);
+      expectSharedConfigReason(result.stderr, `${command} in ${cwd}`);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-EVERY-ROLE-BLOCKED
+  it('WI-0126-10000000_TC-EVERY-ROLE-BLOCKED blocks a shared configuration write for every guard role, also for another agent\'s call', async () => {
+    const { worktree } = await fixtureRepository();
+    const { ROLES, decide } = await import(guardPath) as GuardModule & { readonly ROLES: readonly string[] };
+    expect(ROLES.length, 'the guard exports its roles').toBeGreaterThan(0);
+    const commands = ['git config --unset remote.origin.url', `git remote set-url origin ${SHARED_CONFIG_URL}`];
+    for (const role of ROLES) {
+      for (const command of commands) {
+        expect((await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: worktree })).status, `${role}: ${command}`).toBe(2);
+      }
+    }
+    // The hook names another calling agent than its --agent: only the rules for every agent apply.
+    for (const command of commands) {
+      const input = { tool_name: 'Bash', tool_input: { command }, cwd: worktree, agent_type: 'sdlc-implementer', agent_id: 'a1' };
+      expect(decide('read-only', input, 'sdlc-claude-entry'), `another agent's call: ${command}`).toBeDefined();
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-SCRATCH-AND-EMPTY-C-BLOCKED
+  it('WI-0126-10000000_TC-SCRATCH-AND-EMPTY-C-BLOCKED counts a worktree\'s scratch directory and an empty or unresolvable -C as the shared repository', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const scratch = join(worktree, '.claude', '.scratch', 'WI-0001');
+    await mkdir(scratch, { recursive: true });
+    const cases: Array<[string, string]> = [
+      ['git config --unset remote.origin.url', scratch],
+      ['git -C "" config --unset remote.origin.url', scratch],
+      ['git -C "$EMPTY" config --unset remote.origin.url', scratch],
+      [`cd ${scratch} && git -C "" config --unset remote.origin.url`, main],
+      ['git -C "../$NAME" config --unset remote.origin.url', worktree],
+    ];
+    for (const [command, cwd] of cases) {
+      const result = await runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd });
+      expect(result.status, `${command} in ${cwd}`).toBe(2);
+      expectSharedConfigReason(result.stderr, `${command} in ${cwd}`);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-GIT-DIR-RESOLUTION
+  it('WI-0126-10000000_TC-GIT-DIR-RESOLUTION resolves the written repository from --git-dir and GIT_DIR, not from the -C path alone', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const own = join(worktree, '.claude', '.scratch', 'WI-0001', 'own');
+    await mkdir(own, { recursive: true });
+    await execFileAsync('git', ['init', '--quiet', own]);
+    const decideIn = (command: string) => runGuard('implementer', { tool_name: 'Bash', tool_input: { command }, cwd: worktree });
+    for (const command of [`git -C ${own} --git-dir=${join(main, '.git')} config user.name x`, `GIT_DIR=${join(main, '.git')} git -C ${own} config user.name x`]) {
+      const result = await decideIn(command);
+      expect(result.status, command).toBe(2);
+      expectSharedConfigReason(result.stderr, command);
+    }
+    for (const command of [`git --git-dir ${join(own, '.git')} config user.name x`, `GIT_DIR=${join(own, '.git')} git config user.name x`]) {
+      expect((await decideIn(command)).status, command).toBe(0);
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-SELF-MADE-WRITABLE
+  it('WI-0126-10000000_TC-SELF-MADE-WRITABLE keeps the configuration of a repository an agent created for itself writable', async () => {
+    const { worktree } = await fixtureRepository();
+    const scratchRepository = join(worktree, '.claude', '.scratch', 'WI-0001', 'repro');
+    await mkdir(scratchRepository, { recursive: true });
+    await execFileAsync('git', ['init', '--quiet', scratchRepository]);
+    const temporary = await mkdtemp(join(tmpdir(), 'sdlc-agent-guard-own-'));
+    temporaryDirectories.push(temporary);
+    await execFileAsync('git', ['init', '--quiet', temporary]);
+    for (const role of ['implementer', 'planner']) {
+      for (const command of [`git -C ${scratchRepository} config user.name x`, `cd ${temporary} && git remote add origin ${SHARED_CONFIG_URL}`]) {
+        expect((await runGuard(role, { tool_name: 'Bash', tool_input: { command }, cwd: worktree })).status, `${role}: ${command}`).toBe(0);
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-READS-ALLOWED
+  it('WI-0126-10000000_TC-READS-ALLOWED allows reading the shared repository\'s configuration', async () => {
+    const { worktree } = await fixtureRepository();
+    const scratch = join(worktree, '.claude', '.scratch', 'WI-0001');
+    await mkdir(scratch, { recursive: true });
+    const reads = [
+      'git config --get remote.origin.url',
+      'git config remote.origin.url',
+      'git config --list',
+      'git config --type bool --default false core.bare',
+      'git config get remote.origin.url',
+      'git config list',
+      'git remote -v',
+      'git remote get-url origin',
+    ];
+    for (const cwd of [worktree, scratch]) {
+      for (const command of reads) {
+        expect((await runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd })).status, `${command} in ${cwd}`).toBe(0);
+      }
+    }
+  });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED
+  it('WI-0126-10000000_TC-READS-WITH-REDIRECTION-ALLOWED allows a configuration read whose output or errors are redirected', async () => {
+    const { worktree } = await fixtureRepository();
+    const decideIn = (command: string) => runGuard('planner', { tool_name: 'Bash', tool_input: { command }, cwd: worktree });
+    for (const command of [
+      'git config remote.origin.url 2>/dev/null',
+      'git config remote.origin.url > out.txt',
+      'git config --type bool --default false core.bare 2>&1',
+      'git config user.name >> out.txt 2>&1',
+    ]) {
+      expect((await decideIn(command)).status, command).toBe(0);
+    }
+    const write = await decideIn('git config user.name x 2>/dev/null');
+    expect(write.status, 'a redirected write').toBe(2);
+    expectSharedConfigReason(write.stderr, 'a redirected write');
+  });
+
+  // SDLC-TEST-CASE: WI-0126-10000000_TC-BLOCK-LOGGED
+  it('WI-0126-10000000_TC-BLOCK-LOGGED names the block on stderr and writes it to the event log', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const log = join(main, '.git', 'sdlc-orchestrator', 'events.jsonl');
+    const lines = async () => (existsSync(log) ? (await readFile(log, 'utf8')).split('\n').filter(Boolean) : []);
+    const before = await lines();
+    const input = { session_id: 'wi-0126-test', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git config --unset remote.origin.url' }, cwd: worktree };
+    const run = await new Promise<{ status: number; stderr: string }>((resolveRun) => {
+      const child = execFile(process.execPath, [guardPath, 'planner'], (error, _stdout, stderr) => resolveRun({ status: error ? Number((error as { code?: number }).code) : 0, stderr }));
+      child.stdin?.end(JSON.stringify(input));
+    });
+    expect(run.status, 'exit status').toBe(2);
+    expectSharedConfigReason(run.stderr, 'stderr');
+    const after = await lines();
+    expect(after.length, 'one more event').toBe(before.length + 1);
+    const event = JSON.parse(after[after.length - 1]) as Record<string, unknown>;
+    expect({ type: event.type, role: event.role, tool: event.tool }).toEqual({ type: 'guard-block', role: 'planner', tool: 'Bash' });
+    expect(typeof event.reason, 'event reason').toBe('string');
+    expectSharedConfigReason(String(event.reason), 'event reason');
+    expect(run.stderr, 'stderr names the logged reason').toContain(String(event.reason));
+  });
 });
+
+const SHARED_CONFIG_URL = 'https://example.invalid/fixture.git';
+
+/** Asserts the reason the guard gives for a write to the shared repository's Git configuration. */
+function expectSharedConfigReason(reason: string, label: string): void {
+  expect(reason, label).toContain('Git configuration');
+  expect(reason, label).toContain('shared repository');
+}
 
 describe('scratch directory ignore rule', () => {
   it('adds .claude/.scratch/ to the shared info/exclude once, covering worktrees cut before any .gitignore rule', async () => {
