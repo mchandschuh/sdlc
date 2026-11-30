@@ -4,7 +4,7 @@ taskUid: WI-0251-20000000
 orderKey: "20000000"
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Start integrations before planning merges
 objective: Give the integrator slot of the dispatch start list to an integration whenever one can start and to a planning merge only when none can, keep the existing order within each stage, state the rule in the dispatcher definition and SKILL.md, re-pin the existing tests that expected a planning merge to start while an integration could, and add the tests of the WI-0251 strategy.
 references:
@@ -70,7 +70,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -156,4 +156,103 @@ task:
       - "Add one test per executable case (4): WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN, WI-0251-10000000_TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE and WI-0251-10000000_TC-INTEGRATION-ORDER in a new describe block of tests/claude-entry-dispatch.test.ts built on the WI-0188 helpers (queueRepository, addIntegration, addPlanning, land, integratorEntries, stagesOf) and the WI-0233 record helpers, and WI-0251-10000000_TC-DISPATCHER-DEFINITION in a new describe block of tests/agent-definitions.test.ts built on agentBody and definitionSection; each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title."
       - Record fail-before evidence for WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN against the unchanged code, and that every executable WI-0251 case passes after the change.
       - Record the SKILL.md reading of WI-0251-10000000_TC-SKILL-DOCUMENT in the result, run the gates after the final edit and record a verification.tests entry for WI-0251-10000000_TC-EXISTING-AND-GATES.
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The start list of .claude/scripts/sdlc-dispatch-preview.mjs gives the one integrator slot to an `integrate` candidate whenever one can start and to a `plan-integrate` candidate only when none can. The candidate order (the comparator) is unchanged: before the start loop the classification computes whether any `integrate` candidate passes the integrator's cap and lock checks at the integrator's running count, and while one does the loop skips every `plan-integrate` candidate. The cap and lock checks the loop already applied are factored into two small predicates (capAllows, locksAllow) that the loop and the new check share, so a held integration (stage `blocked`, not a candidate) or a cap or lock that keeps the integrator out does not hold the planning merges back. Every planning merge stays a candidate, so `items`, `counts['plan-integrate']` and `counts.byEffectivePriority.startable` report a held-back planning merge as before. Within each stage the existing keys still decide, and the position of entries of other roles in the start list is unchanged. The start-order comment and the startPlace doc comment state the rule and no longer say that equal author dates keep `plan-integrate` before `integrate`. The dispatcher definition's `start` bullet and the SKILL.md start-list paragraph state the rule. Four marked tests were added; six existing expectations were re-pinned, exactly the ones the plan named, with no further re-pin."
+      changes:
+        - id: WI-0251-20000000_CHANGE-001
+          type: production-code
+          summary: "sdlc-dispatch-preview.mjs, classify(): new predicates capAllows(item, role, count) (count below caps[role], plus urgentCaps[role] for an urgent effective priority) and locksAllow(role) (for the integrator: neither the integrator lock nor a main-checkout lock held by the request filer), used by the start loop in place of the two inline checks with the same results; new integrationCanStart, true when some `integrate` candidate passes both at the integrator's running count before the loop; in the loop a `plan-integrate` candidate is skipped while integrationCanStart. The sort, START_ORDER, startPlace, the waiting-time key, the caps, urgent caps, claims, locks, the capacity report and the steward entry are unchanged. The integrator cap is always 1 (validateConfig of sdlc-orchestrator-lib.mjs rejects any other value) and the integrator has no urgent cap, so the rule reads the same for any configuration. Comments: items 4 and 5 of the start-order comment drop the reason for the shared place and the sentence that equal author dates keep `plan-integrate` before `integrate`, and a new paragraph states that the keys do not decide between the two integrator stages: an `integrate` candidate that can start takes the slot whatever the keys say of the `plan-integrate` candidates, which start only when no `integrate` candidate can, and the keys decide within each stage. The startPlace doc comment says the same."
+          objectiveRefs:
+            - WI-0251-20000000_OBJ-001
+            - WI-0251-20000000_OBJ-002
+          paths:
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+        - id: WI-0251-20000000_CHANGE-002
+          type: documentation
+          summary: "sdlc-claude-entry.md: one sentence at the end of the `start` bullet of `## The classification (your only source of truth)`: the start list gives the integrator slot to an `integrate` entry before any `plan-integrate` entry, whatever their priorities, unblocking and waiting times, and lists a `plan-integrate` entry only when no integration can start. No pinned sentence changed; the definition still does not contain `sdlc work-item dispatch`. SKILL.md section 5: the sentences saying the two integrator stages share one place in the stage order and that equal author dates keep `plan-integrate` before `integrate` are replaced: an `integrate` candidate always starts before a `plan-integrate` candidate, whatever their effective priority, unblocks weight, unblocks count and waiting time; a `plan-integrate` candidate starts only when no `integrate` candidate can; within each stage the existing keys decide (effective priority, unblocks weight and count, the longest wait by tip author date, then the lower id)."
+          objectiveRefs:
+            - WI-0251-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+            - SKILL.md
+        - id: WI-0251-20000000_CHANGE-003
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: a new describe block `sdlc-claude-entry integrations before planning merges (WI-0251)` after the WI-0233 planning-wait block, with a helper changeOnBranch and the three executable classification cases, built on queueRepository, addIntegration, addPlanning, land, commitAt (WI-0188) and planned, commitOnPrimary, rank (WI-0233). The held work item of TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE is held by a re-review: WI-0001 and WI-0002 both change src/shared.ts on their branches, `rereview` on WI-0001 puts it in `review`, and WI-0002 becomes `blocked`, so no other integration can start. Re-pins, each required by the rule that a `plan-integrate` entry does not start while an `integrate` candidate can, with markers and titles kept: (1) WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE: the second classification starts the remaining integration I2 although the older P1 and P2 and the arriving P3 wait, the test then lands I2 (instead of P1) and the third and fourth classifications start P1 and then P2, oldest first, once no integration waits; it still shows that planning merges that keep arriving do not keep an integration from starting. (2) WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER: the first classification starts the lower-id integration WI-0011. (3) WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING first half: the older medium integration WI-0011 starts and the newer high planning merge WI-0012 waits. (4) WI-0086-10000000_TC-PLAN-INTEGRATE-NOT-HELD: the planning merge keeps stage `plan-integrate`, and the integrator entry is the unheld integration Y. (5) WI-0095-10000000_TC-DECLINE-INTEGRATE: the base fixture's startable integration WI-0007 is landed before the planning item is read, so the prompt is still asserted from the planning merge's start entry, where no integration can start. (6) the `planning` literal of WI0091_EXPECTED: the `start` of WI-0014 is null. The comment above the WI-0188 helpers is updated. No test, marker or other assertion was removed. Rework round 2 (review finding WI-0251-30000000_FIND-001): the titles of WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER and WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING, which round 1 had reworded, are restored byte for byte to the master text, which is WI-0188's recorded testImplementations selector; a re-pin renames nothing (WI-0121). Their re-pinned expectations are kept, and WI-0188's records are unchanged. No existing test title differs from master. tests/agent-definitions.test.ts: a new describe block `sdlc-claude-entry integrations before planning merges (WI-0251)` with TC-DISPATCHER-DEFINITION, on agentBody, definitionSection, sectionBullets and flat."
+          objectiveRefs:
+            - WI-0251-20000000_OBJ-001
+            - WI-0251-20000000_OBJ-002
+            - WI-0251-20000000_OBJ-003
+            - WI-0251-20000000_OBJ-004
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0251-20000000_CHANGE-004
+          type: documentation
+          summary: "Task records: the test strategy WI-0251-10000000 set to awaiting-review, with no test case added or changed; this implementation task set to implemented with this result."
+          objectiveRefs:
+            - WI-0251-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0251/steps/WI-0251-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0251/steps/WI-0251-20000000-implementation.yaml
+      testImplementations:
+        - testCaseRef: WI-0251-10000000#test-case/WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN a low integration takes the integrator slot from an urgent, older, waited-on planning merge, and no planning merge starts
+          traceMarker: 'SDLC-TEST-CASE: WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN'
+        - testCaseRef: WI-0251-10000000#test-case/WI-0251-10000000_TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0251-10000000_TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE a planning merge starts when no integration exists, when every completed work item is held blocked, and once the only integration has landed
+          traceMarker: 'SDLC-TEST-CASE: WI-0251-10000000_TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE'
+        - testCaseRef: WI-0251-10000000#test-case/WI-0251-10000000_TC-INTEGRATION-ORDER
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0251-10000000_TC-INTEGRATION-ORDER among integrations, effective priority, unblocking, wait and id still decide, with an urgent planning merge present
+          traceMarker: 'SDLC-TEST-CASE: WI-0251-10000000_TC-INTEGRATION-ORDER'
+        - testCaseRef: WI-0251-10000000#test-case/WI-0251-10000000_TC-DISPATCHER-DEFINITION
+          path: tests/agent-definitions.test.ts
+          selector: WI-0251-10000000_TC-DISPATCHER-DEFINITION the dispatcher definition says the start list gives the integrator slot to an integration before a planning merge
+          traceMarker: 'SDLC-TEST-CASE: WI-0251-10000000_TC-DISPATCHER-DEFINITION'
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0251-20000000_OBJ-001
+        - WI-0251-20000000_OBJ-002
+        - WI-0251-20000000_OBJ-003
+        - WI-0251-20000000_OBJ-004
+      tests:
+        - id: WI-0251-20000000_EXEC-001
+          type: integration
+          testCaseRefs: &executable
+            - WI-0251-10000000#test-case/WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN
+            - WI-0251-10000000#test-case/WI-0251-10000000_TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE
+            - WI-0251-10000000#test-case/WI-0251-10000000_TC-INTEGRATION-ORDER
+            - WI-0251-10000000#test-case/WI-0251-10000000_TC-DISPATCHER-DEFINITION
+          command: "Fail-without-change: yarn vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t WI-0251 through sdlc-orchestrator-state.mjs gate-run, with the new tests written and .claude/scripts/sdlc-dispatch-preview.mjs, .claude/agents/sdlc-claude-entry.md and SKILL.md unchanged from the start commit cd6838ac (output .claude/.scratch/WI-0251/implementer-fail-before.txt, not committed)"
+          status: passed
+          result: "4 failed, 226 skipped (filtered out by -t), exit 1. TC-INTEGRATE-BEATS-URGENT-PLAN failed at 'the integration takes the integrator slot' (received [[WI-0001, plan-integrate]]: the urgent planning merge won on effective priority), after its stage, effective-priority and unblocksWeight assertions passed. TC-INTEGRATION-ORDER failed in its first repository, 'priority: the integration the existing order puts first' (received the urgent planning merge). TC-DISPATCHER-DEFINITION failed at 'an integration first'. TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE failed in its third repository, 'the integration starts before the older planning merge' (received [[WI-0001, plan-integrate]]); its first two repositories (only planning merges; the only completed work item held blocked) passed without the change, as they must: they prove a planning merge still starts when no integration can, which the old code also did."
+        - id: WI-0251-20000000_EXEC-002
+          type: integration
+          testCaseRefs: *executable
+          command: "yarn vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts through gate-run, after the production change and before any re-pin (output .claude/.scratch/WI-0251/implementer-after-change-1.txt), and again after the re-pins and the documentation edits (output .claude/.scratch/WI-0251/implementer-after-change-2.txt)"
+          status: passed
+          result: "First run: 7 failed, 223 passed, exit 1: the three new classification tests passed; the failures were TC-DISPATCHER-DEFINITION (documentation not yet written) and exactly the six expectations the plan named (WI-0188 TC-INTEGRATE-WHILE-PLANS-ARRIVE, TC-EQUAL-WAITING-TODAYS-ORDER, TC-PRIORITY-BEFORE-WAITING, WI-0086 TC-PLAN-INTEGRATE-NOT-HELD, WI-0095 TC-DECLINE-INTEGRATE, WI-0091 TC-REPORT-PLANNING, whose only difference was the WI-0014 start entry), so no further re-pin was needed. Second run: 230 passed, exit 0."
+        - id: WI-0251-20000000_EXEC-003
+          type: inspection
+          testCaseRefs:
+            - WI-0251-10000000#test-case/WI-0251-10000000_TC-SKILL-DOCUMENT
+          command: "Read the start-list paragraph of SKILL.md section 5 on the context branch, and search SKILL.md for every statement of the order between `plan-integrate` and `integrate` (grep -n 'plan-integrate' SKILL.md; grep -n 'share one' SKILL.md)."
+          status: passed
+          result: "The paragraph says that the one integrator serves both stages and that an `integrate` candidate always starts before a `plan-integrate` candidate, whatever their effective priority, unblocks weight, unblocks count and waiting time; that a `plan-integrate` candidate starts only when no `integrate` candidate can; and that within each of the two stages the existing keys decide (effective priority, unblocks weight and unblocks count, then the longest wait by tip author date, then the lower work-item id). It no longer says that the two stages share one place in the stage order or that equal author dates keep `plan-integrate` before `integrate`. `plan-integrate` occurs in SKILL.md only in this paragraph (lines 856 to 859); the only other `share one` is unrelated (the installer's repository registry)."
+        - id: WI-0251-20000000_EXEC-004
+          type: operational
+          testCaseRefs:
+            - WI-0251-10000000#test-case/WI-0251-10000000_TC-EXISTING-AND-GATES
+          command: "In the WI-0251 worktree after the final code, test and documentation edit, each gate through sdlc-orchestrator-state.mjs gate-run --work-item WI-0251 --agent sdlc-implementer: yarn typecheck; yarn build; yarn test (outputs .claude/.scratch/WI-0251/implementer-yarn-typecheck.txt, implementer-yarn-build.txt, implementer-yarn-test.txt, not committed). Then sdlc-orchestrator-state.mjs validate --work-item WI-0251, sdlc hook precommit testCase on the staged commit, git diff --name-only master...HEAD and git diff master...HEAD -- tests/."
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (45 test files passed; 955 tests passed, 1 skipped). Only the two task records changed after the gate run. STATE validate --work-item WI-0251 exit 0 and sdlc hook precommit testCase with no findings, both on the staged commit. git diff --name-only master...HEAD lists only .claude/scripts/sdlc-dispatch-preview.mjs, .claude/agents/sdlc-claude-entry.md, SKILL.md, tests/claude-entry-dispatch.test.ts, tests/agent-definitions.test.ts and the two task records under .docs/work-items/WI-0251/steps/ (the start commit's work-item.json is on master). The test diff removes no test and no marker; it changes existing expectations only in the six re-pins of CHANGE-003, and the re-pinned WI-0188-10000000_TC-INTEGRATE-WHILE-PLANS-ARRIVE still asserts that an integration starts while older planning merges wait and a new one arrives. Rework round 2, after restoring the two WI-0188 titles (the final test edit), each gate through gate-run --agent sdlc-implementer: yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 (45 test files passed; 955 tests passed, 1 skipped; both restored-title tests passed under their master titles); outputs .claude/.scratch/WI-0251/implementer-r2-yarn-typecheck.txt, implementer-r2-yarn-build.txt, implementer-r2-yarn-test.txt, not committed. Only the implementation record changed after the gate run. STATE validate --work-item WI-0251 and sdlc hook precommit testCase rerun on the staged commit. `git diff master...HEAD -- tests/` changes the title of no existing test."
+    limitations:
+      - "The tests classify temporary repositories; they do not run a dispatcher session or an integrator, and do not prove that integrations land sooner in a live session."
+      - "The definition test reads text; it does not prove that the dispatcher follows it."
+      - "The relative order of an `integrate` and a `plan-integrate` candidate inside the sorted candidate list is unchanged and no longer observable in the start list, because a `plan-integrate` candidate is skipped while an `integrate` candidate can start; the comments say the keys do not decide between the two stages."
+      - Local tests do not establish remote publication or production readiness.
