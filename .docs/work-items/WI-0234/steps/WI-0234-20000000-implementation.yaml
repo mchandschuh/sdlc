@@ -1,0 +1,126 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0234
+taskUid: WI-0234-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Undo only the request filer's own commit when the request commit is not on the read tip
+objective: In `undoFiling` of .claude/scripts/sdlc-request-filer.mjs, move master from the failed filing's own commit at the tip to that commit's own parent with a compare-and-swap instead of to `before`, so a commit that reached master between the filer's read of the tip and `work-item new` stays on master; add the marked test of the WI-0234 strategy to tests/orchestrator-request-drafts.test.ts.
+references:
+  required:
+    - .docs/work-items/WI-0234/work-item.json
+    - .docs/work-items/WI-0234/steps/WI-0234-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-request-filer.mjs
+    - tests/orchestrator-request-drafts.test.ts
+  informational:
+    - .docs/work-items/WI-0232/work-item.json
+    - .docs/work-items/WI-0232/steps/WI-0232-20000000-implementation.yaml
+dependsOn:
+  - WI-0234-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0234/steps/WI-0234-20000000-implementation.yaml
+    - .claude/scripts/sdlc-request-filer.mjs
+    - tests/orchestrator-request-drafts.test.ts
+  commitSubject: "WI-0234: fix(orchestrator): undo only the request filer's own commit"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0234
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Change the target of the master update in `undoFiling` from `before` to the parent of the filing's own commit at the tip, keep the tip as the expected old value, update the comments that describe the undo, and add one marked test that lands a commit on master between the filer's read of the tip and `work-item new`.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0234-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0234#work-item.json#requirement/WI-0234_REQ_001
+        purpose: A failed filing removes only its request commit, moving master back to that commit's own parent.
+        required: true
+      - id: WI-0234-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0234#work-item.json#requirement/WI-0234_REQ_002
+        purpose: The undo never moves master back past a commit the filer did not create.
+        required: true
+      - id: WI-0234-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0234#work-item.json#requirement/WI-0234_REQ_003
+        purpose: Only the undo path and its tests change, and the gates pass.
+        required: true
+    objectives:
+      - id: WI-0234-20000000_OBJ-001
+        statement: A filing that fails because its request commit is not on `before` ends with master at the request commit's own parent, the request removed from the main checkout, and the draft in failed/.
+        inputRefs:
+          - WI-0234-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0234-10000000#test-case/WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT
+      - id: WI-0234-20000000_OBJ-002
+        statement: Every master update of the undo path goes from one of the filing's own commits at the tip to that commit's own parent, and a failure after the message rewrite still ends at `before`.
+        inputRefs:
+          - WI-0234-20000000_INPUT-REQ-002
+        testCaseRefs:
+          - WI-0234-10000000#test-case/WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT
+          - WI-0234-10000000#test-case/WI-0234-10000000_TC-UNDO-REF-UPDATES
+      - id: WI-0234-20000000_OBJ-003
+        statement: Nothing outside `undoFiling`, the comments that describe the undo and the new test changes, and the gates pass.
+        inputRefs:
+          - WI-0234-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0234-10000000#test-case/WI-0234-10000000_TC-UNDO-SCOPE-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-request-filer.mjs
+      - tests/orchestrator-request-drafts.test.ts
+    nonGoals:
+      - Do not change the filer outside `undoFiling` and the comments that describe the undo; in particular keep `fileDraft`'s check that the request commit's parent is `before`, its error message, the test seams, the lock handling and the outcome lines, and add no new seam.
+      - Do not change `sdlc work-item new` (src/), the orchestrator library, the state script, the guard or any agent definition.
+      - Do not change the existing tests of tests/orchestrator-request-drafts.test.ts.
+      - Do not read this repository's .docs/work-items data, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0235 (request only) will drop the message rewrite of `fileDraft` and WI-0243 (request only) will add request edits to the filer; both will change .claude/scripts/sdlc-request-filer.mjs and likely tests/orchestrator-request-drafts.test.ts. Keep the edit to `undoFiling` and its comments so a rebase stays small."
+      - "In `undoFiling`, when the tip is one of the filing's own commits (the reported request commit, the rewritten commit, or the request commit recognized by its subject and a parent equal to `before`), move master with `git update-ref <ref> <parent of the tip> <tip>` instead of `<ref> before <tip>`. Read the tip's parent before the update; when it cannot be read, leave master where it is and return a note, as the failed update does today. Keep the rest of the function (the note when the tip is not the filing's, and the request removal only when no note was returned). Update header step 6 and the doc comment of `undoFiling` to say that master is moved back to the parent of the filing's own commit."
+      - "Add one test for WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT in the `the request filer (WI-0232)` describe block or a new describe block beside it, with exactly one `// SDLC-TEST-CASE: WI-0234-10000000_TC-FILER-UNDO-KEEPS-INJECTED-COMMIT` line directly above it and the id in its title, using the file's `fixture()`, `putDraft`, `filer`, `masterTip` and `git` helpers. Land the commit X by test-owned means only, for example a `git` executable written into the fixture's temporary directory and put first on the filer's PATH through the `extra` environment of `filer`; the filer's first `rev-parse --verify refs/heads/master` (without `--quiet`) is its read of `before`."
+      - Record fail-before evidence that the new test fails against the undo at the planning commit (master ends at `before` and X is lost), and that it passes after the change.
+      - Run the operational cases after the final edit and record verification.tests entries for WI-0234-10000000_TC-UNDO-REF-UPDATES (the list of master updates in `undoFiling` with condition, new value and expected old value, and the WI-0232 rollback test result) and WI-0234-10000000_TC-UNDO-SCOPE-AND-GATES (the diff checks and the four commands).
+  result: null

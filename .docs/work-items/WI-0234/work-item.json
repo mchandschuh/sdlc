@@ -1,0 +1,136 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0234",
+  "status": "planned",
+  "title": "BUG: request filer undo can move master back past a commit it did not make",
+  "type": "bugfix",
+  "priority": "low",
+  "complexity": {
+    "planning": "routine",
+    "implementation": "routine",
+    "testing": "routine"
+  },
+  "objective": "Make the undo of a failed filing in .claude/scripts/sdlc-request-filer.mjs remove only the commit the filing made. When the request commit that `sdlc work-item new` made is not a child of the master tip the filer read before filing (`before`), because another commit X reached master in between, the undo moves master from that request commit back to the request commit's own parent X with a compare-and-swap, instead of to `before`, so X stays on master. In no case does the undo move master back past a commit the filer did not create. A test in tests/orchestrator-request-drafts.test.ts injects a commit on master between the filer's read of the tip and `work-item new` and checks that master keeps it. Only the undo path of the filer and its tests change; the other filer rules, the lock protocol and `sdlc work-item new` stay as they are.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0234-filer-undo-own-commit",
+      "created": false,
+      "rationale": "Isolates the change to the filer's undo path and its test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\nRequested by: sdlc-reviewer, review of WI-0232 (round 1)\n\n## Observed need\n\nIn repository /home/michael/src/github/sdlc, work item WI-0232 (branch WI-0232-request-drafts, tip 9ead3ffe) adds `.claude/scripts/sdlc-request-filer.mjs`. In `fileDraft`, the filer reads the master tip as `before`, runs `sdlc work-item new`, and then throws `the request commit <C> is not on <before>` when C's parent is not `before`. `undoFiling` then sees the master tip equal to C, treats it as its own, and runs `git update-ref refs/heads/master <before> <C>`. When a commit X reached master between the filer's `rev-parse` and `work-item new` (C's parent is X), that update-ref drops X from master as well as C. X stays in the reflog only.\n\nEvery sdlc agent that commits to master respects the main-checkout lock the filer holds while filing (the integrator, `work-item start`, the steward), so only the user or a process that ignores the lock can land X in that window. The window is short. The cost is a lost commit on the primary branch. Found by reading the code (lines 199-200 and 150-175 of the script at 9ead3ffe). No test covers this path.\n\n## Required behavior\n\n- When the request commit `sdlc work-item new` made is not a child of `before`, a failed filing removes only that request commit from master. It moves master back to the commit's own parent with a compare-and-swap, or it accepts the newer parent instead of failing.\n- The filer never moves master back past a commit that it did not create.\n- A test injects a commit on master between the filer's read of the tip and `work-item new`, and checks that master keeps that commit.\n\n## Scope limits\n\n- Change only the undo path of `.claude/scripts/sdlc-request-filer.mjs` and its tests.\n- Leave the other filer rules, the lock protocol, and `sdlc work-item new` unchanged.\n- The code this request names exists once WI-0232 is merged into master.\n",
+    "sha256": "fbcc452afcce1f7390c4dbae87e369141f7a65cedf8ddb6be90cd07d8d1588d3"
+  },
+  "dependsOn": [
+    "WI-0232"
+  ],
+  "scope": [
+    {
+      "name": "undo-to-own-parent",
+      "description": "In `undoFiling` of .claude/scripts/sdlc-request-filer.mjs, when the master tip is one of the failed filing's own commits (the request commit `work-item new` reported, or the commit that rewrote its message), move master from that commit to that commit's own parent with a compare-and-swap (`git update-ref <ref> <parent> <tip>`), instead of to `before`. For the rewritten commit the parent is `before`, as today; for a request commit whose parent is a newer commit X, it is X. When the tip is none of the filing's commits, master is left where it is, as today. The comments that describe the undo (header step 6 and the doc comment of `undoFiling`) are updated to say so.",
+      "reason": "Request, \"Required behavior\": \"When the request commit `sdlc work-item new` made is not a child of `before`, a failed filing removes only that request commit from master. It moves master back to the commit's own parent with a compare-and-swap, or it accepts the newer parent instead of failing.\" and \"The filer never moves master back past a commit that it did not create.\""
+    },
+    {
+      "name": "injected-commit-test",
+      "description": "Add a test to tests/orchestrator-request-drafts.test.ts that lands a commit X on master after the filer has read the master tip and before `work-item new` runs, and checks that the failed filing leaves X on master and removes only the request commit.",
+      "reason": "Request, \"Required behavior\": \"A test injects a commit on master between the filer's read of the tip and `work-item new`, and checks that master keeps that commit.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "filer-outside-undo-path",
+      "description": "Change nothing in .claude/scripts/sdlc-request-filer.mjs outside `undoFiling` and the comments that describe the undo: `fileDraft` (including its check that the request commit's parent is `before`, which keeps failing the filing), the filing pass, the lock handling, the idempotency and parse-failure rules, the outcome lines and the test seams stay as they are. The test injects its commit by its own means, without a new seam or other change to the filer.",
+      "reason": "Request, \"Scope limits\": \"Change only the undo path of `.claude/scripts/sdlc-request-filer.mjs` and its tests.\" and \"Leave the other filer rules, the lock protocol, and `sdlc work-item new` unchanged.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "work-item-new-and-locks",
+      "description": "Do not change `sdlc work-item new`, the orchestrator library's lock functions, the state script, the guard, or any agent definition.",
+      "reason": "Request, \"Scope limits\": \"Leave the other filer rules, the lock protocol, and `sdlc work-item new` unchanged.\"",
+      "forbiddenFileWrites": [
+        "src/",
+        ".claude/scripts/sdlc-orchestrator-lib.mjs",
+        ".claude/scripts/sdlc-orchestrator-state.mjs",
+        ".claude/hooks/",
+        ".claude/agents/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-data",
+      "description": "Tests read no file under the repository's own .docs/work-items/, the user's HOME or configuration, or the network; they use temporary repositories.",
+      "reason": "Repository test isolation rule.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0234_REQ_001",
+        "name": "undo-removes-only-the-request-commit",
+        "description": "When the request commit `sdlc work-item new` made is not a child of `before`, the failed filing must remove only that request commit from master, by moving master from it back to its own parent with a compare-and-swap.",
+        "reason": "Request, \"Required behavior\": \"When the request commit `sdlc work-item new` made is not a child of `before`, a failed filing removes only that request commit from master. It moves master back to the commit's own parent with a compare-and-swap, or it accepts the newer parent instead of failing.\" The first of the two alternatives is taken; see the planning commit's Decisions.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0234_REQ_001_AC_001",
+            "description": "When a commit X reaches master after the filer read the tip `before` and before `work-item new` runs, the filing pass prints exactly `failed <key>: the request commit <C> is not on <before>` for the draft, with no note appended; afterwards master is exactly X, the request commit C is not on master, no commit on master adds the request, the request is in neither the main checkout's index nor its working tree, the main checkout has no tracked changes, and the draft is in failed/ with a non-empty reason."
+          }
+        ]
+      },
+      {
+        "id": "WI-0234_REQ_002",
+        "name": "never-past-a-foreign-commit",
+        "description": "The filer's undo must never move master back past a commit the filer did not create.",
+        "reason": "Request, \"Required behavior\": \"The filer never moves master back past a commit that it did not create.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0234_REQ_002_AC_001",
+            "description": "`undoFiling` moves master only when the tip is one of the failed filing's own commits, and then only to that commit's own parent with the tip as the expected old value; every other ref update of master in the undo path is gone. A filing that fails after its message rewrite still ends with master at `before`, the rewritten commit's parent, as the WI-0232 rollback test checks."
+          }
+        ]
+      },
+      {
+        "id": "WI-0234_REQ_003",
+        "name": "otherwise-unchanged",
+        "description": "Only the undo path of the filer and its tests change, and the quality gates pass.",
+        "reason": "Request, \"Scope limits\": \"Change only the undo path of `.claude/scripts/sdlc-request-filer.mjs` and its tests.\" and \"Leave the other filer rules, the lock protocol, and `sdlc work-item new` unchanged.\" The one permitted criterion that existing behavior is otherwise unchanged.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0234_REQ_003_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/scripts/sdlc-request-filer.mjs, tests/orchestrator-request-drafts.test.ts and paths under .docs/work-items/WI-0234/; the diff of .claude/scripts/sdlc-request-filer.mjs changes only `undoFiling` and the comments that describe the undo; the existing tests of tests/orchestrator-request-drafts.test.ts are unchanged; `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0234 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0234/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Fixes the rollback of an orchestrator script; no command, option, schema, hook or output line changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
