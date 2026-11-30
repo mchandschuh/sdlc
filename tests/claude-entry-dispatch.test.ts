@@ -539,6 +539,9 @@ describe('sdlc-claude-entry planning proportion', () => {
     const declined = await state(root, ['planning', '--work-item', 'WI-0001', '--status', 'findings-declined', '--round', '1', '--reason', 'SR-1 asks for edge cases the request does not mention']);
     expect(declined.status).toBe(0);
     expect(declined.output).toMatchObject({ status: 'findings-declined', round: 1 });
+    // WI-0251: the base fixture's WI-0007 is an integration that can start, and it takes the integrator slot before
+    // any planning merge; land it, so that the planning merge's start entry carries the prompt.
+    await land(root, 'WI-0007-branch');
     const item = await planningItem(root);
     expect(item).toMatchObject({ stage: 'plan-integrate', round: 1 });
     expect(item.prompt).toContain(`Commit: ${commit}`);
@@ -809,7 +812,8 @@ describe('sdlc-claude-entry integrations held during a re-review', () => {
     await requestReReview(root);
     const result = await dispatch(root);
     expect(result.item('WI-0001')?.stage).toBe('plan-integrate');
-    expect(result.integrators.map((entry) => [entry.workItemId, entry.stage]), 'the planning item is the integrator entry').toEqual([['WI-0001', 'plan-integrate']]);
+    // WI-0251: the unheld integration Y takes the integrator slot before the planning merge, which is not held.
+    expect(result.integrators.map((entry) => [entry.workItemId, entry.stage]), 'the unheld integration Y is the integrator entry').toEqual([[Y, 'integrate']]);
   }, HOLD_TIMEOUT);
 });
 
@@ -1102,8 +1106,9 @@ describe('sdlc-claude-entry start order by priority (WI-0073)', () => {
   }, PRIORITY_TIMEOUT);
 });
 
-// WI-0188: within one priority, `plan-integrate` and `integrate` share one place in the start order, and the
-// work item whose branch tip has the oldest author date starts first.
+// WI-0188: within one priority, the work item whose branch tip has the oldest author date starts first. WI-0251: an
+// integration that can start always starts before a planning merge, so the waiting time decides within each of the
+// two integrator stages.
 
 const WAITING_TIMEOUT = 120_000;
 
@@ -1188,30 +1193,31 @@ describe('sdlc-claude-entry integrator start order by waiting time (WI-0188)', (
     expect(integratorEntries(first), 'the oldest, an integration, starts first').toEqual([[i1, 'integrate']]);
     expect(listedIn(first, 'plan-integrate').length, 'planning merges wait while an integration starts').toBeGreaterThan(0);
 
+    // WI-0251: an integration starts before every planning merge, the older ones and the one that arrives.
     await land(root, `${i1}-branch`);
     await addPlanning(root, p3, 5);
     const second = await dispatch(root);
     expect(stagesOf(second, [i1, p1, p2, i2, p3]), 'second classification: I1 landed and is complete').toEqual({ [i1]: undefined, [p1]: 'plan-integrate', [p2]: 'plan-integrate', [i2]: 'integrate', [p3]: 'plan-integrate' });
-    expect(integratorEntries(second), 'the oldest, a planning merge, starts next').toEqual([[p1, 'plan-integrate']]);
-    expect(listedIn(second, 'integrate'), 'an integration waits while a planning merge starts').toEqual([i2]);
+    expect(integratorEntries(second), 'the remaining integration starts before the older planning merges and the one that arrived').toEqual([[i2, 'integrate']]);
+    expect(listedIn(second, 'plan-integrate').sort(), 'planning merges wait while an integration starts').toEqual([p3, p2, p1]);
 
-    await land(root, `${p1}-planning`);
+    await land(root, `${i2}-branch`);
     await addPlanning(root, p4, 6);
     const third = await dispatch(root);
-    expect(stagesOf(third, [p1, p2, i2, p3, p4]), 'third classification').toEqual({ [p1]: 'implement', [p2]: 'plan-integrate', [i2]: 'integrate', [p3]: 'plan-integrate', [p4]: 'plan-integrate' });
-    expect(integratorEntries(third), 'a second planning merge in a row: the order is by waiting time, not by turns').toEqual([[p2, 'plan-integrate']]);
-    expect(listedIn(third, 'integrate'), 'an integration waits while a planning merge starts').toEqual([i2]);
+    expect(stagesOf(third, [i2, p1, p2, p3, p4]), 'third classification: I2 landed and is complete').toEqual({ [i2]: undefined, [p1]: 'plan-integrate', [p2]: 'plan-integrate', [p3]: 'plan-integrate', [p4]: 'plan-integrate' });
+    expect(integratorEntries(third), 'no integration waits: the oldest planning merge starts').toEqual([[p1, 'plan-integrate']]);
+    expect(listedIn(third, 'integrate'), 'no integration waits').toEqual([]);
 
-    await land(root, `${p2}-planning`);
+    await land(root, `${p1}-planning`);
     await addPlanning(root, p5, 7);
     const fourth = await dispatch(root);
-    expect(stagesOf(fourth, [p2, i2, p3, p4, p5]), 'fourth classification').toEqual({ [p2]: 'implement', [i2]: 'integrate', [p3]: 'plan-integrate', [p4]: 'plan-integrate', [p5]: 'plan-integrate' });
-    expect(integratorEntries(fourth), 'the older integration starts before the newer planning merges').toEqual([[i2, 'integrate']]);
-    expect(listedIn(fourth, 'plan-integrate').sort(), 'planning merges wait while an integration starts').toEqual([p5, p4, p3]);
+    expect(stagesOf(fourth, [p1, p2, p3, p4, p5]), 'fourth classification').toEqual({ [p1]: 'implement', [p2]: 'plan-integrate', [p3]: 'plan-integrate', [p4]: 'plan-integrate', [p5]: 'plan-integrate' });
+    expect(integratorEntries(fourth), 'a second planning merge in a row: the order is by waiting time, not by turns').toEqual([[p2, 'plan-integrate']]);
+    expect(listedIn(fourth, 'plan-integrate').sort(), 'the newer planning merges wait').toEqual([p5, p4, p3, p2]);
   }, WAITING_TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER
-  it('WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER keeps plan-integrate before integrate, then the lower id, when the tip author dates are equal', async () => {
+  it('WI-0188-10000000_TC-EQUAL-WAITING-TODAYS-ORDER starts an integration before a planning merge, then the lower id, when the tip author dates are equal', async () => {
     const root = await queueRepository();
     await addIntegration(root, 'WI-0013', 1);
     await addIntegration(root, 'WI-0011', 1);
@@ -1219,7 +1225,7 @@ describe('sdlc-claude-entry integrator start order by waiting time (WI-0188)', (
 
     const first = await dispatch(root);
     expect(stagesOf(first, ['WI-0011', 'WI-0012', 'WI-0013'])).toEqual({ 'WI-0011': 'integrate', 'WI-0012': 'plan-integrate', 'WI-0013': 'integrate' });
-    expect(integratorEntries(first), 'equal dates: plan-integrate first, though the integrations have lower ids').toEqual([['WI-0012', 'plan-integrate']]);
+    expect(integratorEntries(first), 'equal dates: an integration first (WI-0251), the lower id').toEqual([['WI-0011', 'integrate']]);
 
     await land(root, 'WI-0012-planning');
     const second = await dispatch(root);
@@ -1228,14 +1234,14 @@ describe('sdlc-claude-entry integrator start order by waiting time (WI-0188)', (
   }, WAITING_TIMEOUT);
 
   // SDLC-TEST-CASE: WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING
-  it('WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts a newer high-priority work item of either integrator stage before an older medium one of the other', async () => {
+  it('WI-0188-10000000_TC-PRIORITY-BEFORE-WAITING starts an older medium integration before a newer high planning merge, and a newer high integration before an older medium planning merge', async () => {
     const planningHigh = await queueRepository();
     await addIntegration(planningHigh, 'WI-0011', 1, 'medium');
     await addPlanning(planningHigh, 'WI-0012', 5, 'high');
     const first = await dispatch(planningHigh);
     expect(stagesOf(first, ['WI-0011', 'WI-0012'])).toEqual({ 'WI-0011': 'integrate', 'WI-0012': 'plan-integrate' });
-    expect(integratorEntries(first), 'the newer high planning merge starts first').toEqual([['WI-0012', 'plan-integrate']]);
-    expect(first.start.find((entry) => entry.workItemId === 'WI-0011'), 'the older medium integration waits').toBeUndefined();
+    expect(integratorEntries(first), 'the older medium integration starts before the newer high planning merge (WI-0251)').toEqual([['WI-0011', 'integrate']]);
+    expect(first.start.find((entry) => entry.workItemId === 'WI-0012'), 'the newer high planning merge waits').toBeUndefined();
 
     const integrationHigh = await queueRepository();
     await addPlanning(integrationHigh, 'WI-0011', 1, 'medium');
@@ -2121,19 +2127,7 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "unblocksCount": 0,
         "unblocksWeight": 0
       },
-      "start": {
-        "workItemId": "WI-0014",
-        "stage": "plan-integrate",
-        "agent": "sdlc-integrator",
-        "round": 1,
-        "capacity": "regular",
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0014\nStage: plan-integrate\nRound: 1\nPlanning branch: WI-0014-planning\nCommit: <commit WI-0014: docs(planning): plan>",
-        "priority": "medium",
-        "effectivePriority": "medium",
-        "unblocks": [],
-        "unblocksCount": 0,
-        "unblocksWeight": 0
-      }
+      "start": null
     }
   },
   "unreadable": {
@@ -5357,6 +5351,142 @@ describe('sdlc-claude-entry planning waits (WI-0233)', () => {
     await commitOnPrimary(root, { [`${ITEMS}/WI-0833/work-item.json`]: workItem('WI-0833', 'planned'), [`${ITEMS}/WI-0831/work-item.json`]: workItem('WI-0831', 'planned') }, 'A and B planned');
     expect((await rank(root)).item('WI-0832')?.stage, 'plan once both plans landed').toBe('plan');
   }, WI0233_TIMEOUT);
+});
+
+// WI-0251: the one integrator slot goes to an `integrate` candidate whenever one can start, whatever the effective
+// priority, unblocking and waiting time of the `plan-integrate` candidates; a planning merge starts only when no
+// integration can. Within each stage the existing order decides.
+
+const WI0251_TIMEOUT = 180_000;
+
+/** Commit a change to `path` on `branch`, authored at `hours`, and return to the primary branch. */
+async function changeOnBranch(root: string, branch: string, path: string, hours: number): Promise<void> {
+  await git(root, ['switch', '--quiet', branch]);
+  await write(root, path, `export const owner = ${JSON.stringify(branch)};\n`);
+  await commitAt(root, `${branch} changes ${path}`, hours);
+  await git(root, ['switch', '--quiet', 'master']);
+}
+
+function startedStages(result: Ranked): string[] {
+  return result.start.map((entry) => entry.stage);
+}
+
+describe('sdlc-claude-entry integrations before planning merges (WI-0251)', () => {
+  // SDLC-TEST-CASE: WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN
+  it('WI-0251-10000000_TC-INTEGRATE-BEATS-URGENT-PLAN a low integration takes the integrator slot from an urgent, older, waited-on planning merge, and no planning merge starts', async () => {
+    const root = await queueRepository();
+    // Id order: the planning merge, a candidate of another role, the integration; WI-0004 waits on the planning merge.
+    await addPlanning(root, 'WI-0001', 1, 'urgent');
+    await commitOnPrimary(root, { ...planned('WI-0002', 'high'), ...planned('WI-0004', 'medium', ['WI-0001']) }, 'WI-0002 and WI-0004 planned');
+    await addIntegration(root, 'WI-0003', 9, 'low');
+
+    const result = await rank(root);
+    expect(Object.fromEntries(['WI-0001', 'WI-0002', 'WI-0003', 'WI-0004'].map((id) => [id, result.item(id)?.stage])), 'stages').toEqual({
+      'WI-0001': 'plan-integrate', 'WI-0002': 'implement', 'WI-0003': 'integrate', 'WI-0004': 'blocked',
+    });
+    const planning = result.item('WI-0001');
+    const integration = result.item('WI-0003');
+    expect(planning?.effectivePriority, 'the planning merge is urgent').toBe('urgent');
+    expect(integration?.effectivePriority, 'the integration is low').toBe('low');
+    expect(planning?.unblocksWeight ?? 0, 'the planning merge unblocks more').toBeGreaterThan(integration?.unblocksWeight ?? 0);
+
+    expect(result.started('sdlc-integrator'), 'the integration takes the integrator slot').toEqual([['WI-0003', 'integrate']]);
+    expect(startedStages(result), 'no planning merge starts').not.toContain('plan-integrate');
+    expect(result.started('sdlc-implementer'), 'the other role starts as before').toEqual([['WI-0002', 'implement']]);
+    expect(result.counts['plan-integrate'], 'the planning merge held back is counted').toBe(1);
+    expect((result.counts.byEffectivePriority as { startable: Record<string, number> }).startable.urgent, 'and is among the startable items').toBe(1);
+  }, WI0251_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0251-10000000_TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE
+  it('WI-0251-10000000_TC-PLAN-INTEGRATE-WITHOUT-INTEGRATE a planning merge starts when no integration exists, when every completed work item is held blocked, and once the only integration has landed', async () => {
+    // No integration at all: two planning merges.
+    const planningOnly = await queueRepository();
+    await addPlanning(planningOnly, 'WI-0001', 1);
+    await addPlanning(planningOnly, 'WI-0002', 2);
+    const first = await rank(planningOnly);
+    expect(Object.fromEntries(['WI-0001', 'WI-0002'].map((id) => [id, first.item(id)?.stage])), 'only planning merges').toEqual({ 'WI-0001': 'plan-integrate', 'WI-0002': 'plan-integrate' });
+    expect(first.started('sdlc-integrator').map(([, stage]) => stage), 'one planning merge starts').toEqual(['plan-integrate']);
+
+    // The only completed work item is held: WI-0002 shares src/shared.ts with WI-0001, whose re-review waits.
+    const held = await queueRepository();
+    await addIntegration(held, 'WI-0001', 1);
+    await changeOnBranch(held, 'WI-0001-branch', 'src/shared.ts', 1);
+    await addIntegration(held, 'WI-0002', 2);
+    await changeOnBranch(held, 'WI-0002-branch', 'src/shared.ts', 2);
+    await addPlanning(held, 'WI-0003', 3);
+    const tip = await git(held, ['rev-parse', 'WI-0001-branch']);
+    expect((await state(held, ['rereview', '--work-item', 'WI-0001', '--tip', tip, '--by', 'sdlc-integrator', '--file', 'src/shared.ts'])).status, 'rereview recorded').toBe(0);
+    const second = await rank(held);
+    expect(Object.fromEntries(['WI-0001', 'WI-0002', 'WI-0003'].map((id) => [id, second.item(id)?.stage])), 'the completed work item is held').toEqual({
+      'WI-0001': 'review', 'WI-0002': 'blocked', 'WI-0003': 'plan-integrate',
+    });
+    expect(second.started('sdlc-integrator'), 'the planning merge starts').toEqual([['WI-0003', 'plan-integrate']]);
+    expect(second.start.find((entry) => entry.workItemId === 'WI-0002'), 'the held work item does not start').toBeUndefined();
+
+    // One integration and an older planning merge: the integration first, the planning merge once it has landed.
+    const landing = await queueRepository();
+    await addPlanning(landing, 'WI-0001', 1);
+    await addIntegration(landing, 'WI-0002', 5);
+    const before = await rank(landing);
+    expect(Object.fromEntries(['WI-0001', 'WI-0002'].map((id) => [id, before.item(id)?.stage])), 'before landing').toEqual({ 'WI-0001': 'plan-integrate', 'WI-0002': 'integrate' });
+    expect(before.started('sdlc-integrator'), 'the integration starts before the older planning merge').toEqual([['WI-0002', 'integrate']]);
+    expect(startedStages(before), 'no planning merge starts while the integration can').not.toContain('plan-integrate');
+    await land(landing, 'WI-0002-branch');
+    const after = await rank(landing);
+    expect(Object.fromEntries(['WI-0001', 'WI-0002'].map((id) => [id, after.item(id)?.stage])), 'after landing').toEqual({ 'WI-0001': 'plan-integrate', 'WI-0002': undefined });
+    expect(after.started('sdlc-integrator'), 'the planning merge starts once no integration waits').toEqual([['WI-0001', 'plan-integrate']]);
+  }, WI0251_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0251-10000000_TC-INTEGRATION-ORDER
+  it('WI-0251-10000000_TC-INTEGRATION-ORDER among integrations, effective priority, unblocking, wait and id still decide, with an urgent planning merge present', async () => {
+    const cases: Array<{ name: string; build(root: string): Promise<void>; winner: string }> = [
+      {
+        name: 'priority', winner: 'WI-0003',
+        async build(root) {
+          await addIntegration(root, 'WI-0002', 2, 'medium');
+          await addIntegration(root, 'WI-0003', 5, 'high');
+        },
+      },
+      {
+        name: 'unblocking', winner: 'WI-0003',
+        async build(root) {
+          await addIntegration(root, 'WI-0002', 2, 'medium');
+          await addIntegration(root, 'WI-0003', 5, 'medium');
+          await commitOnPrimary(root, planned('WI-0004', 'medium', ['WI-0003']), 'WI-0004 waits on WI-0003');
+        },
+      },
+      {
+        name: 'wait', winner: 'WI-0003',
+        async build(root) {
+          await addIntegration(root, 'WI-0002', 5, 'medium');
+          await addIntegration(root, 'WI-0003', 2, 'medium');
+        },
+      },
+      {
+        name: 'id', winner: 'WI-0002',
+        async build(root) {
+          await addIntegration(root, 'WI-0003', 3, 'medium');
+          await addIntegration(root, 'WI-0002', 3, 'medium');
+        },
+      },
+    ];
+    for (const { name, build, winner } of cases) {
+      const root = await queueRepository();
+      await addPlanning(root, 'WI-0001', 1, 'urgent');
+      await build(root);
+      const result = await rank(root);
+      expect(Object.fromEntries(['WI-0001', 'WI-0002', 'WI-0003'].map((id) => [id, result.item(id)?.stage])), `${name}: stages`).toEqual({
+        'WI-0001': 'plan-integrate', 'WI-0002': 'integrate', 'WI-0003': 'integrate',
+      });
+      expect(result.item('WI-0001')?.effectivePriority, `${name}: the planning merge is urgent`).toBe('urgent');
+      if (name === 'unblocking') {
+        expect([result.item('WI-0002')?.effectivePriority, result.item('WI-0003')?.effectivePriority], 'unblocking: equal effective priority').toEqual(['medium', 'medium']);
+        expect(result.item('WI-0003')?.unblocksWeight ?? 0, 'unblocking: the waited-on integration unblocks more').toBeGreaterThan(result.item('WI-0002')?.unblocksWeight ?? 0);
+      }
+      expect(result.started('sdlc-integrator'), `${name}: the integration the existing order puts first`).toEqual([[winner, 'integrate']]);
+      expect(startedStages(result), `${name}: no planning merge starts`).not.toContain('plan-integrate');
+    }
+  }, WI0251_TIMEOUT);
 });
 
 // WI-0237: urgent caps. A non-urgent candidate starts only while its role's running agents are below caps[role]; a

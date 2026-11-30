@@ -1798,3 +1798,14 @@ describe('sdlc-claude-entry urgent caps (WI-0237)', () => {
     expect(flat(body), 'the old sentence').not.toContain('The configured caps, the claims and the locks are already applied.');
   });
 });
+
+describe('sdlc-claude-entry integrations before planning merges (WI-0251)', () => {
+  // SDLC-TEST-CASE: WI-0251-10000000_TC-DISPATCHER-DEFINITION
+  it('WI-0251-10000000_TC-DISPATCHER-DEFINITION the dispatcher definition says the start list gives the integrator slot to an integration before a planning merge', async () => {
+    const body = await agentBody('sdlc-claude-entry.md');
+    const start = sectionBullets(definitionSection(body, 'The classification (your only source of truth)')).map(flat).find((bullet) => bullet.startsWith('`start`:')) ?? '';
+    expect(start, 'an integration first').toMatch(/\bgives the integrator slot to an `integrate` entry before any `plan-integrate` entry\b/u);
+    expect(start, 'a planning merge only without one').toMatch(/\blists a `plan-integrate` entry only when no integration can start\b/u);
+    expect(flat(body), 'the dispatcher stays on the script').not.toContain('sdlc work-item dispatch');
+  });
+});
