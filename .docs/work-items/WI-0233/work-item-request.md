@@ -1,6 +1,6 @@
 ---
 title: Order dispatch by inherited priority and priority-weighted unblocking, and let planners wait for unplanned dependencies
-priority: high
+priority: urgent
 ---
 
 Observed need
