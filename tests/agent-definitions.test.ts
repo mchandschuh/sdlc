@@ -823,7 +823,7 @@ describe('sdlc agent definitions', () => {
     ));
     const lock = bullets.find((bullet) => bullet.startsWith('The main-checkout lock is free')) ?? '';
     expect(lock, 'waits as before').toContain('wait 20 seconds and look again, up to 10 times.');
-    expect(lock, 'a lock still held is not a failed precondition').toContain('A main-checkout lock still held after these waits is not a failed precondition: release the integrator lock (`STATE unlock --name integrator --target <primary branch>`), report that you are waiting for the main-checkout lock, and flag nothing.');
+    expect(lock, 'a lock still held is not a failed precondition').toContain('A main-checkout lock still held after these waits is not a failed precondition: release the integrator lock (`STATE unlock --name integrator --target <primary branch> --owner sdlc-integrator --work-item <ID>`), report that you are waiting for the main-checkout lock, and flag nothing.');
   });
 
   // SDLC-TEST-CASE: WI-0170-10000000_TC-STEWARD-HOME-DEFINITION

@@ -1744,12 +1744,12 @@ describe('sdlc-claude-entry request drafts (WI-0232)', () => {
     expect(stagesOf(held, ['WI-0001', 'WI-0002']), 'both keep their stages').toEqual({ 'WI-0001': 'integrate', 'WI-0002': 'plan-integrate' });
     expect(held.start.filter((entry) => entry.stage === 'integrate' || entry.stage === 'plan-integrate'), 'no integrator start').toEqual([]);
 
-    expect((await state(root, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    expect((await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-request-filer'])).status).toBe(0);
     expect((await state(root, ['lock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status, 'an implementer takes the lock').toBe(0);
     const other = await dispatch(root);
     expect(integratorEntries(other), 'another owner: the integrator starts as before').toEqual([['WI-0001', 'integrate']]);
 
-    expect((await state(root, ['unlock', '--name', 'main-checkout'])).status).toBe(0);
+    expect((await state(root, ['unlock', '--name', 'main-checkout', '--owner', 'sdlc-implementer'])).status).toBe(0);
     const free = await dispatch(root);
     expect(integratorEntries(free), 'lock free: the integrator starts as before').toEqual([['WI-0001', 'integrate']]);
   }, WAITING_TIMEOUT);
