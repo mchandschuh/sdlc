@@ -1,0 +1,108 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0237
+taskUid: WI-0237-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0237-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review the urgent-only dispatch reserve
+objective: Independently review the WI-0237 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0237/work-item.json
+    - .docs/work-items/WI-0237/steps/WI-0237-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0237/steps/WI-0237-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-status.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0233/work-item.json
+dependsOn:
+  - WI-0237-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0237/steps/WI-0237-30000000-review.yaml
+  commitSubject: "WI-0237: review(orchestrator): inspect the urgent-only dispatch reserve"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0237
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review the urgentCaps configuration and validation, the reserve start rule and its urgency source, the integrator, claims and locks, the capacity reporting in the classification, sdlc-status and the dispatcher definition, the tests, the re-pins, scope and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0237-20000000
+      result:
+        ref: WI-0237-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: urgentCaps defaults, per-role merging and validation follow WI-0237_REQ_001; caps and caps.integrator are unchanged.
+        purpose: Verify the configuration.
+        required: true
+        evidenceRefs:
+          - WI-0237-20000000#result/implementation
+      - id: CRIT-002
+        statement: "The start rule follows WI-0237_REQ_002 and WI-0237_REQ_003: urgency is the classification's effectivePriority only, non-urgent work drains below caps, urgent work stops at caps + urgentCaps, WI-0233's order is kept, and the integrator slot, its lock and claims apply as before; nothing is written."
+        purpose: Verify the start rule.
+        required: true
+        evidenceRefs:
+          - WI-0237-20000000#result/implementation
+      - id: CRIT-003
+        statement: The classification, sdlc-status and the dispatcher definition report capacity as WI-0237_REQ_004 and WI-0237_REQ_005 state; the diff stays in ownedPaths and outside every forbiddenFileWrites; existing tests change only in re-pins named with the key or rule that requires them, markers kept; tests use temporary repositories only; the gates pass.
+        purpose: Verify reporting, scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0237-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0237-20000000#result/implementation
+        purpose: Inspect the configuration, start-rule, status and definition changes, the tests, the re-pins and the recorded fail-before runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0237/steps/WI-0237-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

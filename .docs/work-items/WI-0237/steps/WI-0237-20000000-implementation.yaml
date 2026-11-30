@@ -1,0 +1,181 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0237
+taskUid: WI-0237-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Reserve urgent-only dispatch capacity per role
+objective: Add `urgentCaps` to the orchestrator configuration and its validation, apply the urgent reserve in the start list of the dispatch classification, report it in the classification, sdlc-status and the dispatcher definition, and add the tests of the WI-0237 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0237/work-item.json
+    - .docs/work-items/WI-0237/steps/WI-0237-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-status.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0233/work-item.json
+    - .docs/work-items/WI-0233/steps/WI-0233-20000000-implementation.yaml
+    - .docs/work-items/WI-0188/work-item.json
+    - .docs/work-items/WI-0145/work-item.json
+    - tests/orchestrator-gate-run.test.ts
+dependsOn:
+  - WI-0237-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0237/steps/WI-0237-20000000-implementation.yaml
+    - .claude/scripts/sdlc-orchestrator-lib.mjs
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-status.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  commitSubject: "WI-0237: feat(orchestrator): reserve urgent-only dispatch capacity"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - .claude/scripts/sdlc-orchestrator-state.mjs
+        - validate
+        - --work-item
+        - WI-0237
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: "`urgentCaps` in DEFAULT_CONFIG and validateConfig; the urgent reserve and its reporting in the start list of .claude/scripts/sdlc-dispatch-preview.mjs; reserve use in the sdlc-status summary line and the dispatcher definition; the marked tests and the named re-pins."
+    changeTypes:
+      - production-code
+      - documentation
+      - test-code
+    changeIntent: feature
+    inputs:
+      - id: WI-0237-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0237#work-item.json#requirement/WI-0237_REQ_001
+        purpose: "The orchestrator configuration must have a key `urgentCaps` with one integer per role `planner`, `strategyReviewer`, `implementer`, `reviewer` and `scopeRequestReviewer`: the number of agents of that role reserved for urgent work on top of `caps`. DEFAULT_CONFIG sets 3 for each of these roles, and a missing `urgentCaps` or a missing role in it means the default. The integrator has no urgent cap: `urgentCaps.integrator`, an unknown role key, or a value that is not an integer of at least 0 fails config validation."
+        required: true
+      - id: WI-0237-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0237#work-item.json#requirement/WI-0237_REQ_002
+        purpose: For every role except the integrator, the start list must start a non-urgent candidate only while running < caps[role] and an urgent candidate while running < caps[role] + urgentCaps[role], where running counts the role's claims of every priority and the agents the start list has already started for the role. A candidate is urgent exactly when the effectivePriority that the same classification run computes for it (WI-0233) is `urgent`. Candidates are taken in WI-0233's start order, and a candidate the rule skips does not stop later candidates of the same role from being considered.
+        required: true
+      - id: WI-0237-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0237#work-item.json#requirement/WI-0237_REQ_003
+        purpose: The integrator's single slot, the integrator lock and claims must apply as before, and the classification must modify no record.
+        required: true
+      - id: WI-0237-20000000_INPUT-REQ-004
+        kind: requirement
+        ref: WI-0237#work-item.json#requirement/WI-0237_REQ_004
+        purpose: The dispatch classification must report `urgentCaps` next to `caps`, the capacity each start entry uses, and per role the running count, caps, urgentCaps and the urgent candidates held because both were full.
+        required: true
+      - id: WI-0237-20000000_INPUT-REQ-005
+        kind: requirement
+        ref: WI-0237#work-item.json#requirement/WI-0237_REQ_005
+        purpose: sdlc-status.mjs and the report line of sdlc-claude-entry must show reserve use per role, and the sdlc-claude-entry definition must say that the start list already applies caps, urgent caps, claims and locks.
+        required: true
+      - id: WI-0237-20000000_INPUT-REQ-006
+        kind: requirement
+        ref: WI-0237#work-item.json#requirement/WI-0237_REQ_006
+        purpose: Apart from these changes, the classification, the configuration, the status output and the existing tests must behave as before, and the gates must pass.
+        required: true
+    objectives:
+      - id: WI-0237-20000000_OBJ-001
+        statement: "`urgentCaps` has its defaults, merges per role and is validated as the request states."
+        inputRefs:
+          - WI-0237-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-URGENT-CAPS-CONFIG
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-URGENT-CAPS-INVALID
+      - id: WI-0237-20000000_OBJ-002
+        statement: The start list applies caps to non-urgent and caps + urgentCaps to urgent candidates, urgency taken from the same classification's effectivePriority; the integrator slot, its lock and claims apply as before and nothing is written.
+        inputRefs:
+          - WI-0237-20000000_INPUT-REQ-002
+          - WI-0237-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-URGENT-REGULAR-FIRST
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-RESERVE-LIMIT
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-NON-URGENT-HELD
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-REPLENISHMENT
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-INHERITED-URGENT-RESERVE
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-REREVIEW-HOLD-RESERVE
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-NOT-URGENT-NO-RESERVE
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-INTEGRATOR-ONE
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-CLAIMS-NO-WRITES
+      - id: WI-0237-20000000_OBJ-003
+        statement: The classification reports urgentCaps, each start entry's capacity and the per-role capacity; sdlc-status and the dispatcher definition show reserve use.
+        inputRefs:
+          - WI-0237-20000000_INPUT-REQ-004
+          - WI-0237-20000000_INPUT-REQ-005
+        testCaseRefs:
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-URGENT-CAPS-CONFIG
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-URGENT-REGULAR-FIRST
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-RESERVE-LIMIT
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-STATUS-RESERVE
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-DISPATCHER-DEFINITION
+      - id: WI-0237-20000000_OBJ-004
+        statement: Every other behaviour and existing expectation is kept, and the gates pass.
+        inputRefs:
+          - WI-0237-20000000_INPUT-REQ-006
+        testCaseRefs:
+          - WI-0237-10000000#test-case/WI-0237-10000000_TC-EXISTING-AND-GATES
+    ownedPaths:
+      - .claude/scripts/sdlc-orchestrator-lib.mjs
+      - .claude/scripts/sdlc-dispatch-preview.mjs
+      - .claude/scripts/sdlc-status.mjs
+      - .claude/agents/sdlc-claude-entry.md
+      - tests/claude-entry-dispatch.test.ts
+      - tests/agent-definitions.test.ts
+    nonGoals:
+      - Do not change WI-0233's ordering keys, caps.integrator, claims, locks, the re-review hold rules or merge procedures, or the integrator and reviewer definitions or the agent guard.
+      - Do not change gateConcurrency, gate-run order or the state script, and do not preempt, stop or pause running agents.
+      - Do not change the steward entry or its place, and add no caps for priorities other than urgent.
+      - Do not change .claude/sdlc-orchestrator.json or scripts/launch.mjs, or `sdlc work-item dispatch`.
+      - Do not read this repository's .docs data or orchestrator state, the user's HOME or configuration, or the network in tests.
+    steps:
+      - "Start only when WI-0233 is complete on master (dependsOn): the reserve reads the `effectivePriority` and `priorityFrom` that WI-0233 adds to every items and start entry. Rebase the context branch onto master first if master has moved; never merge master into it. Ordering: WI-0099, WI-0110, WI-0119, WI-0122, WI-0127, WI-0131, WI-0143, WI-0144, WI-0145, WI-0149, WI-0160, WI-0173, WI-0175, WI-0178, WI-0212 and WI-0232 also own some of these paths; keep the edits local and add tests in new describe blocks."
+      - "In .claude/scripts/sdlc-orchestrator-lib.mjs, add `urgentCaps: { planner: 3, strategyReviewer: 3, implementer: 3, reviewer: 3, scopeRequestReviewer: 3 }` to DEFAULT_CONFIG (mergeConfig already merges it per role), and in validateConfig report an unknown key in `urgentCaps` (which includes `integrator`) naming `urgentCaps.<key>`, and `urgentCaps.<role> must be an integer of at least 0` for each of the five roles whose value is present and not such an integer. A missing `urgentCaps` or role is not an error: it means the default. Keep the caps checks and the caps.integrator rule unchanged."
+      - In the start-list loop of .claude/scripts/sdlc-dispatch-preview.mjs, keep the candidates and their WI-0233 order. For a role other than the integrator, a candidate starts when running < caps[role], or, when its `effectivePriority` from this classification is `urgent`, when running < caps[role] + urgentCaps[role]; running is the role's claims plus the role's earlier starts, as today; a skipped candidate continues the loop. Use the effective urgentCaps (DEFAULT_CONFIG's value for a role an explicitly passed configuration lacks). The integrator keeps caps.integrator and the integrator lock exactly as today.
+      - "Add `capacity: 'regular' | 'reserve'` to every non-steward start entry (`regular` when running before the start was below caps[role]); add a top-level `urgentCaps` after `caps` holding the effective map; add a top-level `capacity` with one entry per role of urgentCaps: `running` (the role's claims, before this classification's starts), `caps`, `urgentCaps` and `held` (urgent candidates not started because the role reached caps + urgentCaps, in start-list order). Leave `counts` and DISPATCH_PREVIEW_SCHEMA as they are: the change only adds keys."
+      - In .claude/scripts/sdlc-status.mjs, carry the classification's `capacity` into the status result and add to the summary line, for each role whose `running` exceeds its `caps`, `<role> <running>/<caps>+<urgentCaps>`.
+      - In .claude/agents/sdlc-claude-entry.md, change the `start` bullet of the classification section to say that the configured caps, the urgent caps, the claims and the locks are already applied and to name `capacity` (`regular` or `reserve`); add a bullet for the top-level `capacity`; and have `## Report` show `<role> <running>/<caps>+<urgentCaps>` for each role whose running agents, counting those started in the cycle, exceed its caps. Keep every sentence the existing dispatcher tests pin.
+      - "Re-pin the existing tests the change requires, keeping their markers and the canonical id at the start of their titles: the WI0091_EXPECTED literals gain `urgentCaps`, `capacity` and each start entry's `capacity`; each test whose expected start list holds fewer urgent candidates of a role than caps + urgentCaps would now start (WI-0233-10000000_TC-WEIGHTS when this plan was written) classifies with `urgentCaps` 0 for the roles it pins and keeps its expected starts. Run the whole suite before re-pinning anything else, and name every further re-pin in the result with the key or rule that requires it."
+      - "Add one test per executable case (13): WI-0237-10000000_TC-URGENT-CAPS-CONFIG, WI-0237-10000000_TC-URGENT-CAPS-INVALID, WI-0237-10000000_TC-URGENT-REGULAR-FIRST, WI-0237-10000000_TC-RESERVE-LIMIT, WI-0237-10000000_TC-NON-URGENT-HELD, WI-0237-10000000_TC-REPLENISHMENT, WI-0237-10000000_TC-INHERITED-URGENT-RESERVE, WI-0237-10000000_TC-REREVIEW-HOLD-RESERVE, WI-0237-10000000_TC-NOT-URGENT-NO-RESERVE, WI-0237-10000000_TC-INTEGRATOR-ONE, WI-0237-10000000_TC-CLAIMS-NO-WRITES, WI-0237-10000000_TC-STATUS-RESERVE, WI-0237-10000000_TC-DISPATCHER-DEFINITION, each with exactly one `// SDLC-TEST-CASE: <canonical id>` line directly above it and the id at the start of its title, in new describe blocks of tests/claude-entry-dispatch.test.ts (all but the last) and tests/agent-definitions.test.ts (WI-0237-10000000_TC-DISPATCHER-DEFINITION), built on their existing helpers."
+      - Record fail-before evidence for WI-0237-10000000_TC-RESERVE-LIMIT, WI-0237-10000000_TC-REPLENISHMENT and WI-0237-10000000_TC-INHERITED-URGENT-RESERVE against the unchanged code, and that every executable WI-0237 case passes after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0237-10000000_TC-EXISTING-AND-GATES.
+  result: null
