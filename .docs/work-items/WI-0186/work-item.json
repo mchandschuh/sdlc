@@ -1,0 +1,127 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0186",
+  "status": "planned",
+  "title": "Foreign work-item reader must not lazy-fetch objects in partial clones",
+  "type": "bug",
+  "priority": "low",
+  "objective": "The Git commands that the foreign work-item reader of src/core/foreign-work-items.ts runs never fetch objects from a remote: their environment sets `GIT_NO_LAZY_FETCH=1`. When the registered checkout of another repository is a partial clone that lacks the tree or the `work-item.json` blob a read needs, the read gives the existing `unreadable` result, which `work-item validate` reports as an unresolved `target` reference naming the repository ID and the work-item ID, instead of contacting the promisor remote. A test with a local partial clone whose promisor remote is a `file://` repository in a temporary directory shows the object is not fetched.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0186-no-lazy-fetch",
+      "created": false,
+      "rationale": "Isolates the environment change of the foreign reader and its test from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc, work item WI-0151 (branch WI-0151-foreign-depends-on, commit beb27f3), found in its\nreview (review task WI-0151-30000000, finding WI-0151-30000000_FIND-002).\n\nWI-0151 adds `src/core/foreign-work-items.ts`, which reads another repository's\n`.docs/work-items/<WI>/work-item.json` from the primary branch of its registered checkout with\n`git ls-tree` and `git cat-file blob`. WI-0151's non-goal `no-network` says: \"No network access and no\n`git fetch`, `git pull` or `git ls-remote`: only the local checkouts the registry names are read.\"\n\nThe reader runs no network command itself, but when the registered checkout is a partial clone (for\nexample `git clone --filter=blob:none`), a blob or tree that is not present locally is fetched on demand\nfrom the promisor remote by `git cat-file` and `git ls-tree`. The reader's Git environment\n(`gitEnvironment()` in `src/core/foreign-work-items.ts`) removes the repository-locating variables but does\nnot disable lazy fetching. So `work-item validate`, and the pre-commit hook that runs it, can contact a\nremote, and can wait on a credential prompt, while validating a `dependsOn` entry of another repository.\nThis was found by reading the code; it was not reproduced with a partial clone.\n\n## Required behavior\n\n- The Git commands the foreign work-item reader runs never fetch objects from a remote: set\n  `GIT_NO_LAZY_FETCH=1` (Git 2.44 and later) in their environment, or use an equivalent that works with\n  the Git versions sdlc supports.\n- When the record or tree is not present locally because the checkout is a partial clone, the read gives\n  a defined result (for example the `unreadable` result, an unresolved `target` reference naming the\n  repository ID and the work-item ID) instead of fetching.\n- A test with a local partial clone (a `file://` promisor remote in a temporary directory is enough) shows\n  that the object is not fetched.\n\n## Scope limits\n\n- Only `src/core/foreign-work-items.ts` and its tests; no change to `repositoryIdentifier` (see WI-0185),\n  `ref resolve`, or other reference resolution.\n- No network access in tests.\n",
+    "sha256": "d00c1e0f55b113116815565fb1e855403d52934f55c30e4848b25776fef30e14"
+  },
+  "dependsOn": [
+    "WI-0151"
+  ],
+  "scope": [
+    {
+      "name": "reader-environment",
+      "description": "In src/core/foreign-work-items.ts, add `GIT_NO_LAZY_FETCH=1` to the environment `gitEnvironment()` builds for every Git command the reader runs; the reader's lookup, branch choice, result variants and their details stay as they are.",
+      "reason": "Request: \"The Git commands the foreign work-item reader runs never fetch objects from a remote: set `GIT_NO_LAZY_FETCH=1` (Git 2.44 and later), or use an equivalent that works with the Git versions sdlc supports.\" and \"When the record or tree is not present locally because the checkout is a partial clone, the read gives a defined result (for example the `unreadable` result, ...) instead of fetching.\""
+    },
+    {
+      "name": "partial-clone-test",
+      "description": "Add one marked test to tests/work-item-dependencies.test.ts, which holds the WI-0151 helpers that validate a record with a `repositories` registry: the registered checkout is a partial clone of a `file://` repository in a temporary directory, and the test asserts the defined result and that the missing object is still missing afterwards.",
+      "reason": "Request: \"A test with a local partial clone (a `file://` promisor remote in a temporary directory is enough) shows that the object is not fetched.\" Scope limit: \"Only `src/core/foreign-work-items.ts` and its tests\"."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "other-identity-and-resolution",
+      "description": "Change only src/core/foreign-work-items.ts and its tests: no change to `repositoryIdentifier` (WI-0185), `ref resolve`, or any other reference resolution, including how work-item-dependencies.ts turns the reader's results into references.",
+      "reason": "Request scope limit: \"Only `src/core/foreign-work-items.ts` and its tests; no change to `repositoryIdentifier` (see WI-0185), `ref resolve`, or other reference resolution.\"",
+      "forbiddenFileWrites": [
+        "src/core/global-reference.ts",
+        "src/core/reference-resolution.ts",
+        "src/core/work-item-dependencies.ts",
+        "src/cli/commands/ref/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-network",
+      "description": "No network access in tests: the promisor remote is a `file://` repository in a temporary directory, and tests use a temporary HOME, never the user's HOME, ~/.sdlc/config.json, SDLC_CONFIG, or this repository's .docs data.",
+      "reason": "Request scope limit: \"No network access in tests.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "external-publication",
+      "description": "Do not push, tag, publish, or modify remote repositories or provider state.",
+      "reason": "Delivery is a local branch merge into master.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0186_REQ_001",
+        "name": "no-lazy-fetch",
+        "description": "Every Git command the foreign work-item reader runs must run with `GIT_NO_LAZY_FETCH=1` in its environment, so it never fetches objects from a remote; the reader is otherwise unchanged.",
+        "reason": "Request: \"The Git commands the foreign work-item reader runs never fetch objects from a remote: set `GIT_NO_LAZY_FETCH=1` (Git 2.44 and later), or use an equivalent that works with the Git versions sdlc supports.\" Scope limit: \"Only `src/core/foreign-work-items.ts` and its tests\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0186_REQ_001_AC_001",
+            "description": "The environment that src/core/foreign-work-items.ts passes to each of its Git commands (`rev-parse`, `ls-tree`, `cat-file`) sets `GIT_NO_LAZY_FETCH` to `1`, in addition to removing the repository-locating variables it removes today."
+          },
+          {
+            "id": "WI-0186_REQ_001_AC_002",
+            "description": "Only src/core/foreign-work-items.ts, tests/work-item-dependencies.test.ts and .docs/work-items/WI-0186/ change; the reader's lookup, branch choice and result variants are otherwise unchanged; no existing test is removed or has an assertion changed; and `yarn typecheck`, `yarn build`, `yarn test` and `node ./bin/cli.js work-item validate --work-item WI-0186 --json` exit 0 after the final edit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0186_REQ_002",
+        "name": "defined-result-in-partial-clone",
+        "description": "When the registered checkout is a partial clone that lacks the tree or the `work-item.json` blob a read needs, the read must give the `unreadable` result instead of fetching, so `work-item validate` reports the `dependsOn` entry as an unresolved `target` reference naming the repository ID and the work-item ID.",
+        "reason": "Request: \"When the record or tree is not present locally because the checkout is a partial clone, the read gives a defined result (for example the `unreadable` result, an unresolved `target` reference naming the repository ID and the work-item ID) instead of fetching.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0186_REQ_002_AC_001",
+            "description": "With a registry naming checkout B, where B is a partial clone whose primary branch holds work item WI-0002 but whose object store lacks the `work-item.json` blob (`--filter=blob:none`) or the trees (`--filter=tree:0`), validating a record whose `dependsOn` holds a global reference to B's WI-0002 gives an invalid report that lists the entry at `$.dependsOn[0]` as a `target` reference with `resolved: false` and a reason containing B's repository ID and `WI-0002`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0186_REQ_003",
+        "name": "partial-clone-test",
+        "description": "A test with a local partial clone whose promisor remote is a `file://` repository in a temporary directory must show that the missing object is not fetched.",
+        "reason": "Request: \"A test with a local partial clone (a `file://` promisor remote in a temporary directory is enough) shows that the object is not fetched.\" Scope limit: \"No network access in tests.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0186_REQ_003_AC_001",
+            "description": "In the test of WI-0186_REQ_002_AC_001, the object the read needs is absent from B's object store before validation and is still absent after it, checked without fetching, and B's promisor remote is a `file://` repository in a temporary directory."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0186/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Bug fix: the foreign reader no longer contacts a promisor remote while `work-item validate` reads another repository's partial clone; a record missing locally is reported through the existing unresolved-reference result. No command option, schema, or response contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}

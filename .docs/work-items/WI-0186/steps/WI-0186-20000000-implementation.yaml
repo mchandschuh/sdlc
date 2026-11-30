@@ -1,0 +1,119 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0186
+taskUid: WI-0186-20000000
+orderKey: "20000000"
+parentTaskUid: null
+taskType: implementation
+processingStatus: unprocessed
+title: Read other repositories' work items without lazy fetching
+objective: Set `GIT_NO_LAZY_FETCH=1` in the environment of every Git command the foreign work-item reader runs, and add the partial-clone test of the WI-0186 strategy.
+references:
+  required:
+    - .docs/work-items/WI-0186/work-item.json
+    - .docs/work-items/WI-0186/steps/WI-0186-10000000-test-strategy.yaml
+    - tests/work-item-dependencies.test.ts
+  informational:
+    - .docs/work-items/WI-0151/work-item.json
+    - .docs/work-items/WI-0185/work-item.json
+dependsOn:
+  - WI-0186-10000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0186/steps/WI-0186-20000000-implementation.yaml
+    - src/core/foreign-work-items.ts
+    - tests/work-item-dependencies.test.ts
+  commitSubject: "WI-0186: fix(work-item): read foreign work items without lazy fetching"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: typecheck
+      executable: yarn
+      arguments:
+        - typecheck
+      expectedExitCode: 0
+    - id: build
+      executable: yarn
+      arguments:
+        - build
+      expectedExitCode: 0
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0186
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
+  intent:
+    summary: Add `GIT_NO_LAZY_FETCH=1` to the environment `gitEnvironment()` builds in src/core/foreign-work-items.ts, so the reader's `rev-parse`, `ls-tree` and `cat-file` never fetch from a promisor remote, and test a registered partial clone with a local `file://` promisor remote.
+    changeTypes:
+      - production-code
+      - test-code
+    changeIntent: bugfix
+    inputs:
+      - id: WI-0186-20000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0186#work-item.json#requirement/WI-0186_REQ_001
+        purpose: Every Git command the foreign work-item reader runs must run with `GIT_NO_LAZY_FETCH=1` in its environment, so it never fetches objects from a remote; the reader is otherwise unchanged.
+        required: true
+      - id: WI-0186-20000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0186#work-item.json#requirement/WI-0186_REQ_002
+        purpose: A registered partial clone lacking the tree or blob a read needs gives the `unreadable` result, an unresolved `target` reference naming the repository ID and the work-item ID, instead of a fetch.
+        required: true
+      - id: WI-0186-20000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0186#work-item.json#requirement/WI-0186_REQ_003
+        purpose: A test with a local partial clone whose promisor remote is a `file://` repository in a temporary directory must show that the missing object is not fetched.
+        required: true
+    objectives:
+      - id: WI-0186-20000000_OBJ-001
+        statement: Every Git command of the foreign reader runs with `GIT_NO_LAZY_FETCH=1`, and the reader is otherwise unchanged.
+        inputRefs:
+          - WI-0186-20000000_INPUT-REQ-001
+        testCaseRefs:
+          - WI-0186-10000000#test-case/WI-0186-10000000_TC-SCOPE-AND-GATES
+          - WI-0186-10000000#test-case/WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED
+      - id: WI-0186-20000000_OBJ-002
+        statement: A registered partial clone lacking the record's blob or trees gives an unresolved `target` reference, and the missing object is not fetched.
+        inputRefs:
+          - WI-0186-20000000_INPUT-REQ-002
+          - WI-0186-20000000_INPUT-REQ-003
+        testCaseRefs:
+          - WI-0186-10000000#test-case/WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED
+    ownedPaths:
+      - src/core/foreign-work-items.ts
+      - tests/work-item-dependencies.test.ts
+    nonGoals:
+      - Do not change `repositoryIdentifier` or src/core/global-reference.ts (WI-0185), `ref resolve`, src/core/reference-resolution.ts, or src/core/work-item-dependencies.ts.
+      - Do not change the reader's lookup, branch choice, result variants or their details, or any schema.
+      - Do not read the user's HOME, ~/.sdlc/config.json, SDLC_CONFIG, this repository's .docs data, or the network in tests.
+    steps:
+      - "Start only after WI-0151 is complete on master: src/core/foreign-work-items.ts and the registry helpers of tests/work-item-dependencies.test.ts exist only there. Rebase the context branch onto master first if master has moved (never merge master into it). Ordering: WI-0152 also owns src/core/foreign-work-items.ts, and WI-0098, WI-0135, WI-0143, WI-0150, WI-0171, WI-0174 and WI-0185 also own tests/work-item-dependencies.test.ts; add the test in a new describe block to keep conflicts small."
+      - In src/core/foreign-work-items.ts, set `GIT_NO_LAZY_FETCH` to `1` in the environment `gitEnvironment()` returns, keep removing the repository-locating variables, and keep every Git command running through it; update the comments that describe the environment.
+      - "Add one test for WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED in a new describe block of tests/work-item-dependencies.test.ts, built on its repository and registry helpers, with exactly one `// SDLC-TEST-CASE: WI-0186-10000000_TC-PARTIAL-CLONE-NOT-FETCHED` line directly above it and the id in its title. Leave every existing test and its assertions unchanged."
+      - Record fail-before evidence that the test fails against the WI-0151 reader (the object is fetched and the reference resolves) and passes after the change.
+      - Run the gates after the final edit and record a verification.tests entry for WI-0186-10000000_TC-SCOPE-AND-GATES.
+  result: null
