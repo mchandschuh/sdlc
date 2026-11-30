@@ -91,7 +91,10 @@ function frontMatterWithTitle(frontMatter: string, title: string): string {
   if (range === undefined) throw new DiscoveryError('Cannot find the title in the front matter; nothing was written or committed.');
   // The new value is stringified, and quoted where YAML needs it, as formatRequestDocument writes it.
   const value = new YAML.Document(title).toString({ lineWidth: 0 }).replace(/\n$/u, '');
-  return `${frontMatter.slice(0, range[0])}${value}${frontMatter.slice(range[1])}`;
+  // The range of a block scalar (`>-`, `|-`) ends after its last line break; that break ends the
+  // title line and is kept, so the next key, or the closing `---`, stays on its own line.
+  const lineBreak = /\r?\n$/u.exec(frontMatter.slice(range[0], range[1]))?.[0] ?? '';
+  return `${frontMatter.slice(0, range[0])}${value}${lineBreak}${frontMatter.slice(range[1])}`;
 }
 
 /** The front-matter `dependsOn` after an edit: the declared entries without the removed ones, then the added ones not declared yet. */

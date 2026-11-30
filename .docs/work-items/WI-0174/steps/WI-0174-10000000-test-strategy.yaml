@@ -692,6 +692,23 @@ task:
       fixtureRefs:
       - FIX-NEW-REPOSITORY
       limitations: []
+    - id: WI-0174-10000000_TC-EDIT-BLOCK-SCALAR-TITLE
+      title: work-item new edit retitles a request whose title is a block scalar
+      type: cli
+      requirementLevel: required
+      purpose: 'Added during implementation: positive case for WI-0174_REQ_008_AC_001 (editing behaves as before), from review finding WI-0174-30000000_FIND-001. The title edit now replaces the title by its source range instead of re-serializing the front matter; the range of a block-scalar title (`>-` or `|-`, which the request document rule accepts and the former edit retitled) includes its trailing line break, so a splice that drops it joins the new title to the next key and the edit is refused.'
+      procedure:
+        executionMode: executable
+        target: '`work-item new edit` in tests/work-item-new-edit.test.ts, beside WI-0174-10000000_TC-EDIT-KEEPS-OVERRIDES'
+        steps:
+        - 'Commit three request-only work items on master: one whose title is `>-` followed by the next key, one whose title is `|-` followed by `priority` and a block `workItemOverrides`, and one whose `>-` title is the last front-matter key.'
+        - 'For each, run `work-item new edit --title "New: title #1"` and read master''s request.'
+      expectedOutcome: 'Every edit exits 0 and commits; each edited request equals the original with only the block-scalar title (indicator line and content line) replaced by the one line `title: "New: title #1"`, so every other byte, including the following key on its own line, is unchanged.'
+      passCriteria: The test passes when every exit code is 0 and every edited request equals its expected bytes. It fails on a splice that drops the block scalar's trailing line break, which makes the edited front matter invalid and the command exit 1.
+      evidenceTier: cli-audit
+      fixtureRefs:
+      - FIX-EDIT-REPOSITORY
+      limitations: []
     - id: WI-0174-10000000_TC-SCOPE-AND-GATES
       title: Change only the owned files and pass the gates
       type: operational
@@ -920,6 +937,17 @@ task:
       testCaseRefs:
       - WI-0174-10000000_TC-FILE-OVERRIDES
       rationale: Added during implementation; the intake refusals also hold for the overrides of a --file request.
+    - id: COV-017
+      requirementRefs:
+      - REQ-008
+      - REQ-008-AC-001
+      invariantRefs:
+      - WI-0174-10000000_INV-002
+      objectiveRefs:
+      - WI-0174-10000000_OBJ-008
+      testCaseRefs:
+      - WI-0174-10000000_TC-EDIT-BLOCK-SCALAR-TITLE
+      rationale: Added during implementation; the byte-preserving title edit still retitles a block-scalar title, as the former edit did.
     minimumRequiredTestCaseRefs:
     - WI-0174-10000000_TC-NEW-OVERRIDES
     - WI-0174-10000000_TC-NEW-OVERRIDE-HELP
@@ -936,6 +964,7 @@ task:
     - WI-0174-10000000_TC-UNCHECKABLE-OVERRIDE
     - WI-0174-10000000_TC-DEPENDS-ON-CONFLICT
     - WI-0174-10000000_TC-FILE-OVERRIDES
+    - WI-0174-10000000_TC-EDIT-BLOCK-SCALAR-TITLE
     - WI-0174-10000000_TC-SCOPE-AND-GATES
     recommendedTestCaseRefs: []
     evidenceLimitations:
