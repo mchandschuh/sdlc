@@ -1,0 +1,136 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0227",
+  "status": "planned",
+  "title": "BUG: work-item abandon deletes the branch of a context worktree whose rebase stopped",
+  "type": "bugfix",
+  "priority": "low",
+  "complexity": {
+    "planning": "moderate",
+    "implementation": "routine",
+    "testing": "moderate"
+  },
+  "objective": "`sdlc work-item abandon` (WI-0135) finds the context worktree only by the `branch refs/heads/<context branch>` line of `git worktree list --porcelain`. A worktree whose rebase of the context branch stopped, or that is bisecting it, is listed as `detached`, so abandon skips its precondition check, commits `status: abandoned`, deletes the context branch, leaves the worktree with its unfinished operation, and reports `worktreePath: null`. After this fix abandon treats a worktree that is rebasing or bisecting the context branch as the worktree that has the branch checked out, and refuses it before any commit, with exit 1, naming the worktree and the operation in progress, and changing nothing.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0227-abandon-refuses-rebasing-worktree",
+      "created": false,
+      "rationale": "Isolates the abandon precondition fix and its tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nObserved in the review of WI-0135 (`sdlc work-item abandon`, branch WI-0135-abandon-work-item, tip d7ddbc29),\nreview finding WI-0135-30000000_FIND-001.\n\n`abandonWorkItem` in src/core/work-item-abandon.ts finds the context worktree by looking for the\n`git worktree list --porcelain` entry whose `branch` line is `refs/heads/<context branch>`. A worktree whose\nrebase of the context branch stopped (for example on a conflict) is listed as `detached`, so abandon does not\nrecognize it as the context worktree: it skips the uncommitted-changes check, commits `status: abandoned`,\ndeletes the context branch with `git update-ref -d`, leaves the worktree in place with its unresolved rebase,\nand reports success with `worktreePath: null` and the message \"no worktree had <branch> checked out\".\n\nReproduction (reviewer scratch file .claude/.scratch/WI-0135/reviewer-rebase-edge.txt of that worktree): a\nstarted WI-0001 whose worktree runs `git rebase master` and stops with `UU a.txt`; `abandonWorkItem` then\nsucceeds, `git branch --list` shows only `master`, and the worktree is still registered as `detached`. Git\nitself refuses `git branch -D` for a branch that a worktree is rebasing. Nothing is lost (the worktree files\nstay, and the commit and the report name the branch tip), but the report is wrong, the worktree is left behind,\nand the stopped rebase can no longer finish onto its branch. Rebasing context branches is a normal step of the\nworkflow (SKILL.md section 7), and a bisect leaves a worktree detached the same way.\n\n## Required behavior\n\n- Abandon treats a worktree that is rebasing or bisecting the context branch (its `rebase-merge/head-name`,\n  `rebase-apply/head-name` or `BISECT_START` names `refs/heads/<context branch>`) as the worktree that has the\n  context branch checked out.\n- Such a worktree is refused before any commit, with exit 1, naming the worktree and the operation in\n  progress, and nothing changes, as for a context worktree with uncommitted changes.\n- A test in tests/work-item-abandon.test.ts proves the refusal with a rebase stopped on a conflict.\n\n## Scope limits\n\n- No new option of `work-item abandon` (no force); no change to its response schema or its other refusals.\n- No change to `work-item start`, the agent guard, or the orchestrator.\n",
+    "sha256": "bb23e57caa7a76d350893f61fa27b7f92c4f6d3ec1df787d5f4725ab276d64f3"
+  },
+  "dependsOn": [
+    "WI-0135"
+  ],
+  "scope": [
+    {
+      "name": "rebasing-or-bisecting-context-worktree",
+      "description": "In `abandonWorkItem` of src/core/work-item-abandon.ts, also take as the context worktree a worktree that is rebasing the context branch (its `rebase-merge/head-name` or `rebase-apply/head-name` names `refs/heads/<context branch>`) or bisecting it (its `BISECT_START` names the context branch), and refuse such a worktree before any commit with exit 1, naming the worktree and the operation in progress, with nothing changed.",
+      "reason": "Request, \"Required behavior\", first two bullets."
+    },
+    {
+      "name": "abandon-tests",
+      "description": "Extend tests/work-item-abandon.test.ts, built on its existing fixture and snapshot helpers, with the refusal of a worktree whose rebase of the context branch stopped on a conflict, the refusal for the other two operations, and a worktree rebasing another work item's branch.",
+      "reason": "Request, \"Required behavior\", third bullet: \"A test in tests/work-item-abandon.test.ts proves the refusal with a rebase stopped on a conflict.\""
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "abandon-contract-unchanged",
+      "description": "Do not add an option to `work-item abandon` (no force), and do not change its cli-work-item-abandon/v1 response schema, its help, or its other refusals.",
+      "reason": "Request, \"Scope limits\": \"No new option of `work-item abandon` (no force); no change to its response schema or its other refusals.\"",
+      "forbiddenFileWrites": [
+        "src/cli/commands/work-item/abandon.command.ts",
+        "schemas/sdlc-cli-work-item-abandon/",
+        "tests/fixtures/cli-help/work-item-abandon.txt",
+        "tests/support/cli-command-fixture.ts"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "start-guard-orchestrator-unchanged",
+      "description": "Do not change `work-item start`, the agent guard, or the orchestrator scripts, configuration, and agent definitions.",
+      "reason": "Request, \"Scope limits\": \"No change to `work-item start`, the agent guard, or the orchestrator.\"",
+      "forbiddenFileWrites": [
+        "src/core/work-item-start.ts",
+        ".claude/hooks/",
+        ".claude/scripts/",
+        ".claude/agents/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation",
+      "description": "Tests build their own temporary repositories; they never read or write this repository's .docs data, branches or worktrees, the user's HOME or configuration, or the network.",
+      "reason": "Planner rule for every test strategy; the existing tests of tests/work-item-abandon.test.ts already work this way.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0227_REQ_001",
+        "name": "rebasing-or-bisecting-worktree-is-context-worktree",
+        "description": "Abandon must treat a worktree that is rebasing or bisecting the context branch as the worktree that has the context branch checked out, although `git worktree list` lists it as detached: a worktree whose `rebase-merge/head-name` or `rebase-apply/head-name` names `refs/heads/<context branch>`, or whose `BISECT_START` names the context branch.",
+        "reason": "Request, \"Required behavior\": \"Abandon treats a worktree that is rebasing or bisecting the context branch (its `rebase-merge/head-name`, `rebase-apply/head-name` or `BISECT_START` names `refs/heads/<context branch>`) as the worktree that has the context branch checked out.\" Git writes the short branch name, not `refs/heads/<branch>`, into `BISECT_START` (see the planning commit's Decisions), so the bisect clause says that the file names the context branch.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0227_REQ_001_AC_001",
+            "description": "Each of these worktrees of an active work item is taken as its context worktree, so that WI-0227_REQ_002 refuses it: a worktree whose `git rebase <merge target>` of the context branch stopped on a conflict; one whose `git rebase --apply <merge target>` of it stopped on a conflict; and one in which `git bisect start` was run with the context branch checked out and a bisect step has checked out a commit, leaving no uncommitted change."
+          },
+          {
+            "id": "WI-0227_REQ_001_AC_002",
+            "description": "A worktree that is rebasing another work item's context branch is not taken as the context worktree of the work item being abandoned: abandoning that work item, whose own worktree is clean, succeeds as it did before, and the other worktree, its branch, and its stopped rebase stay in place."
+          }
+        ]
+      },
+      {
+        "id": "WI-0227_REQ_002",
+        "name": "refuse-before-commit",
+        "description": "Abandon must refuse such a worktree before any commit, with exit status 1 and a message that names the worktree and the operation in progress, and change nothing, as it does for a context worktree with uncommitted changes.",
+        "reason": "Request, \"Required behavior\": \"Such a worktree is refused before any commit, with exit 1, naming the worktree and the operation in progress, and nothing changes, as for a context worktree with uncommitted changes.\" and \"A test in tests/work-item-abandon.test.ts proves the refusal with a rebase stopped on a conflict.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0227_REQ_002_AC_001",
+            "description": "For each worktree of WI-0227_REQ_001_AC_001, `sdlc work-item abandon --work-item <id> --json`, run from the main checkout on the merge target, exits 1 with empty stdout and a stderr that names the worktree's path and the operation (`rebase` for the two rebases, `bisect` for the bisect); the merge-target tip, every ref (the context branch at its tip), the worktree list, and the status and files of the main checkout and of that worktree are as they were, and the merge target has no abandon commit."
+          },
+          {
+            "id": "WI-0227_REQ_002_AC_002",
+            "description": "tests/work-item-abandon.test.ts holds a test that proves WI-0227_REQ_002_AC_001 for a worktree whose rebase of the context branch stopped on a conflict."
+          }
+        ]
+      },
+      {
+        "id": "WI-0227_REQ_003",
+        "name": "contract-and-other-behavior-unchanged",
+        "description": "Abandon must keep its options, its cli-work-item-abandon/v1 response, and its other refusals; `work-item start`, the agent guard, and the orchestrator are not changed, and existing behavior is otherwise unchanged.",
+        "reason": "Request, \"Scope limits\": \"No new option of `work-item abandon` (no force); no change to its response schema or its other refusals.\" and \"No change to `work-item start`, the agent guard, or the orchestrator.\" The last clause is the one permitted \"otherwise unchanged\" criterion.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0227_REQ_003_AC_001",
+            "description": "The context branch changes no path outside the implementation task's ownedPaths and .docs/work-items/WI-0227/, so none of the nonGoals' forbiddenFileWrites; every existing test of tests/work-item-abandon.test.ts passes with its assertions unchanged; and `yarn typecheck`, `yarn build`, `yarn test`, and `node ./bin/cli.js work-item validate --work-item WI-0227 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0227/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "A bug fix: `work-item abandon` refuses one more unsafe state with its existing exit status; no option, response schema, or other command changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
