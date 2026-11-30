@@ -4,7 +4,7 @@ taskUid: WI-0149-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0149-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the per-repository orchestrator configuration layer
 objective: Independently review the WI-0149 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -52,7 +52,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -98,4 +98,222 @@ task:
         ref: .docs/work-items/WI-0149/steps/WI-0149-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: >-
+      Round 1 review of branch tip d2f43a4e (WI-0149-repository-orchestrator-config, merge base c0194feb on
+      master; master tip 45b9246b has not changed any WI-0149 path since the merge base). Decision: accepted,
+      no high finding. resolveConfig of .claude/scripts/sdlc-orchestrator-lib.mjs layers DEFAULT_CONFIG, the
+      sdlc file, the repository file <root>/.claude/sdlc-orchestrator.json (skipped when it is the sdlc file
+      by real path), then the launch options, with the unchanged mergeConfig and validateConfig. It
+      attributes each problem to the layer that introduced it and returns the files read. scripts/launch.mjs
+      resolves with the target repository's file before --print-config, --dry-run and the launch branch
+      apart. It prints { files, config } and passes the same repository file to recordSession. reloadConfig
+      recomputes with the repositoryFile the session recorded, so config.json stays the layered result. A
+      session recorded before this change keeps its old layers. SKILL.md and the launch.mjs header document
+      the file, the four layers in order and the gates rule. Gates at d2f43a4e pass: yarn typecheck, yarn
+      build, and yarn test (935 tests: 934 passed, 1 skipped outside WI-0149, all eight WI-0149 tests
+      passed). Trace: 18 rows, 0 gaps. work-item validate and STATE validate are valid. Two extra mutations
+      on a copy each fail a WI-0149 test. Four lesser findings are recorded and not pursued. No work item
+      is filed.
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: >-
+          Read in the code, not only in the tests. REQ_001: resolveConfig merges the layers in the order
+          configLayers(configFile, repositoryFile) gives, then the overrides, with the existing mergeConfig
+          (objects key by key, arrays and scalars replaced), so the repository file's gates replace the sdlc
+          file's and --gate replaces both. REQ_002: each merged result is checked with the unchanged
+          validateConfig, so the repository file gets the sdlc file's rules. A final problem is prefixed with
+          the lowest layer from which on every merged result has it. Invalid JSON and a non-object name the
+          file. launch.mjs fails with exit 1 and `launch: invalid configuration:` before --print-config and
+          --dry-run branch apart. REQ_003: --print-config prints JSON.stringify({ files, config }), where files
+          lists only files that exist, the sdlc file first. No other script or test in the tree parses
+          --print-config output (grep). REQ_004: the launch.mjs header (printed by --help) and the new SKILL.md
+          subsection `Orchestrator configuration` give the four layers in order, the repository file as its
+          own layer, the merge rule and the gates rule. REQ_005: launch.mjs passes repositoryFile to
+          recordSession, which records it in session.json. reloadConfig reads it from there, not from the
+          classified root, which may be a linked worktree. A config-invalid entry names invalid.file, the file
+          that introduced the first problem. REQ_006: without a repository file the layers are the old ones.
+          In the sdlc repository, sameFile (realpath) makes the repository file the sdlc file, read once.
+          validateConfig, mergeConfig, DEFAULT_CONFIG, loadFileConfig and loadConfig are unchanged, so no
+          setting changed meaning. The launch error text changed from `invalid configuration (<file> plus
+          options)` to per-problem file prefixes, which REQ_002 asks for. The config-changed event gains an
+          additive `files` field.
+        evidenceRefs:
+          - WI-0149-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0149-30000000_FIND-001"
+          - "#finding/WI-0149-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: >-
+          `sdlc work-item trace --work-item WI-0149` exits 0 with 18 rows, 0 gaps and 0 unresolved references.
+          `git grep` at HEAD finds exactly one `SDLC-TEST-CASE: WI-0149-10000000_TC-*` marker in
+          tests/claude-entry-dispatch.test.ts for each of the eight executable cases. Each sits directly above
+          an it() whose title contains the id and equals the recorded selector, and each has exactly one
+          testImplementations entry. No marker is orphaned, duplicated or undefined. TC-SCOPE-AND-GATES
+          (operational) has verification entry EXEC-003, reproduced by the reviewer through `STATE gate-run`
+          (EVID-002). `git diff master...HEAD -- tests/claude-entry-dispatch.test.ts` removes no line, so no
+          existing test or assertion changed. `git diff --name-only master...HEAD` lists lib, launch.mjs,
+          SKILL.md, the dispatch test and the two WI-0149 task records: all inside ownedPaths, none under a
+          forbiddenFileWrites entry (.claude/sdlc-orchestrator.json, .claude/agents/, .claude/hooks/, src/,
+          schemas/, bin/, .env). The recorded fail-without-change run (EXEC-001: 7 of the first 7 tests failed
+          on the unchanged code) and the five implementer mutations (EXEC-004) are consistent with the code.
+          The reviewer's own mutations M6 and M7 each fail a WI-0149 test (EVID-003). The added test case
+          TC-LEGACY-SESSION-NO-REPOSITORY-LAYER is justified and in scope. Without it, a reload from a linked
+          worktree would layer that branch's copy of the file into a running session recorded before this
+          change, which REQ_006 forbids. It is required, covered in COV-005, and marked. The tests use
+          mkdtemp repositories with GIT_* removed, isolated Git configuration, a temporary HOME and a failing
+          stub `claude`. They read the checkout's .claude/sdlc-orchestrator.json without writing it and
+          assert only derived values.
+        evidenceRefs:
+          - WI-0149-20000000#result/implementation
+        findingRefs:
+          - "#finding/WI-0149-30000000_FIND-002"
+          - "#finding/WI-0149-30000000_FIND-003"
+          - "#finding/WI-0149-30000000_FIND-004"
+    findings:
+      - id: WI-0149-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: >-
+          Lesser. loadConfig(root) still falls back to loadFileConfig(), the sdlc file alone, when no
+          config.json exists. In a consumer repository where launch.mjs has never run, `STATE gates` and
+          `STATE config` therefore print the sdlc file's gates, not the repository file's. The fallback
+          predates WI-0149 and REQ_005 names only the recorded session, so this is outside the requirements.
+          Not pursued: every orchestrator agent runs under a launched session, whose config.json persists
+          after the session ends. The gap exists only before a repository's first launch. A fix would also
+          have to choose between a linked worktree's copy and the main checkout's copy of the file, the
+          problem TC-LEGACY-SESSION-NO-REPOSITORY-LAYER guards against. Too little value for a separate work
+          item.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0149-30000000_FIND-002
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. Strategy-review advisory SR-2 was not adopted. TC-INVALID-REPOSITORY-FILE and
+          TC-SESSION-INVALID-REPOSITORY-FILE assert that the message names the repository file. They do not
+          assert that it leaves out the sdlc file's path, so a message naming every layer would pass. Not
+          pursued: the reviewer's mutation M6 (every problem attributed to the sdlc file) fails both tests, so
+          attribution is pinned. TC-SESSION-INVALID-REPOSITORY-FILE also requires `configuration file
+          <repository file> is not valid`, the invalid-file slot of the attention reason.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-003
+      - id: WI-0149-30000000_FIND-003
+        severity: advisory
+        status: waived
+        message: >-
+          Lesser. Strategy-review advisory SR-3 was not adopted. At launch level, TC-LAYERED-PRINT-CONFIG and
+          TC-GATES-REPLACE detect the repository file applied below the sdlc file only for keys the live
+          .claude/sdlc-orchestrator.json sets. It sets every key today, and the implementer's M1 fails both.
+          TC-WITHOUT-REPOSITORY-FILE also needs the test checkout to be a Git top-level. Not pursued:
+          TC-SESSION-LAYERED-RELOAD proves the order with a fixture sdlc file in the same resolveConfig that
+          launch.mjs calls, so trimming the live file cannot hide an ordering regression. Every test run
+          happens in a checkout.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/claude-entry-dispatch.test.ts
+        evidenceRefs:
+          - EVID-001
+      - id: WI-0149-30000000_FIND-004
+        severity: informational
+        status: waived
+        message: >-
+          Lesser, documentation and record nits. (a) The implementation intent's summary still says "seven
+          marked tests" (eight exist), and OBJ-005 does not list the added
+          TC-LEGACY-SESSION-NO-REPOSITORY-LAYER (COV-005 does). (b) The SKILL.md subsection `Orchestrator
+          configuration` sits in section 7 (Git hooks and delivery boundaries); the guide has no orchestrator
+          section of its own. (c) For a file that is not valid JSON, the config-invalid reason repeats the path
+          (`the orchestrator configuration file <path> is not valid, ...: <path> is not valid JSON`). Not
+          pursued: none affects behavior or traceability.
+        requestedChange: None.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - .docs/work-items/WI-0149/steps/WI-0149-20000000-implementation.yaml
+          - SKILL.md
+          - .claude/scripts/sdlc-orchestrator-lib.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0149-20000000#result/implementation
+        claim: >-
+          The reviewer read `git diff master...HEAD` at d2f43a4e (merge base c0194feb) in full: the lib,
+          launch.mjs, SKILL.md, the 240 added test lines and both task records. It also read validateConfig,
+          loadConfig, realDirectory, the config-invalid entry in sdlc-dispatch-preview.mjs and the WI-0099 test
+          helpers (fixture, configFile, recordSession, reclassify, printedConfig, configChangedEvents) the new
+          tests reuse. It grepped the tree for other consumers of --print-config and callers of resolveConfig:
+          only launch.mjs, recordSession and reloadConfig call resolveConfig. `git diff --stat c0194feb master`
+          over the four owned source paths is empty, so master has not changed them since the branch was cut.
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: validation
+        ref: WI-0149-20000000#result/implementation
+        claim: >-
+          Gates at d2f43a4e in the WI-0149 worktree, each through `STATE gate-run --work-item WI-0149 --agent
+          sdlc-reviewer`; `STATE gates --work-item WI-0149` prints yarn typecheck, yarn build and yarn test.
+          yarn typecheck exit 0; yarn build exit 0. `yarn test --reporter=json` exit 0 in its first run: 174
+          suites, 935 tests, 934 passed, 0 failed, 1 skipped. The skipped test is
+          WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA, an it.runIf that is on master and outside WI-0149. All
+          eight WI-0149-10000000_TC-* tests passed by title. `node ./bin/cli.js work-item validate
+          --work-item WI-0149 --json`: valid, 0 findings, 0 pending references. `STATE validate --work-item
+          WI-0149` exit 0. `sdlc work-item trace --work-item WI-0149` exit 0, 18 rows, 0 gaps.
+          `sdlc work-item merge-check` is not registered in this build: `node ./bin/cli.js work-item
+          merge-check --work-item WI-0149` exits 2 with `Unknown arguments: work-item, workItem, merge-check`.
+          Outputs: .claude/.scratch/WI-0149/reviewer-yarn-typecheck.txt, reviewer-yarn-build.txt,
+          reviewer-yarn-test.json, reviewer-trace.txt and reviewer-validate.json, deleted with the worktree.
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: WI-0149-20000000#result/implementation
+        claim: >-
+          Mutation checks on a copy of scripts, tests, SKILL.md, .claude/scripts, .claude/sdlc-orchestrator.json
+          and the vitest and TypeScript configuration, with a node_modules link. The copy was made a Git
+          top-level of its own at .claude/.scratch/WI-0149/reviewer-mutation-copy, and the worktree's files
+          were never edited. Each run was `npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0149`.
+          Unmutated: 8 passed. M6, every problem attributed to the sdlc file: TC-INVALID-REPOSITORY-FILE
+          (`names the repository file`) and TC-SESSION-INVALID-REPOSITORY-FILE (`names the repository file
+          as the invalid file`) failed. M7, `files` listing a missing repository file:
+          TC-WITHOUT-REPOSITORY-FILE (`only the sdlc file`) failed. The library was then restored and compared
+          byte for byte with the worktree's (cmp). Outputs: .claude/.scratch/WI-0149/reviewer-mutation-*.txt.
+        tier: integration
+        source: agent
+    limitations:
+      - The reviewer is an agent working in a separate pass, not an independent human review.
+      - >-
+        Neither the tests nor the reviewer ran a real launch, a dispatcher session or a live agent. That
+        launch.mjs passes the repository file to recordSession, and that the sdlc repository's own launch
+        reads its file once, were verified by reading launch.mjs and through the tests' --print-config runs
+        against the checkout.
+      - >-
+        The branch is behind master (merge base c0194feb, master 45b9246b). Master has not changed any WI-0149
+        path since then, but the integrator merges onto the newer tip.
+    nonClaims:
+      - This review does not approve deployment, remote publication, or production readiness.
+    executionReceipt:
+      executionId: WI-0149-30000000_EXEC-REVIEW-1
+      status: succeeded
