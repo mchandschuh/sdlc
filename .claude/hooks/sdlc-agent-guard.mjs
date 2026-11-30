@@ -259,6 +259,39 @@ export function toolCalls(command, cwd, depth = 0, configCwd = cwd) {
   return calls;
 }
 
+/**
+ * True when the command line runs the orchestrator state script's `merge-as-is` command: a word naming the
+ * script (the `STATE` form of the definitions, a plain path, or a repository's .sdlc/scripts entry script)
+ * directly followed by `merge-as-is`. `sh -c` strings and `eval` are analysed too. A shell function or
+ * alias that wraps the script is not recognised (the guard is a best-effort backstop).
+ */
+export function runsMergeAsIs(command, depth = 0) {
+  for (const words of simpleCommands(command)) {
+    if (words.some((word, index) => basename(word) === STATE_SCRIPT && words[index + 1] === 'merge-as-is')) return true;
+    if (depth >= 3) continue;
+    let first = 0;
+    while (first < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]) || WRAPPERS.has(words[first]))) first += 1;
+    const head = words[first];
+    if (head === undefined) continue;
+    if (SHELLS.has(basename(head))) {
+      const flag = words.findIndex((word, index) => index > first && /^-[a-z]*c$/u.test(word));
+      if (flag >= 0 && words[flag + 1] !== undefined && runsMergeAsIs(words[flag + 1], depth + 1)) return true;
+    }
+    if (head === 'eval' && runsMergeAsIs(words.slice(first + 1).join(' '), depth + 1)) return true;
+  }
+  return false;
+}
+
+/** True while the orchestrator item state of `workItemId` holds the user's recorded merge-as-is decision. */
+function hasMergeAsIsDecision(commonDirectory, workItemId) {
+  try {
+    const state = JSON.parse(readFileSync(join(commonDirectory, 'sdlc-orchestrator', 'items', `${workItemId}.json`), 'utf8'));
+    return typeof state?.mergeAsIs === 'object' && state.mergeAsIs !== null && state.mergeAsIs.workItemId === workItemId;
+  } catch {
+    return false;
+  }
+}
+
 function sdlcAction(call) {
   const index = call.words.indexOf('work-item');
   if (index >= 0 && (call.words[index + 1] === 'new' || call.words[index + 1] === 'start' || call.words[index + 1] === 'update-priority')) return `work-item ${call.words[index + 1]}`;
@@ -392,6 +425,9 @@ function checkBash(role, command, cwd) {
   const calls = toolCalls(command, cwd);
   const universal = checkUniversal(calls);
   if (universal) return universal;
+  if (role !== 'dispatcher' && runsMergeAsIs(command)) {
+    return 'only the dispatcher runs merge-as-is, and only to carry out an answer the user gave; no agent records a user decision on its own judgment';
+  }
   for (const call of calls) {
     const subcommand = call.subcommand;
     if (call.tool === 'sdlc' && sdlcAction(call) === 'work-item new') {
@@ -499,6 +535,9 @@ function checkWrite(role, tool, filePath, cwd) {
     return isInside(path, join(target.root, WORK_ITEMS, id)) ? undefined : `the reviewer writes only task records and work-item.json under ${WORK_ITEMS}/${id}/; defects are findings, not fixes`;
   }
   if (role === 'integrator') {
+    // The one record the integrator writes: the work item's work-item.json in its own context worktree,
+    // to set its status to complete, and only while the user's merge-as-is decision is recorded for it.
+    if (id && canonical(path) === canonical(join(target.root, WORK_ITEMS, id, 'work-item.json')) && hasMergeAsIsDecision(target.commonDirectory, id)) return undefined;
     const unmerged = (git(target.root, ['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean);
     return unmerged.some((file) => canonical(join(target.root, file)) === canonical(path)) ? undefined : 'the integrator edits only files with unresolved merge conflicts';
   }
