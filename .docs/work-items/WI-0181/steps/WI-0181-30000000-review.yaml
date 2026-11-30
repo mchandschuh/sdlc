@@ -4,7 +4,7 @@ taskUid: WI-0181-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0181-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the usage statistics research and plan
 objective: Independently review the WI-0181 document against its requirements, non-goals, and test strategy before merge.
 references:
@@ -51,7 +51,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: reviewed
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -97,4 +97,111 @@ task:
         ref: .docs/work-items/WI-0181/steps/WI-0181-10000000-test-strategy.yaml
         purpose: Check each test case against the document and its evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: changes_requested
+    summary: "Round 1 review of branch tip 20b9231b (WI-0181-usage-statistics-plan, merge base 8c049e41). The branch changes three paths: the new .docs/usage-statistics.md and the test-strategy and implementation records of WI-0181. The document states what each sdlc CLI invocation would record (command path and outcome, option names and counts with values only for options marked recordable, a unique id, time, exit code and duration for counting, and the caller with agent, stage, round and work item from the orchestrator claim or lock), what is recorded outside the agent process (person, Git hook, state script, tests), how the records are read (a planned `sdlc usage report` with groupings, time window, other repositories and JSON, plus a question-to-decision table), and compares four toggle options (local Git configuration, CLI configuration property, committed file, environment variable), each with where it is set, its effect in this and another repository, pros and cons. It recommends option 1 with five reasons and gives seven follow-up changes. The reviewer checked the document's statements about today's tooling against the source on the branch. One contradicts it: the sentence at the end of the section Stage and agent under the sdlc agent process, \"The CLI reads the orchestrator's state, which it does not read today.\", while the CLI reads the planner and integrator lock owner records today (src/core/work-item-dispatch.ts lockOwner, 392-455), as the document's own section Where stage and agent exist today says. WI-0181_REQ_001_AC_001 requires every statement about today's tooling to agree with the source, and TC-RECORDED-STATISTICS fails on any contradiction, so this is the high finding FIND-003 and the decision is changes_requested. Everything else holds, and the planned behavior is written as planned. Gates through STATE gate-run: yarn typecheck 0, yarn build 0, yarn test 0 (961 tests: 960 passed, 1 opt-in skip), work-item validate 0, STATE validate 0; work-item trace 0 with 3 rows and 0 gaps. Lesser findings: FIND-001, the plan's sequencing against WI-0239 and the CLI callers its caller rules miss, has a request draft; FIND-002 (ref validate) and FIND-004 (launch.mjs also writes the event log) are not pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: unsatisfied
+        summary: "Elements (WI-0181_REQ_001_AC_001): command (`command`, `outcome`), parameters (section Parameters: names and counts always, values only for options marked recordable, never for --title, --request, --file, --repository-root, --ref, positionals, unknown option names or the --repository name), counting (one line per invocation, `id`, `at`, `outcome`, `exitCode`), stage and agent under the agent process (claim of the checked-out planning or context branch, otherwise main-checkout or integrator lock), what is recorded outside it (kind none for a person, git-hook and state-script markers, nothing for the tests), and how the statistics are read (Reading the statistics). Elements (WI-0181_REQ_002_AC_001): four options, each with the labelled parts Where it is set, In this repository, In another repository, Pros and Cons; a side-by-side table; option 1 recommended with five reasons and an environment off switch; seven numbered follow-up changes. Accuracy, each statement checked against the source on the branch: bin/cli.js and main (src/cli/main.ts); the strict parser and no handler after a parse failure (src/cli/command-runner.ts 83-121, 214-217); HelpOption fields and the absence of a recordable marker (src/cli/command-types.ts 16-40); guard toolCalls sdlc detection (sdlc-agent-guard.mjs 252), logging only guard-block (logBlock, the only appendFileSync, 535-545), agent_type in decide (512-520), checkSharedConfig and the best-effort header (1-25, 370-380); pre-commit spawns of work-item validate and hook precommit testCase (scripts/git_hooks.mjs 139-174); releasePolicyDisabled (365-366); state script validate (sdlc-orchestrator-state.mjs 822); buildPrompt header and the steward prompt (sdlc-dispatch-preview.mjs 961-963, 1379); claim record fields and exit 2 on a second claim (state script claim, 547-565); lock owner and work item (596-601); lock layout and LOCK_NAMES (sdlc-orchestrator-lib.mjs 15-35, 56); dispatch cycle steps 2a, 3a and 3b (sdlc-claude-entry.md 88-98); logEvent best effort (lib 452-460); run usage records with tokens, duration, turns, agent, stage, round, work item, read-only (sdlc-run-usage.mjs 1-30, 112-181); no file under src/ reads sdlc-orchestrator/ and the only lock owner records read are planner and integrator (src/core/work-item-dispatch.ts 392-455); configuration layers (src/core/configuration.ts 92-111, nodejs-common config/resolve.js 5, 37-48); assertConfig keys and message (configuration.ts 76-79); schemas/sdlc-config/v1 additionalProperties false; installer registry and binding self, and no .sdlc/ here (scripts/install.mjs 94-119, 364-366); orchestrator configuration layers (lib header 4-12); resolveRepositoryRoot runs git rev-parse (src/core/repository-root.ts 81-85). The claim that every command but repository info and hook precommit testCase resolves the configuration, so that an unknown property fails most commands, was probed with SDLC_CONFIG pointing at a config.json with an unknown property: stat, work-item list, data, validate, next, dispatch, trace, task list and validate, and ref resolve exit 1 with `Unsupported sdlc config property: usageStatistics`; repository info and hook precommit testCase exit 0; ref validate exits 0 because it resolves the configuration and falls back on failure (FIND-002). The reviewer's check agrees with the implementer's ledger T01 to T36. The statements about today outside the section The tooling today were checked too: \"The orchestrator event log already records the state changes they make\" holds, since every state-writing command of sdlc-orchestrator-state.mjs calls logEvent. The event-log writer list omits scripts/launch.mjs (FIND-004). The last sentence of the section Stage and agent under the sdlc agent process, \"The CLI reads the orchestrator's state, which it does not read today.\", contradicts the source (FIND-003, high), so the criterion is unsatisfied. No planned behavior is described as implemented: Purpose says the planned sections describe nothing that exists, and they use would and planned. The \"Who runs the CLI\" list is incomplete but states nothing false (FIND-001)."
+        evidenceRefs:
+          - WI-0181-20000000#result/implementation
+          - EVID-001
+          - EVID-004
+        findingRefs:
+          - "#finding/WI-0181-30000000_FIND-001"
+          - "#finding/WI-0181-30000000_FIND-002"
+          - "#finding/WI-0181-30000000_FIND-003"
+          - "#finding/WI-0181-30000000_FIND-004"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "Traceability: work-item trace exits 0 with 3 rows, 0 gaps and 0 unresolved references. Each acceptance criterion has one required test case (TC-RECORDED-STATISTICS and TC-TOGGLE-OPTIONS-AND-PLAN inspection, TC-SCOPE-AND-GATES operational) with a passed verification entry (EXEC-001, EXEC-002, EXEC-003). No case is executable, so no marker or testImplementations entry is required, and no WI-0181 marker exists in the tree. The implementation added no test case. The reviewer repeated both inspections (CRIT-001) and reproduced TC-SCOPE-AND-GATES through STATE gate-run. Scope: `git diff --name-only master...HEAD` lists only .docs/usage-statistics.md, .docs/work-items/WI-0181/steps/WI-0181-10000000-test-strategy.yaml and .docs/work-items/WI-0181/steps/WI-0181-20000000-implementation.yaml, all inside the implementation task's ownedPaths and none under a forbiddenFileWrites entry. No other work item was filed or edited, and the document files none. The strategy-review round 1 accepted the plan with no findings and attaches no condition. Gates: yarn typecheck 0, yarn build 0, yarn test 0, work-item validate 0, STATE validate 0. sdlc work-item merge-check is not registered in this build."
+        evidenceRefs:
+          - WI-0181-20000000#result/implementation
+          - EVID-001
+          - EVID-002
+          - EVID-003
+        findingRefs: []
+    findings:
+      - id: WI-0181-30000000_FIND-001
+        severity: advisory
+        status: open
+        message: "Priority lesser. (a) WI-0239 (planned) states in its request that, after it completes, WI-0181 is made to depend on it, planned again, writes under .docs/metrics/ and files the implementation work items; WI-0239's plan writes its later work as prose for WI-0181. WI-0181's own record has no dependsOn, owns .docs/usage-statistics.md and forbids filing work items, so accepting it is correct for this work item. Its completion, however, leaves the steps WI-0239 hands to WI-0181 without an owner. The implementer recorded this in the result's limitations. (b) The section Who runs the CLI omits three processes that start the CLI today: scripts/repository-entry.mjs runs `bin/cli.js --version` in the caller's working directory before each script it starts (line 72), .claude/scripts/sdlc-request-filer.mjs runs `work-item new` in the main checkout (line 186), and scripts/install.mjs runs `--version` (line 210). The plan's caller markers (follow-up change 4) cover only the Git hooks and the state script's validate. With the toggle on in a bound repository, the entry scripts' probes would be counted as `--version` uses and attributed to the claimed agent. Filed requests run in the main checkout, where the plan's rule 3 would attribute them to whichever agent holds the main-checkout or integrator lock at that moment, or to none, not to the filer (the draft words this as the main-checkout lock only). The list does not claim to be complete and states nothing false, so the WI-0181_REQ_001_AC_001 accuracy requirement holds."
+        requestedChange: "None in this work item. A request draft (requires-approval/WI-0181-reviewer-usage-statistics-after-wi-0239.md in the main checkout) asks for a documentation work item after WI-0239 that revises the plan against WI-0239's design and accounts for every CLI caller."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/usage-statistics.md
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0181-30000000_FIND-002
+        severity: advisory
+        status: open
+        message: "Priority lesser, not pursued. The section Configuration today says every command except repository info and hook precommit testCase resolves the configuration, and that an unknown property therefore makes most commands fail. ref validate also resolves it, but catches the failure and validates without a repository (src/cli/commands/ref/validate.command.ts 38-45), so it does not fail. The statement holds as written (it resolves the configuration, and most commands fail), and option 2's con stands. A clarification would add little, so no draft is written."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/usage-statistics.md
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0181-30000000_FIND-003
+        severity: required
+        status: open
+        message: "Priority high. A statement about today's tooling contradicts the source, which WI-0181_REQ_001_AC_001 forbids and TC-RECORDED-STATISTICS fails on. The last paragraph of the section Stage and agent under the sdlc agent process (.docs/usage-statistics.md, lines 252-253) says: \"This needs no change to the agents, the prompts or the dispatcher. The CLI reads the orchestrator's state, which it does not read today.\" The CLI reads orchestrator state today: `sdlc work-item dispatch` reads the owner records of the planner and integrator lock directories (lockOwner in src/core/work-item-dispatch.ts, 392-405, used at 455). The document's own section Where stage and agent exist today (lines 101-104) says so, and the implementer corrected that sentence, but not this one. The integrator lock that the plan's rule 3 reads is one of the two the CLI reads today."
+        requestedChange: "Reword the sentence so it agrees with the source and with lines 101-104, for example: the CLI would read the claims and the main-checkout lock, which it does not read today; today it reads only the planner and integrator lock owner records, for `work-item dispatch`. Change nothing else in the document for this finding."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/usage-statistics.md
+        evidenceRefs:
+          - EVID-004
+      - id: WI-0181-30000000_FIND-004
+        severity: advisory
+        status: open
+        message: "Priority lesser, not pursued. The section Usage-like data that exists today says the event log is written by the state script and by the guard, and that the dispatcher adds agent-finished events through the state script. scripts/launch.mjs also writes it, with entry-started and entry-stopped events (logEvent at 319 and 329). The list is incomplete, not false, and the omission does not affect the plan, so no draft is written. An implementer fixing FIND-003 may add it, but is not required to."
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .docs/usage-statistics.md
+        evidenceRefs:
+          - EVID-004
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0181-20000000#result/implementation
+        claim: "The reviewer read `git diff master...HEAD` at 20b9231b (3 paths), the whole of .docs/usage-statistics.md, work-item.json, all three task records, strategy-review/round-1.json, the implementer's ledger .claude/.scratch/WI-0181/implementer-today-claims.md and WI-0239's request and record on master."
+        tier: inspection
+        source: repository
+      - id: EVID-002
+        kind: command
+        ref: .claude/.scratch/WI-0181/reviewer-test-results.json
+        claim: "Through STATE gate-run at 20b9231b: yarn typecheck exit 0 (reviewer-gate-typecheck.txt), yarn build exit 0 (reviewer-gate-build.txt), yarn test with the JSON reporter exit 0 (178 suites, 961 tests: 960 passed, 0 failed, 1 skipped, the opt-in WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA), and `node ./bin/cli.js work-item validate --work-item WI-0181 --json` exit 0, valid, no findings (reviewer-wi-validate.json). `STATE validate --work-item WI-0181` exit 0 (reviewer-state-validate.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-003
+        kind: command
+        ref: .claude/.scratch/WI-0181/reviewer-trace.json
+        claim: "`node ./bin/cli.js work-item trace --work-item WI-0181 --json` exits 0: valid, 3 rows, 0 gaps, 0 unresolved references; each acceptance criterion maps to one required inspection or operational case with a passed execution."
+        tier: cli-audit
+        source: host
+      - id: EVID-004
+        kind: repository-state
+        ref: .docs/usage-statistics.md
+        claim: "Each statement about today's tooling was read against the source file and lines named in the CRIT-001 evaluation. The configuration claim was also probed with SDLC_CONFIG pointing at .claude/.scratch/WI-0181/reviewer-config-probe/config.json, which holds an unknown property. A grep of scripts/, .claude/scripts/ and .claude/hooks/ for bin/cli.js found the entry-script, request-filer and installer callers of FIND-001."
+        tier: inspection
+        source: repository
+    limitations:
+      - "The document was checked against the source at the merge base 8c049e41, as its acceptance criterion requires. master is 15 commits ahead (for example WI-0150's required request origin options), and the document was not checked against those commits."
+      - "Inspection judges completeness and accuracy, not whether option 1 is the best design (test strategy non-goal)."
+      - "sdlc work-item merge-check is not registered in this build, so no merge-check result exists."
+    nonClaims:
+      - "This review does not approve the recommended option for adoption, deployment, remote publication, or production readiness."
+      - "No usage statistics, toggle or command exist; the review proves only the document."
+    executionReceipt:
+      executionId: WI-0181-30000000_EXEC-REVIEW-001
+      status: succeeded
