@@ -1,0 +1,48 @@
+{
+  "workItemId": "WI-0242",
+  "round": 1,
+  "commit": "c43f5f84118ed33e6de7abbf1b1343f4a82971f4",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "SR-1",
+      "severity": "advisory",
+      "checklistItem": 1,
+      "subject": "WI-0242_REQ_003_AC_004",
+      "problem": "Only one refusal path exists today where an allowed notice comes before a finding in pre-push: on main without package.json, prePush prints 'package.json does not exist in this repository; the primary-branch release version check is skipped.' (scripts/git_hooks.mjs:345) and then validatePrimaryTagUpdates refuses a SemVer tag deletion with 'Deleting a primary-branch SemVer release tag is not allowed.' (line 580). REQ_003_AC_004 requires nothing before the first finding. No executable case pins this order. The 'SemVer tag deletion' row of TC-BLOCK-MESSAGES-REMEDY does not say whether the repository has package.json, and with package.json present the notice is never printed. The existing WI-0146-10000000_TC-NO-PACKAGE-JSON deletion push checks only toContain, so an implementation that leaves the notice first passes every executable case. The implementation step's failure path names only pre-commit's order (findings, closing lines, then notices).",
+      "fix": "In TC-BLOCK-MESSAGES-REMEDY, run the 'SemVer tag deletion' row in a repository built with createPrePushRepository(null), pushing a completed work item and the tag deletion, as the second push of WI-0146-10000000_TC-NO-PACKAGE-JSON does. Assert that the deletion finding with its Remediation: is the first line and that the missing package.json notice follows it. Allow 'the notices of the list that apply' after the findings in that row's pass criteria. In the implementation step 'Failure path', say that pre-push likewise prints the missing package.json notice after the finding when the push is refused."
+    },
+    {
+      "id": "SR-2",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0242-10000000_TC-SCOPE-AND-GATES",
+      "problem": "The pass criteria require 'every write on a path that returns non-zero ... is a finding followed by `Remediation:` or one of the two existing closing lines'. That rules out the notices that WI-0242_REQ_003_AC_001 and WI-0242_REQ_003_AC_005 require after the findings, such as the tree-schemas notice on a refused commit and, under SR-1, the missing package.json notice on a refused push. A correct implementation therefore fails this inspection if it is read literally, which invites a review finding against correct code.",
+      "fix": "Change the clause to: 'is a finding followed by `Remediation:`, one of the two existing closing lines, or a notice of the list printed after all findings'. Make the same change in the expectedOutcome sentence 'every write before a non-zero return is a finding with a remediation or a closing line after the findings'."
+    },
+    {
+      "id": "SR-3",
+      "severity": "advisory",
+      "checklistItem": 6,
+      "subject": "WI-0242-10000000_TC-VALIDATION-FINDINGS-REMEDY",
+      "problem": "The case finds each report finding's text in the hook output, after masking only the temporary-directory suffix. That works only if the hook prints each finding of the report byte for byte, including the multi-line schema finding with its '\\n  $ [required] ...' lines. The implementation step says only to 'take the findings from its report instead of printing the report'. An implementer who indents, prefixes or joins the continuation lines would still meet the request but fail the case.",
+      "fix": "In the implementation step 'Failure path', state that each finding of a failed `work-item validate --json` report is printed verbatim, its lines unchanged, with any `Remediation:` the hook supplies on a new line after it."
+    }
+  ],
+  "checklist": {
+    "1": ["SR-1"],
+    "2": "pass",
+    "3": "pass",
+    "4": "pass",
+    "5": "pass",
+    "6": ["SR-2", "SR-3"],
+    "7": "pass",
+    "8": "pass",
+    "9": "pass",
+    "10": "pass"
+  },
+  "unverified": [
+    "Whether Git sends a pre-commit hook's stdout to its stderr, so that the tree-schemas notice (console.log today) and the findings (console.error) reach the combined output of tryCommit/treeSchemasCommit in the order the hook wrote them. TC-TREE-SCHEMAS-NOTICE asserts that order. The agent guard blocked an experiment in a scratch repository. The order holds in any case if the implementation writes the notice to the same stream as the findings.",
+    "That the real `work-item validate --json` report for a schema-invalid work-item.json without a merge target, staged on master in createRealCliRepository, contains branch-policy findings without Remediation:. This was checked only against the planner's reproduction (.claude/.scratch/WI-0242/planner-repro-validate.json, made on branch 'feature' in a repository without commits) and the source at src/core/work-item-validation.ts:744. The case asserts it at run time, so a drift fails visibly."
+  ]
+}
