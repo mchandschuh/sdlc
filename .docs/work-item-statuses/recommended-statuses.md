@@ -135,24 +135,36 @@ A work item is a candidate when:
 Candidates are grouped by the agent their status selects. For each agent with
 free capacity under its configured cap, candidates are taken in this order:
 
-1. priority, `urgent` first and `nit` last;
-2. within one priority, the status closest to done first, as today's
-   `START_ORDER` does: `plan-accepted` and `approved` sharing one place, then
-   `in-review`, `plan-review` and `scope-review`, then `rework`, then
-   `in-progress`, then `ready`, then `plan-revision`, then `requested`;
-3. within `plan-accepted` and `approved`, the candidate that has waited
-   longest first, as `START_ORDER` does since WI-0188: the oldest author date
-   of the commit at the tip of the branch the integrator lands (the planning
-   branch for `plan-accepted`, the context branch for `approved`), so that
-   neither status keeps the other from starting; equal dates keep
-   `plan-accepted` before `approved`, then the lower work-item identifier; within
-   any other status, the lower work-item identifier (numeric order).
+1. effective priority, `urgent` first and `nit` last, as the dispatch start
+   list does since WI-0233: the highest priority among the candidate and every
+   open item that transitively waits on it (its unblocks, through `dependsOn`,
+   a request's front-matter `dependsOn` or recorded planning wait, and the
+   re-review holds on integrations);
+2. within one effective priority, the higher unblocks weight first: the sum of
+   the own priorities of its unblocks (`nit` 0, `low` 1, `medium` 2, `high` 3,
+   `urgent` 4);
+3. then the higher unblocks count first;
+4. then the status closest to done first, as today's `START_ORDER` does:
+   `plan-accepted` and `approved` sharing one place, then `in-review`,
+   `plan-review` and `scope-review`, then `rework`, then `in-progress`, then
+   `ready`, then `plan-revision`, then `requested`;
+5. within `plan-accepted` and `approved`, and only between candidates equal in
+   the four keys above, the candidate that has waited longest first, as
+   `START_ORDER` does since WI-0188: the oldest author date of the commit at the
+   tip of the branch the integrator lands (the planning branch for
+   `plan-accepted`, the context branch for `approved`), so that neither status
+   keeps the other from starting; equal dates keep `plan-accepted` before
+   `approved`, then the lower work-item identifier; within any other status, the
+   lower work-item identifier (numeric order).
 
-Priority comes before closeness to done because it is the user's explicit
-statement of what matters; closeness to done keeps its value as the tie-breaker
-that frees worktrees and caps early. The consequence is that a `low` item
-waits as long as higher-priority work for the same agent exists. That is
-intended; ageing (raising priority with time) is not recommended until
+Effective priority comes before closeness to done because priority is the
+user's explicit statement of what matters, and an item that higher-priority
+work waits on serves that work; the weight and count of the waiting items then
+favour the item that unblocks the most. Closeness to done keeps its value as
+the tie-breaker that frees worktrees and caps early. The consequence is that a
+`low` item that nothing more important waits on waits as long as
+higher-priority work for the same agent exists. That is intended; ageing
+(raising priority with time) is not recommended until
 starvation is observed. `sdlc work-item next` would use the same order for
 the statuses an implementer acts on. WI-0073 owns that change to the queue.
 

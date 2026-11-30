@@ -1074,6 +1074,9 @@ describe('sdlc-claude-entry start order by priority (WI-0073)', () => {
   // SDLC-TEST-CASE: WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE
   it('WI-0073-10000000_TC-DISPATCH-PRIORITY-BEFORE-STAGE puts priority before the stage order, which still decides between equal priorities', async () => {
     const root = await fixture();
+    // WI-0233: WI-0003 no longer waits on WI-0002, so WI-0002 and WI-0006 are equal in effective priority, unblocks
+    // weight and unblocks count, and only their own priority and the stage order decide.
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0003/work-item.json`]: workItem('WI-0003', 'planned', { dependsOn: [] }) }, 'WI-0003 without dependencies');
     const before = await dispatchWithCaps(root, { implementer: 1 });
     expect(before.stageOf('WI-0002')).toBe('implement');
     expect(before.stageOf('WI-0006')).toBe('rework');
@@ -1703,20 +1706,48 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "rework": 1,
       "integrate": 1,
       "other": 1,
-      "requires-approval": 0
+      "requires-approval": 0,
+      "byEffectivePriority": {
+        "startable": {
+          "urgent": 0,
+          "high": 0,
+          "medium": 4,
+          "low": 0,
+          "nit": 0
+        },
+        "blocked": {
+          "urgent": 0,
+          "high": 0,
+          "medium": 1,
+          "low": 0,
+          "nit": 0
+        }
+      }
     },
     "items": [
       {
         "workItemId": "WI-0001",
         "stage": "plan",
-        "reason": "work item is written (request only)"
+        "reason": "work item is written (request only)",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       {
         "workItemId": "WI-0002",
         "title": "WI-0002 title",
         "stage": "implement",
         "reason": "planned; no dependencies",
-        "claimedBy": "sdlc-implementer"
+        "claimedBy": "sdlc-implementer",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [
+          "WI-0003"
+        ],
+        "unblocksCount": 1,
+        "unblocksWeight": 2
       },
       {
         "workItemId": "WI-0003",
@@ -1725,7 +1756,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "reason": "dependencies not complete: WI-0002",
         "dependsOn": [
           "WI-0002"
-        ]
+        ],
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       {
         "workItemId": "WI-0005",
@@ -1733,7 +1769,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "branch": "WI-0005-branch",
         "stage": "review",
         "round": 1,
-        "reason": "implementation is implemented and not yet reviewed"
+        "reason": "implementation is implemented and not yet reviewed",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       {
         "workItemId": "WI-0006",
@@ -1742,20 +1783,35 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "rework",
         "round": 2,
         "record": ".docs/work-items/WI-0006/steps/WI-0006-30000000-review.yaml",
-        "reason": "review round 1 requested changes"
+        "reason": "review round 1 requested changes",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       {
         "workItemId": "WI-0007",
         "title": "WI-0007 title",
         "branch": "WI-0007-branch",
         "stage": "integrate",
-        "reason": "work item is complete on its context branch"
+        "reason": "work item is complete on its context branch",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       {
         "workItemId": "WI-0008",
         "title": "WI-0008 title",
         "stage": "other",
-        "reason": "status implemented is outside the dispatch lifecycle"
+        "reason": "status implemented is outside the dispatch lifecycle",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     ],
     "completed": [
@@ -1785,20 +1841,35 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "stage": "review",
         "agent": "sdlc-reviewer",
         "round": 1,
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0005\nStage: review\nRound: 1"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0005\nStage: review\nRound: 1",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       {
         "workItemId": "WI-0006",
         "stage": "rework",
         "agent": "sdlc-implementer",
         "round": 2,
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0006\nStage: rework\nRound: 2\nRecord: .docs/work-items/WI-0006/steps/WI-0006-30000000-review.yaml"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0006\nStage: rework\nRound: 2\nRecord: .docs/work-items/WI-0006/steps/WI-0006-30000000-review.yaml",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       {
         "workItemId": "WI-0001",
         "stage": "plan",
         "agent": "sdlc-planner",
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     ]
   },
@@ -1810,7 +1881,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "branch": "WI-0010-branch",
         "stage": "review",
         "round": 2,
-        "reason": "implementation is implemented and not yet reviewed"
+        "reason": "implementation is implemented and not yet reviewed",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": null
     }
@@ -1823,7 +1899,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "branch": "WI-0010-branch",
         "stage": "needs-user",
         "round": 2,
-        "reason": "review round 2 still requests changes"
+        "reason": "review round 2 still requests changes",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": null
     }
@@ -1841,14 +1922,24 @@ const WI0091_EXPECTED: Record<string, unknown> = {
           "README.md",
           "src/shared.ts"
         ],
-        "reason": "the primary branch changed files this work item also changed after its last review"
+        "reason": "the primary branch changed files this work item also changed after its last review",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": {
         "workItemId": "WI-0007",
         "stage": "review",
         "agent": "sdlc-reviewer",
         "round": 0,
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0007\nStage: review\nRound: 0\nRe-review: the primary branch also changed README.md, src/shared.ts"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0007\nStage: review\nRound: 0\nRe-review: the primary branch also changed README.md, src/shared.ts",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     },
     "WI-0011": {
@@ -1862,14 +1953,24 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "sharedFiles": [
           "src/shared.ts"
         ],
-        "reason": "the primary branch changed files this work item also changed after its last review"
+        "reason": "the primary branch changed files this work item also changed after its last review",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": {
         "workItemId": "WI-0011",
         "stage": "review",
         "agent": "sdlc-reviewer",
         "round": 1,
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0011\nStage: review\nRound: 1\nRe-review: the primary branch also changed src/shared.ts"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0011\nStage: review\nRound: 1\nRe-review: the primary branch also changed src/shared.ts",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     }
   },
@@ -1878,13 +1979,23 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "item": {
         "workItemId": "WI-0001",
         "stage": "plan",
-        "reason": "work item is written (request only)"
+        "reason": "work item is written (request only)",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": {
         "workItemId": "WI-0001",
         "stage": "plan",
         "agent": "sdlc-planner",
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0001\nStage: plan\nPlanning branch: WI-0001-planning",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     },
     "WI-0012": {
@@ -1894,14 +2005,24 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "branch": "WI-0012-planning",
         "round": 1,
         "commit": "<commit WI-0012: docs(planning): plan>",
-        "reason": "strategy round 1 awaits review"
+        "reason": "strategy round 1 awaits review",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": {
         "workItemId": "WI-0012",
         "stage": "strategy-review",
         "agent": "sdlc-strategy-reviewer",
         "round": 1,
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0012\nStage: strategy-review\nRound: 1\nPlanning branch: WI-0012-planning\nCommit: <commit WI-0012: docs(planning): plan>"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0012\nStage: strategy-review\nRound: 1\nPlanning branch: WI-0012-planning\nCommit: <commit WI-0012: docs(planning): plan>",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     },
     "WI-0013": {
@@ -1911,14 +2032,24 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "branch": "WI-0013-planning",
         "round": 2,
         "record": ".docs/work-items/WI-0013/strategy-review/round-1.json",
-        "reason": "strategy review round 1 returned revise"
+        "reason": "strategy review round 1 returned revise",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": {
         "workItemId": "WI-0013",
         "stage": "plan-revise",
         "agent": "sdlc-planner",
         "round": 2,
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0013\nStage: plan-revise\nRound: 2\nPlanning branch: WI-0013-planning\nRecord: .docs/work-items/WI-0013/strategy-review/round-1.json\nFindings round: 1"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0013\nStage: plan-revise\nRound: 2\nPlanning branch: WI-0013-planning\nRecord: .docs/work-items/WI-0013/strategy-review/round-1.json\nFindings round: 1",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     },
     "WI-0014": {
@@ -1928,14 +2059,24 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "branch": "WI-0014-planning",
         "round": 1,
         "commit": "<commit WI-0014: docs(planning): plan>",
-        "reason": "strategy accepted in round 1"
+        "reason": "strategy accepted in round 1",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": {
         "workItemId": "WI-0014",
         "stage": "plan-integrate",
         "agent": "sdlc-integrator",
         "round": 1,
-        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0014\nStage: plan-integrate\nRound: 1\nPlanning branch: WI-0014-planning\nCommit: <commit WI-0014: docs(planning): plan>"
+        "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0014\nStage: plan-integrate\nRound: 1\nPlanning branch: WI-0014-planning\nCommit: <commit WI-0014: docs(planning): plan>",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       }
     }
   },
@@ -1944,7 +2085,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
       "item": {
         "workItemId": "WI-0015",
         "stage": "needs-user",
-        "reason": "work-item.json is not valid JSON on the primary branch"
+        "reason": "work-item.json is not valid JSON on the primary branch",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": null
     },
@@ -1956,7 +2102,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "reason": "dependencies not complete: WI-0099",
         "dependsOn": [
           "WI-0099"
-        ]
+        ],
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": null
     },
@@ -1965,7 +2116,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "workItemId": "WI-0017",
         "title": "WI-0017 title",
         "stage": "implement",
-        "reason": "planned; no dependencies"
+        "reason": "planned; no dependencies",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": null
     },
@@ -1974,7 +2130,12 @@ const WI0091_EXPECTED: Record<string, unknown> = {
         "workItemId": "WI-0018",
         "title": "WI-0018 title",
         "stage": "needs-user",
-        "reason": "a scope request is open but the context branch WI-0018-branch does not exist"
+        "reason": "a scope request is open but the context branch WI-0018-branch does not exist",
+        "priority": "medium",
+        "effectivePriority": "medium",
+        "unblocks": [],
+        "unblocksCount": 0,
+        "unblocksWeight": 0
       },
       "start": null
     }
@@ -2173,13 +2334,23 @@ const WI0091_EXPECTED: Record<string, unknown> = {
             "by": "sdlc-implementer",
             "at": "<timestamp 1>"
           },
-          "reason": "sdlc-implementer asks to add 3 path(s) to WI-0009-20000000: pinned lists fail"
+          "reason": "sdlc-implementer asks to add 3 path(s) to WI-0009-20000000: pinned lists fail",
+          "priority": "medium",
+          "effectivePriority": "medium",
+          "unblocks": [],
+          "unblocksCount": 0,
+          "unblocksWeight": 0
         },
         "start": {
           "workItemId": "WI-0009",
           "stage": "scope-request-review",
           "agent": "sdlc-scope-request-reviewer",
-          "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0009\nStage: scope-request-review\nBranch: WI-0009-branch\nTask: WI-0009-20000000\nRequested by: sdlc-implementer\nRequested paths:\n- tests/pinned.test.ts\n- docs/guide.md\n- docs/new.md\nReason: pinned lists fail"
+          "prompt": "Repository: <root>\nPrimary branch: master\nWork item: WI-0009\nStage: scope-request-review\nBranch: WI-0009-branch\nTask: WI-0009-20000000\nRequested by: sdlc-implementer\nRequested paths:\n- tests/pinned.test.ts\n- docs/guide.md\n- docs/new.md\nReason: pinned lists fail",
+          "priority": "medium",
+          "effectivePriority": "medium",
+          "unblocks": [],
+          "unblocksCount": 0,
+          "unblocksWeight": 0
         }
       }
     },
@@ -4189,4 +4360,417 @@ describe('sdlc-claude-entry dispatch waits for the work items a request declares
     expect(third.stageOf('WI-0012')).toBe('plan');
     expect(third.started('sdlc-planner'), 'the high request takes the planner slot').toEqual([['WI-0012', 'plan']]);
   }, PRIORITY_TIMEOUT);
+});
+
+// WI-0233: waiting sets, effective priority and priority-weighted unblocking order the start list of every role;
+// a planning wait (`wait-planning`) or a request's front-matter dependsOn holds a request until the plans it waits
+// for land on the primary branch.
+
+const WI0233_TIMEOUT = 120_000;
+
+interface RankedEntry {
+  readonly workItemId: string;
+  readonly stage: string;
+  readonly agent?: string;
+  readonly reason?: string;
+  readonly dependsOn?: readonly string[];
+  readonly priority?: string;
+  readonly effectivePriority?: string;
+  readonly priorityFrom?: string;
+  readonly unblocks?: readonly string[];
+  readonly unblocksCount?: number;
+  readonly unblocksWeight?: number;
+}
+
+interface RankedReport {
+  readonly items: readonly RankedEntry[];
+  readonly start: readonly RankedEntry[];
+  readonly counts: Record<string, unknown>;
+  readonly steward: { readonly due: boolean };
+}
+
+type Ranked = RankedReport & {
+  item(id: string): RankedEntry | undefined;
+  started(agent: string): Array<[string, string]>;
+};
+
+const RANK_KEYS = ['priority', 'effectivePriority', 'priorityFrom', 'unblocks', 'unblocksCount', 'unblocksWeight'];
+const PRIORITY_ORDER = ['urgent', 'high', 'medium', 'low', 'nit'];
+
+function ranked(report: RankedReport): Ranked {
+  return {
+    ...report,
+    item: (id) => report.items.find((entry) => entry.workItemId === id),
+    started: (agent) => report.start.filter((entry) => entry.agent === agent).map((entry) => [entry.workItemId, entry.stage]),
+  };
+}
+
+/** Classify with an explicit configuration (the pinned round limits, `caps` over the default caps, and `change`). */
+async function rank(root: string, caps: Record<string, number> = {}, change: Record<string, unknown> = {}, module?: unknown): Promise<Ranked> {
+  const { DEFAULT_CONFIG } = await orchestratorLib();
+  const config = { ...structuredClone(DEFAULT_CONFIG), ...ROUND_LIMITS, ...change, caps: { ...DEFAULT_CONFIG.caps, ...caps } };
+  const { classifyRepository } = (module ?? await preview()) as { classifyRepository(root: string, options: unknown): RankedReport };
+  return ranked(classifyRepository(root, { config }));
+}
+
+/** A planned work item on the primary branch, with the given priority (none when undefined) and dependsOn. */
+function planned(id: string, priority: string | undefined, dependsOn: readonly string[] = []): Record<string, string> {
+  return { [`${ITEMS}/${id}/work-item.json`]: workItem(id, 'planned', { dependsOn, ...(priority === undefined ? {} : { priority }) }) };
+}
+
+/** A request-only work item: a front-matter request with the given priority and, when any, dependsOn. */
+function requested(id: string, priority: string, dependsOn: readonly string[] = []): Record<string, string> {
+  const declared = dependsOn.length === 0 ? '' : `dependsOn:\n${dependsOn.map((entry) => `  - ${entry}\n`).join('')}`;
+  return { [`${ITEMS}/${id}/work-item-request.md`]: `---\ntitle: ${id} request\npriority: ${priority}\n${declared}---\n\nA request.\n` };
+}
+
+/** A planned work item in stage `review`: implemented on its context branch. */
+async function addReview(root: string, id: string, priority: string, dependsOn: readonly string[] = []): Promise<void> {
+  const steps = `${ITEMS}/${id}/steps`;
+  await commitOnPrimary(root, {
+    ...planned(id, priority, dependsOn),
+    [`${steps}/${id}-20000000-implementation.yaml`]: task('implementation', 'planned'),
+    [`${steps}/${id}-30000000-review.yaml`]: task('review', 'planned'),
+  }, `${id} planned`);
+  await commitOn(root, `${id}-branch`, { [`${steps}/${id}-20000000-implementation.yaml`]: task('implementation', 'implemented') }, `${id} implemented`, 'master');
+}
+
+/** A planned work item in stage `rework`: implemented, then reviewed with changes requested, on its context branch. */
+async function addRework(root: string, id: string, priority: string): Promise<void> {
+  await addReview(root, id, priority);
+  await commitOn(root, `${id}-branch`, { [`${ITEMS}/${id}/steps/${id}-30000000-review.yaml`]: task('review', 'reviewed', { decision: 'changes_requested' }) }, `${id} review round 1`);
+}
+
+async function waitPlanning(root: string, id: string, on: readonly string[]): Promise<StateResult> {
+  return stateResult(root, ['wait-planning', '--work-item', id, ...on.flatMap((entry) => ['--on', entry]), '--by', 'sdlc-planner', '--reason', 'r']);
+}
+
+function waitingFields(entry: RankedEntry | undefined): Record<string, unknown> {
+  return Object.fromEntries(RANK_KEYS.filter((key) => entry !== undefined && key in entry).map((key) => [key, (entry as unknown as Record<string, unknown>)[key]]));
+}
+
+describe('sdlc-claude-entry effective priority and weighted unblocking (WI-0233)', () => {
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-INHERIT-CHAIN
+  it('WI-0233-10000000_TC-INHERIT-CHAIN inherits priority through one and several levels and starts the low item a chain of urgent work waits on', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, {
+      ...planned('WI-0300', 'low'), ...planned('WI-0301', 'medium', ['WI-0300']), ...planned('WI-0302', 'urgent', ['WI-0301']), ...planned('WI-0304', 'high'),
+    }, 'a chain of waiting work items');
+    const result = await rank(root, { implementer: 1 });
+    expect(waitingFields(result.item('WI-0301')), 'one level').toEqual({ priority: 'medium', effectivePriority: 'urgent', priorityFrom: 'WI-0302', unblocks: ['WI-0302'], unblocksCount: 1, unblocksWeight: 4 });
+    expect(waitingFields(result.item('WI-0300')), 'two levels, from the urgent item itself').toEqual({ priority: 'low', effectivePriority: 'urgent', priorityFrom: 'WI-0302', unblocks: ['WI-0301', 'WI-0302'], unblocksCount: 2, unblocksWeight: 6 });
+    expect(waitingFields(result.item('WI-0302')), 'urgent on its own').toEqual({ priority: 'urgent', effectivePriority: 'urgent', unblocks: [], unblocksCount: 0, unblocksWeight: 0 });
+    expect(result.item('WI-0302'), 'no priorityFrom').not.toHaveProperty('priorityFrom');
+    expect(result.item('WI-0304')?.effectivePriority).toBe('high');
+    expect(result.started('sdlc-implementer'), 'the low item urgent work waits on starts before the high item').toEqual([['WI-0300', 'implement']]);
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-HIGHEST-WAITER
+  it('WI-0233-10000000_TC-HIGHEST-WAITER takes the highest priority among several waiters and names the waiter that set it', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, {
+      ...planned('WI-0310', 'medium'), ...planned('WI-0311', 'low', ['WI-0310']), ...planned('WI-0312', 'high', ['WI-0310']), ...planned('WI-0313', 'high', ['WI-0310']),
+      ...planned('WI-0320', 'high'), ...planned('WI-0321', 'high', ['WI-0320']),
+    }, 'several waiters');
+    const result = await rank(root);
+    expect(waitingFields(result.item('WI-0310')), 'the first high waiter by id, not the first or last waiter').toEqual({
+      priority: 'medium', effectivePriority: 'high', priorityFrom: 'WI-0312', unblocks: ['WI-0311', 'WI-0312', 'WI-0313'], unblocksCount: 3, unblocksWeight: 7,
+    });
+    expect(result.item('WI-0320')?.effectivePriority, 'as high as its waiter').toBe('high');
+    expect(result.item('WI-0320'), 'its own priority is not raised').not.toHaveProperty('priorityFrom');
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-WEIGHTS
+  it('WI-0233-10000000_TC-WEIGHTS weights waiters by their own priority: one urgent outranks three low, nit adds nothing but counts, unstated counts as medium', async () => {
+    const urgentWaiter = await queueRepository();
+    await addRework(urgentWaiter, 'WI-0331', 'urgent');
+    await commitOnPrimary(urgentWaiter, {
+      ...planned('WI-0332', 'urgent'), ...planned('WI-0333', 'urgent', ['WI-0332']),
+      ...planned('WI-0334', 'low', ['WI-0331']), ...planned('WI-0335', 'low', ['WI-0331']), ...planned('WI-0336', 'low', ['WI-0331']),
+    }, 'one urgent waiter against three low ones');
+    const first = await rank(urgentWaiter, { implementer: 1 });
+    expect(first.item('WI-0331')?.stage).toBe('rework');
+    expect(first.item('WI-0332')?.stage).toBe('implement');
+    expect([first.item('WI-0332')?.unblocksWeight, first.item('WI-0332')?.unblocksCount], 'X: one urgent waiter').toEqual([4, 1]);
+    expect([first.item('WI-0331')?.unblocksWeight, first.item('WI-0331')?.unblocksCount], 'Y: three low waiters').toEqual([3, 3]);
+    expect(first.started('sdlc-implementer'), 'weight before count, stage and id').toEqual([['WI-0332', 'implement']]);
+
+    const nitWaiter = await queueRepository();
+    await commitOnPrimary(nitWaiter, { ...planned('WI-0341', 'medium'), ...planned('WI-0342', 'medium'), ...planned('WI-0343', 'nit', ['WI-0342']) }, 'a nit waiter');
+    const second = await rank(nitWaiter, { implementer: 1 });
+    expect([second.item('WI-0342')?.unblocksWeight, second.item('WI-0342')?.unblocksCount], 'Z: one nit waiter').toEqual([0, 1]);
+    expect([second.item('WI-0341')?.unblocksWeight, second.item('WI-0341')?.unblocksCount], 'V: no waiter').toEqual([0, 0]);
+    expect(second.started('sdlc-implementer'), 'count before id').toEqual([['WI-0342', 'implement']]);
+
+    const ownPriorities = await queueRepository();
+    await commitOnPrimary(ownPriorities, {
+      ...planned('WI-0351', 'medium'), ...planned('WI-0352', undefined, ['WI-0351']),
+      ...planned('WI-0361', 'medium'), ...planned('WI-0362', 'low', ['WI-0361']), ...planned('WI-0363', 'urgent', ['WI-0362']),
+    }, 'unstated and inherited priorities');
+    const third = await rank(ownPriorities);
+    expect(third.item('WI-0352')?.priority, 'unstated priority').toBe('medium');
+    expect(third.item('WI-0351')?.unblocksWeight, 'an unstated priority weighs as medium').toBe(2);
+    expect(third.item('WI-0362')?.effectivePriority, 'W1 is urgent through W2').toBe('urgent');
+    expect([third.item('WI-0361')?.unblocks, third.item('WI-0361')?.unblocksWeight], 'own priorities: low 1 plus urgent 4').toEqual([['WI-0362', 'WI-0363'], 5]);
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-WAITING-SOURCES-RECORDS
+  it('WI-0233-10000000_TC-WAITING-SOURCES-RECORDS counts work-item.json dependsOn, request front-matter dependsOn and recorded planning waits as waiting, also for waiters that are not blocked', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, { ...planned('WI-0401', 'low'), ...planned('WI-0411', 'low'), ...requested('WI-0412', 'urgent', ['WI-0411']), ...requested('WI-0421', 'low'), ...requested('WI-0422', 'urgent') }, 'targets and request waiters');
+    await addReview(root, 'WI-0402', 'urgent', ['WI-0401']);
+    const recorded = await waitPlanning(root, 'WI-0422', ['WI-0421']);
+    expect(recorded.status, recorded.stderr).toBe(0);
+    const result = await rank(root);
+    for (const [target, waiter, stage] of [['WI-0401', 'WI-0402', 'review'], ['WI-0411', 'WI-0412', 'plan'], ['WI-0421', 'WI-0422', 'blocked']] as const) {
+      expect(result.item(waiter)?.stage, `${waiter} stage`).toBe(stage);
+      expect(waitingFields(result.item(target)), `${target} through ${waiter}`).toEqual({ priority: 'low', effectivePriority: 'urgent', priorityFrom: waiter, unblocks: [waiter], unblocksCount: 1, unblocksWeight: 4 });
+    }
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-WAITING-SOURCES-HOLDS
+  it('WI-0233-10000000_TC-WAITING-SOURCES-HOLDS counts integrations held for a re-review and after an accepted re-review as waiting on the re-reviewed item', async () => {
+    const priorities = { [`${ITEMS}/${W}/work-item.json`]: workItem(W, 'planned', { priority: 'low' }), [`${ITEMS}/${X}/work-item.json`]: workItem(X, 'planned', { priority: 'urgent' }) };
+    const during = await rereviewFixture();
+    await commitOnPrimary(during, priorities, 'W low, X urgent');
+    await requestReReview(during);
+    const held = await rank(during, { integrator: 1 });
+    expect(held.item(W)).toMatchObject({ stage: 'review' });
+    expect(held.item(X)?.stage, 'X is held during the re-review').toBe('blocked');
+    expect(held.item(X)?.reason).toContain(W);
+    expect(waitingFields(held.item(W)), 'W during its re-review').toEqual({ priority: 'low', effectivePriority: 'urgent', priorityFrom: X, unblocks: [X], unblocksCount: 1, unblocksWeight: 4 });
+
+    const after = await rereviewFixture();
+    await commitOnPrimary(after, priorities, 'W low, X urgent');
+    await acceptAndClearReReview(after);
+    const accepted = await rank(after, { integrator: 1 });
+    expect(accepted.item(W)?.stage).toBe('integrate');
+    expect(accepted.item(X)?.stage, 'X is held after the accepted re-review').toBe('blocked');
+    expect(accepted.item(X)?.reason).toContain(W);
+    expect(waitingFields(accepted.item(W)), 'W after its accepted re-review').toEqual({ priority: 'low', effectivePriority: 'urgent', priorityFrom: X, unblocks: [X], unblocksCount: 1, unblocksWeight: 4 });
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-SET-RULES
+  it('WI-0233-10000000_TC-SET-RULES ignores complete items, ends on cycles and counts a shared waiter once', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, {
+      ...planned('WI-0501', 'medium'), [`${ITEMS}/WI-0502/work-item.json`]: workItem('WI-0502', 'complete', { dependsOn: ['WI-0501'], priority: 'urgent' }), ...planned('WI-0503', 'low', ['WI-0501']),
+      ...planned('WI-0511', 'medium', ['WI-0512']), ...planned('WI-0512', 'medium', ['WI-0511']),
+      ...planned('WI-0521', 'urgent', ['WI-0522', 'WI-0523']), ...planned('WI-0522', 'high', ['WI-0524']), ...planned('WI-0523', 'low', ['WI-0524']), ...planned('WI-0524', 'nit'),
+    }, 'complete waiter, cycle and diamond');
+    const result = await rank(root);
+    expect(result.item('WI-0502'), 'a complete item has no entry').toBeUndefined();
+    expect(result.items.filter((entry) => entry.unblocks?.includes('WI-0502')), 'a complete item is in no unblocks list').toEqual([]);
+    expect(result.item('WI-0501')?.unblocks, 'only the open waiter').toEqual(['WI-0503']);
+    expect(result.item('WI-0501')?.effectivePriority, 'the complete urgent waiter raises nothing').toBe('medium');
+    expect(result.item('WI-0511')?.unblocks, 'cycle: A').toEqual(['WI-0512']);
+    expect(result.item('WI-0512')?.unblocks, 'cycle: B').toEqual(['WI-0511']);
+    expect(waitingFields(result.item('WI-0524')), 'diamond: A once, in id order').toEqual({
+      priority: 'nit', effectivePriority: 'urgent', priorityFrom: 'WI-0521', unblocks: ['WI-0521', 'WI-0522', 'WI-0523'], unblocksCount: 3, unblocksWeight: 8,
+    });
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-REPORT-FIELDS
+  it('WI-0233-10000000_TC-REPORT-FIELDS reports priority, effectivePriority, priorityFrom, unblocks, unblocksCount and unblocksWeight on every entry, and the breakdown in counts', async () => {
+    const sdlc = await disposableSdlc();
+    const root = await fixture();
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0003/work-item.json`]: workItem('WI-0003', 'planned', { dependsOn: ['WI-0002'], priority: 'urgent' }) }, 'WI-0003 urgent');
+    expect((await state(root, ['claim', '--work-item', 'WI-0002', '--stage', 'implement', '--agent', 'sdlc-implementer'])).status).toBe(0);
+    // The steward is due: stewardEvery 1, and the baseline covers none of the completed work items (WI-0004).
+    await write(root, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ covered: [] }, null, 2)}\n`);
+    const result = await rank(root, {}, { stewardEvery: 1 }, await sdlcPreview(sdlc));
+    expect(result.steward.due, 'steward due').toBe(true);
+    const steward = result.start.filter((entry) => entry.stage === 'steward');
+    expect(steward, 'one steward entry').toHaveLength(1);
+    for (const key of RANK_KEYS) expect(steward[0], `steward entry: ${key}`).not.toHaveProperty(key);
+    const entries = [...result.items, ...result.start.filter((entry) => entry.stage !== 'steward')];
+    expect(result.start.length, 'start entries besides the steward').toBeGreaterThan(1);
+    for (const entry of entries) {
+      const label = `${entry.workItemId} ${entry.agent ?? 'item'}`;
+      for (const key of ['priority', 'effectivePriority', 'unblocks', 'unblocksCount', 'unblocksWeight']) expect(entry, `${label}: ${key}`).toHaveProperty(key);
+      expect(entry.unblocksCount, `${label}: count`).toBe(entry.unblocks?.length);
+      const raised = PRIORITY_ORDER.indexOf(entry.effectivePriority ?? '') < PRIORITY_ORDER.indexOf(entry.priority ?? '');
+      expect('priorityFrom' in entry, `${label}: priorityFrom exactly when raised`).toBe(raised);
+    }
+    expect(result.item('WI-0001')?.priority, 'a # Title request').toBe('medium');
+    expect(waitingFields(result.item('WI-0002')), 'WI-0002 through WI-0003').toMatchObject({ priority: 'medium', effectivePriority: 'urgent', priorityFrom: 'WI-0003' });
+    const breakdown = result.counts.byEffectivePriority as Record<string, Record<string, number>>;
+    expect(breakdown).toEqual({
+      startable: { urgent: 0, high: 0, medium: 4, low: 0, nit: 0 },
+      blocked: { urgent: 1, high: 0, medium: 0, low: 0, nit: 0 },
+    });
+    expect(Object.keys(breakdown.startable!), 'startable keys').toEqual(PRIORITY_ORDER);
+    expect(Object.keys(breakdown.blocked!), 'blocked keys').toEqual(PRIORITY_ORDER);
+    const stages = new Map<string, number>();
+    for (const entry of result.items) stages.set(entry.stage, (stages.get(entry.stage) ?? 0) + 1);
+    const { byEffectivePriority: _breakdown, 'requires-approval': _drafts, ...perStage } = result.counts;
+    expect(perStage, 'per-stage counts').toEqual(Object.fromEntries(stages));
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-NO-RECORD-WRITES
+  it('WI-0233-10000000_TC-NO-RECORD-WRITES ordering writes nothing: no file, ref, index or orchestrator state changes and no record names the new values', async () => {
+    const root = await fixture();
+    await commitOnPrimary(root, requested('WI-0012', 'high'), 'WI-0012 requested');
+    expect((await waitPlanning(root, 'WI-0012', ['WI-0001'])).status).toBe(0);
+    expect((await state(root, ['claim', '--work-item', 'WI-0005', '--stage', 'review', '--agent', 'sdlc-reviewer'])).status).toBe(0);
+    const snapshot = async (): Promise<Record<string, unknown>> => {
+      const directory = join(root, ORCHESTRATOR);
+      const files: Record<string, string> = {};
+      const walk = async (path: string): Promise<void> => {
+        for (const entry of await readdir(path, { withFileTypes: true })) {
+          if (entry.isDirectory()) await walk(join(path, entry.name));
+          else files[relative(directory, join(path, entry.name))] = await readFile(join(path, entry.name), 'utf8');
+        }
+      };
+      await walk(directory);
+      return {
+        refs: await git(root, ['for-each-ref', '--format=%(refname) %(objectname)']),
+        index: await git(root, ['ls-files', '--stage']),
+        status: await git(root, ['status', '--porcelain', '--untracked-files=all']),
+        files,
+      };
+    };
+    const before = await snapshot();
+    const first = await rank(root);
+    expect(first.item('WI-0002')?.unblocks, 'the classification has waiters').toEqual(['WI-0003']);
+    expect(first.item('WI-0001')?.unblocks, 'and a recorded wait').toEqual(['WI-0012']);
+    await rank(root);
+    expect(await snapshot(), 'nothing changed').toEqual(before);
+    for (const ref of (await git(root, ['for-each-ref', '--format=%(refname)'])).split('\n')) {
+      const search = spawnSync('git', ['-C', root, 'grep', '-l', '-E', 'effectivePriority|priorityFrom|unblocksWeight|unblocks', ref], { encoding: 'utf8', env: gitEnvironment });
+      expect([search.status, search.stdout], `no committed file of ${ref} names the values`).toEqual([1, '']);
+    }
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-INTEGRATOR-ORDER
+  it('WI-0233-10000000_TC-INTEGRATOR-ORDER orders integrations and planning merges by the four keys before the waited-longest rule', async () => {
+    const urgent = await queueRepository();
+    await addIntegration(urgent, 'WI-0701', 5, 'urgent');
+    await addPlanning(urgent, 'WI-0702', 1, 'low');
+    expect(integratorEntries(await dispatch(urgent)), 'the urgent integration before the older low planning merge').toEqual([['WI-0701', 'integrate']]);
+
+    const inherited = await queueRepository();
+    await addIntegration(inherited, 'WI-0711', 5, 'low');
+    await addPlanning(inherited, 'WI-0712', 1, 'medium');
+    await commitOnPrimary(inherited, planned('WI-0713', 'urgent', ['WI-0711']), 'WI-0713 waits on WI-0711');
+    const second = await dispatch(inherited);
+    expect((second.item('WI-0711') as RankedEntry | undefined)?.effectivePriority).toBe('urgent');
+    expect(integratorEntries(second), 'the integration urgent through its waiter').toEqual([['WI-0711', 'integrate']]);
+
+    const weighted = await queueRepository();
+    await addIntegration(weighted, 'WI-0721', 5, 'medium');
+    await addIntegration(weighted, 'WI-0722', 1, 'medium');
+    await commitOnPrimary(weighted, planned('WI-0723', 'medium', ['WI-0721']), 'WI-0723 waits on WI-0721');
+    const third = await dispatch(weighted);
+    expect((third.item('WI-0721') as RankedEntry | undefined)?.unblocksWeight).toBe(2);
+    expect(integratorEntries(third), 'the newer candidate with the higher weight').toEqual([['WI-0721', 'integrate']]);
+
+    const equal = await queueRepository();
+    await addPlanning(equal, 'WI-0731', 5, 'medium');
+    await addIntegration(equal, 'WI-0732', 1, 'medium');
+    expect(integratorEntries(await dispatch(equal)), 'equal in the four keys: the older tip, whatever stage and id say').toEqual([['WI-0732', 'integrate']]);
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD
+  it('WI-0233-10000000_TC-CAPS-CLAIMS-STEWARD keeps caps, claims, the integrator lock and the steward\'s last place under the new order', async () => {
+    const sdlc = await disposableSdlc();
+    const root = await queueRepository();
+    await commitOnPrimary(root, {
+      ...planned('WI-0601', 'urgent'), ...planned('WI-0602', 'high'), ...planned('WI-0603', 'medium'), ...planned('WI-0604', 'low'),
+      [`${ITEMS}/WI-0620/work-item.json`]: workItem('WI-0620', 'complete'),
+    }, 'four implement candidates and a completed work item');
+    await addIntegration(root, 'WI-0611', 1, 'urgent');
+    expect((await state(root, ['claim', '--work-item', 'WI-0601', '--stage', 'implement', '--agent', 'sdlc-implementer'])).status).toBe(0);
+    expect((await state(root, ['lock', '--name', 'integrator', '--owner', 'sdlc-integrator', '--work-item', 'WI-0611'])).status).toBe(0);
+    await write(root, '.git/sdlc-orchestrator/steward.json', `${JSON.stringify({ covered: [] }, null, 2)}\n`);
+    const result = await rank(root, { implementer: 2 }, { stewardEvery: 1 }, await sdlcPreview(sdlc));
+    expect(result.item('WI-0611')?.stage).toBe('integrate');
+    expect(result.started('sdlc-implementer'), 'the claim uses one of two slots; the second-ranked candidate starts').toEqual([['WI-0602', 'implement']]);
+    expect(result.started('sdlc-integrator'), 'the integrator lock keeps the urgent integration out').toEqual([]);
+    expect(result.start.at(-1)?.stage, 'the steward is last').toBe('steward');
+  }, WI0233_TIMEOUT);
+});
+
+describe('sdlc-claude-entry planning waits (WI-0233)', () => {
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED
+  it('WI-0233-10000000_TC-WAIT-BLOCKS-UNTIL-PLANNED wait-planning holds a request blocked until the plan it waits for lands on the primary branch, then returns it to plan', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, { ...requested('WI-0801', 'high'), ...requested('WI-0802', 'low') }, 'W and A requested');
+    const recorded = await waitPlanning(root, 'WI-0801', ['WI-0802']);
+    expect(recorded.status, recorded.stderr).toBe(0);
+    const status = JSON.parse((await stateResult(root, ['status'])).stdout) as { items: Record<string, { planningWait?: Record<string, unknown> }> };
+    expect(status.items['WI-0801']?.planningWait).toEqual({ on: ['WI-0802'], by: 'sdlc-planner', reason: 'r', at: expect.stringMatching(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/u) });
+
+    const expectWaiting = (result: Ranked, label: string): void => {
+      expect(result.item('WI-0801'), label).toMatchObject({ stage: 'blocked', dependsOn: ['WI-0802'], reason: 'waits for planning of WI-0802' });
+      expect(result.start.some((entry) => entry.workItemId === 'WI-0801'), `${label}: not started`).toBe(false);
+    };
+    const first = await rank(root, { planner: 1 });
+    expectWaiting(first, 'recorded wait');
+    expect(first.started('sdlc-planner'), 'the planner slot goes to the dependency').toEqual([['WI-0802', 'plan']]);
+    const stateBefore = await itemStateFile(root, 'WI-0801');
+
+    await commitOn(root, 'WI-0802-planning', { [`${ITEMS}/WI-0802/work-item.json`]: workItem('WI-0802', 'planned') }, 'WI-0802: docs(planning): plan', 'master');
+    const second = await rank(root, { planner: 1 });
+    expectWaiting(second, 'a plan on the planning branch only');
+    expect(second.item('WI-0802')?.stage).toBe('strategy-review');
+
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0802/work-item.json`]: workItem('WI-0802', 'planned') }, 'WI-0802 planned');
+    const third = await rank(root, { planner: 1 });
+    expect(third.item('WI-0801')?.stage, 'plan once the plan landed').toBe('plan');
+    expect(third.started('sdlc-planner'), 'and started').toEqual([['WI-0801', 'plan']]);
+    expect(await itemStateFile(root, 'WI-0801'), 'nothing written when the wait ended').toBe(stateBefore);
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-WAIT-EXTENDED
+  it('WI-0233-10000000_TC-WAIT-EXTENDED a later wait-planning extends the recorded wait and blocks the request again', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, { ...requested('WI-0811', 'medium'), ...requested('WI-0812', 'medium'), ...requested('WI-0813', 'medium') }, 'W, A and B requested');
+    expect((await waitPlanning(root, 'WI-0811', ['WI-0812'])).status).toBe(0);
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0812/work-item.json`]: workItem('WI-0812', 'planned') }, 'A planned');
+    expect((await rank(root)).item('WI-0811')?.stage, 'the first wait ended').toBe('plan');
+
+    expect((await waitPlanning(root, 'WI-0811', ['WI-0813'])).status).toBe(0);
+    const status = JSON.parse((await stateResult(root, ['status'])).stdout) as { items: Record<string, { planningWait?: { on?: unknown } }> };
+    expect(status.items['WI-0811']?.planningWait?.on, 'A and B, each once').toEqual(['WI-0812', 'WI-0813']);
+    expect((await rank(root)).item('WI-0811'), 'blocked on B only').toMatchObject({ stage: 'blocked', dependsOn: ['WI-0813'], reason: 'waits for planning of WI-0813' });
+
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0813/work-item.json`]: workItem('WI-0813', 'planned') }, 'B planned');
+    expect((await rank(root)).item('WI-0811')?.stage, 'the second wait ended').toBe('plan');
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-WAIT-PLANNING-REFUSED
+  it('WI-0233-10000000_TC-WAIT-PLANNING-REFUSED wait-planning refuses missing options, malformed ids and a wait on itself, and records nothing', async () => {
+    const root = await queueRepository();
+    expect((await waitPlanning(root, 'WI-0821', ['WI-0822'])).status).toBe(0);
+    const before = await itemStateFile(root, 'WI-0821');
+    expect(before).not.toBeNull();
+    const complete = { '--work-item': 'WI-0821', '--on': 'WI-0823', '--by': 'sdlc-planner', '--reason': 'r' };
+    const runs: Array<[string, Record<string, string>]> = [
+      ...Object.keys(complete).map((omitted) => [`without ${omitted}`, Object.fromEntries(Object.entries(complete).filter(([name]) => name !== omitted))] as [string, Record<string, string>]),
+      ['a malformed --work-item', { ...complete, '--work-item': 'wi-1' }],
+      ['a list in --on', { ...complete, '--on': 'WI-0001,WI-0002' }],
+      ['a wait on itself', { ...complete, '--on': 'WI-0821' }],
+    ];
+    for (const [label, options] of runs) {
+      const result = await stateResult(root, ['wait-planning', ...Object.entries(options).flat()]);
+      expect(result.status, label).toBe(1);
+      expect(result.stderr.trim().split('\n'), `${label}: one stderr line`).toHaveLength(1);
+      expect(await itemStateFile(root, 'WI-0821'), `${label}: state unchanged`).toBe(before);
+    }
+  }, WI0233_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED
+  it('WI-0233-10000000_TC-REQUEST-DEPENDS-BLOCKED a request whose front-matter dependsOn names a request-only item is blocked before any planner runs', async () => {
+    const root = await queueRepository();
+    await commitOnPrimary(root, { ...requested('WI-0832', 'medium', ['WI-0833']), ...requested('WI-0833', 'medium'), ...requested('WI-0831', 'medium') }, 'W waits on A; B requested');
+    expect(await itemStateFile(root, 'WI-0832'), 'no orchestrator state').toBeNull();
+    expect((await rank(root)).item('WI-0832'), 'blocked on A').toMatchObject({ stage: 'blocked', dependsOn: ['WI-0833'], reason: 'waits for planning of WI-0833' });
+
+    expect((await waitPlanning(root, 'WI-0832', ['WI-0831'])).status).toBe(0);
+    expect((await rank(root)).item('WI-0832'), 'request entries first, then the recorded wait').toMatchObject({ stage: 'blocked', dependsOn: ['WI-0833', 'WI-0831'], reason: 'waits for planning of WI-0833, WI-0831' });
+
+    await commitOnPrimary(root, { [`${ITEMS}/WI-0833/work-item.json`]: workItem('WI-0833', 'planned'), [`${ITEMS}/WI-0831/work-item.json`]: workItem('WI-0831', 'planned') }, 'A and B planned');
+    expect((await rank(root)).item('WI-0832')?.stage, 'plan once both plans landed').toBe('plan');
+  }, WI0233_TIMEOUT);
 });

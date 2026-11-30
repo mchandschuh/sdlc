@@ -38,6 +38,13 @@
 //   handoff  --work-item <ID> --reason <text>          Hand a branch to a fresh implementer; the brief is
 //                                                      read from standard input.
 //   flag     --work-item <ID> --by <agent> --reason <text>   Send the item to needs-user.
+//   wait-planning --work-item <ID> --on <ID> [--on <ID> ...] --by <agent> --reason <text>
+//            Record that the request-only work item <ID> waits for the plans of the --on work items (WI-0233):
+//            the classification holds it `blocked` ("waits for planning of <IDs>") while one of them has no
+//            work-item.json on the primary branch, and returns it to `plan` once each has one, with nothing
+//            written. A later call adds its work items to those already recorded, each once, in the order
+//            recorded, and replaces `by` and `reason`. Every option is checked before anything is written: a
+//            missing option, a value that is not a work-item identifier, or an --on naming <ID> itself exits 1.
 //   rereview --work-item <ID> --tip <sha> --by <agent> --file <path> [--file <path> ...]
 //            The integrator rebased a reviewed branch onto a primary branch that changed these files too.
 //            Sends the item back to review until a review commit exists on top of <sha>.
@@ -148,7 +155,7 @@ const PLANNING_STATUSES = ['drafting', 'upgrade-requested', 'revise-requested', 
 const SCOPE_DECISIONS = ['approved', 'rejected'];
 const REPEATABLE = new Set(['path', 'file']);
 // Options that only some commands accept more than once; every other command keeps a single value.
-const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']) };
+const REPEATABLE_FOR = { 'steward-reviewed': new Set([...REPEATABLE, 'work-item']), 'wait-planning': new Set([...REPEATABLE, 'on']) };
 
 class UsageError extends Error {}
 
@@ -640,6 +647,25 @@ const commands = {
     updateItemState(root, id, (current) => ({ ...current, needsUser }));
     logEvent(root, { type: 'flag', workItemId: id, ...needsUser });
     print(needsUser);
+  },
+
+  'wait-planning'(root, options) {
+    const id = workItem(options);
+    const on = options.on ?? [];
+    if (on.length === 0) throw new UsageError('missing --on; name every work item whose plan this work item waits for, each with its own --on');
+    for (const value of on) {
+      if (!WORK_ITEM_ID.test(value)) throw new UsageError(`--on "${value}" is not a work-item identifier`);
+      if (value === id) throw new UsageError(`--on ${value} names the waiting work item itself`);
+    }
+    const by = required(options, 'by');
+    const reason = required(options, 'reason');
+    const state = updateItemState(root, id, (current) => {
+      const recorded = Array.isArray(current.planningWait?.on) ? current.planningWait.on : [];
+      const waitsOn = [...new Set([...recorded, ...on])];
+      return { ...current, planningWait: { on: waitsOn, by, reason, at: new Date().toISOString() } };
+    });
+    logEvent(root, { type: 'wait-planning', workItemId: id, ...state.planningWait });
+    print(state.planningWait);
   },
 
   clear(root, options) {

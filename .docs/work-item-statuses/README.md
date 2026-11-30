@@ -27,11 +27,14 @@ command, hook, agent definition or script, and no work item's status.
   `plan-accepted`, `ready`, `in-progress`, `scope-review`, `in-review`,
   `rework`, `approved`, `needs-user`, `deferred`, `complete`, `withdrawn`. Each
   names at most one acting agent; candidates for an agent are ordered by
-  priority, then closeness to done, then, within `plan-accepted` and
-  `approved`, which share one place, the one that has waited longest (oldest
-  tip author date of the branch the integrator lands), then identifier. Claims,
-  dependencies and, for those two statuses, the tip author dates remain the
-  only other facts that selection needs.
+  effective priority (the highest priority among the candidate and the open
+  items that transitively wait on it), then unblocks weight (the sum of those
+  waiting items' own priorities), then unblocks count, then closeness to done,
+  then, within `plan-accepted` and `approved`, which share one place, the one
+  that has waited longest (oldest tip author date of the branch the integrator
+  lands), then identifier. Claims, dependencies, the waiting items and, for
+  those two statuses, the tip author dates remain the only other facts that
+  selection needs.
 - Recommended approach: fixed categories that sdlc implements (`agent`, `user`,
   `parked`, `done`, `cancelled`), with the recommended set as the default
   profile and statuses that an integrating system may define in a registry.

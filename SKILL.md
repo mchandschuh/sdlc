@@ -317,7 +317,12 @@ The request, in Markdown.
   `--depends-on <work-item-id>` option in the given order, and leaves it out when
   the option is not given; a value that is not a work-item identifier, or an
   identifier given twice, exits 1 with one line naming `--depends-on` before
-  anything is written. A `dependsOn` that is not such a sequence (a string, an
+  anything is written. Every listed identifier must name a work item on master:
+  a `--depends-on` value, or an entry of the `dependsOn` of a `--file` document,
+  that names a work item whose directory on master holds neither
+  `work-item-request.md` nor `work-item.json` exits 1 with one line naming every
+  such identifier, and nothing is written, committed or staged; a request-only,
+  planned or complete work item is accepted. A `dependsOn` that is not such a sequence (a string, an
   entry that is not a bare identifier, a repeated entry) breaks the rule like any
   other violation. While a declared work item has no `work-item.json`, `work-item
   next` does not select the request and dispatch classifies it `blocked` instead
@@ -334,9 +339,15 @@ The request, in Markdown.
   migrated.
 
 Planning copies the priority into the optional `priority` of `work-item.json`
-(work-item/v4), `medium` when the request states none, copies every work item the
-front-matter `dependsOn` declares into `dependsOn` of `work-item.json`, and copies
-the body below the front matter, or below the `# Title` line, into `request.text`.
+(work-item/v4), `medium` when the request states none, and copies the body below
+the front matter, or below the `# Title` line, into `request.text`. The planner
+owns the accuracy and completeness of `dependsOn` in `work-item.json`: it treats
+the front-matter `dependsOn` as the requester's hint, input to confirm, extend or
+correct, not as authoritative, and the strategy reviewer checks `dependsOn`. When
+a work item the plan needs has no `work-item.json` on the primary branch yet, the
+planner commits nothing and records a planning wait with
+`sdlc-orchestrator-state.mjs wait-planning --work-item <id> --on <id> ... --by sdlc-planner --reason <text>`
+instead of flagging the work item for the user (section 5).
 
 `work-item new edit` rewrites the request of a work item that has not been
 qualified yet:
@@ -833,13 +844,24 @@ exit code. A request-only work item takes its dependencies from the front-matter
 `work-item.json`, with `blockedBy` naming each such work item (status `written`
 for a request-only work item, null when none is discovered), and is ready once
 each has one, whatever its status. When every work item has the same priority,
-the order is discovery order. The orchestrator's dispatch start list orders its candidates the same way
-first: by priority, then by stage, then by work-item id, except that within one
-priority the two integrator stages, `plan-integrate` and `integrate`, share one
-place in the stage order and start the work item that has waited longest first:
-the one whose branch the integrator lands (the planning branch or the context
-branch) has the oldest tip author date. Equal author dates keep `plan-integrate`
-before `integrate`, then the lower work-item id.
+the order is discovery order. The orchestrator's dispatch start list orders the
+candidates of every role by effective priority, then by unblocks weight, then by
+unblocks count, then by stage, then by work-item id. A work item's unblocks are the
+open work items that transitively wait on it: through `dependsOn` of
+`work-item.json`, through the front-matter `dependsOn` and the recorded planning
+wait of a request-only work item, and through the re-review holds on
+integrations. Its effective priority is the highest priority among it and its
+unblocks, and its unblocks weight sums their own priorities (`nit` 0, `low` 1,
+`medium` 2, `high` 3, `urgent` 4); both rank higher first, and so does the
+count. The two integrator stages, `plan-integrate` and `integrate`, share one
+place in the stage order, and between two work items of these stages that are
+equal in effective priority, unblocks weight and unblocks count the one that has
+waited longest starts first: the one whose branch the integrator lands (the
+planning branch or the context branch) has the oldest tip author date. Equal
+author dates keep `plan-integrate` before `integrate`, then the lower work-item
+id. The classification reports these values on every item and start entry, and
+`counts.byEffectivePriority` breaks the startable and blocked items down by
+effective priority; none of it is written into a record.
 
 `work-item next` reads a dependency on another repository's work item through the
 `repositories` registry of the sdlc configuration, finding the checkout as
@@ -882,7 +904,12 @@ while a work item its request's front-matter `dependsOn` declares has no
 `work-item.json` on the primary branch (one committed only on a planning branch
 does not count), listing those work items in `dependsOn`, in declaration order,
 and naming them in the reason; once each has one, whatever its status, the
-request is classified as before. They never build a file path from an entry they have not parsed, read
+request is classified as before. The interim classifier also holds a request-only
+work item for the work items its recorded planning wait names (`wait-planning`
+of the state script, which a later call extends): its `dependsOn` lists the
+front-matter entries in declaration order, then the recorded wait's entries in
+the order recorded, each once, and its reason is `waits for planning of <IDs>`;
+nothing is written when the wait ends. They never build a file path from an entry they have not parsed, read
 the registry and compute repository IDs only when some entry is not a bare ID, and
 read each other repository's records with a fixed number of Git processes,
 whatever the number of records. Nothing is fetched: `work-item next` and dispatch
