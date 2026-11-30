@@ -157,7 +157,8 @@ branch onto the primary branch. Never merge the primary branch into the branch.
   `sdlc work-item data`. Confirm every test case has exactly one marker before you record.
 
 ## Gates and commits
-- After the final edit, run every command that `STATE gates` prints, in order, each through
+- After the final edit, run every command that `STATE gates --work-item <ID>` prints, in order (the gates
+  in force when your work item was claimed), each through
   `STATE gate-run --work-item <ID> --agent sdlc-implementer --command "<gate>"`, then
   `STATE validate --work-item <ID>` (it validates work-item.json and every task, against the schemas of
   the worktree's own tree), and `sdlc hook precommit testCase` with no findings.

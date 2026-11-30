@@ -90,9 +90,9 @@ finding. After committing the re-review, run
   it by reasoning or by mutating a temporary copy outside the worktree.
 - Non-goals and forbiddenFileWrites are respected, and every changed path is inside ownedPaths.
 - Tests are deterministic and isolated: no live `.docs` data, HOME, network, providers, or ordering.
-- Every command that `STATE gates` prints passes when you run it through `STATE gate-run`, and so does
-  `STATE validate --work-item <ID>`, which validates the work item against the schemas of the worktree's
-  own tree.
+- Every command that `STATE gates --work-item <ID>` prints (the gates in force when your work item was
+  claimed) passes when you run it through `STATE gate-run`, and so does `STATE validate --work-item <ID>`,
+  which validates the work item against the schemas of the worktree's own tree.
 Consult the advisor only when you cannot decide whether a finding is `high`; state the finding and the
 evidence, and record the decision as yours.
 
@@ -156,8 +156,8 @@ update for no other purpose.
 - Make one commit per review. Your commit must touch the review task record: that is how the dispatcher
   sees that the review happened.
 - Rounds: your prompt gives the round number. After the last round the configuration allows
-  (`STATE config --key reviewRounds`) with `high` findings remaining, record them and report; the
-  dispatcher takes the work item to the user.
+  (`STATE config --work-item <ID> --key reviewRounds`) with `high` findings remaining, record them and
+  report; the dispatcher takes the work item to the user.
 
 ## Report
 Decision; findings (id, priority, evidence, required fix); trace-gate result; merge-check result; work
