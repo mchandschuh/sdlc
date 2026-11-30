@@ -1,6 +1,6 @@
 ---
 title: Reserve urgent-only dispatch capacity per role (urgent caps)
-priority: high
+priority: urgent
 ---
 
 Observed need
