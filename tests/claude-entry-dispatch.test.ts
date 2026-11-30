@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -3877,4 +3877,187 @@ describe('WI-0197 STATE validate with the schemas of the worktree\'s tree', () =
     expect(direct.stderr).toContain('unsupportedByTheCaller');
     expect(await readFile(join(layer, 'config.json'), 'utf8'), 'the caller\'s layer is unchanged').toBe(config);
   }, WI0197_TIMEOUT);
+});
+
+// WI-0124: `release-ended` releases the claims of an entry session that has ended, when a dispatcher
+// session starts. The entry session is the `entry.lock` owner record that scripts/launch.mjs writes; an
+// ended session is one whose pid belongs to a process that has exited.
+
+const WI0124_TIMEOUT = 60_000;
+const ORCHESTRATOR = '.git/sdlc-orchestrator';
+
+/** The pid of a process that has exited: a child of this test process that ran to completion. */
+function endedPid(): number {
+  const child = spawnSync(process.execPath, ['-e', ''], { stdio: 'ignore' });
+  if (typeof child.pid !== 'number' || child.status !== 0) throw new Error('could not run a child process');
+  return child.pid;
+}
+
+/** Records `pid` as the repository's entry session, as scripts/launch.mjs does. */
+async function recordEntrySession(root: string, pid: number): Promise<void> {
+  const owner = { pid, name: 'wi-0124-test', repository: root, at: new Date().toISOString() };
+  await write(root, `${ORCHESTRATOR}/entry.lock/owner.json`, `${JSON.stringify(owner, null, 2)}\n`);
+}
+
+/**
+ * Runs `commands` with the state script under an entry session that then ends, after which this test
+ * process holds the repository as the running session. Returns the ended session's pid.
+ */
+async function underEndedSession(root: string, commands: ReadonlyArray<readonly string[]>): Promise<number> {
+  const ended = endedPid();
+  await recordEntrySession(root, ended);
+  for (const args of commands) {
+    const result = await state(root, args);
+    expect(result.status, `${args.join(' ')} under the ended session`).toBe(0);
+  }
+  await recordEntrySession(root, process.pid);
+  return ended;
+}
+
+function claimArgs(id: string, stage: string, agent: string): string[] {
+  return ['claim', '--work-item', id, '--stage', stage, '--agent', agent];
+}
+
+function claimFile(root: string, id: string): string {
+  return join(root, ORCHESTRATOR, 'claims', `${id}.json`);
+}
+
+async function claimRecord(root: string, id: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(claimFile(root, id), 'utf8')) as Record<string, unknown>;
+}
+
+/** The `release-ended` events of the repository's event log, in order. */
+async function releaseEvents(root: string): Promise<Array<Record<string, unknown>>> {
+  let text = '';
+  try {
+    text = await readFile(join(root, ORCHESTRATOR, 'events.jsonl'), 'utf8');
+  } catch {
+    return [];
+  }
+  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>).filter((event) => event.type === 'release-ended');
+}
+
+async function releaseEnded(root: string): Promise<{ status: number; released: unknown }> {
+  const result = await state(root, ['release-ended']);
+  return { status: result.status, released: result.output.released };
+}
+
+describe('WI-0124 release of the claims of an ended dispatcher session', () => {
+  // SDLC-TEST-CASE: WI-0124-10000000_TC-RELEASE-ENDED
+  it('WI-0124-10000000_TC-RELEASE-ENDED release-ended releases every claim of an ended entry session', async () => {
+    const root = await fixture();
+    const ended = await underEndedSession(root, [claimArgs('WI-0002', 'implement', 'sdlc-implementer'), [...claimArgs('WI-0005', 'review', 'sdlc-reviewer'), '--round', '1']]);
+    const claims = [await claimRecord(root, 'WI-0002'), await claimRecord(root, 'WI-0005')];
+    expect(claims.map((claim) => claim.entryPid), 'claims recorded by the ended session').toEqual([ended, ended]);
+
+    const result = await releaseEnded(root);
+    expect(result.status).toBe(0);
+    expect(result.released, 'released lists exactly the two claim records').toEqual(claims);
+    expect(existsSync(claimFile(root, 'WI-0002')), 'WI-0002 claim file removed').toBe(false);
+    expect(existsSync(claimFile(root, 'WI-0005')), 'WI-0005 claim file removed').toBe(false);
+  }, WI0124_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0124-10000000_TC-EVENT-LOG
+  it('WI-0124-10000000_TC-EVENT-LOG logs each release with the work item, stage, agent and ended session', async () => {
+    const root = await fixture();
+    const ended = await underEndedSession(root, [claimArgs('WI-0002', 'implement', 'sdlc-implementer'), claimArgs('WI-0007', 'integrate', 'sdlc-integrator')]);
+    expect((await state(root, [...claimArgs('WI-0006', 'rework', 'sdlc-implementer'), '--round', '2'])).status, 'claim of the running session').toBe(0);
+
+    expect((await releaseEnded(root)).status).toBe(0);
+    const events = await releaseEvents(root);
+    for (const event of events) expect(typeof event.at, 'event time').toBe('string');
+    expect(events.map(({ at: _at, ...event }) => event), 'one release-ended event per released claim').toEqual([
+      { type: 'release-ended', workItemId: 'WI-0002', stage: 'implement', agent: 'sdlc-implementer', endedSession: ended },
+      { type: 'release-ended', workItemId: 'WI-0007', stage: 'integrate', agent: 'sdlc-integrator', endedSession: ended },
+    ]);
+    expect(events.some((event) => event.workItemId === 'WI-0006'), 'no event for the kept claim').toBe(false);
+  }, WI0124_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0124-10000000_TC-KEEP-RUNNING
+  it('WI-0124-10000000_TC-KEEP-RUNNING never releases a claim of the running session, and changes nothing when nothing has ended', async () => {
+    const root = await fixture();
+    await recordEntrySession(root, process.pid);
+    expect((await state(root, claimArgs('WI-0002', 'implement', 'sdlc-implementer'))).status, 'claim of the running session').toBe(0);
+    const running = await readFile(claimFile(root, 'WI-0002'), 'utf8');
+    expect((JSON.parse(running) as { entryPid: unknown }).entryPid).toBe(process.pid);
+
+    const first = await releaseEnded(root);
+    expect(first, 'nothing to release').toEqual({ status: 0, released: [] });
+    expect(await readFile(claimFile(root, 'WI-0002'), 'utf8'), 'running claim unchanged after the first run').toBe(running);
+    expect(await releaseEvents(root), 'no release-ended event').toEqual([]);
+
+    await underEndedSession(root, [claimArgs('WI-0005', 'review', 'sdlc-reviewer')]);
+    const endedClaim = await claimRecord(root, 'WI-0005');
+    const second = await releaseEnded(root);
+    expect(second.status).toBe(0);
+    expect(second.released, 'only the ended session claim is released').toEqual([endedClaim]);
+    expect(await readFile(claimFile(root, 'WI-0002'), 'utf8'), 'running claim unchanged after the second run').toBe(running);
+    expect(existsSync(claimFile(root, 'WI-0005')), 'ended claim removed').toBe(false);
+    expect((await releaseEvents(root)).map((event) => event.workItemId), 'events name only the ended claim').toEqual(['WI-0005']);
+  }, WI0124_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0124-10000000_TC-FLAG-KEPT
+  it('WI-0124-10000000_TC-FLAG-KEPT keeps a flagged work item flagged after its ended-session claim is released', async () => {
+    const root = await fixture();
+    const reason = 'the implementer stopped twice on the same precondition';
+    expect((await state(root, ['flag', '--work-item', 'WI-0002', '--by', 'sdlc-claude-entry', '--reason', reason])).status, 'flag').toBe(0);
+    await underEndedSession(root, [claimArgs('WI-0002', 'implement', 'sdlc-implementer')]);
+    const claim = await claimRecord(root, 'WI-0002');
+    const flagged = await itemStateFile(root, 'WI-0002');
+    expect(flagged, 'item state holds the flag').toContain(reason);
+
+    const result = await releaseEnded(root);
+    expect(result.status).toBe(0);
+    expect(result.released, 'the claim is released').toEqual([claim]);
+    expect(existsSync(claimFile(root, 'WI-0002')), 'claim file removed').toBe(false);
+    expect(await itemStateFile(root, 'WI-0002'), 'item state, and its needsUser record, unchanged').toBe(flagged);
+
+    const item = (await wi0091Classify(root, await wi0091Config())).items.find((entry) => entry.workItemId === 'WI-0002');
+    expect(item?.stage, 'still needs-user').toBe('needs-user');
+    expect(String(item?.reason), 'reason is the flag').toContain(reason);
+    expect(String(item?.reason), 'reason is not a stale claim').not.toContain('stale claim');
+  }, WI0124_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0124-10000000_TC-UNCLAIMED
+  it('WI-0124-10000000_TC-UNCLAIMED classifies a released work item like an unclaimed one, and the release starts nothing', async () => {
+    const root = await fixture();
+    const { DEFAULT_CONFIG } = await import(join(scripts, 'sdlc-orchestrator-lib.mjs')) as { DEFAULT_CONFIG: { caps: Record<string, number> } };
+    const config = await wi0091Config({ caps: { ...DEFAULT_CONFIG.caps, implementer: 3 } });
+    await recordEntrySession(root, process.pid);
+    const unclaimed = await wi0091Classify(root, config);
+    const before = unclaimed.items.find((entry) => entry.workItemId === 'WI-0002');
+    expect(before?.stage, 'unclaimed stage').toBe('implement');
+    expect(unclaimed.start.find((entry) => entry.workItemId === 'WI-0002'), 'unclaimed start entry').toBeDefined();
+
+    await underEndedSession(root, [claimArgs('WI-0002', 'implement', 'sdlc-implementer')]);
+    expect((await wi0091Classify(root, config)).items.find((entry) => entry.workItemId === 'WI-0002')?.stage, 'stale claim before the release').toBe('needs-user');
+    expect((await releaseEnded(root)).status).toBe(0);
+
+    const released = await wi0091Classify(root, config);
+    const after = released.items.find((entry) => entry.workItemId === 'WI-0002');
+    expect(after?.stage, 'same stage as unclaimed').toBe(before?.stage);
+    expect(after?.claimedBy, 'no claimedBy').toBeUndefined();
+    expect(released.start.find((entry) => entry.workItemId === 'WI-0002'), 'listed in start').toMatchObject({ workItemId: 'WI-0002', stage: before?.stage, agent: 'sdlc-implementer' });
+    const claimsDirectory = join(root, ORCHESTRATOR, 'claims');
+    expect((existsSync(claimsDirectory) ? await readdir(claimsDirectory) : []).filter((name) => name.endsWith('.json')), 'no claim file written').toEqual([]);
+    expect(await itemStateFile(root, 'WI-0002'), 'no item state written').toBeNull();
+  }, WI0124_TIMEOUT);
+
+  // SDLC-TEST-CASE: WI-0124-10000000_TC-LOCKS-UNCHANGED
+  it('WI-0124-10000000_TC-LOCKS-UNCHANGED leaves a lock taken by an ended session to its stale handling', async () => {
+    const root = await fixture();
+    await underEndedSession(root, [['lock', '--name', 'integrator', '--owner', 'sdlc-integrator'], claimArgs('WI-0007', 'integrate', 'sdlc-integrator')]);
+    const lockOwnerFile = join(root, '.git', 'sdlc-integrator.lock', 'owner.json');
+    const lockBefore = await readFile(lockOwnerFile, 'utf8');
+    const claim = await claimRecord(root, 'WI-0007');
+
+    const result = await releaseEnded(root);
+    expect(result.status).toBe(0);
+    expect(result.released, 'the claim is released').toEqual([claim]);
+    expect(existsSync(claimFile(root, 'WI-0007')), 'claim file removed').toBe(false);
+    expect(await readFile(lockOwnerFile, 'utf8'), 'integrator lock and owner record unchanged').toBe(lockBefore);
+
+    const report = await wi0091Classify(root, await wi0091Config());
+    expect(report.attention.find((entry) => entry.kind === 'stale-lock' && entry.lock === 'integrator'), 'stale integrator lock still reported').toMatchObject({ kind: 'stale-lock', lock: 'integrator', stage: 'needs-user' });
+  }, WI0124_TIMEOUT);
 });

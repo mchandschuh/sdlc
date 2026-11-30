@@ -244,8 +244,8 @@ function takeEntryLock(root, name, takeOver) {
     if (holder.alive) fail(`an orchestrator session is already running for this repository (pid ${holder.pid}, started ${holder.at}, name "${holder.name}")`);
     if (!takeOver) {
       fail(`a stale entry lock exists (pid ${holder.pid}, started ${holder.at}) and that process is gone.\n` +
-        '        Agents it started are no longer running, but their claims and locks remain and will be raised as\n' +
-        '        needs-user in the new session. Rerun with --take-over to replace the lock.');
+        '        Agents it started are no longer running: the new session releases their claims when it starts,\n' +
+        '        and raises their locks as needs-user. Rerun with --take-over to replace the lock.');
     }
     rmSync(lock, { recursive: true, force: true });
   }

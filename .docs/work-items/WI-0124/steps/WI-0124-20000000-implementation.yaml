@@ -4,7 +4,7 @@ taskUid: WI-0124-20000000
 orderKey: '20000000'
 parentTaskUid: null
 taskType: implementation
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Release the claims of an ended dispatcher session at session start
 objective: Add the `release-ended` subcommand to .claude/scripts/sdlc-orchestrator-state.mjs, have .claude/agents/sdlc-claude-entry.md run it at session start without a question and name the released claims in one line of its first cycle report, correct the stale-entry-lock message of scripts/launch.mjs, and add the WI-0124 tests to tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts.
 references:
@@ -70,7 +70,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -160,4 +160,118 @@ task:
     - 'Add one test per executable test case of WI-0124-10000000: the six `release-ended` cases in a new describe block of tests/claude-entry-dispatch.test.ts built on its `fixture()`, `state()` and `classifyRepository` helpers, passing the configuration explicitly, and TC-DISPATCHER-DEFINITION in tests/agent-definitions.test.ts using its `loadAgents()` helper. Precede each test by exactly one `// SDLC-TEST-CASE: <canonical id>` line naming its WI-0124-10000000_TC-* id, with that id in the test title.'
     - Run TC-RELEASE-ENDED and TC-DISPATCHER-DEFINITION against the unchanged script and definition and record that they fail (fail-without-change evidence); then run them after the change.
     - Run the gates after the final edit and record a verification.tests entry for TC-QUALITY-GATES (yarn typecheck, yarn build, yarn test, and work-item validate for WI-0124).
-  result: null
+  result:
+    status: implemented
+    implementation:
+      summary: "The state script has a new subcommand, `release-ended`. It removes every claim file whose record the existing `isStale` rule judges stale, against the running entry session from `entryOwner(root)`. It appends one `release-ended` event per removed claim, carrying `workItemId`, `stage`, `agent` and `endedSession` (the claim's `entryPid`), prints `{ released: [claim records] }`, and exits 0. Every other claim, every lock, the item state and the configuration are left untouched. The dispatcher definition runs the subcommand as Start step 1, before the Monitor, the cron task and the first dispatch cycle, and does not ask the user. Its Report section names the released claims in one line of the first cycle's report. The launch message for a stale entry lock now says that the new session releases the claims and raises the locks as needs-user. Seven marked tests are added, and the gates pass."
+      changes:
+        - id: WI-0124-20000000_CHANGE-001
+          type: production-code
+          summary: ".claude/scripts/sdlc-orchestrator-state.mjs: new command `release-ended`, with its own line in the usage comment, and `isStale` is added to the lib import. Any option other than --repository is a usage error (exit 1). The command reads the running entry session once with entryOwner(root). It then reads the claim files of <state>/claims in the order listClaims uses (the `.json` files, sorted by name), keeping only the JSON objects. For each claim that isStale(claim, entry) judges stale, it removes that file by its own name, calls logEvent(root, { type: 'release-ended', workItemId, stage, agent, endedSession: claim.entryPid }), and collects the record. It prints { released } and exits 0. It writes no claim, item state, lock, or configuration, and no other command changed."
+          objectiveRefs:
+            - WI-0124-20000000_OBJ-001
+            - WI-0124-20000000_OBJ-002
+            - WI-0124-20000000_OBJ-004
+            - WI-0124-20000000_OBJ-005
+          paths:
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+        - id: WI-0124-20000000_CHANGE-002
+          type: documentation
+          summary: ".claude/agents/sdlc-claude-entry.md: the `## Start` section has a new step 1. It runs `node SCRIPTS/sdlc-orchestrator-state.mjs release-ended`, says not to ask the user (the agents of an ended session cannot still be running), and says to keep the `released` list for the report of the first cycle. It says the command starts nothing, touches no lock, and clears no flag. If the command fails, the dispatcher reports it and goes on, and the classification's stale-claim questions stay the fallback. The former steps 1-3 (Monitor, cron task, first dispatch cycle) are renumbered 2-4 with their text unchanged. The `## Report` section now says: 'The report of the first cycle also names, in one line, the claims `release-ended` released at the start, each with its work item, stage and agent; when it released none, leave that line out.' The Ask the user rules, including those for stale claims and stale locks, are unchanged."
+          objectiveRefs:
+            - WI-0124-20000000_OBJ-001
+            - WI-0124-20000000_OBJ-003
+          paths:
+            - .claude/agents/sdlc-claude-entry.md
+        - id: WI-0124-20000000_CHANGE-003
+          type: production-code
+          summary: "scripts/launch.mjs: the takeEntryLock message for a stale entry lock now says 'Agents it started are no longer running: the new session releases their claims when it starts, and raises their locks as needs-user.' It no longer says that the claims are raised as needs-user. Nothing else changed."
+          objectiveRefs:
+            - WI-0124-20000000_OBJ-001
+          paths:
+            - scripts/launch.mjs
+        - id: WI-0124-20000000_CHANGE-004
+          type: test-code
+          summary: "tests/claude-entry-dispatch.test.ts: `spawnSync` is added to the child_process import. A new section adds the helpers endedPid() (the pid of a child node process that has exited), recordEntrySession(root, pid) (writes entry.lock/owner.json as launch.mjs does), underEndedSession(root, commands) (runs state-script commands under an ended entry session, then records this test process as the running session), claimArgs, claimFile, claimRecord, releaseEvents and releaseEnded. It also adds the describe block `WI-0124 release of the claims of an ended dispatcher session` with six marked tests. The tests use only fixture() repositories in the system temporary directory, write claims, flags and locks with the state script, and classify with an explicit configuration (wi0091Config and wi0091Classify). tests/agent-definitions.test.ts: one marked test, TC-DISPATCHER-DEFINITION, is added at the end of the `sdlc agent definitions` block; it uses the existing agentBody, definitionSection and flat helpers. No existing test, assertion, marker or title changed."
+          objectiveRefs:
+            - WI-0124-20000000_OBJ-001
+            - WI-0124-20000000_OBJ-002
+            - WI-0124-20000000_OBJ-003
+            - WI-0124-20000000_OBJ-004
+            - WI-0124-20000000_OBJ-005
+          paths:
+            - tests/claude-entry-dispatch.test.ts
+            - tests/agent-definitions.test.ts
+        - id: WI-0124-20000000_CHANGE-005
+          type: documentation
+          summary: "The test-strategy task status is set to awaiting-review. No test case was added to the strategy: every behavior the implementation introduced is covered by a planned case. The usage error for an option other than --repository is a guard on the command's interface, which the scope states as 'no options besides `--repository`'. It is not covered by a test case; the result's limitations record this."
+          objectiveRefs:
+            - WI-0124-20000000_OBJ-005
+          paths:
+            - .docs/work-items/WI-0124/steps/WI-0124-10000000-test-strategy.yaml
+      testImplementations:
+        - testCaseRef: WI-0124-10000000#test-case/WI-0124-10000000_TC-RELEASE-ENDED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0124 release of the claims of an ended dispatcher session WI-0124-10000000_TC-RELEASE-ENDED release-ended releases every claim of an ended entry session
+          traceMarker: "SDLC-TEST-CASE: WI-0124-10000000_TC-RELEASE-ENDED"
+        - testCaseRef: WI-0124-10000000#test-case/WI-0124-10000000_TC-EVENT-LOG
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0124 release of the claims of an ended dispatcher session WI-0124-10000000_TC-EVENT-LOG logs each release with the work item, stage, agent and ended session
+          traceMarker: "SDLC-TEST-CASE: WI-0124-10000000_TC-EVENT-LOG"
+        - testCaseRef: WI-0124-10000000#test-case/WI-0124-10000000_TC-KEEP-RUNNING
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0124 release of the claims of an ended dispatcher session WI-0124-10000000_TC-KEEP-RUNNING never releases a claim of the running session, and changes nothing when nothing has ended
+          traceMarker: "SDLC-TEST-CASE: WI-0124-10000000_TC-KEEP-RUNNING"
+        - testCaseRef: WI-0124-10000000#test-case/WI-0124-10000000_TC-FLAG-KEPT
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0124 release of the claims of an ended dispatcher session WI-0124-10000000_TC-FLAG-KEPT keeps a flagged work item flagged after its ended-session claim is released
+          traceMarker: "SDLC-TEST-CASE: WI-0124-10000000_TC-FLAG-KEPT"
+        - testCaseRef: WI-0124-10000000#test-case/WI-0124-10000000_TC-UNCLAIMED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0124 release of the claims of an ended dispatcher session WI-0124-10000000_TC-UNCLAIMED classifies a released work item like an unclaimed one, and the release starts nothing
+          traceMarker: "SDLC-TEST-CASE: WI-0124-10000000_TC-UNCLAIMED"
+        - testCaseRef: WI-0124-10000000#test-case/WI-0124-10000000_TC-LOCKS-UNCHANGED
+          path: tests/claude-entry-dispatch.test.ts
+          selector: WI-0124 release of the claims of an ended dispatcher session WI-0124-10000000_TC-LOCKS-UNCHANGED leaves a lock taken by an ended session to its stale handling
+          traceMarker: "SDLC-TEST-CASE: WI-0124-10000000_TC-LOCKS-UNCHANGED"
+        - testCaseRef: WI-0124-10000000#test-case/WI-0124-10000000_TC-DISPATCHER-DEFINITION
+          path: tests/agent-definitions.test.ts
+          selector: sdlc agent definitions WI-0124-10000000_TC-DISPATCHER-DEFINITION has the dispatcher release ended-session claims at start without asking and report them in one line
+          traceMarker: "SDLC-TEST-CASE: WI-0124-10000000_TC-DISPATCHER-DEFINITION"
+    verification:
+      status: passed
+      objectiveRefs:
+        - WI-0124-20000000_OBJ-001
+        - WI-0124-20000000_OBJ-002
+        - WI-0124-20000000_OBJ-003
+        - WI-0124-20000000_OBJ-004
+        - WI-0124-20000000_OBJ-005
+      tests:
+        - id: WI-0124-20000000_EXEC-001
+          type: integration
+          testCaseRefs:
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-RELEASE-ENDED
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-EVENT-LOG
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-KEEP-RUNNING
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-FLAG-KEPT
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-UNCLAIMED
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-LOCKS-UNCHANGED
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-DISPATCHER-DEFINITION
+          target: tests/claude-entry-dispatch.test.ts and tests/agent-definitions.test.ts on the WI-0124 context branch (base 66bcee9)
+          command: "Fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts -t 'WI-0124', with the tests written and the state script, the definition and launch.mjs unchanged. After the change: npx vitest run tests/claude-entry-dispatch.test.ts tests/agent-definitions.test.ts. Final gate run: yarn test."
+          status: passed
+          result: "Before the change, all seven WI-0124 tests failed and 103 were skipped (.claude/.scratch/WI-0124/implementer-fail-first.txt). The six state-script tests failed at the `release-ended` run, which exited 1 (unknown command). Their setup through the state script passed, and so did TC-UNCLAIMED's check that the claim of the ended session made WI-0002 needs-user before the release. TC-DISPATCHER-DEFINITION failed because no Start step runs release-ended (index -1). No new test passed without the change. After the change, both files passed, 110 of 110 (.claude/.scratch/WI-0124/implementer-pass-after.txt). Final gate run: yarn test exit 0, 38 files, 721 passed, 1 skipped (.claude/.scratch/WI-0124/implementer-gates-1.txt)."
+        - id: WI-0124-20000000_EXEC-002
+          type: operational
+          testCaseRefs:
+            - WI-0124-10000000#test-case/WI-0124-10000000_TC-QUALITY-GATES
+          target: the WI-0124 context-branch worktree after the final source and test edit
+          command: "yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0124 --json; node ./bin/cli.js hook precommit testCase; git diff --name-only 66bcee9 -- .claude/sdlc-orchestrator.json .claude/scripts/sdlc-orchestrator-lib.mjs .claude/scripts/sdlc-dispatch-preview.mjs .claude/hooks src schemas; git diff 66bcee9 -- tests/ | grep '^-' | grep -v '^---'"
+          status: passed
+          result: "yarn typecheck exit 0; yarn build exit 0; yarn test exit 0, 38 files, 721 passed, 1 skipped (.claude/.scratch/WI-0124/implementer-gates-1.txt). work-item validate and hook precommit testCase results: work-item validate for WI-0124 exited 0 and reported the work item valid (.claude/.scratch/WI-0124/implementer-validate.json); hook precommit testCase, run on the staged change, exited 0 with no findings and reported the seven WI-0124 markers as added. The forbidden-path diff against the start commit 66bcee9 lists nothing: .claude/sdlc-orchestrator.json, the lib, the preview script, .claude/hooks/, src/ and schemas/ are unchanged. The only line removed from tests/ is the child_process import, which is replaced by one that adds spawnSync; no existing assertion changed. Only the two WI-0124 task records changed after the gate run."
+    limitations:
+      - "The dispatcher's runtime behavior, that it runs release-ended first and reports the released claims in one line, is proven only by its definition text (TC-DISPATCHER-DEFINITION). No dispatcher agent was run."
+      - "scripts/launch.mjs was not run. Its changed message is plain text and is covered by no test, as the strategy's nonGoals state."
+      - "The usage error for an option other than --repository is not covered by a test case. A manual run on an empty temporary repository under .claude/.scratch/WI-0124/ exited 1 with 'release-ended takes no options besides --repository; got --foo'. The same run without the option printed { released: [] } and exited 0 without creating the orchestrator state directory."
+      - "The tests stand for an ended session with the pid of a child process that has exited. If the operating system reused that pid while a test ran, the claim would be judged live and the test would fail; it could not falsely pass."
+      - "Claims without an entryPid (agents started by hand), a pid reused by another process, and the steward claim are handled by the existing isStale rule and are not tested separately, as the strategy's nonGoals state."
