@@ -4,7 +4,7 @@ taskUid: WI-0114-30000000
 orderKey: "30000000"
 parentTaskUid: WI-0114-20000000
 taskType: review
-processingStatus: unprocessed
+processingStatus: processing_completed
 title: Review the guard's branch detection during a rebase
 objective: Independently review the WI-0114 implementation against its requirements, non-goals, and test strategy before merge.
 references:
@@ -50,7 +50,7 @@ governance:
       expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: planned
+  status: complete
   taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
@@ -96,4 +96,117 @@ task:
         ref: .docs/work-items/WI-0114/steps/WI-0114-10000000-test-strategy.yaml
         purpose: Check each test case against its implementation and evidence.
         required: true
-  result: null
+  result:
+    status: complete
+    decision: accepted
+    summary: "Re-review in round 1 of the rebased branch tip f833000 (WI-0114-guard-rebase-branch, rebased by the integrator onto master db0aea1; the round-1 review covered e9d36f7 on base 25fd59a). The decision is still accepted: no high finding. The rebase was needed because master changed .claude/hooks/sdlc-agent-guard.mjs (WI-0165, 1daa81e: sdlcAction also reports `work-item update-priority`, for its requirement that the guard treat that command as a change to repository state) and tests/agent-definitions.test.ts (WI-0141, WI-0165, WI-0108, WI-0153, WI-0197, WI-0098, WI-0180, WI-0109 and WI-0170 added or pinned tests; WI-0141 and WI-0165 added three tests to the `sdlc agent guard` describe block). None of them changed repository() or a rule that reads the branch, and WI-0114 changes neither sdlcAction nor isReadOnlyViolation, so the demands do not compete: the rebased guard has both the update-priority action and the head-name fallback, and the test file has the WI-0141 and WI-0165 guard tests unchanged and the three WI-0114 tests at the end of the guard describe block. The whole trace gate and every review criterion were run again at f833000: yarn typecheck 0, yarn build 0, full suite 0 (44 files, 842 tests, 841 passed, 1 pre-existing conditional skip, every WI-0114, WI-0141 guard and WI-0165 guard test passed), work-item trace 6 rows 0 gaps, work-item validate and STATE validate valid, task validate 0 for all three tasks, and the fail-without-change mutation reproduces 2 failed and 1 passed. merge-check is not registered. The two lesser findings of round 1 stand, neither pursued."
+    actor:
+      id: sdlc-reviewer
+      role: code-reviewer
+      authorityRef: repository-local-review-policy
+    criteriaEvaluations:
+      - criterionRef: "#criterion/CRIT-001"
+        status: satisfied
+        summary: "Re-read in the guard at f833000. `git diff master...HEAD -- .claude/hooks/sdlc-agent-guard.mjs` is the same 27 added and 3 removed lines as at e9d36f7: the readFileSync import, rebasedBranch(gitDirectory), which reads `rebase-merge/head-name` then `rebase-apply/head-name` from the worktree's own Git directory and returns the branch of a `refs/heads/<branch>` value, and repository(), which sets branch to `symbolic-ref ?? (linkedWorktree ? rebasedBranch(gitDirectory) : undefined) ?? ''`. The master change in the same file (WI-0165) is one line of sdlcAction; sdlcAction is used by isReadOnlyViolation and by the planner and steward start rule, none of which reads target.branch for an sdlc call, so the head-name fallback does not change any update-priority decision and WI-0165's guard test passes unchanged. Every rule in checkWrite and checkBash still reads target.branch as before; during a stopped rebase it is the rebased branch, and without a rebase it is determined as before. A detached HEAD without a rebase, and the main checkout, keep the empty branch. Round-1 evaluation stands: the `linkedWorktree ?` restriction is established by inspection only, as the strategy declares the main checkout a non-goal."
+        evidenceRefs:
+          - EVID-001
+          - EVID-003
+          - EVID-006
+          - EVID-008
+        findingRefs:
+          - "#finding/WI-0114-30000000_FIND-002"
+      - criterionRef: "#criterion/CRIT-002"
+        status: satisfied
+        summary: "At f833000, `work-item trace --work-item WI-0114` exits 0 with 6 rows, 0 gaps, 0 unresolved (EVID-007). The three executable cases each have one testImplementations entry and one marker, now at tests/agent-definitions.test.ts:994, 1017 and 1034, each directly above the `it(` whose title holds the id, inside the `sdlc agent guard` describe block the selectors name; `git grep` finds no other WI-0114 marker outside the records. No test case was added during implementation. TC-SCOPE-AND-GATES (operational) has verification entry EXEC-002, reproduced here: `git diff --numstat master...HEAD` lists the guard 27/3, tests/agent-definitions.test.ts 68/0 and four WI-0114 records only, so no existing guard test, marker or title changed and no forbiddenFileWrites path is touched; `git diff --check` is clean. The fail-without-change proof still holds on the rebased tree: mutation M2 (fallback removed, which is master's detection) on a copy outside the worktree fails TC-REBASE-WRITES-ALLOWED and TC-REBASE-SAME-BLOCKS and passes TC-DETACHED-WITHOUT-REBASE-REFUSED, as recorded in EXEC-001. Gates: `STATE gates` prints yarn typecheck, yarn build and yarn test; all three exit 0 through STATE gate-run, and the full suite passed on the first run with no failure (the round-1 TC-HOSTILE-GUARD failure, FIND-001, did not recur). `work-item validate --work-item WI-0114 --json` and `STATE validate --work-item WI-0114` are valid with 0 findings and 0 pending; `task validate` exits 0 for all three tasks."
+        evidenceRefs:
+          - EVID-002
+          - EVID-004
+          - EVID-005
+          - EVID-007
+          - EVID-008
+        findingRefs:
+          - "#finding/WI-0114-30000000_FIND-001"
+    findings:
+      - id: WI-0114-30000000_FIND-001
+        severity: informational
+        status: waived
+        message: "Priority lesser; predates this work item; not pursued. In round 1 at e9d36f7, reviewer full-suite runs 1 and 2 each failed only WI-0068-10000000_TC-HOSTILE-GUARD in tests/git-config-isolation.test.ts under a load average of 19 to 28, with no failure detail; run 4 passed, and the test passes alone. The child run covers files this diff does not touch, and WI-0141's review met the same failure without this change. Missing failure detail is what WI-0115 addresses, and suite contention under concurrent agents is the subject of WI-0104, WI-0106 and WI-0108; a new request would duplicate them. The re-review's full-suite run at f833000, made through STATE gate-run (WI-0108), passed on the first run."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-002"
+        affectedRefs:
+          - tests/git-config-isolation.test.ts
+        evidenceRefs:
+          - EVID-002
+          - EVID-008
+      - id: WI-0114-30000000_FIND-002
+        severity: informational
+        status: waived
+        message: "Priority lesser; not pursued. The head-name is trusted as written. Any process that can write `<worktree Git directory>/rebase-merge/head-name` can give a detached HEAD in a linked worktree the identity of a branch, without a real rebase. Writing it takes a Bash command or a write inside the Git directory. The guard already blocks file-tool writes inside the common Git directory, and its header says it does not analyse shell redirection. An agent able to run that command could equally `git switch` to the branch, which gives the same write rules, so the forged file grants nothing new. Hardening it would add complexity without a matching gain, and the request and scope are limited to branch detection as Git records it."
+        requestedChange: None in this work item.
+        criterionRefs:
+          - "#criterion/CRIT-001"
+        affectedRefs:
+          - .claude/hooks/sdlc-agent-guard.mjs
+        evidenceRefs:
+          - EVID-001
+    evidence:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0114-20000000#result/implementation
+        claim: "Round 1 at e9d36f7: the reviewer read work-item.json, the request, the three task records, the strategy-review round 1 record, the implementation commit message, and the full `git diff master...HEAD`, including the checkWrite and checkBash rules that read target.branch and the new helper stopRebaseOnConflict with its three tests. Each fixture lives under the system temporary directory, is removed by afterEach, and reads no .docs data, HOME or network."
+        tier: inspection
+        source: agent
+      - id: EVID-002
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Round 1 at e9d36f7: yarn typecheck and yarn build exit 0; full suite runs 1 and 2 failed only WI-0068-10000000_TC-HOSTILE-GUARD under load; run 4 (`vitest run --reporter=json`) exit 0, 37 files, 678 tests, 677 passed, 1 pre-existing skip (.claude/.scratch/WI-0114/reviewer-suite-run-*.json, reviewer-typecheck-build.txt). Superseded for the gate by EVID-008."
+        tier: integration
+        source: host
+      - id: EVID-003
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Round 1 at e9d36f7: four mutations of the guard on a copy outside the worktree (.claude/.scratch/WI-0114/reviewer-mutations.txt). M1 (only rebase-merge read) fails TC-REBASE-WRITES-ALLOWED; M2 (fallback removed) fails both rebase tests and passes TC-DETACHED; M3 (detached HEAD takes the branch at HEAD) fails TC-DETACHED-WITHOUT-REBASE-REFUSED; M4 (head-name read from the common Git directory) fails both rebase tests."
+        tier: integration
+        source: agent
+      - id: EVID-004
+        kind: command
+        ref: .docs/work-items/WI-0114/steps/WI-0114-20000000-implementation.yaml
+        claim: "Round 1 at e9d36f7: work-item trace 6 rows, 0 gaps (.claude/.scratch/WI-0114/reviewer-trace.txt); `work-item merge-check` exits 2 with 'Unknown arguments' (reviewer-merge-check.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-005
+        kind: command
+        ref: .docs/work-items/WI-0114/steps/WI-0114-20000000-implementation.yaml
+        claim: "Round 1 at e9d36f7: TC-SCOPE-AND-GATES reproduced; work-item validate valid (reviewer-validate.json); task validate 0 for all three tasks; `git merge-tree --write-tree HEAD master` clean (reviewer-merge-tree.txt)."
+        tier: cli-audit
+        source: host
+      - id: EVID-006
+        kind: diff
+        ref: .claude/hooks/sdlc-agent-guard.mjs
+        claim: "Re-review of the primary changes. The reflog shows the integrator rebased the branch from base 25fd59a onto db0aea1 (tip 943499c to f833000); master has changed neither shared file since db0aea1. Between 25fd59a and db0aea1, master changed .claude/hooks/sdlc-agent-guard.mjs only in 1daa81e (WI-0165, requirement guard-treats-update-priority-as-a-change: sdlcAction also returns `work-item update-priority`) and tests/agent-definitions.test.ts in a8ec278 (WI-0108), 28d6a4c (WI-0153), c39f6c7 (WI-0197), d24b5d8 (WI-0098), 1daa81e (WI-0165), e3966ae (WI-0180), 0eb71ec (WI-0109), 9fde9d7 (WI-0170) and bb90109 (WI-0141). Inside the `sdlc agent guard` describe block only WI-0141 (TC-SDLC-ROOT-RESOLUTION, TC-GUARD-NOT-WIDENED; its objective says the guard is not changed) and WI-0165 (TC-GUARD) added tests; all three run in the main checkout or with sdlc commands, where the head-name fallback never applies, and the rest of the master changes are outside the guard block. The rebased file keeps all of them as on master and the three WI-0114 tests after them, so the merged content serves both work items."
+        tier: inspection
+        source: agent
+      - id: EVID-007
+        kind: command
+        ref: .docs/work-items/WI-0114/steps/WI-0114-20000000-implementation.yaml
+        claim: "Re-review at f833000: `sdlc work-item trace --work-item WI-0114` exit 0, 6 rows, 0 gaps, 0 unresolved, markers at tests/agent-definitions.test.ts:994, 1017, 1034 (.claude/.scratch/WI-0114/reviewer-rereview-trace.txt). `node ./bin/cli.js work-item validate --work-item WI-0114 --json` valid, 0 findings, 0 pending (reviewer-rereview-validate.json); `STATE validate --work-item WI-0114` through gate-run exit 0, valid (reviewer-rereview-state-validate.txt); `task validate` exit 0 for WI-0114-10000000, -20000000, -30000000 (reviewer-rereview-task-validate-*.json). `work-item merge-check` exits 2 with 'Unknown arguments' (reviewer-rereview-merge-check.txt): not registered in this build. `git diff --numstat master...HEAD` lists only the guard, tests/agent-definitions.test.ts (68/0) and WI-0114 records; `git diff --check master...HEAD` is clean."
+        tier: cli-audit
+        source: host
+      - id: EVID-008
+        kind: test
+        ref: tests/agent-definitions.test.ts
+        claim: "Re-review at f833000, every command through `STATE gate-run --work-item WI-0114 --agent sdlc-reviewer`: yarn typecheck exit 0 (reviewer-rereview-typecheck.txt); yarn build exit 0 (reviewer-rereview-build.txt); `yarn test --reporter=json` exit 0: 44 files, 842 tests, 841 passed, 0 failed, 1 skipped, the pre-existing conditional WI-0056-10000000_TC-SUITE-WITHOUT-LIVE-DATA (reviewer-rereview-suite-run-1.json); the three WI-0114 tests and the WI-0141 and WI-0165 guard tests passed. Mutation M2 (fallback removed) on a `git archive HEAD` copy in the session scratchpad outside the worktree: `vitest run tests/agent-definitions.test.ts -t WI-0114` exit 1, TC-REBASE-WRITES-ALLOWED and TC-REBASE-SAME-BLOCKS failed, TC-DETACHED-WITHOUT-REBASE-REFUSED passed (reviewer-rereview-mutation-m2.txt), matching EXEC-001."
+        tier: integration
+        source: host
+    limitations:
+      - "The tests prove the guard's decision for the named hook inputs in temporary fixture repositories. They do not prove that an agent run resolves a real conflict end to end."
+      - "The `linkedWorktree ?` restriction (the main checkout keeps an empty branch during a rebase) and a `detached HEAD` head-name are established by inspection only; the strategy lists both as non-goals."
+      - "The re-review repeated only mutation M2 on the rebased tree; M1, M3 and M4 were run in round 1 at e9d36f7, and the guard diff is byte-identical since."
+      - "Master has moved past db0aea1 (to e7e9f18) without changing either shared file; the re-review covers the branch as it is, rebased onto db0aea1."
+      - "`work-item merge-check` is not registered in this build, so there is no merge-check result."
+    nonClaims:
+      - "This review is not an approval to deploy or publish; integration into master is the integrator's step."
+    executionReceipt:
+      executionId: WI-0114-30000000_EXEC-REVIEW-R1-REREVIEW
+      status: succeeded

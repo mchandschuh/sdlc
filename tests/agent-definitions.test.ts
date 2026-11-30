@@ -972,6 +972,74 @@ describe('sdlc agent guard', () => {
     expect((await write(join(repositoryRoot, 'src', 'cli', 'main.ts'))).status).toBe(2);
     expect((await write(join(repositoryRoot, 'SKILL.md'))).status).toBe(2);
   });
+
+  /**
+   * Commits to master and to WI-0001-feature that change README.md differently (the branch also adds
+   * other.txt), then rebases WI-0001-feature onto master in its linked worktree with the given backend,
+   * which stops on the README.md conflict.
+   */
+  async function stopRebaseOnConflict(main: string, worktree: string, backend: 'merge' | 'apply'): Promise<void> {
+    await writeFile(join(main, 'README.md'), 'master change\n');
+    await git(main, ['commit', '--quiet', '-am', 'master change']);
+    await writeFile(join(worktree, 'README.md'), 'branch change\n');
+    await writeFile(join(worktree, 'other.txt'), 'other\n');
+    await git(worktree, ['add', '--', 'README.md', 'other.txt']);
+    await git(worktree, ['commit', '--quiet', '-m', 'branch change']);
+    await expect(git(worktree, ['rebase', ...(backend === 'apply' ? ['--apply'] : []), 'master'])).rejects.toThrow();
+    const gitDirectory = await git(worktree, ['rev-parse', '--absolute-git-dir']);
+    expect(existsSync(join(gitDirectory, backend === 'apply' ? 'rebase-apply' : 'rebase-merge', 'head-name')), `${backend} rebase head-name`).toBe(true);
+    expect(await git(worktree, ['diff', '--name-only', '--diff-filter=U']), 'README.md is unmerged').toBe('README.md');
+  }
+
+  // SDLC-TEST-CASE: WI-0114-10000000_TC-REBASE-WRITES-ALLOWED
+  it('WI-0114-10000000_TC-REBASE-WRITES-ALLOWED allows the writes of the rebased context branch while a rebase is stopped on a conflict', async () => {
+    const decisions: Record<string, number> = {};
+    for (const backend of ['merge', 'apply'] as const) {
+      const { main, worktree } = await fixtureRepository();
+      await stopRebaseOnConflict(main, worktree, backend);
+      for (const role of ['implementer', 'integrator']) {
+        decisions[`${backend}: ${role} edits the conflicted file`] = (await runGuard(role, { tool_name: 'Edit', tool_input: { file_path: join(worktree, 'README.md') }, cwd: worktree })).status;
+        decisions[`${backend}: ${role} writes its scratch file`] = (await runGuard(role, { tool_name: 'Write', tool_input: { file_path: join(worktree, '.claude', '.scratch', 'WI-0001', `${role}-notes.txt`) }, cwd: worktree })).status;
+      }
+    }
+    expect(decisions, 'every call is allowed (status 0) for both rebase backends').toEqual({
+      'merge: implementer edits the conflicted file': 0,
+      'merge: implementer writes its scratch file': 0,
+      'merge: integrator edits the conflicted file': 0,
+      'merge: integrator writes its scratch file': 0,
+      'apply: implementer edits the conflicted file': 0,
+      'apply: implementer writes its scratch file': 0,
+      'apply: integrator edits the conflicted file': 0,
+      'apply: integrator writes its scratch file': 0,
+    });
+  });
+
+  // SDLC-TEST-CASE: WI-0114-10000000_TC-REBASE-SAME-BLOCKS
+  it('WI-0114-10000000_TC-REBASE-SAME-BLOCKS keeps blocking, with the branch\'s reasons, what the rebased context branch blocks', async () => {
+    const { main, worktree } = await fixtureRepository();
+    const reasons = async (): Promise<Record<string, string>> => ({
+      'integrator edits a file without a conflict': (await runGuard('integrator', { tool_name: 'Edit', tool_input: { file_path: join(worktree, 'other.txt') }, cwd: worktree })).stderr,
+      'reviewer edits a source file': (await runGuard('reviewer', { tool_name: 'Edit', tool_input: { file_path: join(worktree, 'src', 'a.ts') }, cwd: worktree })).stderr,
+      'implementer writes another work item\'s scratch file': (await runGuard('implementer', { tool_name: 'Write', tool_input: { file_path: join(worktree, '.claude', '.scratch', 'WI-0002', 'x.txt') }, cwd: worktree })).stderr,
+    });
+    // The reasons the guard gives for the same calls on the branch, before the rebase starts.
+    const onBranch = await reasons();
+    expect(Object.values(onBranch).every((reason) => reason.length > 0), 'every call is blocked on the branch').toBe(true);
+    expect(onBranch['reviewer edits a source file'], 'reviewer reason names the work item').toContain('.docs/work-items/WI-0001/');
+    expect(onBranch['implementer writes another work item\'s scratch file'], 'scratch reason names the work item').toContain('.claude/.scratch/WI-0001/');
+    await stopRebaseOnConflict(main, worktree, 'merge');
+    expect(await reasons(), 'reasons during the stopped rebase').toEqual(onBranch);
+  });
+
+  // SDLC-TEST-CASE: WI-0114-10000000_TC-DETACHED-WITHOUT-REBASE-REFUSED
+  it('WI-0114-10000000_TC-DETACHED-WITHOUT-REBASE-REFUSED refuses the implementer\'s edit on a detached HEAD with no rebase in progress', async () => {
+    const { worktree } = await fixtureRepository();
+    await git(worktree, ['switch', '--quiet', '--detach']);
+    const gitDirectory = await git(worktree, ['rev-parse', '--absolute-git-dir']);
+    expect(existsSync(join(gitDirectory, 'rebase-merge')) || existsSync(join(gitDirectory, 'rebase-apply')), 'no rebase in progress').toBe(false);
+    const result = await runGuard('implementer', { tool_name: 'Edit', tool_input: { file_path: join(worktree, 'src', 'a.ts') }, cwd: worktree });
+    expect(result).toEqual({ status: 2, stderr: 'the implementer writes only in a work item\'s worktree, on its context branch' });
+  });
 });
 
 describe('scratch directory ignore rule', () => {

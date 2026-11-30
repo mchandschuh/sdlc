@@ -19,7 +19,7 @@
 // agents merge through a deterministic `sdlc work-item merge` command.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
@@ -76,6 +76,24 @@ function existingDirectory(path) {
   return statSync(current).isDirectory() ? current : dirname(current);
 }
 
+/**
+ * The branch a rebase in progress is rebasing, read from `rebase-merge/head-name` (`git rebase`) or
+ * `rebase-apply/head-name` (`git rebase --apply`) in a worktree's own Git directory, or undefined when no
+ * rebase of a branch is in progress there.
+ */
+function rebasedBranch(gitDirectory) {
+  for (const state of ['rebase-merge', 'rebase-apply']) {
+    let headName;
+    try {
+      headName = readFileSync(join(gitDirectory, state, 'head-name'), 'utf8').trim();
+    } catch {
+      continue;
+    }
+    if (headName.startsWith('refs/heads/') && headName.length > 'refs/heads/'.length) return headName.slice('refs/heads/'.length);
+  }
+  return undefined;
+}
+
 /** Git facts for the repository that contains `path`, or undefined outside a repository. */
 function repository(path) {
   const directory = existingDirectory(path);
@@ -83,11 +101,17 @@ function repository(path) {
   if (root === undefined) return undefined;
   const gitDirectory = canonical(resolve(directory, git(directory, ['rev-parse', '--git-dir']) ?? '.git'));
   const commonDirectory = canonical(resolve(directory, git(directory, ['rev-parse', '--git-common-dir']) ?? '.git'));
+  const linkedWorktree = gitDirectory !== commonDirectory;
+  // HEAD is detached while a rebase stops on a conflict. In a linked worktree the branch is then the one
+  // being rebased, so every rule decides as on that branch; a detached HEAD without a rebase has no branch.
+  const branch = git(directory, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+    ?? (linkedWorktree ? rebasedBranch(gitDirectory) : undefined)
+    ?? '';
   return {
     root: canonical(root),
     commonDirectory,
-    linkedWorktree: gitDirectory !== commonDirectory,
-    branch: git(directory, ['symbolic-ref', '--quiet', '--short', 'HEAD']) ?? '',
+    linkedWorktree,
+    branch,
   };
 }
 
