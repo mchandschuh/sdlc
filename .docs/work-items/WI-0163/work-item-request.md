@@ -1,6 +1,6 @@
 ---
 title: Add dependsOn to work-item-request.md frontmatter
-priority: medium
+priority: urgent
 ---
 
 # Details
