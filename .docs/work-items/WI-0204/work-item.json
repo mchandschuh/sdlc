@@ -1,0 +1,174 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0204",
+  "status": "planned",
+  "title": "Define what the integrator does when a record lands between the landed-records listing and the merge",
+  "priority": "low",
+  "type": "feature",
+  "objective": "Close the gap that WI-0128 leaves in stage `integrate` of the integrator definition, .claude/agents/sdlc-integrator.md, by detecting right after the merge every commit that reached the primary branch between the integrator's listing of landed records and `git merge --no-ff <branch>`, and by giving the tree confirmation a failure path. Right after the merge, the integrator lists the commits the merge brought in from the primary branch, `git rev-list <gated tip>..<merge commit>^1`, each with the files it changes, and finds those the `Landed records:` paragraph does not name. When every such commit changes only files under another work item's `.docs/work-items/<other ID>/` directory, and every path the tree confirmation lists belongs to a named commit or to such a commit, the merge stands and the integrator names those commits and their paths in its report. Otherwise (a commit that changes anything else, including a file of the work item being integrated, or a path that no commit explains) the integrator does not revert, amend or replace the merge commit: it cleans up and flags the item, as for a failed test run on the primary branch, so a code change that the gates did not cover is never accepted silently. WI-0128's rule before the merge, its `Landed records:` paragraph and its tree confirmation keep their wording, and `sdlc work-item new`, `sdlc work-item start` and the orchestrator locks do not change.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0204-late-landed-commits",
+      "created": false,
+      "rationale": "Isolates the integrator-definition change and its definition tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Work item: WI-0128 (Do not repeat integration gates when only another work item's record\nlanded on the primary branch), round 1 review of branch tip 9dbb7c6d.\n\nWI-0128 changes the Merge subsection of stage `integrate` in `.claude/agents/sdlc-integrator.md`: before the\nmerge the integrator lists the commits on the primary branch that the gated tip does not contain\n(`git rev-list <gated tip>..<primary>`), merges the gated tip when each of them changes only another work\nitem's `.docs/work-items/<other ID>/` files, names them in a `Landed records:` paragraph of the merge message,\nand afterwards confirms that `git diff --name-only <gated tip> <merge commit>` lists no path other than the\npaths of the commits that paragraph names.\n\nThe listing and the `git merge --no-ff <branch>` are separate agent turns, so they are seconds to a minute\napart. Request filings and start commits keep landing in that window without the integrator lock: the WI-0128\nrequest counts 19 start commits between 01:06Z and 02:12Z on 2026-11-29, about one every three and a half\nminutes. A commit that lands in the window is merged but not named in the `Landed records:` paragraph, and\nthe tree confirmation then lists its path. The definition says what the confirmation must find, but not what\nthe integrator does when it fails; the merge has already landed and a merged commit is never amended. The\nimplementer of WI-0128 recorded this as a limitation (WI-0128-20000000 result, third limitation), and the\nreview recorded it as a lesser finding (WI-0128-30000000_FIND-001), because the definition before WI-0128 had\nno failure path for the tree confirmation either.\n\n## Required behavior\n\n- A commit that reaches the primary branch between the integrator's listing of landed records and the merge\n  either cannot end up in the merge commit unnamed, or is detected right after the merge.\n- When the tree confirmation of stage `integrate` finds a path that no named commit explains, the integrator\n  definition says what to do: for example, when every unexplained path belongs to a commit that changes only\n  another work item's records, report those commits in the report and the merge stands; otherwise clean up and\n  flag the item, as for a failed test run on the primary branch.\n- The proof that the merged code is the gated code stays: a code change that the gates did not cover is never\n  accepted silently.\n\n## Scope limits\n\n- The rule of WI-0128 (which landed commits are accepted, the `Landed records:` paragraph, a new rebase and\n  gate run for any other change) does not change.\n- `sdlc work-item new`, `sdlc work-item start` and the orchestrator locks do not change, unless planning shows\n  that a lock is the smallest way to close the window.\n- A merge commit on the primary branch is never amended or replaced.\n",
+    "sha256": "feae9932645575cf2261da5127eb2fba614dcca196e597812a185261c16fd3aa"
+  },
+  "dependsOn": [
+    "WI-0128"
+  ],
+  "scope": [
+    {
+      "name": "detect-late-commits-after-merge",
+      "description": "In the Merge subsection of stage `integrate` of .claude/agents/sdlc-integrator.md, right after `git merge --no-ff <branch>`: list the commits the merge brought in from the primary branch (`git rev-list <gated tip>..<merge commit>^1`), each with the files it changes, taken against its first parent as WI-0128 takes them, and identify each that the `Landed records:` paragraph does not name.",
+      "reason": "Request, \"Required behavior\", first bullet: \"A commit that reaches the primary branch between the integrator's listing of landed records and the merge either cannot end up in the merge commit unnamed, or is detected right after the merge.\""
+    },
+    {
+      "name": "failure-path-of-the-tree-confirmation",
+      "description": "Say what the integrator does when the merge brought in an unnamed commit or the tree confirmation lists a path that no named commit explains: when every such commit changes only another work item's records and explains every such path, the merge stands and the report names those commits and their paths; otherwise clean up and flag the item, as for a failed test run on the primary branch.",
+      "reason": "Request, \"Required behavior\", second bullet: \"When the tree confirmation of stage `integrate` finds a path that no named commit explains, the integrator definition says what to do: for example, when every unexplained path belongs to a commit that changes only another work item's records, report those commits in the report and the merge stands; otherwise clean up and flag the item, as for a failed test run on the primary branch.\""
+    },
+    {
+      "name": "no-silent-acceptance",
+      "description": "Only commits that change nothing but another work item's records are accepted after the fact; an unnamed commit that changes any other file, including a file of the work item being integrated, and a path that no commit explains always take the clean-up-and-flag path.",
+      "reason": "Request, \"Required behavior\", third bullet: \"The proof that the merged code is the gated code stays: a code change that the gates did not cover is never accepted silently.\""
+    },
+    {
+      "name": "definition-tests",
+      "description": "Extend the `sdlc agent definitions` describe block of tests/agent-definitions.test.ts, after the WI-0128 integrator tests, with text pins built on its `integratorBody`, `markdownSection` and `flat` helpers.",
+      "reason": "The rule is text an agent follows; the existing definition test keeps such rules from being dropped."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "wi-0128-rule-unchanged",
+      "description": "Do not change which landed commits WI-0128 accepts before the merge, the `Landed records:` paragraph of the merge message, the tree confirmation sentence, or the new rebase and gate run for any other change; the four WI-0128 definition tests stay unchanged and pass.",
+      "reason": "Request, \"Scope limits\": \"The rule of WI-0128 (which landed commits are accepted, the `Landed records:` paragraph, a new rebase and gate run for any other change) does not change.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-lock-and-no-command-change",
+      "description": "Do not close the window with a lock: `sdlc work-item new`, `sdlc work-item start`, the orchestrator locks and their scripts, the Git hooks and the agent guard do not change.",
+      "reason": "Request, \"Scope limits\": \"`sdlc work-item new`, `sdlc work-item start` and the orchestrator locks do not change, unless planning shows that a lock is the smallest way to close the window.\" Detection right after the merge is a change of the integrator definition alone, which is smaller than any lock.",
+      "forbiddenFileWrites": [
+        "src/",
+        "schemas/",
+        "scripts/",
+        ".claude/scripts/",
+        ".claude/hooks/",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "merge-commit-never-amended",
+      "description": "Do not tell the integrator to amend, replace or revert a merge commit on the primary branch, on either path; a commit the merge message does not name is reported or flagged, never added to the message after the fact.",
+      "reason": "Request, \"Scope limits\": \"A merge commit on the primary branch is never amended or replaced.\"",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "other-stages-and-agents",
+      "description": "Do not change stage `plan-integrate` or any agent definition other than sdlc-integrator.md.",
+      "reason": "The request concerns the tree confirmation of stage `integrate` only.",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-advisor.md",
+        ".claude/agents/sdlc-claude-entry.md",
+        ".claude/agents/sdlc-implementer.md",
+        ".claude/agents/sdlc-planner.md",
+        ".claude/agents/sdlc-reviewer.md",
+        ".claude/agents/sdlc-scope-request-reviewer.md",
+        ".claude/agents/sdlc-steward.md",
+        ".claude/agents/sdlc-strategy-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "live-state-and-external-publication",
+      "description": "Tests do not read or write the repository's own .docs data, its live orchestrator state or event log, the user's HOME configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0204_REQ_001",
+        "name": "late-commits-detected-after-merge",
+        "description": "A commit that reaches the primary branch between the integrator's listing of landed records and the merge must be detected right after the merge.",
+        "reason": "Request, \"Required behavior\", first bullet: \"A commit that reaches the primary branch between the integrator's listing of landed records and the merge either cannot end up in the merge commit unnamed, or is detected right after the merge.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0204_REQ_001_AC_001",
+            "description": "The Merge subsection of stage `integrate` of .claude/agents/sdlc-integrator.md tells the integrator, after `git merge --no-ff <branch>` and before the rebuild and the full test suite on the primary branch, to list the commits the merge brought in from the primary branch with `git rev-list <gated tip>..<merge commit>^1`, each with the files it changes, and to identify each of them that the `Landed records:` paragraph does not name."
+          }
+        ]
+      },
+      {
+        "id": "WI-0204_REQ_002",
+        "name": "failure-path-of-the-tree-confirmation",
+        "description": "When the merge brought in a commit the `Landed records:` paragraph does not name, or the tree confirmation finds a path that no named commit explains, the integrator definition must say what to do: when every such commit changes only another work item's records and every such path belongs to one of them, report those commits and the merge stands; otherwise clean up and flag the item, as for a failed test run on the primary branch.",
+        "reason": "Request, \"Required behavior\", second bullet: \"When the tree confirmation of stage `integrate` finds a path that no named commit explains, the integrator definition says what to do: for example, when every unexplained path belongs to a commit that changes only another work item's records, report those commits in the report and the merge stands; otherwise clean up and flag the item, as for a failed test run on the primary branch.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0204_REQ_002_AC_001",
+            "description": "Stage `integrate` says that when every commit the merge brought in that the `Landed records:` paragraph does not name changes only files under the `.docs/work-items/<other ID>/` directory of a work item other than the one being integrated, and every path the tree confirmation lists is a path of a named commit or of one of those commits, the merge stands and the integrator names each of those commits and the paths it changed in its report; the `## Report` section asks for those commits."
+          },
+          {
+            "id": "WI-0204_REQ_002_AC_002",
+            "description": "Stage `integrate` says that in every other case of an unnamed commit or an unexplained path the integrator does not revert without instruction, because the merge has already landed: it cleans up (see \"Clean up after a merge\"), then flags the item (below) with those commits and paths, releases the lock, and reports, as for a failed test run on the primary branch; neither path tells it to amend, replace or revert the merge commit."
+          }
+        ]
+      },
+      {
+        "id": "WI-0204_REQ_003",
+        "name": "no-silent-acceptance",
+        "description": "The proof that the merged code is the gated code must stay: a code change that the gates did not cover is never accepted silently.",
+        "reason": "Request, \"Required behavior\", third bullet: \"The proof that the merged code is the gated code stays: a code change that the gates did not cover is never accepted silently.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0204_REQ_003_AC_001",
+            "description": "The clean-up-and-flag path of WI-0204_REQ_002_AC_002 applies when an unnamed commit changes any file outside another work item's `.docs/work-items/<other ID>/` directory, including a file under `.docs/work-items/<ID>/` of the work item being integrated, and when the tree confirmation lists a path that no commit the merge brought in changes; no text of stage `integrate` lets such a commit or path stand."
+          }
+        ]
+      },
+      {
+        "id": "WI-0204_REQ_004",
+        "name": "existing-behavior-unchanged",
+        "description": "Existing behavior is otherwise unchanged: the rule of WI-0128, `sdlc work-item new`, `sdlc work-item start` and the orchestrator locks stay as they are, and the gates pass.",
+        "reason": "The one permitted criterion that existing behavior is otherwise unchanged; it carries the request's \"Scope limits\".",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0204_REQ_004_AC_001",
+            "description": "`git diff --name-only master...HEAD` on the context branch lists only .claude/agents/sdlc-integrator.md, tests/agent-definitions.test.ts and paths under .docs/work-items/WI-0204/; the diff of tests/agent-definitions.test.ts removes no test and changes no existing assertion, so the WI-0128 and WI-0076 integrator tests pass unchanged; and `yarn typecheck`, `yarn build`, `yarn test` and `sdlc work-item validate --work-item WI-0204 --json` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0204/steps/",
+  "versionSuggestion": {
+    "impact": "revision",
+    "rationale": "Only the integrator agent definition and its definition test change; no sdlc command, schema, hook, or output contract changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
