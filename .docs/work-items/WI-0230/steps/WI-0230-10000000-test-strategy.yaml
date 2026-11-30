@@ -1,0 +1,309 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0230
+taskUid: WI-0230-10000000
+orderKey: "10000000"
+parentTaskUid: null
+taskType: test-strategy
+processingStatus: processing_completed
+title: Define the test strategy for the split refusal and the dispatcher's split withdrawal
+objective: Define the cases that prove `split` refuses a work item complete on its context branch and records nothing while it still accepts one that is not, that the state script's usage comment and SKILL.md name the refusal, that the dispatcher's answer list withdraws a split, and that nothing else changes.
+references:
+  required:
+    - .docs/work-items/WI-0230/work-item.json
+    - .docs/work-items/WI-0230/steps/WI-0230-10000000-test-strategy.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-claude-entry.md
+    - SKILL.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0160/work-item.json
+    - .docs/work-items/WI-0160/steps/WI-0160-10000000-test-strategy.yaml
+dependsOn: []
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0230/steps/WI-0230-10000000-test-strategy.yaml
+  commitSubject: "WI-0230: docs(planning): plan the split refusal and the split withdrawal"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0230
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: defined
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-test-strategy/v1#/properties/result
+  intent:
+    summary: One marked integration test in tests/claude-entry-dispatch.test.ts runs `split` on the WI-0160 split fixture in a temporary repository; two marked definition tests in tests/agent-definitions.test.ts read the state script's usage comment, SKILL.md and the dispatcher definition; one operational case records the gates and the test diff.
+    inputs:
+      - id: WI-0230-10000000_INPUT-REQ-001
+        kind: requirement
+        ref: WI-0230#work-item.json#requirement/WI-0230_REQ_001
+        purpose: "Request: `split` refuses a work item whose context branch already records `complete`, so every wrap-up earns a review."
+        required: true
+      - id: WI-0230-10000000_INPUT-AC-001
+        kind: acceptanceCriterion
+        ref: WI-0230#work-item.json#acceptance-criterion/WI-0230_REQ_001_AC_001
+        purpose: Trace WI-0230_REQ_001_AC_001.
+        required: true
+      - id: WI-0230-10000000_INPUT-AC-002
+        kind: acceptanceCriterion
+        ref: WI-0230#work-item.json#acceptance-criterion/WI-0230_REQ_001_AC_002
+        purpose: Trace WI-0230_REQ_001_AC_002.
+        required: true
+      - id: WI-0230-10000000_INPUT-REQ-002
+        kind: requirement
+        ref: WI-0230#work-item.json#requirement/WI-0230_REQ_002
+        purpose: "Request: the dispatcher's answer list names `clear --work-item <ID> --key split` for an answer that withdraws a split."
+        required: true
+      - id: WI-0230-10000000_INPUT-AC-003
+        kind: acceptanceCriterion
+        ref: WI-0230#work-item.json#acceptance-criterion/WI-0230_REQ_002_AC_001
+        purpose: Trace WI-0230_REQ_002_AC_001.
+        required: true
+      - id: WI-0230-10000000_INPUT-REQ-003
+        kind: requirement
+        ref: WI-0230#work-item.json#requirement/WI-0230_REQ_003
+        purpose: Existing behavior is otherwise unchanged.
+        required: true
+      - id: WI-0230-10000000_INPUT-AC-004
+        kind: acceptanceCriterion
+        ref: WI-0230#work-item.json#acceptance-criterion/WI-0230_REQ_003_AC_001
+        purpose: Trace WI-0230_REQ_003_AC_001.
+        required: true
+    requirements:
+      - id: REQ-001
+        kind: requirement
+        statement: "`STATE split` must refuse a work item whose context branch already records `complete`, with a message naming that, and record nothing, so that a wrap-up commit in stage `split` always earns a review before integration."
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-001
+        required: true
+      - id: REQ-001-AC-001
+        kind: acceptanceCriterion
+        statement: "In a temporary repository, for a work item that is `planned` or `active` on the primary branch, whose context branch has commits beyond it and whose work-item.json at the context branch tip has status `complete`, `split --work-item <ID> --by <agent> --reason <text>` exits 1, its stderr names the work item, says that it is complete on its context branch and names the branch, and no `split` record is written to the item state and no `split` event to the event log. A work item whose work-item.json at the context branch tip has another status, such as `active`, is still accepted (exit 0, `split` recorded with status `requested`)."
+        inputRefs:
+          - WI-0230-10000000_INPUT-AC-001
+        required: true
+      - id: REQ-001-AC-002
+        kind: acceptanceCriterion
+        statement: "The usage comment of `split` in .claude/scripts/sdlc-orchestrator-state.mjs and the `Refusals` bullet of the `Splitting a work item` subsection of SKILL.md each state that `split` refuses a work item whose context branch records `complete`."
+        inputRefs:
+          - WI-0230-10000000_INPUT-AC-002
+        required: true
+      - id: REQ-002
+        kind: requirement
+        statement: "The dispatcher's answer list must name `clear --work-item <ID> --key split` for a user's answer that withdraws a split, so a flagged split can be withdrawn without leaving the dispatcher."
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-002
+        required: true
+      - id: REQ-002-AC-001
+        kind: acceptanceCriterion
+        statement: "The answer list of .claude/agents/sdlc-claude-entry.md (from \"Carry out the user's answer with the state script, and only with it:\" to \"Anything the answer requires beyond these\") holds exactly one bullet naming `clear --work-item <ID> --key split`; that bullet is for a user's answer that withdraws a split and also names `clear --work-item <ID> --key needs-user` for a work item that was flagged."
+        inputRefs:
+          - WI-0230-10000000_INPUT-AC-003
+        required: true
+      - id: REQ-003
+        kind: requirement
+        statement: "Existing behavior must otherwise be unchanged: the other refusals and records of `split`, the implementer definition, and every existing test except the one case-table entry the refusal invalidates."
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-003
+        required: true
+      - id: REQ-003-AC-001
+        kind: acceptanceCriterion
+        statement: "`yarn typecheck`, `yarn build`, `yarn test` and `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0230` exit 0 after the final edit; the branch changes no path under src/, schemas/ or .claude/hooks/ and leaves .claude/agents/sdlc-implementer.md unchanged; the only change to an existing test is the replacement of the WI-0007 entry in the case tables of WI-0160-10000000_TC-SPLIT-DONE, whose marker, title and other assertions are unchanged."
+        inputRefs:
+          - WI-0230-10000000_INPUT-AC-004
+        required: true
+    invariants:
+      - id: WI-0230-10000000_INV-001
+        statement: A refused `split` writes nothing to the orchestrator state of the repository (no item state, no event); the refusal reads only committed Git objects.
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-001
+        required: true
+      - id: WI-0230-10000000_INV-002
+        statement: Tests use only temporary repositories with orchestrator state inside their own Git common directories, and the repository's own definition files; they never read the repository's .docs data, its live orchestrator state, or the user's HOME configuration.
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-003
+        required: true
+    objectives:
+      - id: WI-0230-10000000_OBJ-001
+        statement: "`split` refuses a work item complete on its context branch, records nothing, still accepts a work item that is not complete there, and the usage comment and SKILL.md say so."
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-001
+          - WI-0230-10000000_INPUT-AC-001
+          - WI-0230-10000000_INPUT-AC-002
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs: &invariants
+          - WI-0230-10000000_INV-001
+          - WI-0230-10000000_INV-002
+      - id: WI-0230-10000000_OBJ-002
+        statement: The dispatcher's answer list withdraws a split with `clear --key split`, and clears the flag too when the work item was flagged.
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-002
+          - WI-0230-10000000_INPUT-AC-003
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs: *invariants
+      - id: WI-0230-10000000_OBJ-003
+        statement: The gates pass and nothing outside the request changes.
+        inputRefs:
+          - WI-0230-10000000_INPUT-REQ-003
+          - WI-0230-10000000_INPUT-AC-004
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs: *invariants
+    nonGoals:
+      - Do not test the implementer's alternative (setting a complete work item back to active in a wrap-up), which this work item does not take, nor the classification of a work item with a split record, which is unchanged and covered by the WI-0160 tests.
+      - Do not test the dispatcher's runtime behavior; it is an agent whose answers are proven by its definition text.
+  result:
+    status: defined
+    testCases:
+      - id: WI-0230-10000000_TC-SPLIT-COMPLETE-REFUSED
+        title: split refuses a work item complete on its context branch and records nothing, and still accepts one that is not
+        type: integration
+        requirementLevel: required
+        purpose: "Negative case for WI-0230_REQ_001_AC_001, with its boundary: the status is read from the context branch tip, so a work item planned on the primary branch but complete on its branch is refused, and one active on its branch is accepted."
+        procedure:
+          executionMode: executable
+          target: "`node .claude/scripts/sdlc-orchestrator-state.mjs split` through the `state` helpers of tests/claude-entry-dispatch.test.ts on FIX-SPLIT-REPO"
+          steps:
+            - Run `split --work-item WI-0007 --by sdlc-claude-entry --reason <text>`; WI-0007 is planned on master and its context branch WI-0007-branch records `complete`.
+            - With a commit on WI-0005-branch whose work-item.json for WI-0005 records `active`, run `split --work-item WI-0005 --by sdlc-claude-entry --reason <text>`.
+        expectedOutcome: WI-0007 is refused with a message naming its completion on its context branch and nothing is recorded; WI-0005 is accepted.
+        passCriteria: "The WI-0007 run exits 1; its stderr contains `WI-0007`, `complete` and `WI-0007-branch`; the WI-0007 item state file is byte-identical before and after (absent in the fixture), the event log has no `split` event for WI-0007, and `classifyRepository` still lists WI-0007 in stage `integrate`. The WI-0005 run exits 0 and its printed and recorded `split` has status `requested`. The test fails if WI-0007 is accepted (for example because the status is read from master, where it is planned), if anything is recorded for it, or if WI-0005 is refused."
+        evidenceTier: integration
+        fixtureRefs:
+          - FIX-SPLIT-REPO
+        limitations: []
+      - id: WI-0230-10000000_TC-SPLIT-REFUSAL-DOCUMENTED
+        title: The usage comment of split and SKILL.md name the refusal of a work item complete on its context branch
+        type: unit
+        requirementLevel: required
+        purpose: "Positive case for WI-0230_REQ_001_AC_002: both descriptions of `split`'s refusals name the new one."
+        procedure:
+          executionMode: executable
+          target: The `split` paragraph of the usage comment of .claude/scripts/sdlc-orchestrator-state.mjs and the `### Splitting a work item` subsection of SKILL.md, read in tests/agent-definitions.test.ts
+          steps:
+            - Read the usage-comment paragraph of `split` (up to the `split-done` paragraph) and the `Refusals` bullet of the SKILL.md subsection.
+        expectedOutcome: Each text states that a work item whose context branch records `complete` is refused.
+        passCriteria: "The `split` usage paragraph and the `Refusals` bullet each contain a statement that names `complete` together with the context branch as a refusal of `split`. The test fails if either text lacks it; the existing wording about a missing context branch or one without commits does not satisfy it."
+        evidenceTier: unit
+        fixtureRefs: []
+        limitations:
+          - Proves the documentation text only; the refusal itself is proven by TC-SPLIT-COMPLETE-REFUSED.
+      - id: WI-0230-10000000_TC-DISPATCHER-WITHDRAW-SPLIT
+        title: The dispatcher's answer list withdraws a split with clear --key split
+        type: unit
+        requirementLevel: required
+        purpose: "Positive case for WI-0230_REQ_002_AC_001: the dispatcher can carry out a user's answer that withdraws a flagged split."
+        procedure:
+          executionMode: executable
+          target: .claude/agents/sdlc-claude-entry.md through the `agentBody` and `bodyBetween` helpers of tests/agent-definitions.test.ts
+          steps:
+            - Read the answer list from "Carry out the user's answer with the state script, and only with it:" to "Anything the answer requires beyond these" and split it into bullets.
+        expectedOutcome: One bullet withdraws a split with `clear --work-item <ID> --key split` and clears the flag of a flagged work item too.
+        passCriteria: "Exactly one bullet of the answer list contains `clear --work-item <ID> --key split`; that bullet mentions withdrawing a split and also contains `clear --work-item <ID> --key needs-user` with a condition on the work item having been flagged; the closing sentence \"Anything the answer requires beyond these\" still follows the list. The test fails if the command appears only outside the list, in more than one bullet, or without the needs-user clearing."
+        evidenceTier: unit
+        fixtureRefs: []
+        limitations:
+          - Proves the definition text only; the dispatcher's runtime behavior is an agent's and is not executed by the suite.
+      - id: WI-0230-10000000_TC-QUALITY-GATES
+        title: Pass typecheck, build, the suite and WI-0230 validation, with existing tests otherwise unchanged
+        type: operational
+        requirementLevel: required
+        purpose: Final readiness gate, WI-0230_REQ_003_AC_001.
+        procedure:
+          executionMode: operational
+          target: Repository quality commands, WI-0230 validation and the branch diff
+          steps:
+            - Run `yarn typecheck`, `yarn build` and `yarn test`.
+            - Run `node .claude/scripts/sdlc-orchestrator-state.mjs validate --work-item WI-0230`.
+            - Inspect `git diff master...HEAD` for the changed paths and the changes to existing tests.
+        expectedOutcome: All commands exit 0 and the diff stays within the request.
+        passCriteria: "All four commands exit 0 in one run after the final edit, recorded in the implementation result's verification; the diff changes no path under src/, schemas/ or .claude/hooks/ and does not change .claude/agents/sdlc-implementer.md; the only change to an existing test is the replacement of the WI-0007 entry in the case tables of WI-0160-10000000_TC-SPLIT-DONE, which keeps its WI-0160 marker, title and other assertions."
+        evidenceTier: cli-audit
+        fixtureRefs:
+          - FIX-CONTEXT-WORKTREE
+        limitations: []
+    fixtures:
+      - id: FIX-SPLIT-REPO
+        name: split-fixture
+        purpose: "The temporary Git repository of `splitFixture()` in tests/claude-entry-dispatch.test.ts (WI-0160): WI-0007 planned on master with a context branch WI-0007-branch that records `complete`, WI-0005 planned on master with a context branch WI-0005-branch, and orchestrator state in the repository's own Git common directory. The classification configuration is passed explicitly, as `splitClassify` does."
+        setup: Build with the helpers of tests/claude-entry-dispatch.test.ts; no repository .docs data, live orchestrator state, real HOME configuration, or network is used.
+        teardown: Remove the temporary repository as the file's afterEach does.
+        sourceRefs:
+          - WI-0230#work-item.json#requirement/WI-0230_REQ_001
+      - id: FIX-CONTEXT-WORKTREE
+        name: context-branch-worktree
+        purpose: The WI-0230 context-branch worktree after the final edit.
+        setup: Clean working tree on the WI-0230 context branch after the final edit.
+        teardown: Remove scratch output only.
+        sourceRefs:
+          - WI-0230#work-item.json#requirement/WI-0230_REQ_003
+    coverage:
+      - id: COV-001
+        requirementRefs:
+          - REQ-001
+          - REQ-001-AC-001
+          - REQ-001-AC-002
+        invariantRefs: *invariants
+        objectiveRefs:
+          - WI-0230-10000000_OBJ-001
+        testCaseRefs:
+          - WI-0230-10000000_TC-SPLIT-COMPLETE-REFUSED
+          - WI-0230-10000000_TC-SPLIT-REFUSAL-DOCUMENTED
+        rationale: The refusal and its no-mutation guarantee are run in a temporary repository, with an accepted boundary case on the same branch-tip read; the two descriptions of split's refusals are read.
+      - id: COV-002
+        requirementRefs:
+          - REQ-002
+          - REQ-002-AC-001
+        invariantRefs: *invariants
+        objectiveRefs:
+          - WI-0230-10000000_OBJ-002
+        testCaseRefs:
+          - WI-0230-10000000_TC-DISPATCHER-WITHDRAW-SPLIT
+        rationale: The withdrawal is a dispatcher answer, proven by its definition text.
+      - id: COV-003
+        requirementRefs:
+          - REQ-003
+          - REQ-003-AC-001
+        invariantRefs: *invariants
+        objectiveRefs:
+          - WI-0230-10000000_OBJ-003
+        testCaseRefs:
+          - WI-0230-10000000_TC-QUALITY-GATES
+        rationale: The suite runs every existing split test (other refusals, records, stages, split-done), and the diff shows the one changed case-table entry.
+    minimumRequiredTestCaseRefs:
+      - WI-0230-10000000_TC-SPLIT-COMPLETE-REFUSED
+      - WI-0230-10000000_TC-SPLIT-REFUSAL-DOCUMENTED
+      - WI-0230-10000000_TC-DISPATCHER-WITHDRAW-SPLIT
+      - WI-0230-10000000_TC-QUALITY-GATES
+    recommendedTestCaseRefs: []
+    evidenceLimitations:
+      - The strategy defines procedures and expected outcomes; it does not claim that any test has executed or passed.
+      - The dispatcher's withdrawal answer is proven by its definition text, not by running the dispatcher agent.
