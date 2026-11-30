@@ -446,10 +446,9 @@ function checkBash(role, command, cwd) {
       }
     }
     if (role === 'dispatcher' && isReadOnlyViolation(call)) return 'the dispatcher starts agents; it never changes repository state itself';
-    // The one change it makes: filing a remedy as a request with `sdlc work-item new` (not `new edit`).
+    // It changes no repository: its remedies are request drafts, which only the Write tool creates.
     if (role === 'stability-improver' && isReadOnlyViolation(call)) {
-      const files = call.tool === 'sdlc' && sdlcAction(call) === 'work-item new' && call.words[call.words.indexOf('work-item') + 2] !== 'edit';
-      if (!files) return 'the stability improver changes nothing except filing requests with sdlc work-item new';
+      return 'the stability improver changes no repository; it queues each remedy as a request draft in requires-approval/ of the sdlc main checkout';
     }
     if (role === 'scope-request-reviewer' && isReadOnlyViolation(call)) {
       // The one change it makes: committing the widened ownedPaths in the work item's task records, on
@@ -501,11 +500,11 @@ function checkWrite(role, tool, filePath, cwd) {
   if (tool === 'Write' && isRequestDraft(path)) return undefined;
   if (role === 'read-only') return 'this agent is read-only and may not write files';
   if (role === 'dispatcher') return 'the dispatcher never writes files';
+  if (role === 'stability-improver') return 'the stability improver writes only new request drafts, with the Write tool, into .claude/.scratch/sdlc-work-item-new/requires-approval/ of a main checkout';
   const target = repository(path);
   // Scratch files are allowed in the temporary directory, but a repository or worktree that
   // happens to live there is still governed by its role's rules.
   if (!target && isTemporary(path)) return undefined;
-  if (role === 'stability-improver') return 'the stability improver writes only its request drafts in the temporary directory, outside any repository';
 
   if (role === 'steward') {
     if (STEWARD_PATHS.some((owned) => isInside(path, join(SDLC_ROOT, owned)))) return undefined;

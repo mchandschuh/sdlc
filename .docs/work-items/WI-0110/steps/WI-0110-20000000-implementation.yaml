@@ -81,7 +81,7 @@ governance:
     expectedExitCode: 0
   requiredForExecution: true
 task:
-  status: complete
+  status: implemented
   taskSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1
   intentSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/intent
   resultSchema: https://schemas.handschuh.dev/sdlc/task-implementation/v1#/properties/result
@@ -116,7 +116,7 @@ task:
     - id: WI-0110-20000000_INPUT-REQ-005
       kind: requirement
       ref: WI-0110#work-item.json#requirement/WI-0110_REQ_005
-      purpose: Deterministic remedies filed as requests, enforced by the guard role.
+      purpose: Deterministic remedies queued as request drafts, enforced by the guard role.
       required: true
     - id: WI-0110-20000000_INPUT-REQ-006
       kind: requirement
@@ -144,7 +144,7 @@ task:
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-LAUNCH-WIRING
     - id: WI-0110-20000000_OBJ-003
-      statement: The definition directs the requested evidence, look-fors, needs-user categories, and deterministic remedies filed as requests.
+      statement: The definition directs the requested evidence, look-fors, needs-user categories, and deterministic remedies queued as request drafts.
       inputRefs:
       - WI-0110-20000000_INPUT-REQ-003
       - WI-0110-20000000_INPUT-REQ-004
@@ -154,7 +154,7 @@ task:
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-NEEDS-USER
       - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-REMEDIES
     - id: WI-0110-20000000_OBJ-004
-      statement: The guard role allows reading and `sdlc work-item new` and blocks every other repository change.
+      statement: The guard role allows reading and a Write of a new request draft in `requires-approval/` of a main checkout, and blocks `sdlc work-item new`, every other file write and every other repository change.
       inputRefs:
       - WI-0110-20000000_INPUT-REQ-005
       testCaseRefs:
@@ -200,11 +200,11 @@ task:
   result:
     status: implemented
     implementation:
-      summary: "Added the sdlc-stability-improver agent: its definition (.claude/agents/sdlc-stability-improver.md), the `stability-improver` guard role (temporary-directory writes, read-only Git, and `sdlc work-item new` only), the `stabilityImproverEvery` configuration key (default 5), a per-repository coverage record <git-common-dir>/sdlc-orchestrator/stability-improver.json written only by the new state commands `stability-baseline` and `stability-reviewed`, a `start` entry in classifyRepository when at least `stabilityImproverEvery` completed work items are not covered and no claim on `stability-improver` is held, the pseudo work item `stability-improver` for `claim` and `release`, and the dispatcher and launcher wiring. The steward is unchanged, and the classification report gains no field other than the new `start` entry."
+      summary: "Added the sdlc-stability-improver agent: its definition (.claude/agents/sdlc-stability-improver.md), the `stability-improver` guard role (read-only Git and new request drafts in `requires-approval/` of a main checkout only; after rework round 1, see CHANGE-010), the `stabilityImproverEvery` configuration key (default 5), a per-repository coverage record <git-common-dir>/sdlc-orchestrator/stability-improver.json written only by the new state commands `stability-baseline` and `stability-reviewed`, a `start` entry in classifyRepository when at least `stabilityImproverEvery` completed work items are not covered and no claim on `stability-improver` is held, the pseudo work item `stability-improver` for `claim` and `release`, and the dispatcher and launcher wiring. The steward is unchanged, and the classification report gains no field other than the new `start` entry."
       changes:
         - id: WI-0110-20000000_CHANGE-001
           type: production-code
-          summary: "New .claude/agents/sdlc-stability-improver.md, modelled on sdlc-steward.md: name sdlc-stability-improver, description stating when the dispatcher starts it, tools Read, Grep, Glob, Bash, Write, model fable, effort high, skills [sdlc], and the single PreToolUse guard hook with role `stability-improver --agent sdlc-stability-improver`. The body states the never-push/--no-verify rule and the change-no-file boundary, defines STATE as the steward does, and has the sections Evidence (events.jsonl, transcripts under ~/.claude/projects/ with grep and jq and the steward's privacy rule, the records and commits of the work items named in the prompt, and where needs-user stops show), What to look for (one bullet each for slowdowns, rework, unneeded work, and needs-user occurrences), Needs-user occurrences (the two categories and the rule never to propose removing a stop that needs a human operator's input), Remedies (category, deterministic change preferred over agent-definition refinement, one `sdlc work-item new` request per change in the sdlc repository with evidence after a duplicate check, no file change of its own), Record the review (`STATE stability-reviewed --covered <ids>` with the ids of the `Completed since the last review` line), and Report."
+          summary: "New .claude/agents/sdlc-stability-improver.md, modelled on sdlc-steward.md: name sdlc-stability-improver, description stating when the dispatcher starts it, tools Read, Grep, Glob, Bash, Write, model fable, effort high, skills [sdlc], and the single PreToolUse guard hook with role `stability-improver --agent sdlc-stability-improver`. The body states the never-push/--no-verify rule and the change-no-file boundary, defines STATE as the steward does, and has the sections Evidence (events.jsonl, transcripts under ~/.claude/projects/ with grep and jq and the steward's privacy rule, the records and commits of the work items named in the prompt, and where needs-user stops show), What to look for (one bullet each for slowdowns, rework, unneeded work, and needs-user occurrences), Needs-user occurrences (the two categories and the rule never to propose removing a stop that needs a human operator's input), Remedies (category, deterministic change preferred over agent-definition refinement, one request draft per change queued in `requires-approval/` of the sdlc repository with evidence after a duplicate check, no other file change of its own; rework round 1 replaced the first version's `sdlc work-item new` filing, see CHANGE-010), Record the review (`STATE stability-reviewed --covered <ids>` with the ids of the `Completed since the last review` line), and Report."
           objectiveRefs:
             - WI-0110-20000000_OBJ-001
             - WI-0110-20000000_OBJ-002
@@ -213,7 +213,7 @@ task:
             - .claude/agents/sdlc-stability-improver.md
         - id: WI-0110-20000000_CHANGE-002
           type: production-code
-          summary: ".claude/hooks/sdlc-agent-guard.mjs: `stability-improver` added to ROLES. checkBash blocks every call isReadOnlyViolation reports for that role, except `sdlc work-item new` (not `sdlc work-item new edit`); checkWrite blocks every write of that role other than the existing allowance for the temporary directory outside any repository. No other role's rule changed."
+          summary: ".claude/hooks/sdlc-agent-guard.mjs: `stability-improver` added to ROLES. checkBash blocks every call isReadOnlyViolation reports for that role (master's universal rule of WI-0232 already blocks `sdlc work-item new` for every role first); checkWrite blocks every write of that role, the temporary directory included, after the universal allowance of a new request draft written with the Write tool into `.claude/.scratch/sdlc-work-item-new/requires-approval/` of a main checkout. No other role's rule changed. (The first version allowed `sdlc work-item new` and temporary-directory writes; rework round 1 changed this, see CHANGE-010.)"
           objectiveRefs:
             - WI-0110-20000000_OBJ-004
           paths:
@@ -277,6 +277,31 @@ task:
           paths:
             - .docs/work-items/WI-0110/steps/WI-0110-10000000-test-strategy.yaml
             - .docs/work-items/WI-0110/steps/WI-0110-20000000-implementation.yaml
+        - id: WI-0110-20000000_CHANGE-010
+          type: production-code
+          summary: "Rework round 1 (handoff .git/sdlc-orchestrator/handoffs/WI-0110.md): the branch was rebased onto master 6e240edb, where WI-0141 and WI-0232 forbid every agent to file requests and block `sdlc work-item new` for every guard role. Rebase conflicts resolved, keeping both sides, in .claude/scripts/sdlc-dispatch-preview.mjs (import list), .claude/scripts/sdlc-orchestrator-lib.mjs (header comment, validateConfig keys), .claude/scripts/sdlc-orchestrator-state.mjs (usage header, imports, REPEATABLE_FOR with master's wait-planning entry plus PSEUDO_WORK_ITEMS), .docs/work-item-statuses/current-statuses.md (master's START_ORDER sentence with the stability-improver clause), tests/agent-definitions.test.ts and tests/claude-entry-dispatch.test.ts (master's appended tests, then WI-0110's). The resolution reproduces the integrator's d8e1909d change set line for line (checked by diffing the added and removed lines against master). Then: sdlc-stability-improver.md queues each remedy as a request draft with master's canonical draft rule (SDLC_REPO assignment, `(cd \"$SDLC_REPO\" && sdlc work-item list --json)` duplicate check, Write of `\"$SDLC_REPO/.claude/.scratch/sdlc-work-item-new/requires-approval/<key>.md\"`, front matter title/priority/requestedBy/key, the Observed need, Required behavior and Scope limits sections) in its Remedies section, names no filing command, and its preamble, description and Report say drafts; the guard's stability-improver rules block every repository-changing command and every file write except the universal draft allowance; current-statuses.md no longer says the stability improver files with `sdlc work-item new`. tests/agent-definitions.test.ts: `stability-improver` added to FILING_ROLES and `sdlc-stability-improver.md` to the WI-0232 writers list (pinned-list entries, no marker); TC-DEFINITION-REMEDIES and TC-GUARD-BOUNDARY revised to the draft flow under their ids and markers, with new titles."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-003
+            - WI-0110-20000000_OBJ-004
+            - WI-0110-20000000_OBJ-005
+          paths:
+            - .claude/agents/sdlc-stability-improver.md
+            - .claude/hooks/sdlc-agent-guard.mjs
+            - .claude/scripts/sdlc-dispatch-preview.mjs
+            - .claude/scripts/sdlc-orchestrator-lib.mjs
+            - .claude/scripts/sdlc-orchestrator-state.mjs
+            - .docs/work-item-statuses/current-statuses.md
+            - tests/agent-definitions.test.ts
+            - tests/claude-entry-dispatch.test.ts
+        - id: WI-0110-20000000_CHANGE-011
+          type: documentation
+          summary: "Rework round 1 strategy revision (WI-0110-10000000): TC-DEFINITION-REMEDIES and TC-GUARD-BOUNDARY get new titles, purposes, steps and pass criteria for the draft flow (each purpose says why); REQ-005-AC-002, REQ-005-AC-003, INV-002, the OBJ-003 and OBJ-004 statements and the task objective say request drafts instead of `sdlc work-item new`. No test case was added, removed or renamed, and no other case changed. The strategy task status stays complete as the reviewer left it."
+          objectiveRefs:
+            - WI-0110-20000000_OBJ-003
+            - WI-0110-20000000_OBJ-004
+          paths:
+            - .docs/work-items/WI-0110/steps/WI-0110-10000000-test-strategy.yaml
+            - .docs/work-items/WI-0110/steps/WI-0110-20000000-implementation.yaml
       testImplementations:
         - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-WIRED
           path: tests/agent-definitions.test.ts
@@ -292,7 +317,7 @@ task:
           traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-NEEDS-USER"
         - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-REMEDIES
           path: tests/agent-definitions.test.ts
-          selector: WI-0110-10000000_TC-DEFINITION-REMEDIES has the stability improver prefer deterministic remedies and file each as a work-item request
+          selector: WI-0110-10000000_TC-DEFINITION-REMEDIES has the stability improver prefer deterministic remedies and queue each as a request draft
           traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-REMEDIES"
         - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW
           path: tests/agent-definitions.test.ts
@@ -300,7 +325,7 @@ task:
           traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-DEFINITION-RECORDS-REVIEW"
         - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-GUARD-BOUNDARY
           path: tests/agent-definitions.test.ts
-          selector: WI-0110-10000000_TC-GUARD-BOUNDARY lets the stability improver read and file requests, and blocks every other change
+          selector: WI-0110-10000000_TC-GUARD-BOUNDARY lets the stability improver read and queue request drafts, and blocks every other change
           traceMarker: "SDLC-TEST-CASE: WI-0110-10000000_TC-GUARD-BOUNDARY"
         - testCaseRef: WI-0110-10000000#test-case/WI-0110-10000000_TC-DUE-AT-THRESHOLD
           path: tests/claude-entry-dispatch.test.ts
@@ -363,6 +388,14 @@ task:
           command: "Targeted fail-without-change: npx vitest run tests/claude-entry-dispatch.test.ts -t WI-0110, four times, each with one production piece reverted in the worktree and then restored with git checkout from the committed file: (A) the start-entry condition of classifyRepository replaced by false; (B) the pseudo work item `stability-improver` removed from the state script's claim and release; (C) the no-record refusal of `stability-reviewed` replaced by an empty record; (D) `stabilityImproverEvery` removed from the validateConfig interval list."
           status: passed
           result: "(A) 4 failed, 2 passed: TC-DUE-AT-THRESHOLD at `5 uncovered`, TC-CONFIGURED-THRESHOLD at `2 uncovered`, TC-REVIEWED-AND-CLAIMED at `released`, TC-BASELINE at `the new completion counts as uncovered`, each expecting one start entry and getting none; TC-REVIEWED-REJECTS and TC-REVIEWED-NO-RECORD do not classify. (B) 1 failed: TC-REVIEWED-AND-CLAIMED at `claim` (exit 1 instead of 0). (C) 1 failed: TC-REVIEWED-NO-RECORD at `without a record` (exit 0 instead of 1). (D) 1 failed: TC-CONFIGURED-THRESHOLD at value 0 (no `stabilityImproverEvery must be an integer of at least 1` problem). The other WI-0110 tests passed in each run. Evidence: .claude/.scratch/WI-0110/implementer-revert-A-no-start-entry.txt, implementer-revert-B-no-pseudo-claim.txt, implementer-revert-C-no-record-refusal.txt, implementer-revert-D-no-validation.txt (scratch, not committed). The worktree was clean apart from this commit's edits after each restore."
+        - id: WI-0110-20000000_EXEC-006
+          type: integration
+          testCaseRefs:
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-DEFINITION-REMEDIES
+            - WI-0110-10000000#test-case/WI-0110-10000000_TC-GUARD-BOUNDARY
+          command: "Rework round 1 fail-without-change: after the rebase, yarn test through STATE gate-run before any rework edit; then yarn vitest run tests/agent-definitions.test.ts through STATE gate-run with the revised tests and pinned-list entries in place, once with the guard restored to its committed pre-rework version (git show HEAD:.claude/hooks/sdlc-agent-guard.mjs) and once with the definition restored to its pre-rework version, each restored afterwards from a scratch copy."
+          status: passed
+          result: "Rebased, before the rework edits: exit 1, 7 failed, 922 passed, 1 skipped (930), exactly the seven the handoff names (WI-0141 TC-FILING-ROLES-COMMANDS, TC-REQUEST-SECTIONS, TC-READ-ONLY-ROLES-REPORT, TC-NO-BARE-SDLC-FILING, TC-SDLC-ROOT-RESOLUTION, WI-0232 TC-DEFINITIONS-WRITE-DRAFTS, WI-0110 TC-GUARD-BOUNDARY); every cadence test passed on the new base (.claude/.scratch/WI-0110/implementer-rework-baseline-suite.log). Pre-rework guard: 1 failed, 82 passed; TC-GUARD-BOUNDARY fails at `Edit /tmp/sdlc-stability-improver-request.md` (exit 0, expected 2), because the old rule allowed the improver to write in the temporary directory (.claude/.scratch/WI-0110/implementer-rework-proof-old-guard.log). Pre-rework definition: 6 failed, 77 passed: TC-DEFINITION-REMEDIES and the five WI-0141/WI-0232 definition tests (.claude/.scratch/WI-0110/implementer-rework-proof-old-definition.log). Assertions that pass either way, and why: in TC-GUARD-BOUNDARY the draft Writes are allowed and `sdlc work-item new` is blocked by master's universal WI-0232 rules, which act before any role rule; git log and the work-item list are read-only for every role; the repository file writes, the scratch file of the worktree, the Edit of a draft and the repository-changing commands were blocked by the first version too."
         - id: WI-0110-20000000_EXEC-002
           type: integration
           testCaseRefs:
@@ -378,9 +411,9 @@ task:
             - WI-0110-10000000#test-case/WI-0110-10000000_TC-BASELINE
             - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-REJECTS
             - WI-0110-10000000#test-case/WI-0110-10000000_TC-REVIEWED-NO-RECORD
-          command: yarn test (the full suite, which includes both test files), run after the final edit
+          command: yarn test through STATE gate-run (the full suite, which includes both test files), run after the final edit of rework round 1
           status: passed
-          result: "Exit 0: 34 files, 645 passed, 1 skipped (the opt-in WI-0056 live-data case); all twelve WI-0110 tests passed (.claude/.scratch/WI-0110/implementer-gates-final-2.txt)."
+          result: "Exit 0: 45 files, 929 passed, 1 skipped (930 tests); all twelve WI-0110 tests and every WI-0141 and WI-0232 agent-definition test passed with sdlc-stability-improver.md present (.claude/.scratch/WI-0110/implementer-rework-gate-final-yarn-test.log). Before the rework (first version, on the old base): 34 files, 645 passed, 1 skipped."
         - id: WI-0110-20000000_EXEC-003
           type: inspection
           testCaseRefs:
@@ -395,9 +428,11 @@ task:
             - WI-0110-10000000#test-case/WI-0110-10000000_TC-QUALITY-GATES
           command: "git diff master...HEAD --name-only; git diff master...HEAD -- .claude/agents/sdlc-steward.md .docs/process-reviews .claude/sdlc-orchestrator.json src schemas; the diff hunks of tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts, .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs and .claude/scripts/sdlc-dispatch-preview.mjs; yarn typecheck; yarn build; yarn test; node ./bin/cli.js work-item validate --work-item WI-0110 --json; node ./bin/cli.js hook precommit testCase"
           status: passed
-          result: "After the final code edit, in one run (.claude/.scratch/WI-0110/implementer-gates-final-2.txt for the three gates): git diff master...HEAD --name-only lists exactly 13 paths: the eleven owned files (.claude/agents/sdlc-claude-entry.md, .claude/agents/sdlc-stability-improver.md, .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, .docs/work-item-statuses/current-statuses.md, SKILL.md, scripts/launch.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts) and the two WI-0110 task records (the strategy record changes only its status and the added test case). The diff of .claude/agents/sdlc-steward.md, .docs/process-reviews, .claude/sdlc-orchestrator.json, src and schemas against master...HEAD is empty. The test-file diffs remove exactly two lines, the role lists of the universal-rule and rebase guard tests, each replaced by the same list with `stability-improver` appended; EXPECTED_AGENTS gains one entry; every other test-file change is an added test, helper or describe block, so no existing assertion changed. Steward hunks (strategy-review advisory SR-1): in .claude/hooks/sdlc-agent-guard.mjs the changes are the ROLES entry, the new stability-improver branch in checkBash and one line in checkWrite, and STEWARD_PATHS and the steward branches are untouched; in .claude/scripts/sdlc-orchestrator-lib.mjs DEFAULT_CONFIG.stewardEvery is unchanged and the new key joins the validateConfig interval list; in .claude/scripts/sdlc-dispatch-preview.mjs the steward block of classifyRepository is unchanged, the new block follows it, and the steward ROLE_OF_STAGE and AGENT_OF_ROLE entries keep their values. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 files, 645 passed, 1 skipped (the opt-in WI-0056 live-data case); node ./bin/cli.js work-item validate --work-item WI-0110 --json exit 0, valid, 0 findings, 0 pending references; node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings."
+          result: "Rework round 1, after the final edit, on master 6e240edb: yarn typecheck exit 0, yarn build exit 0, yarn test exit 0 with 45 files, 929 passed, 1 skipped (930 tests), each through STATE gate-run (.claude/.scratch/WI-0110/implementer-rework-gate-final-*.log); STATE validate --work-item WI-0110 exit 0; sdlc hook precommit testCase on the staged commit exit 0 with no findings; the diff of .claude/agents/sdlc-steward.md, .docs/process-reviews, .claude/sdlc-orchestrator.json, src and schemas against master...HEAD is empty. The test-file changes against master beyond the first version are the FILING_ROLES entry and the WI-0232 writers-list entry (pinned lists) and the two revised WI-0110 tests. First version, on the old base: After the final code edit, in one run (.claude/.scratch/WI-0110/implementer-gates-final-2.txt for the three gates): git diff master...HEAD --name-only lists exactly 13 paths: the eleven owned files (.claude/agents/sdlc-claude-entry.md, .claude/agents/sdlc-stability-improver.md, .claude/hooks/sdlc-agent-guard.mjs, .claude/scripts/sdlc-dispatch-preview.mjs, .claude/scripts/sdlc-orchestrator-lib.mjs, .claude/scripts/sdlc-orchestrator-state.mjs, .docs/work-item-statuses/current-statuses.md, SKILL.md, scripts/launch.mjs, tests/agent-definitions.test.ts, tests/claude-entry-dispatch.test.ts) and the two WI-0110 task records (the strategy record changes only its status and the added test case). The diff of .claude/agents/sdlc-steward.md, .docs/process-reviews, .claude/sdlc-orchestrator.json, src and schemas against master...HEAD is empty. The test-file diffs remove exactly two lines, the role lists of the universal-rule and rebase guard tests, each replaced by the same list with `stability-improver` appended; EXPECTED_AGENTS gains one entry; every other test-file change is an added test, helper or describe block, so no existing assertion changed. Steward hunks (strategy-review advisory SR-1): in .claude/hooks/sdlc-agent-guard.mjs the changes are the ROLES entry, the new stability-improver branch in checkBash and one line in checkWrite, and STEWARD_PATHS and the steward branches are untouched; in .claude/scripts/sdlc-orchestrator-lib.mjs DEFAULT_CONFIG.stewardEvery is unchanged and the new key joins the validateConfig interval list; in .claude/scripts/sdlc-dispatch-preview.mjs the steward block of classifyRepository is unchanged, the new block follows it, and the steward ROLE_OF_STAGE and AGENT_OF_ROLE entries keep their values. yarn typecheck exit 0; yarn build exit 0; yarn test exit 0 with 34 files, 645 passed, 1 skipped (the opt-in WI-0056 live-data case); node ./bin/cli.js work-item validate --work-item WI-0110 --json exit 0, valid, 0 findings, 0 pending references; node ./bin/cli.js hook precommit testCase on the staged commit exit 0 with no findings."
     limitations:
       - "INV-001 (strategy-review advisory SR-4): classifyRepository still reads the live steward state file (.docs/process-reviews/state.json of the sdlc checkout) and the steward lock for every classification, as it did before; a fresh temporary root is never in the steward's covered map, so no asserted outcome depends on them. No code path this work item adds reads live state."
-      - "The guard role also blocks `sdlc work-item new edit`: the request allows only `sdlc work-item new`. TC-GUARD-BOUNDARY asserts it alongside its required calls."
+      - "The guard role blocks `sdlc work-item new edit` as well as `sdlc work-item new` (the latter for every role since WI-0232). TC-GUARD-BOUNDARY asserts both."
+      - "Rework round 1 finding: work-item.json still states the first version's behavior in WI-0110_REQ_005_AC_002 (file each change with `sdlc work-item new`), WI-0110_REQ_005_AC_003 (the guard allows a temporary-directory Write and `sdlc work-item new`), the guard-role scope entry and the no-direct-remediation non-goal. WI-0232, which landed on master first, forbids that behavior for every agent, and the handoff requires the draft flow; the implementation and the strategy follow WI-0232. work-item.json is the planner's record and outside this task's ownedPaths, so its wording was not changed; the reviewer decides whether it needs a planning correction."
+      - "The guard allows a request draft in `requires-approval/` of any repository's main checkout (WI-0232's universal rule), not only the sdlc repository's; the definition directs the improver to the sdlc repository's directory."
       - "Not changed, because they are outside the task's ownedPaths: .claude/scripts/sdlc-run-usage.mjs lists the dispatched agents in DISPATCHED_AGENTS without sdlc-stability-improver, so `STATE usage` does not report its runs; .claude/scripts/sdlc-status.mjs (a non-goal) sorts and titles only the `steward` pseudo claim specially, so a `stability-improver` claim is shown like a work-item claim with an empty title. No test pins either list against the new agent."
       - "The definition and guard tests prove the definition text and the guard decisions, not what a real stability-improver run finds, classifies, or files. The tests classify temporary repositories in process; they do not run the dispatcher, agents, or a live orchestrator session, and local checks do not establish remote publication or production readiness."
