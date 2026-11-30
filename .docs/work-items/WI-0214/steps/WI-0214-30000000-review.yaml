@@ -1,0 +1,111 @@
+schema: https://schemas.handschuh.dev/sdlc/task-envelope/v1
+workItemId: WI-0214
+taskUid: WI-0214-30000000
+orderKey: "30000000"
+parentTaskUid: WI-0214-20000000
+taskType: review
+processingStatus: unprocessed
+title: Review amendment requests, their review stage, and the rules that govern them
+objective: Independently review the WI-0214 implementation against its requirements, non-goals, and test strategy before merge.
+references:
+  required:
+    - .docs/work-items/WI-0214/work-item.json
+    - .docs/work-items/WI-0214/steps/WI-0214-10000000-test-strategy.yaml
+    - .docs/work-items/WI-0214/steps/WI-0214-20000000-implementation.yaml
+    - .claude/scripts/sdlc-dispatch-preview.mjs
+    - .claude/scripts/sdlc-orchestrator-state.mjs
+    - .claude/agents/sdlc-reviewer.md
+    - .claude/agents/sdlc-implementer.md
+    - SKILL.md
+    - tests/claude-entry-dispatch.test.ts
+    - tests/agent-definitions.test.ts
+  informational:
+    - .docs/work-items/WI-0212/work-item.json
+dependsOn:
+  - WI-0214-20000000
+governance:
+  schema: https://schemas.handschuh.dev/sdlc/task-governance/v1
+  ownedPaths:
+    - .docs/work-items/WI-0214/steps/WI-0214-30000000-review.yaml
+  commitSubject: "WI-0214: review(orchestrator): inspect plan amendment requests"
+  commitBody:
+    requiredSections:
+      - Why
+      - What
+      - How
+      - Decisions
+      - Validation
+      - Evidence
+      - Refs
+      - Next
+  validationProcedures:
+    - id: complete-tests
+      executable: yarn
+      arguments:
+        - test
+      expectedExitCode: 0
+    - id: work-item-validation
+      executable: node
+      arguments:
+        - ./bin/cli.js
+        - work-item
+        - validate
+        - --work-item
+        - WI-0214
+        - --json
+      expectedExitCode: 0
+  requiredForExecution: true
+task:
+  status: planned
+  taskSchema: https://schemas.handschuh.dev/sdlc/task-review/v1
+  intentSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/intent
+  resultSchema: https://schemas.handschuh.dev/sdlc/task-review/v1#/properties/result
+  intent:
+    summary: Review amend-request, amend-resolve, the target check, the amendment-review stage and prompt, the reviewer, implementer and SKILL.md rules, the tests, scope, and traceability.
+    reviewKind: code
+    target:
+      taskType: implementation
+      taskRef: WI-0214-20000000
+      result:
+        ref: WI-0214-20000000#result/implementation
+        sha256: null
+    gateId: implementation-result
+    policyRef:
+      ref: repository-local-review-policy
+      sha256: null
+    criteria:
+      - id: CRIT-001
+        statement: amend-request records every amendment in order with target, kind, record path and wording, refuses the whole request on an unknown target or bad test-case wording with nothing recorded, refuses a second open request; the classification lists an open request in amendment-review for sdlc-reviewer with the request in the prompt; amend-resolve returns an approved item to resume and sends a rejected one to needs-user with the question.
+        purpose: Verify the state script and the classification.
+        required: true
+        evidenceRefs:
+          - WI-0214-20000000#result/implementation
+      - id: CRIT-002
+        statement: The reviewer definition's amendment-review section checks need, the request trace and added work, applies exactly the wording in one commit that records the reason without touching the review record, or asks the user; the implementer definition and SKILL.md say when to amend instead of a scope request or a needs-user flag, and the usage comment describes both commands.
+        purpose: Verify the agent definitions, SKILL.md and the usage comment.
+        required: true
+        evidenceRefs:
+          - WI-0214-20000000#result/implementation
+      - id: CRIT-003
+        statement: The diff leaves scope requests, the agent guard, src/, bin/, schemas/, scripts/, sdlc-status.mjs, the orchestrator configuration and the cited work items' records alone, changes no existing test assertion, uses temporary repositories only, and the gates pass.
+        purpose: Verify scope and isolation.
+        required: true
+        evidenceRefs:
+          - WI-0214-20000000#result/implementation
+    evidenceRequirements:
+      - id: EVID-001
+        kind: diff
+        ref: WI-0214-20000000#result/implementation
+        purpose: Inspect the commands, the stage, the definition changes, the tests, and the recorded fail-without-change runs.
+        required: true
+        minimumTier: inspection
+    nonGoals:
+      - id: NON-001
+        statement: This review does not approve deployment, remote publication, or production readiness.
+    context:
+      - id: CTX-001
+        kind: other
+        ref: .docs/work-items/WI-0214/steps/WI-0214-10000000-test-strategy.yaml
+        purpose: Check each test case against its implementation and evidence.
+        required: true
+  result: null

@@ -1,0 +1,189 @@
+{
+  "schema": "https://schemas.handschuh.dev/sdlc/work-item/v4",
+  "workItemId": "WI-0214",
+  "status": "planned",
+  "title": "Let an implementer request amendments to its own acceptance criteria and test cases",
+  "type": "feature",
+  "priority": "medium",
+  "objective": "Let an implementer that cannot finish because an acceptance criterion or a test case of its own work item states something the work cannot meet ask for an amendment through the orchestrator, as it asks for paths with a scope request. A new state command `amend-request` records the request (each amendment names an acceptance criterion or a test case and the wording proposed for it; the request gives the reason) after deterministic checks against the context branch, and the dispatch classification sends the work item to a new stage `amendment-review`, started as the independent `sdlc-reviewer`. The reviewer either applies exactly the requested wording on the context branch in one commit that records the reason and closes the request with `amend-resolve --decision approved`, which returns the work item to its implementer, or changes nothing and closes it with `amend-resolve --decision rejected` and a question, which sends the work item to the user. The implementer definition, the reviewer definition, SKILL.md and the state script's usage comment describe when to ask for an amendment instead of a scope request or a needs-user flag, and that an amendment never removes a requirement or acceptance criterion taken from the request and never adds work the request does not ask for.",
+  "repository": {
+    "root": "/home/michael/src/github/sdlc",
+    "authority": "local"
+  },
+  "context": {
+    "mergeTarget": {
+      "branch": "master"
+    },
+    "branch": {
+      "name": "WI-0214-plan-amendments",
+      "created": false,
+      "rationale": "Isolates the amendment commands, the new dispatch stage, the agent-definition and SKILL.md changes and their tests from master until the gates and review pass."
+    }
+  },
+  "request": {
+    "source": "conversation",
+    "text": "\n## Observed need\n\nRepository: sdlc. Found while planning WI-0212 (\"Improve scope-request\"), whose request asks to identify the\nother causes of scope requests and to split work that does not fit into new work items.\n\nA scope request (`STATE scope-request`) can only add paths to a task's ownedPaths. WI-0212 lets it add paths\nunder a non-goal's forbiddenFileWrites too. Several implementers were blocked by something no path can fix:\nplan text that a sound change cannot satisfy. Each case went to the user as a needs-user flag:\n\n- WI-0135 (flag of 2026-11-29T20:32:49Z, commit 145d0dc1 on WI-0135-abandon-work-item): besides the forbidden\n  help fixtures, the implementer asked to \"(c) reword REQ_007_AC_001 and TC-GATES to allow these WI-0060\n  fixture additions\", because the criterion allows existing test assertions to change only in the two pinned\n  command-module lists.\n- WI-0044 (flag of 2026-11-28T17:19:43Z): \"TC-QUALITY-GATES is executionMode executable and minimum-required,\n  but it is a gate run plus a live-record smoke run, so no honest marked test exists and the pre-commit hook\n  will block 'implemented'; may it be reclassified to operational?\"\n- WI-0140 (scope-resolve of its request for tests/install-binding.test.ts): the reviewer noted that the file\n  list of acceptance criterion REQ_004_AC_001 \"predates WI-0169 landing\".\n\nThe implementer definition forbids deleting, renaming or weakening a test case, and only the planner changes\nwork-item.json requirements, so such an item waits for the user even when the needed amendment is narrow and\nplainly right.\n\n## Required behavior\n\n- An implementer that cannot finish because an acceptance criterion or a test case of its own work item\n  states something the work cannot meet (a file list that predates a later merge, an execution mode that no\n  marked test can honor, a criterion that excludes a change an approved scope request needs) can ask for that\n  amendment through the orchestrator, as it asks for paths with a scope request, naming the criterion or test\n  case, the wording it proposes, and why.\n- An independent agent reviews the requested amendment and either applies exactly that change on the context\n  branch, with the reason recorded in a commit, or sends the work item to the user with a question.\n- The agent definitions and SKILL.md describe when to ask for an amendment instead of a scope request or a\n  needs-user flag.\n\n## Scope limits\n\n- Plan it after the plan of WI-0212 reaches master; it changes the same scope-request files.\n- Do not change how WI-0212 lets a scope request add paths under forbiddenFileWrites.\n- An amendment never removes a requirement or acceptance criterion taken from the request, and never adds\n  work the request does not ask for.\n",
+    "sha256": "97361b4180fcc37981806a842576d9323b7069dc52b87a819a5d228d5e618266"
+  },
+  "dependsOn": [
+    "WI-0212"
+  ],
+  "scope": [
+    {
+      "name": "amendment-request-and-resolution",
+      "description": "In .claude/scripts/sdlc-orchestrator-state.mjs, a command `amend-request --work-item <ID> --target <id> --text <wording> [--target <id> --text <wording> ...] --reason <text> --by <agent> [--primary <branch>]` that checks every target against the work item's records on its context branch and records one open amendment request in the item's orchestrator state, and a command `amend-resolve --work-item <ID> --decision <approved|rejected> --by <agent> [--reason <text>]` that closes it; both described in the usage comment. In .claude/scripts/sdlc-dispatch-preview.mjs, the deterministic check of the targets, and a stage `amendment-review` that lists a work item with an open amendment request for the role that starts `sdlc-reviewer`, with a prompt naming the branch, the requesting agent, each target with its proposed wording, and the reason.",
+      "reason": "Request: \"An implementer that cannot finish because an acceptance criterion or a test case of its own work item states something the work cannot meet (a file list that predates a later merge, an execution mode that no marked test can honor, a criterion that excludes a change an approved scope request needs) can ask for that amendment through the orchestrator, as it asks for paths with a scope request, naming the criterion or test case, the wording it proposes, and why.\" Request: \"An independent agent reviews the requested amendment and either applies exactly that change on the context branch, with the reason recorded in a commit, or sends the work item to the user with a question.\""
+    },
+    {
+      "name": "reviewer-applies-or-asks",
+      "description": "The reviewer definition (.claude/agents/sdlc-reviewer.md) gains a section for stage `amendment-review`: judge each amendment, apply exactly the requested wording to the named acceptance criteria and test cases on the context branch in one commit whose body records the reason, or change nothing and send the work item to the user with a question.",
+      "reason": "Request: \"An independent agent reviews the requested amendment and either applies exactly that change on the context branch, with the reason recorded in a commit, or sends the work item to the user with a question.\" Scope limit: \"An amendment never removes a requirement or acceptance criterion taken from the request, and never adds work the request does not ask for.\""
+    },
+    {
+      "name": "when-to-amend-guidance",
+      "description": "The implementer definition (.claude/agents/sdlc-implementer.md) gains an `Amendments` section, and SKILL.md section 6 an amendments subsection, that say when to ask for an amendment instead of a scope request or a needs-user flag, how to ask, and the limits of an amendment.",
+      "reason": "Request: \"The agent definitions and SKILL.md describe when to ask for an amendment instead of a scope request or a needs-user flag.\" Scope limit: \"An amendment never removes a requirement or acceptance criterion taken from the request, and never adds work the request does not ask for.\""
+    },
+    {
+      "name": "tests",
+      "description": "Extend the scope-request cases of tests/claude-entry-dispatch.test.ts (scopeFixture, state, classify) with amendment cases, and the definition pins of tests/agent-definitions.test.ts with pins of the new sections.",
+      "reason": "Proves the behavior on temporary repositories and the definition text, following WI-0212 and WI-0233."
+    }
+  ],
+  "nonGoals": [
+    {
+      "name": "scope-requests-unchanged",
+      "description": "Scope requests are not changed: `scope-request`, `scope-check`, `scope-resolve`, scopeRequestCheck, the scope-request-review stage and its prompt, the scope-request reviewer definition, and how WI-0212 lets a scope request name paths under forbiddenFileWrites stay as they are.",
+      "reason": "Scope limit: \"Do not change how WI-0212 lets a scope request add paths under forbiddenFileWrites.\"",
+      "forbiddenFileWrites": [
+        ".claude/agents/sdlc-scope-request-reviewer.md"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "no-new-plan-edits",
+      "description": "An amendment replaces the wording of an existing acceptance criterion or test case only: no way is added to add or remove a requirement, an acceptance criterion or a test case, to rename one, or to change a requirement's description, the coverage, the scope or the non-goals.",
+      "reason": "Scope limit: \"An amendment never removes a requirement or acceptance criterion taken from the request, and never adds work the request does not ask for.\" The request names acceptance criteria and test cases as what an amendment changes.",
+      "forbiddenFileWrites": [],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "guard-cli-schemas-hooks",
+      "description": "The agent guard, the CLI, the schemas, the Git hooks, the installer and launcher scripts, and the status display are not changed: the reviewer's guard already lets it commit its work item's work-item.json and task records on the context branch, and no new agent or role is added.",
+      "reason": "The request asks for an independent agent, which the existing reviewer is; adding one would change the guard, the launcher and the configuration without the request asking for it. WI-0229 owns the waiting stages of sdlc-status.mjs.",
+      "forbiddenFileWrites": [
+        ".claude/hooks/",
+        "src/",
+        "bin/",
+        "schemas/",
+        "scripts/",
+        ".claude/scripts/sdlc-status.mjs",
+        ".claude/sdlc-orchestrator.json"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "observed-work-items-unchanged",
+      "description": "The records and flags of the work items the request cites (WI-0044, WI-0135, WI-0140) are not changed; their amendments, if any, are requested through the new command once it exists.",
+      "reason": "The request cites them as evidence of the need, not as work to do.",
+      "forbiddenFileWrites": [
+        ".docs/work-items/WI-0044/",
+        ".docs/work-items/WI-0135/",
+        ".docs/work-items/WI-0140/"
+      ],
+      "forbiddenFileReads": []
+    },
+    {
+      "name": "test-isolation-and-publication",
+      "description": "Tests use temporary repositories; they never read or write this repository's .docs data, the user's HOME or configuration, or the network. Do not push, tag, or publish.",
+      "reason": "Repository test policy and delivery boundary.",
+      "forbiddenFileWrites": [
+        ".env",
+        ".env.*"
+      ],
+      "forbiddenFileReads": [
+        ".env",
+        ".env.*"
+      ]
+    }
+  ],
+  "requirements": {
+    "items": [
+      {
+        "id": "WI-0214_REQ_001",
+        "name": "amendment-request",
+        "description": "`STATE amend-request` must let an implementer ask for amendments of its own work item's acceptance criteria and test cases as `scope-request` asks for paths: each amendment names an acceptance criterion or a test case and the wording proposed for it, the request gives the reason, and an accepted request is recorded in the work item's orchestrator state and sends the work item to stage `amendment-review`, where `sdlc-reviewer` is started with the request in its prompt. A request with a target that names no acceptance criterion or test case of the work item, or with wording that cannot replace its target, is refused whole, with nothing recorded.",
+        "reason": "Request: \"An implementer that cannot finish because an acceptance criterion or a test case of its own work item states something the work cannot meet (a file list that predates a later merge, an execution mode that no marked test can honor, a criterion that excludes a change an approved scope request needs) can ask for that amendment through the orchestrator, as it asks for paths with a scope request, naming the criterion or test case, the wording it proposes, and why.\" A request may name several amendments because the WI-0135 example asks for two at once (\"reword REQ_007_AC_001 and TC-GATES\"), as a scope request names every path at once. The wording for a test case is a JSON object of the properties it replaces, because a test case has several properties and the reviewer must apply exactly the proposed change; it may not name `id`, because renaming a test case would remove it. Each top-level property named in the object replaces that property whole, with no merge into nested objects: the WI-0044 case passes the whole `procedure` object with the new executionMode.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0214_REQ_001_AC_001",
+            "description": "For an active work item whose context branch holds an acceptance criterion A in work-item.json and a test case T in its test-strategy record, `amend-request --work-item <ID> --target A --text <wording> --target T --text <JSON object of properties of T> --reason <why> --by sdlc-implementer` exits 0 and prints and records an open amendment request naming the context branch, the reason, the requesting agent, and both amendments in the order given, each with its target, whether it is an acceptance criterion or a test case, the path of the record that holds it, and its proposed wording; the next classification lists the work item in stage `amendment-review` and, while the reviewer cap is not reached, a start entry for it whose agent is `sdlc-reviewer` and whose prompt names the branch, the requesting agent, each target with its proposed wording, and the reason."
+          },
+          {
+            "id": "WI-0214_REQ_001_AC_002",
+            "description": "`amend-request` exits 3, prints the problems, records nothing and leaves the work item's stage unchanged when a target names neither an acceptance criterion of the work item's work-item.json nor a test case of its test-strategy record on the context branch, also when another target of the same request is valid, and when the wording for a test case is not a JSON object or names the test case's `id`; it exits 2 and leaves the open request unchanged while an amendment request is open for the work item, and exits 1 with nothing recorded when the numbers of `--target` and `--text` options differ."
+          }
+        ]
+      },
+      {
+        "id": "WI-0214_REQ_002",
+        "name": "amendment-resolution",
+        "description": "`STATE amend-resolve` must close the open amendment request with the reviewer's decision: `approved` returns the work item to its implementer, and `rejected`, whose reason is the question for the user, sends the work item to the user.",
+        "reason": "Request: \"An independent agent reviews the requested amendment and either applies exactly that change on the context branch, with the reason recorded in a commit, or sends the work item to the user with a question.\" Returning an approved item to its implementer and sending a rejected one to the user mirror `scope-resolve`.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0214_REQ_002_AC_001",
+            "description": "After an accepted amendment request on a work item whose implementation task is `active` on its context branch, `amend-resolve --decision approved --by sdlc-reviewer` exits 0, `STATE status` shows no open amendment request for the work item, and the classification lists it in stage `resume`; after a second request, `amend-resolve --decision rejected --by sdlc-reviewer` without `--reason` exits 1 and leaves the request open, and with `--reason <question>` exits 0, closes it, and the classification lists the work item in stage `needs-user` with a reason that contains the question; `amend-resolve` exits 1 when no amendment request is open."
+          }
+        ]
+      },
+      {
+        "id": "WI-0214_REQ_003",
+        "name": "reviewer-applies-or-asks",
+        "description": "The reviewer definition must review an open amendment request in stage `amendment-review`: judge each amendment against what the work cannot meet and against the request, then either apply exactly the requested wording on the context branch in one commit that records the reason, or change nothing and send the work item to the user with a question.",
+        "reason": "Request: \"An independent agent reviews the requested amendment and either applies exactly that change on the context branch, with the reason recorded in a commit, or sends the work item to the user with a question.\" Scope limit: \"An amendment never removes a requirement or acceptance criterion taken from the request, and never adds work the request does not ask for.\" The reviewer is independent of the implementer and its guard already lets it commit its work item's work-item.json and task records on the context branch.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0214_REQ_003_AC_001",
+            "description": ".claude/agents/sdlc-reviewer.md names stage `amendment-review` in its front-matter description and has a section for that stage that: checks each amendment is needed (the reason names what the work cannot meet), never removes a requirement or acceptance criterion taken from the request (the amended criterion still asks everything the request sentence it traces to asks), adds no work the request does not ask for, and leaves every acceptance criterion proven by a required test case; on approval replaces exactly the named criteria's descriptions and the named test cases' properties with the requested wording and changes nothing else, runs `STATE validate --work-item <ID>`, commits only the changed work-item.json and test-strategy record on the context branch with the reason quoted in `Why`, each target's old and new wording in `What` and the checks in `Decisions`, without touching the review task record, and then runs `STATE amend-resolve` with `--decision approved`; otherwise changes no file and runs `STATE amend-resolve` with `--decision rejected` and the question for the user as `--reason`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0214_REQ_004",
+        "name": "when-to-amend-guidance",
+        "description": "The implementer definition, SKILL.md and the state script's usage comment must describe amendment requests and when to ask for one instead of a scope request or a needs-user flag.",
+        "reason": "Request: \"The agent definitions and SKILL.md describe when to ask for an amendment instead of a scope request or a needs-user flag.\" Scope limit: \"An amendment never removes a requirement or acceptance criterion taken from the request, and never adds work the request does not ask for.\" The usage comment is where every other state command is described.",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0214_REQ_004_AC_001",
+            "description": ".claude/agents/sdlc-implementer.md has an `Amendments` section that says to request an amendment when an acceptance criterion or a test case of its own work item states something the work cannot meet, naming a file list that predates a later merge, an execution mode that no marked test can honor, and a criterion that excludes a change an approved scope request needs; to use a scope request when only paths outside ownedPaths are missing, and a needs-user flag when the requirement itself cannot be met or only the user can decide; and gives the `STATE amend-request` command with its exit codes 0, 2 and 3. Its rule never to delete, rename or weaken a test case names the amendment request as the way to change one. SKILL.md section 6 has an amendments subsection that states the same choice among amendment, scope request and needs-user flag, the command, the review in stage `amendment-review` with its two outcomes, and that an amendment never removes a requirement or acceptance criterion taken from the request and never adds work the request does not ask for. The usage comment of .claude/scripts/sdlc-orchestrator-state.mjs describes `amend-request` and `amend-resolve`."
+          }
+        ]
+      },
+      {
+        "id": "WI-0214_REQ_005",
+        "name": "otherwise-unchanged",
+        "description": "Scope requests, the agent guard, the CLI, the schemas, the hooks and the records of the cited work items must stay as they are, existing tests keep their assertions, and the gates pass.",
+        "reason": "The one permitted \"otherwise unchanged\" criterion; it also carries the scope limit \"Do not change how WI-0212 lets a scope request add paths under forbiddenFileWrites.\"",
+        "acceptanceCriteria": [
+          {
+            "id": "WI-0214_REQ_005_AC_001",
+            "description": "`git diff --name-only master...HEAD` lists no path under .claude/hooks/, src/, bin/, schemas/, scripts/, .docs/work-items/WI-0044/, .docs/work-items/WI-0135/ or .docs/work-items/WI-0140/, and neither .claude/agents/sdlc-scope-request-reviewer.md, .claude/scripts/sdlc-status.mjs nor .claude/sdlc-orchestrator.json; every existing test passes with its assertions unchanged, among them the scope-request tests, including WI-0212's for paths under forbiddenFileWrites; every command `STATE gates` prints, `STATE validate --work-item WI-0214` and `sdlc hook precommit testCase` exit 0 after the final edit."
+          }
+        ]
+      }
+    ]
+  },
+  "stepsPath": ".docs/work-items/WI-0214/steps/",
+  "complexity": {
+    "planning": "high",
+    "implementation": "moderate",
+    "testing": "moderate"
+  },
+  "versionSuggestion": {
+    "impact": "minor",
+    "rationale": "Adds two orchestrator state commands and a dispatch stage, and the agent rules for amendment requests; no CLI command, schema or hook changes.",
+    "disclaimer": "This is an inferred recommendation; increase the impact if the final change alters a consumer-visible command, schema, workflow, or compatibility contract."
+  }
+}
